@@ -1,0 +1,3 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="236" height="236" viewBox="0 0 236 236" fill="none"><defs><linearGradient id="db_drum" x1="132" y1="0" x2="200" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#8a64ff" /><stop offset="0.55" stop-color="#6a3fe6" /><stop offset="1" stop-color="#4b27b8" /></linearGradient>
+</defs><path d="M132 140V186Q132 198 166 198Q200 198 200 186V140Z" fill="url(#db_drum)" />
+</svg>

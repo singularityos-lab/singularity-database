@@ -1,0 +1,414 @@
+{
+ "format": 1,
+ "canvas": [
+  236,
+  236
+ ],
+ "box": [
+  0,
+  0,
+  236,
+  236
+ ],
+ "stack": [
+  {
+   "shadow": {
+    "dx": 0,
+    "dy": 5,
+    "blur": 6,
+    "color": "#1a3342",
+    "opacity": 0.4,
+    "region": [
+     -20,
+     -20,
+     276,
+     276
+    ]
+   },
+   "stack": [
+    {
+     "layer": "layers/000.svg",
+     "piece": "sheet"
+    },
+    {
+     "layer": "layers/001.svg",
+     "piece": "sheet"
+    }
+   ]
+  },
+  {
+   "clip": "M60 18H150L194 62V196Q194 214 176 214H60Q42 214 42 196V36Q42 18 60 18Z",
+   "stack": [
+    {
+     "layer": "layers/002.svg",
+     "piece": "sheet"
+    }
+   ]
+  },
+  {
+   "rim": "M60 18H150L194 62V196Q194 214 176 214H60Q42 214 42 196V36Q42 18 60 18Z",
+   "light": [
+    42.0,
+    18.0,
+    194.0,
+    214.0
+   ],
+   "piece": "sheet"
+  },
+  {
+   "shadow": {
+    "dx": 0,
+    "dy": 3,
+    "blur": 3,
+    "color": "#3d7a94",
+    "opacity": 0.35,
+    "region": [
+     -20,
+     -20,
+     276,
+     276
+    ]
+   },
+   "stack": [
+    {
+     "layer": "layers/004.svg",
+     "piece": "sheet"
+    }
+   ]
+  },
+  {
+   "layer": "layers/005.svg",
+   "piece": "sheet"
+  },
+  {
+   "layer": "layers/006.svg",
+   "piece": "record-0"
+  },
+  {
+   "layer": "layers/007.svg",
+   "piece": "record-0"
+  },
+  {
+   "layer": "layers/008.svg",
+   "piece": "record-1"
+  },
+  {
+   "layer": "layers/009.svg",
+   "piece": "record-1"
+  },
+  {
+   "layer": "layers/010.svg",
+   "piece": "record-2"
+  },
+  {
+   "layer": "layers/011.svg",
+   "piece": "record-2"
+  },
+  {
+   "layer": "layers/012.svg",
+   "piece": "record-3"
+  },
+  {
+   "layer": "layers/013.svg",
+   "piece": "record-3"
+  },
+  {
+   "shadow": {
+    "dx": 0,
+    "dy": 4,
+    "blur": 4,
+    "color": "#3b1f8a",
+    "opacity": 0.4,
+    "region": [
+     -20,
+     -20,
+     276,
+     276
+    ]
+   },
+   "stack": [
+    {
+     "layer": "layers/014.svg",
+     "piece": "cylinder"
+    },
+    {
+     "layer": "layers/015.svg",
+     "piece": "cylinder"
+    },
+    {
+     "layer": "layers/016.svg",
+     "piece": "cylinder"
+    },
+    {
+     "layer": "layers/017.svg",
+     "piece": "cylinder"
+    },
+    {
+     "layer": "layers/018.svg",
+     "piece": "cylinder"
+    }
+   ]
+  }
+ ],
+ "motion": [
+  {
+   "piece": "sheet",
+   "origin": [
+    118.0,
+    118.0
+   ],
+   "tracks": [
+    {
+     "kind": "opacity",
+     "from": [
+      1
+     ],
+     "at": 650,
+     "duration": 75,
+     "ease": "linear"
+    }
+   ]
+  },
+  {
+   "piece": "record-0",
+   "origin": [
+    118.0,
+    108.0
+   ],
+   "tracks": [
+    {
+     "kind": "translate",
+     "from": [
+      48.0,
+      62.0
+     ],
+     "at": 0,
+     "duration": 260,
+     "ease": "out"
+    },
+    {
+     "kind": "scale",
+     "from": [
+      0.2,
+      0.2
+     ],
+     "at": 0,
+     "duration": 260,
+     "ease": "out"
+    },
+    {
+     "kind": "opacity",
+     "from": [
+      0
+     ],
+     "at": 0,
+     "duration": 60,
+     "ease": "linear"
+    }
+   ]
+  },
+  {
+   "piece": "record-1",
+   "origin": [
+    118.0,
+    131.0
+   ],
+   "tracks": [
+    {
+     "kind": "translate",
+     "from": [
+      48.0,
+      38.999
+     ],
+     "at": 130,
+     "duration": 260,
+     "ease": "out"
+    },
+    {
+     "kind": "scale",
+     "from": [
+      0.2,
+      0.2
+     ],
+     "at": 130,
+     "duration": 260,
+     "ease": "out"
+    },
+    {
+     "kind": "opacity",
+     "from": [
+      0
+     ],
+     "at": 130,
+     "duration": 60,
+     "ease": "linear"
+    }
+   ]
+  },
+  {
+   "piece": "record-2",
+   "origin": [
+    118.0,
+    154.0
+   ],
+   "tracks": [
+    {
+     "kind": "translate",
+     "from": [
+      48.0,
+      16.001
+     ],
+     "at": 260,
+     "duration": 260,
+     "ease": "out"
+    },
+    {
+     "kind": "scale",
+     "from": [
+      0.2,
+      0.2
+     ],
+     "at": 260,
+     "duration": 260,
+     "ease": "out"
+    },
+    {
+     "kind": "opacity",
+     "from": [
+      0
+     ],
+     "at": 260,
+     "duration": 60,
+     "ease": "linear"
+    }
+   ]
+  },
+  {
+   "piece": "record-3",
+   "origin": [
+    118.0,
+    177.0
+   ],
+   "tracks": [
+    {
+     "kind": "translate",
+     "from": [
+      48.0,
+      -7.0
+     ],
+     "at": 390,
+     "duration": 260,
+     "ease": "out"
+    },
+    {
+     "kind": "scale",
+     "from": [
+      0.2,
+      0.2
+     ],
+     "at": 390,
+     "duration": 260,
+     "ease": "out"
+    },
+    {
+     "kind": "opacity",
+     "from": [
+      0
+     ],
+     "at": 390,
+     "duration": 60,
+     "ease": "linear"
+    }
+   ]
+  },
+  {
+   "piece": "cylinder",
+   "origin": [
+    166.0,
+    198.0
+   ],
+   "tracks": [
+    {
+     "kind": "scale",
+     "from": [
+      0.9,
+      1.12
+     ],
+     "at": 0,
+     "duration": 60,
+     "ease": "linear"
+    },
+    {
+     "kind": "scale",
+     "from": [
+      1.1,
+      0.88
+     ],
+     "at": 60,
+     "duration": 70,
+     "ease": "linear"
+    },
+    {
+     "kind": "scale",
+     "from": [
+      0.9,
+      1.12
+     ],
+     "at": 130,
+     "duration": 60,
+     "ease": "linear"
+    },
+    {
+     "kind": "scale",
+     "from": [
+      1.1,
+      0.88
+     ],
+     "at": 190,
+     "duration": 70,
+     "ease": "linear"
+    },
+    {
+     "kind": "scale",
+     "from": [
+      0.9,
+      1.12
+     ],
+     "at": 260,
+     "duration": 60,
+     "ease": "linear"
+    },
+    {
+     "kind": "scale",
+     "from": [
+      1.1,
+      0.88
+     ],
+     "at": 320,
+     "duration": 70,
+     "ease": "linear"
+    },
+    {
+     "kind": "scale",
+     "from": [
+      0.9,
+      1.12
+     ],
+     "at": 390,
+     "duration": 60,
+     "ease": "linear"
+    },
+    {
+     "kind": "scale",
+     "from": [
+      1.1,
+      0.88
+     ],
+     "at": 450,
+     "duration": 110,
+     "ease": "linear"
+    }
+   ]
+  }
+ ]
+}
