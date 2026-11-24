@@ -1192,6 +1192,52 @@ namespace Singularity.Apps.Database {
             if (current == page) show_home ();
         }
 
+        public string[] migration_files () {
+            if (db == null || db.path == ":memory:") return {};
+            return { Singularity.Migration.portable_path (File.new_for_path (db.path)) };
+        }
+
+        public void prepare_move () throws Singularity.Migration.MigrationError {
+            if (db == null) return;
+            if (db.path == ":memory:")
+                throw new Singularity.Migration.MigrationError.UNSUPPORTED (_("Save the database before moving Database"));
+            foreach (var p in pages.values) {
+                if (p.dirty ())
+                    throw new Singularity.Migration.MigrationError.UNSUPPORTED (_("Save or close %s before moving Database").printf (p.title ()));
+            }
+        }
+
+        public Variant save_migration () {
+            var d = new VariantDict ();
+            string[] files = migration_files ();
+            d.insert_value ("path", new Variant.string (files.length > 0 ? files[0] : ""));
+            var open = new VariantBuilder (new VariantType ("a(sss)"));
+            for (var child = page_stack.get_first_child (); child != null; child = child.get_next_sibling ()) {
+                var p = child as ObjectPage;
+                if (p != null && pages.has_key (p.key ())) open.add ("(sss)", p.kind, p.object_name, p.mode);
+            }
+            d.insert_value ("pages", open.end ());
+            d.insert_value ("current", new Variant.string (current != null ? current.key () : ""));
+            return d.end ();
+        }
+
+        public void restore_migration (Variant data) {
+            var d = new VariantDict (data);
+            var path = d.lookup_value ("path", VariantType.STRING);
+            if (path == null || path.get_string () == "") return;
+            open_database (Singularity.Migration.local_file (path.get_string ()).get_path ());
+            if (db == null) return;
+            var open = d.lookup_value ("pages", new VariantType ("a(sss)"));
+            if (open != null) {
+                var it = open.iterator ();
+                string kind, name, mode;
+                while (it.next ("(sss)", out kind, out name, out mode)) open_object (kind, name, mode);
+            }
+            var key = d.lookup_value ("current", VariantType.STRING);
+            if (key != null && pages.has_key (key.get_string ())) show_page (pages[key.get_string ()]);
+            else show_home ();
+        }
+
         public void open_relationships () {
             open_object ("relationships", "");
         }

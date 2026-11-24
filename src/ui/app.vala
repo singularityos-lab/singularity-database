@@ -2,8 +2,9 @@ using Gtk;
 
 namespace Singularity.Apps.Database {
 
-    public class DatabaseApp : Singularity.Application {
+    public class DatabaseApp : Singularity.Application, Singularity.Migration.Migratable {
         public GLib.Settings? settings;
+        private bool rebuilt = false;
 
         public DatabaseApp () {
             Object (application_id: "dev.sinty.database", flags: ApplicationFlags.HANDLES_OPEN);
@@ -218,6 +219,56 @@ namespace Singularity.Apps.Database {
                 return;
             }
             w.present ();
+        }
+
+        public Variant save_model () {
+            return new VariantDict ().end ();
+        }
+
+        public async void restore_model (Variant model) throws Error {
+        }
+
+        public string window_kind (Gtk.Window w) {
+            return (w is DatabaseWindow) ? "database" : "";
+        }
+
+        public Variant save_window (Gtk.Window w) {
+            return ((DatabaseWindow) w).save_migration ();
+        }
+
+        public string[] files () {
+            string[] found = {};
+            foreach (var w in get_windows ()) {
+                var dw = w as DatabaseWindow;
+                if (dw == null) continue;
+                foreach (var f in dw.migration_files ()) {
+                    if (!(f in found)) found += f;
+                }
+            }
+            return found;
+        }
+
+        public void prepare_move () throws Singularity.Migration.MigrationError {
+            foreach (var w in get_windows ()) {
+                var dw = w as DatabaseWindow;
+                if (dw != null) dw.prepare_move ();
+            }
+        }
+
+        public async Gtk.Window? rebuild_window (string kind, Variant data) throws Error {
+            if (kind != "database") return null;
+            if (!rebuilt) {
+                rebuilt = true;
+                var empty = new Gee.ArrayList<DatabaseWindow> ();
+                foreach (var open in get_windows ()) {
+                    var dw = open as DatabaseWindow;
+                    if (dw != null && dw.db == null) empty.add (dw);
+                }
+                foreach (var dw in empty) dw.destroy ();
+            }
+            var w = new DatabaseWindow (this);
+            w.restore_migration (data);
+            return w;
         }
 
         public override void open (File[] files, string hint) {
