@@ -2,7 +2,7 @@ using Gtk;
 
 namespace Singularity.Apps.Database {
 
-    public class DatabaseApp : Singularity.Application, Singularity.Migration.Migratable {
+    public class DatabaseApp : Singularity.Application, Singularity.Migration.Migratable, Singularity.Startup.Bootable {
         public GLib.Settings? settings;
         private bool rebuilt = false;
 
@@ -207,7 +207,41 @@ namespace Singularity.Apps.Database {
             set_menubar (menu);
         }
 
-        public override void activate () {
+        public Singularity.Startup.Plan build_plan (Singularity.Startup.Request request) {
+            var plan = new Singularity.Startup.Plan ();
+            plan.version = "database-1";
+            if (request.kind == Singularity.Startup.RequestKind.SERVICE) {
+                plan.main ("ready", Singularity.Startup.Category.PREPARE, (c) => {})
+                    .reaches (Singularity.Startup.Milestone.SHELL_READY)
+                    .reaches (Singularity.Startup.Milestone.CONTENT_READY)
+                    .reaches (Singularity.Startup.Milestone.INTERACTIVE);
+                return plan;
+            }
+            if (request.kind == Singularity.Startup.RequestKind.OPEN) {
+                var files = request.files ();
+                plan.main ("open-file", Singularity.Startup.Category.CONTENT, (c) => {
+                    open_files (files);
+                    c.window = get_active_window ();
+                }).reaches (Singularity.Startup.Milestone.SHELL_READY)
+                  .reaches (Singularity.Startup.Milestone.CONTENT_READY)
+                  .reaches (Singularity.Startup.Milestone.INTERACTIVE);
+                return plan;
+            }
+            plan.main ("window", Singularity.Startup.Category.SHELL, (c) => {
+                show_window ();
+                c.window = get_active_window ();
+            }).reaches (Singularity.Startup.Milestone.SHELL_READY)
+              .reaches (Singularity.Startup.Milestone.CONTENT_READY)
+              .reaches (Singularity.Startup.Milestone.INTERACTIVE);
+            return plan;
+        }
+
+        public void handle_request (Singularity.Startup.Request request) {
+            if (request.kind == Singularity.Startup.RequestKind.OPEN) open_files (request.files ());
+            else show_window ();
+        }
+
+        private void show_window () {
             var w = get_active_window ();
             if (w == null) {
                 var dw = new DatabaseWindow (this);
@@ -271,7 +305,7 @@ namespace Singularity.Apps.Database {
             return w;
         }
 
-        public override void open (File[] files, string hint) {
+        private void open_files (File[] files) {
             foreach (var f in files) open_file (f, null);
         }
 
