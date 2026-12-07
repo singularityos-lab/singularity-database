@@ -123,25 +123,40 @@ namespace Singularity.Apps.Database {
 
         public static void share (DatabaseWindow win, Gtk.Widget anchor) {
             if (!supported (win)) return;
+            Singularity.Collab.Client.pick (anchor, true, (person) => host (win, anchor, person),
+                () => host (win, anchor, null));
+        }
+
+        private static void host (DatabaseWindow win, Gtk.Widget anchor, Singularity.Collab.Person? person) {
             var live = of (win);
-            Singularity.Collab.Client.pick (anchor, true, (person) => {
-                bool fresh = live == null;
-                if (fresh) {
-                    live = new DatabaseLive (win);
-                    win.set_data<DatabaseLive> ("database-live", live);
-                }
-                var st = live.state ();
-                if (st == null) return;
-                live.session.host_collab.begin (st, person, "Database", win.db.display_name (), (o, res) => {
+            bool fresh = live == null;
+            if (fresh) {
+                live = new DatabaseLive (win);
+                win.set_data<DatabaseLive> ("database-live", live);
+            }
+            var st = live.state ();
+            if (st == null) return;
+            if (person == null) {
+                live.session.collab_link.begin (st, "Database", win.db.display_name (), (o, res) => {
                     try {
-                        live.session.host_collab.end (res);
+                        Singularity.Collab.Client.show_link (anchor, live.session.collab_link.end (res));
                         if (fresh) live.watch ();
-                        win.notify_live (_("Invitation sent to %s").printf (person.name));
                     } catch (Error e) {
                         win.notify_live (e.message);
                         if (fresh) stop (win);
                     }
                 });
+                return;
+            }
+            live.session.host_collab.begin (st, person, "Database", win.db.display_name (), (o, res) => {
+                try {
+                    live.session.host_collab.end (res);
+                    if (fresh) live.watch ();
+                    win.notify_live (_("Invitation sent to %s").printf (person.name));
+                } catch (Error e) {
+                    win.notify_live (e.message);
+                    if (fresh) stop (win);
+                }
             });
         }
 
