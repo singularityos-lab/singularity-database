@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Database {
@@ -60,8 +60,8 @@ namespace Singularity.Apps.Database {
             var cols = new Box (Orientation.HORIZONTAL, 12);
             cols.homogeneous = true;
             cols.height_request = 260;
-            var cats = new Gtk.ListBox ();
-            var items = new Gtk.ListBox ();
+            var cats = new Sit.ListBox ();
+            var items = new Sit.ListBox ();
             var s1 = new ScrolledWindow ();
             s1.child = cats;
             var s2 = new ScrolledWindow ();
@@ -291,7 +291,7 @@ namespace Singularity.Apps.Database {
                     if (file == null) return;
                     choose_link_tables (win, file.get_path ());
                 } catch (Error e) {
-                    if (!(e is Gtk.DialogError.DISMISSED)) win.show_error (_("Could Not Link"), e.message);
+                    if (!(e is Sit.DialogError.DISMISSED)) win.show_error (_("Could Not Link"), e.message);
                 }
             });
         }
@@ -405,7 +405,7 @@ namespace Singularity.Apps.Database {
                             win.rebuild_sidebar ();
                             linked_table_manager (win);
                         } catch (Error e) {
-                            if (!(e is Gtk.DialogError.DISMISSED)) win.show_error (_("Could Not Relink"), e.message);
+                            if (!(e is Sit.DialogError.DISMISSED)) win.show_error (_("Could Not Relink"), e.message);
                         }
                     });
                 });
@@ -453,7 +453,7 @@ namespace Singularity.Apps.Database {
                         win.rebuild_sidebar ();
                         win.toast (_("Tables moved to \"%s\"").printf (Path.get_basename (path)));
                     } catch (Error e) {
-                        if (!(e is Gtk.DialogError.DISMISSED)) win.show_error (_("Could Not Split"), e.message);
+                        if (!(e is Sit.DialogError.DISMISSED)) win.show_error (_("Could Not Split"), e.message);
                     }
                 });
             });
@@ -488,7 +488,7 @@ namespace Singularity.Apps.Database {
             dlg.open_dialog ();
         }
 
-        public static void ask_password (DatabaseApp app, Gtk.Window? parent, string path, owned DatabaseWindow.Callback? cancelled, owned PasswordGiven given, string? problem = null) {
+        public static void ask_password (DatabaseApp app, Sit.Window? parent, string path, owned DatabaseWindow.Callback? cancelled, owned PasswordGiven given, string? problem = null) {
             var dlg = new AppDialog (app, true);
             dlg.set_title (_("Password Required"));
             dlg.transient_for = parent;

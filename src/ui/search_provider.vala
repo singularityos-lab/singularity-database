@@ -28,8 +28,8 @@ namespace Singularity.Apps.Database {
 
         private static Gee.ArrayList<string> recent_databases () {
             var list = new Gee.ArrayList<string> ();
-            var items = new Gee.ArrayList<Gtk.RecentInfo> ();
-            foreach (var info in Gtk.RecentManager.get_default ().get_items ()) {
+            var items = new Gee.ArrayList<Sit.RecentInfo> ();
+            foreach (var info in Sit.RecentManager.get_default ().get_items ()) {
                 string uri = info.get_uri ();
                 if (!uri.has_prefix ("file:")) continue;
                 string? p = File.new_for_uri (uri).get_path ();

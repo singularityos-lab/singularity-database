@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Database {
@@ -32,8 +32,8 @@ namespace Singularity.Apps.Database {
             export_report.begin (win, def);
         }
 
-        private static Gtk.FileFilter filter (string name, string pattern) {
-            var f = new Gtk.FileFilter ();
+        private static Sit.FileFilter filter (string name, string pattern) {
+            var f = new Sit.FileFilter ();
             f.name = name;
             f.add_pattern (pattern);
             return f;
@@ -42,12 +42,12 @@ namespace Singularity.Apps.Database {
         public static async void export_report (DatabaseWindow win, ReportDef def) {
             var dialog = new FileDialog ();
             dialog.title = _("Export Report");
-            var filters = new GLib.ListStore (typeof (Gtk.FileFilter));
+            var filters = new GLib.ListStore (typeof (Sit.FileFilter));
             string[] names = { _("PDF Document"), _("OpenDocument Text"), _("Word Document"), _("Web Page"), _("Excel Workbook"), _("Comma-Separated Values") };
             string[] exts = { "pdf", "odt", "docx", "html", "xlsx", "csv" };
             for (int i = 0; i < names.length; i++) filters.append (filter ("%s (.%s)".printf (names[i], exts[i]), "*." + exts[i]));
             dialog.filters = filters;
-            dialog.default_filter = (Gtk.FileFilter) filters.get_item (0);
+            dialog.default_filter = (Sit.FileFilter) filters.get_item (0);
             string base_name = (def.title != "" ? def.title : (def.name != "" ? def.name : _("Report"))).replace ("/", "-");
             dialog.initial_name = base_name + ".pdf";
             try {
@@ -68,7 +68,7 @@ namespace Singularity.Apps.Database {
                     new FileLauncher (File.new_for_path (path)).launch.begin (win, null);
                 });
             } catch (Error e) {
-                if (!(e is Gtk.DialogError.DISMISSED) && !(e is IOError.CANCELLED)) win.show_error (_("Could Not Export"), e.message);
+                if (!(e is Sit.DialogError.DISMISSED) && !(e is IOError.CANCELLED)) win.show_error (_("Could Not Export"), e.message);
             }
         }
     }

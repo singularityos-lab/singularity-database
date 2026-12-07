@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Database {
@@ -434,7 +434,7 @@ namespace Singularity.Apps.Database {
                 }
                 win.toast (_("Exported \"%s\"").printf (Path.get_basename (path)));
             } catch (Error e) {
-                if (!(e is Gtk.DialogError.DISMISSED) && !(e is IOError.CANCELLED)) win.show_error (_("Could Not Export"), e.message);
+                if (!(e is Sit.DialogError.DISMISSED) && !(e is IOError.CANCELLED)) win.show_error (_("Could Not Export"), e.message);
             }
         }
 
@@ -480,7 +480,7 @@ namespace Singularity.Apps.Database {
                 }
                 win.toast (_("Exported \"%s\"").printf (Path.get_basename (path)));
             } catch (Error e) {
-                if (!(e is Gtk.DialogError.DISMISSED) && !(e is IOError.CANCELLED)) win.show_error (_("Could Not Export"), e.message);
+                if (!(e is Sit.DialogError.DISMISSED) && !(e is IOError.CANCELLED)) win.show_error (_("Could Not Export"), e.message);
             }
         }
     }

@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Database {
@@ -100,7 +100,7 @@ namespace Singularity.Apps.Database {
         private ChoiceButton dd;
         private Gee.ArrayList<DbValue> values = new Gee.ArrayList<DbValue> ();
         private Gee.ArrayList<Row> rows = new Gee.ArrayList<Row> ();
-        private Gtk.ListBox? list;
+        private Sit.ListBox? list;
 
         public ComboControl (Field f, Database db, FormControl c, bool as_list) {
             field = f;
@@ -119,7 +119,7 @@ namespace Singularity.Apps.Database {
                 labels += r.get (shown).to_string ();
             }
             if (as_list) {
-                list = new Gtk.ListBox ();
+                list = new Sit.ListBox ();
                 list.selection_mode = SelectionMode.SINGLE;
                 list.add_css_class ("boxed-list");
                 foreach (string l in labels) {
@@ -475,7 +475,7 @@ namespace Singularity.Apps.Database {
         public FormView? subview;
         public DatasheetView? subsheet;
         public ChartWidget? chart;
-        public Gtk.Notebook? notebook;
+        public Sit.Notebook? notebook;
         public bool visible = true;
         public bool enabled = true;
         public bool locked;
@@ -1415,7 +1415,7 @@ namespace Singularity.Apps.Database {
                     block.append (area);
                     break;
                 case ControlKind.TAB:
-                    var nb = new Gtk.Notebook ();
+                    var nb = new Sit.Notebook ();
                     nb.height_request = h;
                     foreach (string p in c.pages) {
                         var page = new Fixed ();

@@ -121,13 +121,13 @@ namespace Singularity.Apps.Database {
             applying = false;
         }
 
-        public static void share (DatabaseWindow win, Gtk.Widget anchor) {
+        public static void share (DatabaseWindow win, Sit.Widget anchor) {
             if (!supported (win)) return;
             Singularity.Collab.Client.pick (anchor, true, (person) => host (win, anchor, person),
                 () => host (win, anchor, null));
         }
 
-        private static void host (DatabaseWindow win, Gtk.Widget anchor, Singularity.Collab.Person? person) {
+        private static void host (DatabaseWindow win, Sit.Widget anchor, Singularity.Collab.Person? person) {
             var live = of (win);
             bool fresh = live == null;
             if (fresh) {

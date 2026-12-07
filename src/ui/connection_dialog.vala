@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Database {
@@ -46,13 +46,13 @@ namespace Singularity.Apps.Database {
         private string[] engine_labels = { EngineKind.POSTGRESQL.label (), EngineKind.MYSQL.label (), EngineKind.SQLITE.label () };
         private string[] ssl_labels = { SslMode.DISABLE.label (), SslMode.PREFER.label (), SslMode.REQUIRE.label (), SslMode.VERIFY_FULL.label () };
 
-        public static void open (Gtk.Window parent, Gtk.Application app, ConnectionConfig? existing, owned Connect on_connect) {
+        public static void open (Sit.Window parent, Sit.Application app, ConnectionConfig? existing, owned Connect on_connect) {
             var d = new ConnectionDialog (parent, app, existing, (owned) on_connect);
             d.dlg.set_data ("controller", d);
             d.dlg.open_dialog ();
         }
 
-        private ConnectionDialog (Gtk.Window parent, Gtk.Application app, ConnectionConfig? existing, owned Connect cb) {
+        private ConnectionDialog (Sit.Window parent, Sit.Application app, ConnectionConfig? existing, owned Connect cb) {
             is_new = existing == null;
             config = existing != null ? existing.copy () : new ConnectionConfig ();
             if (is_new) config.id = "";

@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Database {
@@ -191,7 +191,7 @@ namespace Singularity.Apps.Database {
 
     public class DateControl : FieldControl {
         private Entry entry;
-        private Gtk.Calendar cal;
+        private Sit.Calendar cal;
         private Popover pop;
 
         public DateControl (Field f) {
@@ -204,7 +204,7 @@ namespace Singularity.Apps.Database {
             box.append (entry);
             var btn = new Button.from_icon_name ("x-office-calendar-symbolic");
             btn.tooltip_text = _("Choose Date");
-            cal = new Gtk.Calendar ();
+            cal = new Sit.Calendar ();
             pop = new Popover ();
             pop.child = cal;
             pop.set_parent (btn);

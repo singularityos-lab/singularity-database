@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Database {
@@ -219,7 +219,7 @@ namespace Singularity.Apps.Database {
             }
         }
 
-        public override void snapshot (Gtk.Snapshot snapshot) {
+        public override void snapshot (Sit.Snapshot snapshot) {
             colors ();
             if (layout == null) layout = create_pango_layout (null);
             double w = get_width (), h = get_height ();
@@ -415,7 +415,7 @@ namespace Singularity.Apps.Database {
             }
         }
 
-        private Gtk.EventController? get_last_controller () {
+        private Sit.EventController? get_last_controller () {
             var list = observe_controllers ();
             for (uint i = 0; i < list.get_n_items (); i++) {
                 var c = list.get_item (i) as GestureDrag;
@@ -446,7 +446,7 @@ namespace Singularity.Apps.Database {
             queue_draw ();
         }
 
-        private void on_click (Gtk.GestureClick g, int n, double x, double y) {
+        private void on_click (Sit.GestureClick g, int n, double x, double y) {
             grab_focus ();
             uint button = g.get_current_button ();
             var b = box_at (x, y);

@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Database {
@@ -22,7 +22,7 @@ namespace Singularity.Apps.Database {
             mb = nb = -1;
         }
 
-        public override void snapshot (Gtk.Snapshot snap) {
+        public override void snapshot (Sit.Snapshot snap) {
             float w = get_width (), h = get_height ();
             float tw = texture.get_width (), th = texture.get_height ();
             float scale = float.max (w / tw, h / th);

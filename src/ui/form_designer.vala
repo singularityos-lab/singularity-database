@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Database {
@@ -1092,7 +1092,7 @@ namespace Singularity.Apps.Database {
                     rebuild ();
                     touched ();
                 } catch (Error e) {
-                    if (!(e is Gtk.DialogError.DISMISSED)) page.win.show_error (_("Could Not Use the Picture"), e.message);
+                    if (!(e is Sit.DialogError.DISMISSED)) page.win.show_error (_("Could Not Use the Picture"), e.message);
                 }
             });
         }
