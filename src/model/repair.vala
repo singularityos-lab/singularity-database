@@ -35,7 +35,7 @@ namespace Singularity.Apps.Database {
                 vfs = Crypt.VFS;
             }
             int rc = Sqlite.Database.open_v2 (path, out h, flags, vfs);
-            if (rc != Sqlite.OK) throw new SchemaError.SQL (_("The database could not be opened."));
+            if (rc != Sqlite.OK) throw new SchemaError.SQL (_("Couldn't open the database."));
             h.busy_timeout (3000);
             return h;
         }

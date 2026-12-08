@@ -79,7 +79,7 @@ namespace Singularity.Apps.Database {
         public static Gee.ArrayList<DataTable> from_xml (string text, string fallback_name) throws Error {
             var list = new Gee.ArrayList<DataTable> ();
             var doc = Xml.Parser.read_memory (text, text.length, null, null, Xml.ParserOption.NONET | Xml.ParserOption.NOBLANKS);
-            if (doc == null) throw new SchemaError.INVALID (_("The XML file could not be read."));
+            if (doc == null) throw new SchemaError.INVALID (_("Couldn't read the XML file."));
             var root = doc->get_root_element ();
             var tables = new Gee.HashMap<string, DataTable> ();
             var colmaps = new Gee.HashMap<string, Gee.ArrayList<string>> ();

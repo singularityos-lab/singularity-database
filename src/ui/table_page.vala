@@ -274,7 +274,7 @@ namespace Singularity.Apps.Database {
                         });
                     }
                 } catch (Error e) {
-                    win.show_error (_("Could Not Open Design"), e.message);
+                    win.show_error (_("Can't Open Design"), e.message);
                     return;
                 }
                 stack.visible_child_name = "design";
@@ -777,7 +777,7 @@ namespace Singularity.Apps.Database {
             foreach (var r in rels) {
                 if (r.on_delete == RefAction.CASCADE) cascade = true;
             }
-            string msg = cascade ? _("Related records in other tables are deleted too. You can undo this unless related records are removed.") : _("You can undo this with Ctrl+Z.");
+            string msg = cascade ? _("Also deletes related records in other tables.") : _("You can undo this with Ctrl+Z.");
             var dlg = new ConfirmDialog (win.app, ngettext ("Delete %d Record?", "Delete %d Records?", ids.length).printf (ids.length), "user-trash", msg, _("Delete"), ConfirmDialog.ActionStyle.DESTRUCTIVE);
             dlg.transient_for = win;
             dlg.response.connect ((r) => {
@@ -793,7 +793,7 @@ namespace Singularity.Apps.Database {
                 refresh_view ();
                 win.toast (ngettext ("%d record deleted", "%d records deleted", ids.length).printf (ids.length), db.can_undo ? _("Undo") : null, () => win.run ("undo"));
             } catch (Error e) {
-                win.show_error (_("Could Not Delete"), e.message);
+                win.show_error (_("Can't Delete"), e.message);
             }
         }
 
@@ -898,7 +898,7 @@ namespace Singularity.Apps.Database {
                 sc.child = sub_sheet;
                 box.append (sc);
             } catch (Error e) {
-                win.show_error (_("Could Not Show Related Records"), e.message);
+                win.show_error (_("Can't Show Related Records"), e.message);
                 return;
             }
             sub_paned.end_child = box;

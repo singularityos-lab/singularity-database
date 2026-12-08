@@ -182,7 +182,7 @@ namespace Singularity.Apps.Database {
             } else {
                 throw new MdbError.UNSUPPORTED (_("This Access database uses encryption version %d.%d, which is not supported.").printf (major, minor));
             }
-            if (!ok) throw new MdbError.PASSWORD (_("The password is not correct."));
+            if (!ok) throw new MdbError.PASSWORD (_("Wrong password."));
             return oc;
         }
 

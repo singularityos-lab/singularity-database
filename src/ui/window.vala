@@ -541,7 +541,7 @@ namespace Singularity.Apps.Database {
             try {
                 db.undo ();
             } catch (Error e) {
-                show_error (_("Could Not Undo"), e.message);
+                show_error (_("Can't Undo"), e.message);
             }
             sync_bubbles ();
         }
@@ -551,7 +551,7 @@ namespace Singularity.Apps.Database {
             try {
                 db.redo ();
             } catch (Error e) {
-                show_error (_("Could Not Redo"), e.message);
+                show_error (_("Can't Redo"), e.message);
             }
             sync_bubbles ();
         }
@@ -704,12 +704,12 @@ namespace Singularity.Apps.Database {
                     try {
                         load (Database.open_with_password (path, pw));
                     } catch (Error e2) {
-                        show_error (_("Could Not Open"), e2.message);
+                        show_error (_("Can't Open"), e2.message);
                     }
                 });
                 return;
             } catch (Error e) {
-                show_error (_("Could Not Open"), _("\"%s\" could not be opened: %s").printf (Path.get_basename (path), e.message));
+                show_error (_("Can't Open"), _("Can't open \"%s\": %s").printf (Path.get_basename (path), e.message));
                 return;
             }
             load (d);
@@ -821,7 +821,7 @@ namespace Singularity.Apps.Database {
             }
             link_flushing = false;
             if (target != db) return;
-            if (errors.length > 0) show_error (_("Could Not Save to the Server"), errors[0]);
+            if (errors.length > 0) show_error (_("Can't Save to the Server"), errors[0]);
             foreach (string n in refetch) yield refresh_server_links (n);
         }
 
@@ -917,7 +917,7 @@ namespace Singularity.Apps.Database {
                 else ReportDocument.build (pages_list, title).save (path);
                 toast (_("Exported \"%s\"").printf (Path.get_basename (path)));
             } catch (Error e) {
-                if (!(e is Gtk.DialogError.DISMISSED)) show_error (_("Could Not Export"), e.message);
+                if (!(e is Gtk.DialogError.DISMISSED)) show_error (_("Can't Export"), e.message);
             }
         }
 
@@ -1146,7 +1146,7 @@ namespace Singularity.Apps.Database {
                         default: return;
                     }
                 } catch (Error e) {
-                    show_error (_("Could Not Open"), e.message);
+                    show_error (_("Can't Open"), e.message);
                     return;
                 }
                 pages[key] = page;
@@ -1254,7 +1254,7 @@ namespace Singularity.Apps.Database {
                 load (Database.create (path));
                 toast (_("Created \"%s\" in %s").printf (Path.get_basename (path), friendly_folder (Path.get_dirname (path))));
             } catch (Error e) {
-                show_error (_("Could Not Create Database"), e.message);
+                show_error (_("Can't Create Database"), e.message);
             }
         }
 
@@ -1280,7 +1280,7 @@ namespace Singularity.Apps.Database {
                 else if (tables.size > 0) open_object ("table", tables[0]);
                 toast (_("Created \"%s\" in %s").printf (Path.get_basename (path), friendly_folder (Path.get_dirname (path))));
             } catch (Error e) {
-                show_error (_("Could Not Create Database"), e.message);
+                show_error (_("Can't Create Database"), e.message);
             }
         }
 
@@ -1319,7 +1319,7 @@ namespace Singularity.Apps.Database {
                 if (results.size > 0) open_object ("table", results[0].table);
             } catch (Error e) {
                 FileUtils.remove (target);
-                show_error (_("Could Not Open Access Database"), e.message);
+                show_error (_("Can't Open Access Database"), e.message);
             }
         }
 
@@ -1339,7 +1339,7 @@ namespace Singularity.Apps.Database {
                 ToolDialogs.ask_password (app, this, path, null, (pw) => convert_access_with (path, pw), pe.message);
             } catch (Error e) {
                 FileUtils.remove (target);
-                show_error (_("Could Not Open Access Database"), e.message);
+                show_error (_("Can't Open Access Database"), e.message);
             }
         }
 
@@ -1353,7 +1353,7 @@ namespace Singularity.Apps.Database {
                 load (d);
                 when_mapped (() => TransferDialogs.import_file (this, path));
             } catch (Error e) {
-                show_error (_("Could Not Import"), e.message);
+                show_error (_("Can't Import"), e.message);
             }
         }
 
@@ -1675,7 +1675,7 @@ namespace Singularity.Apps.Database {
                 var file = File.new_for_path (path);
                 Singularity.Share.files (this, { file });
             } catch (Error e) {
-                show_error (_("Could Not Share"), e.message);
+                show_error (_("Can't Share"), e.message);
             }
         }
 
@@ -1714,7 +1714,7 @@ namespace Singularity.Apps.Database {
                 rebuild_sidebar ();
                 open_object ("form", def.name);
             } catch (Error e) {
-                show_error (_("Could Not Create Form"), e.message);
+                show_error (_("Can't Create Form"), e.message);
             }
         }
 
@@ -1735,7 +1735,7 @@ namespace Singularity.Apps.Database {
                 rebuild_sidebar ();
                 open_object ("report", def.name);
             } catch (Error e) {
-                show_error (_("Could Not Create Report"), e.message);
+                show_error (_("Can't Create Report"), e.message);
             }
         }
 
@@ -1752,7 +1752,7 @@ namespace Singularity.Apps.Database {
                 db.vacuum_into (target);
                 toast (_("Saved a copy as \"%s\"").printf (Path.get_basename (target)), _("Open"), () => app.open_file (File.new_for_path (target), null));
             } catch (Error e) {
-                if (!(e is Gtk.DialogError.DISMISSED) && !(e is IOError.CANCELLED)) show_error (_("Could Not Save"), e.message);
+                if (!(e is Gtk.DialogError.DISMISSED) && !(e is IOError.CANCELLED)) show_error (_("Can't Save"), e.message);
             }
         }
 
@@ -1765,7 +1765,7 @@ namespace Singularity.Apps.Database {
                 toast (_("Database compacted: %s to %s").printf (format_size (before), format_size (after)));
                 sync_bubbles ();
             } catch (Error e) {
-                show_error (_("Could Not Compact"), e.message);
+                show_error (_("Can't Compact"), e.message);
             }
         }
 
@@ -1784,7 +1784,7 @@ namespace Singularity.Apps.Database {
                 if (r.strip () == "ok") toast (_("No problems found."));
                 else Dialogs.notes (this, _("Integrity Check"), r.split ("\n"));
             } catch (Error e) {
-                show_error (_("Could Not Check"), e.message);
+                show_error (_("Can't Check"), e.message);
             }
         }
 
@@ -2023,7 +2023,7 @@ namespace Singularity.Apps.Database {
                 Xlsx.save (Transfer.all_tables (db), path);
                 return File.new_for_path (path);
             } catch (Error e) {
-                show_error (_("Could Not Export"), e.message);
+                show_error (_("Can't Export"), e.message);
                 return null;
             }
         }

@@ -366,7 +366,7 @@ namespace Singularity.Apps.Database {
             try {
                 list = pending.statements (win.engine, rows);
             } catch (Error e) {
-                win.show_error (_("Could Not Prepare Changes"), e.message);
+                win.show_error (_("Can't Prepare Changes"), e.message);
                 return;
             }
             string[] sql = {};
@@ -1672,7 +1672,7 @@ namespace Singularity.Apps.Database {
                     list.append (row);
                 }
                 if (store.items.size == 0) {
-                    var l = new Label (_("Saved snippets appear here in every connection."));
+                    var l = new Label (_("No saved snippets."));
                     l.add_css_class ("dim-label");
                     l.wrap = true;
                     l.margin_top = l.margin_bottom = 12;
@@ -1893,7 +1893,7 @@ namespace Singularity.Apps.Database {
                 yield e.kill_activity (id, whole);
                 win.toast (whole ? _("Session %s ended").printf (id) : _("Query of session %s cancelled").printf (id));
             } catch (Error e) {
-                win.show_error (_("Could Not Stop Session"), e.message);
+                win.show_error (_("Can't Stop Session"), e.message);
             }
             reload ();
         }

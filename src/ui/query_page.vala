@@ -25,7 +25,7 @@ namespace Singularity.Apps.Database {
             design = d;
             add_css_class ("db-pane-page");
             add_css_class ("db-dense");
-            banner = new Banner (_("This query was changed in the SQL view, so the design no longer matches it."), BannerStyle.WARNING);
+            banner = new Banner (_("Edited in the SQL view; the design is out of date."), BannerStyle.WARNING);
             banner.button_label = _("Keep the SQL");
             banner.secondary_label = _("Use the Design");
             banner.visible = false;
@@ -871,7 +871,7 @@ namespace Singularity.Apps.Database {
                     try {
                         execute (QueryPrep.prepare (win.db, s, vals));
                     } catch (Error e) {
-                        win.show_error (_("Could Not Run the Query"), e.message);
+                        win.show_error (_("Can't Run the Query"), e.message);
                     }
                 });
                 return;
@@ -881,7 +881,7 @@ namespace Singularity.Apps.Database {
             bool from_design = !sql_edited && mode != "sql";
             string label = from_design ? d.query_type.label () : _("Run SQL");
             var dlg = new ConfirmDialog (win.app, _("Run This Action Query?"), "dialog-warning",
-                from_design ? _("The query changes data in the database. You can undo it with Ctrl+Z.") : _("The statements change the database directly. Changes made from the SQL view cannot be undone."),
+                from_design ? _("The query changes data. Ctrl+Z undoes it.") : _("Statements change the database directly and cannot be undone."),
                 _("Run"), from_design ? ConfirmDialog.ActionStyle.SUGGESTED : ConfirmDialog.ActionStyle.DESTRUCTIVE);
             dlg.transient_for = win;
             dlg.response.connect ((r) => {
@@ -906,7 +906,7 @@ namespace Singularity.Apps.Database {
                     win.rebuild_sidebar ();
                 } catch (Error e) {
                     editor.show_message (e.message, true);
-                    win.show_error (_("Could Not Run the Query"), e.message);
+                    win.show_error (_("Can't Run the Query"), e.message);
                 }
                 win.sync_bubbles ();
             });
@@ -933,7 +933,7 @@ namespace Singularity.Apps.Database {
                 string n = name.text.strip ();
                 if (n == "") return false;
                 if (win.db.object_exists (n) || win.db.get_meta ("action:" + n) != null) {
-                    win.show_error (_("Could Not Save"), _("An object named \"%s\" already exists.").printf (n));
+                    win.show_error (_("Can't Save"), _("An object named \"%s\" already exists.").printf (n));
                     return false;
                 }
                 string old_key = key ();
@@ -961,7 +961,7 @@ namespace Singularity.Apps.Database {
                 title_changed ();
                 return true;
             } catch (Error e) {
-                win.show_error (_("Could Not Save the Query"), e.message);
+                win.show_error (_("Can't Save the Query"), e.message);
                 return false;
             }
         }

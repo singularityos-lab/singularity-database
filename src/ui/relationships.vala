@@ -705,7 +705,7 @@ namespace Singularity.Apps.Database {
                 }
                 RelationshipDialog.show (win, rel, false);
             } catch (Error e) {
-                win.show_error (_("Could Not Relate the Tables"), e.message);
+                win.show_error (_("Can't Relate the Tables"), e.message);
             }
         }
 
@@ -775,7 +775,7 @@ namespace Singularity.Apps.Database {
                     nr.on_delete = !enforce.active ? RefAction.NO_ACTION : (cdel.current_value == del_opts[1] ? RefAction.CASCADE : (cdel.current_value == del_opts[2] ? RefAction.SET_NULL : RefAction.NO_ACTION));
                     apply (db, rel_key, existing ? rel : null, nr);
                 } catch (Error e) {
-                    win.show_error (_("Could Not Save the Relationship"), e.message);
+                    win.show_error (_("Can't Save the Relationship"), e.message);
                     return false;
                 }
                 return true;
@@ -852,7 +852,7 @@ namespace Singularity.Apps.Database {
                     }
                     db.alter_table (child.name, child, null, _("Delete Relationship"));
                 } catch (Error e) {
-                    win.show_error (_("Could Not Delete the Relationship"), e.message);
+                    win.show_error (_("Can't Delete the Relationship"), e.message);
                 }
             });
             dlg.present ();

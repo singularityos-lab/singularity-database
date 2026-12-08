@@ -124,7 +124,7 @@ namespace Singularity.Apps.Database {
 
         private static void confirm_sql (DatabaseWindow win, string path) {
             var dlg = new ConfirmDialog (win.app, _("Run the SQL Script?"), "dialog-warning",
-                _("\"%s\" is run against this database. Scripts can create, change and delete tables, and the changes cannot be undone.").printf (Path.get_basename (path)),
+                _("Runs \"%s\" on this database. Scripts can create, change and delete tables, irreversibly.").printf (Path.get_basename (path)),
                 _("Run Script"), ConfirmDialog.ActionStyle.DESTRUCTIVE);
             dlg.transient_for = win;
             dlg.response.connect ((r) => {
@@ -139,7 +139,7 @@ namespace Singularity.Apps.Database {
                     int after = win.db.table_names ().size;
                     win.toast (_("Script run: %s").printf (ngettext ("%d new table", "%d new tables", int.max (0, after - before)).printf (int.max (0, after - before))));
                 } catch (Error e) {
-                    win.show_error (_("Could Not Run the Script"), e.message);
+                    win.show_error (_("Can't Run the Script"), e.message);
                 }
             });
             dlg.present ();
@@ -299,7 +299,7 @@ namespace Singularity.Apps.Database {
                     list.add (res);
                     report (win, list, Path.get_basename (path));
                 } catch (Error e) {
-                    win.show_error (_("Could Not Import"), e.message);
+                    win.show_error (_("Can't Import"), e.message);
                     return false;
                 }
                 return true;
@@ -380,7 +380,7 @@ namespace Singularity.Apps.Database {
                         rs = new RecordSource (db, source);
                     }
                 } catch (Error e) {
-                    win.show_error (_("Could Not Export"), e.message);
+                    win.show_error (_("Can't Export"), e.message);
                     return false;
                 }
                 bool visible = view_only != null && view_only.active;
@@ -434,7 +434,7 @@ namespace Singularity.Apps.Database {
                 }
                 win.toast (_("Exported \"%s\"").printf (Path.get_basename (path)));
             } catch (Error e) {
-                if (!(e is Gtk.DialogError.DISMISSED) && !(e is IOError.CANCELLED)) win.show_error (_("Could Not Export"), e.message);
+                if (!(e is Gtk.DialogError.DISMISSED) && !(e is IOError.CANCELLED)) win.show_error (_("Can't Export"), e.message);
             }
         }
 
@@ -480,7 +480,7 @@ namespace Singularity.Apps.Database {
                 }
                 win.toast (_("Exported \"%s\"").printf (Path.get_basename (path)));
             } catch (Error e) {
-                if (!(e is Gtk.DialogError.DISMISSED) && !(e is IOError.CANCELLED)) win.show_error (_("Could Not Export"), e.message);
+                if (!(e is Gtk.DialogError.DISMISSED) && !(e is IOError.CANCELLED)) win.show_error (_("Can't Export"), e.message);
             }
         }
     }

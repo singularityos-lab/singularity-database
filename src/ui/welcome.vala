@@ -77,7 +77,7 @@ namespace Singularity.Apps.Database {
             wrap.append (r_title);
             recent_list = new Box (Orientation.VERTICAL, 0);
             wrap.append (recent_list);
-            recent_empty = new Label (_("Databases you open appear here."));
+            recent_empty = new Label (_("No recent databases."));
             recent_empty.add_css_class ("dim-label");
             recent_empty.halign = Align.START;
             wrap.append (recent_empty);

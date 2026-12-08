@@ -500,7 +500,7 @@ namespace Singularity.Apps.Database {
         public static Gee.ArrayList<AccessMacroStep> parse_macro_xml (string xml) throws Error {
             string body = strip_declaration (xml);
             Xml.Doc* doc = Xml.Parser.read_memory (body, body.length, null, null, Xml.ParserOption.NONET | Xml.ParserOption.NOBLANKS);
-            if (doc == null) throw new AccessTextError.FORMAT (_("The macro XML could not be read."));
+            if (doc == null) throw new AccessTextError.FORMAT (_("Couldn't read the macro XML."));
             var steps = new Gee.ArrayList<AccessMacroStep> ();
             Xml.Node* root = doc->get_root_element ();
             if (root != null) {

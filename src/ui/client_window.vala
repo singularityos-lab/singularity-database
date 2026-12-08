@@ -147,7 +147,7 @@ namespace Singularity.Apps.Database {
 
             error_page = new StatusPage ();
             error_page.icon_name = "dialog-error-symbolic";
-            error_page.title = _("Could Not Connect");
+            error_page.title = _("Can't Connect");
             var ebox = new Box (Orientation.HORIZONTAL, 8);
             ebox.halign = Align.CENTER;
             var edit = new Button.with_label (_("Edit Connection"));
@@ -533,7 +533,7 @@ namespace Singularity.Apps.Database {
                 syncing_drops = false;
             } catch (Error e) {
                 syncing_drops = false;
-                toast (_("Could not list databases: %s").printf (e.message));
+                toast (_("Can't list databases: %s").printf (e.message));
             }
             yield load_catalog ();
         }
@@ -554,7 +554,7 @@ namespace Singularity.Apps.Database {
                 yield e.use_database (name);
                 if (config.read_only && config.kind == EngineKind.POSTGRESQL) yield e.execute ("SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY");
             } catch (Error e) {
-                show_error (_("Could Not Switch Database"), e.message);
+                show_error (_("Can't Switch Database"), e.message);
                 return;
             }
             foreach (var t in tabs.to_array ()) {
@@ -572,7 +572,7 @@ namespace Singularity.Apps.Database {
                 var list = yield e.list_objects (schema);
                 objects = list;
             } catch (Error e) {
-                toast (_("Could not read the schema: %s").printf (e.message));
+                toast (_("Can't read the schema: %s").printf (e.message));
                 objects = new Gee.ArrayList<CatalogObject> ();
             }
             rebuild_objects ();
@@ -743,7 +743,7 @@ namespace Singularity.Apps.Database {
         private void drop_object (CatalogObject o, bool truncate) {
             string sql = drop_sql (o, truncate);
             string title = truncate ? _("Empty %s?").printf (o.name) : _("Drop %s?").printf (o.name);
-            string msg = _("This runs:\n%s\n\nIt cannot be undone.").printf (sql);
+            string msg = _("Runs:\n%s\n\nIrreversible.").printf (sql);
             confirm (title, msg, truncate ? _("Empty") : _("Drop"), () => run_ddl.begin (sql, o, !truncate));
         }
 
@@ -752,7 +752,7 @@ namespace Singularity.Apps.Database {
                 var e = yield ready ();
                 yield e.execute (sql);
             } catch (Error e) {
-                show_error (_("Could Not Change %s").printf (o.name), e.message);
+                show_error (_("Can't Change %s").printf (o.name), e.message);
                 return;
             }
             if (dropped) {

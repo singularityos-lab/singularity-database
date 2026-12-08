@@ -9,7 +9,7 @@ namespace Singularity.Apps.Database {
 
         public static string unavailable_message (Error e) {
             if (e is DBusError.SERVICE_UNKNOWN || e is DBusError.NAME_HAS_NO_OWNER || e is DBusError.SPAWN_EXEC_FAILED || e is DBusError.SPAWN_SERVICE_NOT_FOUND) {
-                return _("The system keyring is not running, so the password was not saved.");
+                return _("Keyring not running. Password not saved.");
             }
             return _("The password could not be saved in the keyring: %s").printf (e.message);
         }

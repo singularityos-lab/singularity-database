@@ -1022,7 +1022,7 @@ namespace Singularity.Apps.Database {
                 if (rs.rows.size == 0) return new SValue.null ();
                 return SValue.from_db (rs.rows[0].get (0));
             } catch (Error err) {
-                throw Script.fail (3075, _("%s could not be evaluated: %s").printf (fn, err.message));
+                throw Script.fail (3075, _("Can't evaluate %s: %s").printf (fn, err.message));
             }
         }
     }

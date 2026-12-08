@@ -1007,7 +1007,7 @@ namespace Singularity.Apps.Database {
                 var sp = new StatusPage ();
                 sp.icon_name = "dialog-error";
                 sp.title = _("Record Source Missing");
-                sp.description = _("\"%s\" could not be opened: %s").printf (def.source, e.message);
+                sp.description = _("Can't open \"%s\": %s").printf (def.source, e.message);
                 sp.vexpand = true;
                 append (sp);
                 return;
@@ -1768,7 +1768,7 @@ namespace Singularity.Apps.Database {
                 load_record ();
                 return true;
             } catch (Error e) {
-                win.show_error (_("Could Not Save the Record"), e.message);
+                win.show_error (_("Can't Save the Record"), e.message);
                 return false;
             }
         }
@@ -1829,7 +1829,7 @@ namespace Singularity.Apps.Database {
                     if (row_bindings.size > 0) rebuild ();
                     else go (position);
                 } catch (Error e) {
-                    win.show_error (_("Could Not Delete"), e.message);
+                    win.show_error (_("Can't Delete"), e.message);
                 }
             });
             dlg.present ();

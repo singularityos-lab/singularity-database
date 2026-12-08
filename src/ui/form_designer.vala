@@ -1092,7 +1092,7 @@ namespace Singularity.Apps.Database {
                     rebuild ();
                     touched ();
                 } catch (Error e) {
-                    if (!(e is Gtk.DialogError.DISMISSED)) page.win.show_error (_("Could Not Use the Picture"), e.message);
+                    if (!(e is Gtk.DialogError.DISMISSED)) page.win.show_error (_("Can't Use the Picture"), e.message);
                 }
             });
         }
@@ -1272,7 +1272,7 @@ namespace Singularity.Apps.Database {
                 sub.controls = keep;
                 db.save_object_meta (_("Create Form"), "form:", sub_name, sub.to_json ());
             } catch (Error e) {
-                page.win.show_error (_("Could Not Create the Subform"), e.message);
+                page.win.show_error (_("Can't Create the Subform"), e.message);
                 return;
             }
             snapshot ();
