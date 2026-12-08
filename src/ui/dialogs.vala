@@ -109,7 +109,7 @@ namespace Singularity.Apps.Database {
             var db = win.db;
             var dlg = make (win, _("New Table"), 460, 420);
             var box = body (dlg);
-            var g = new PreferencesGroup (_("Table"), _("You can change everything later in the design view."));
+            var g = new PreferencesGroup (_("Table"), _("Editable later in the design view."));
             var name = new EntryRow (_("Name"));
             name.text = db.unique_object_name (_("Table"));
             g.add_row (name);
@@ -134,7 +134,7 @@ namespace Singularity.Apps.Database {
                 try {
                     db.create_table (def);
                 } catch (Error e) {
-                    win.show_error (_("Could Not Create Table"), e.message);
+                    win.show_error (_("Can't Create Table"), e.message);
                     return false;
                 }
                 win.rebuild_sidebar ();
@@ -151,7 +151,7 @@ namespace Singularity.Apps.Database {
             try {
                 def = db.load_table (table);
             } catch (Error e) {
-                win.show_error (_("Could Not Add Field"), e.message);
+                win.show_error (_("Can't Add Field"), e.message);
                 return;
             }
             var dlg = make (win, _("Add Field"), 440, 420);
@@ -192,13 +192,13 @@ namespace Singularity.Apps.Database {
                     }
                 }
                 if (t == FieldType.AUTONUMBER) {
-                    win.show_error (_("Could Not Add Field"), _("Choose AutoNumber in the design view, where the primary key is set."));
+                    win.show_error (_("Can't Add Field"), _("Choose AutoNumber in the design view, where the primary key is set."));
                     return false;
                 }
                 if (f.required && f.default_value == "" && db.count_rows (table) > 0) {
                     f.default_value = t.is_numeric () ? "0" : (t == FieldType.BOOLEAN ? "No" : (t == FieldType.CHOICE ? f.choices[0] : ""));
                     if (f.default_value == "" && !t.is_text ()) {
-                        win.show_error (_("Could Not Add Field"), _("Existing records have no value for a required field. Add it as optional first."));
+                        win.show_error (_("Can't Add Field"), _("Existing records have no value for a required field. Add it as optional first."));
                         return false;
                     }
                 }
@@ -208,7 +208,7 @@ namespace Singularity.Apps.Database {
                 try {
                     db.alter_table (table, def, null, _("Add Field"));
                 } catch (Error e) {
-                    win.show_error (_("Could Not Add Field"), e.message);
+                    win.show_error (_("Can't Add Field"), e.message);
                     return false;
                 }
                 return true;
@@ -247,7 +247,7 @@ namespace Singularity.Apps.Database {
                     renames[n] = field;
                     db.alter_table (table, def, renames, _("Rename Field"));
                 } catch (Error e) {
-                    win.show_error (_("Could Not Rename"), e.message);
+                    win.show_error (_("Can't Rename"), e.message);
                     return false;
                 }
                 return true;
@@ -258,7 +258,7 @@ namespace Singularity.Apps.Database {
 
         public static void delete_field (DatabaseWindow win, string table, string field) {
             var dlg = new ConfirmDialog (win.app, _("Delete Field \"%s\"?").printf (field), "user-trash",
-                _("The field and its data are removed from every record. You can undo this with Ctrl+Z."), _("Delete"), ConfirmDialog.ActionStyle.DESTRUCTIVE);
+                _("Removes the field and its data from every record. Ctrl+Z undoes it."), _("Delete"), ConfirmDialog.ActionStyle.DESTRUCTIVE);
             dlg.transient_for = win;
             dlg.response.connect ((r) => {
                 if (r != ConfirmDialog.Response.PRIMARY) return;
@@ -278,7 +278,7 @@ namespace Singularity.Apps.Database {
                     def.relationships = rels;
                     win.db.alter_table (table, def, null, _("Delete Field"));
                 } catch (Error e) {
-                    win.show_error (_("Could Not Delete Field"), e.message);
+                    win.show_error (_("Can't Delete Field"), e.message);
                 }
             });
             dlg.present ();
@@ -327,7 +327,7 @@ namespace Singularity.Apps.Database {
                     }
                     win.rebuild_sidebar ();
                 } catch (Error e) {
-                    win.show_error (_("Could Not Rename"), e.message);
+                    win.show_error (_("Can't Rename"), e.message);
                     return false;
                 }
                 return true;
@@ -396,7 +396,7 @@ namespace Singularity.Apps.Database {
                     win.rebuild_sidebar ();
                     win.toast (_("\"%s\" deleted").printf (name), _("Undo"), () => win.run ("undo"));
                 } catch (Error e) {
-                    win.show_error (_("Could Not Delete"), e.message);
+                    win.show_error (_("Can't Delete"), e.message);
                 }
             });
             dlg.present ();
@@ -440,7 +440,7 @@ namespace Singularity.Apps.Database {
                     win.rebuild_sidebar ();
                     win.open_object ("table", n);
                 } catch (Error e) {
-                    win.show_error (_("Could Not Duplicate"), e.message);
+                    win.show_error (_("Can't Duplicate"), e.message);
                     return false;
                 }
                 return true;
@@ -515,7 +515,7 @@ namespace Singularity.Apps.Database {
                 string[] cols = {};
                 for (int i = 0; i < picks.size; i++) if (picks[i].active) cols += def.fields[i].name;
                 if (cols.length == 0) {
-                    win.show_error (_("Could Not Add Index"), _("Choose at least one field."));
+                    win.show_error (_("Can't Add Index"), _("Choose at least one field."));
                     return false;
                 }
                 cb (new IndexDef (name.text.strip (), cols, unique.active));
@@ -666,7 +666,7 @@ namespace Singularity.Apps.Database {
                         }
                     }
                 } catch (Error e) {
-                    win.show_error (_("Could Not Replace"), e.message);
+                    win.show_error (_("Can't Replace"), e.message);
                 }
                 src.invalidate ();
                 page.reload ();
@@ -726,7 +726,7 @@ namespace Singularity.Apps.Database {
                         FileUtils.set_data (p, f.content.get_data ());
                         new FileLauncher (File.new_for_path (p)).launch.begin (win, null);
                     } catch (Error e) {
-                        win.show_error (_("Could Not Open"), e.message);
+                        win.show_error (_("Can't Open"), e.message);
                     }
                 });
                 row.add_suffix (open_b);
@@ -745,7 +745,7 @@ namespace Singularity.Apps.Database {
                             FileUtils.set_data (file.get_path (), f.content.get_data ());
                             win.toast (_("Saved \"%s\"").printf (file.get_basename ()));
                         } catch (Error e) {
-                            if (!(e is Sit.DialogError.DISMISSED)) win.show_error (_("Could Not Save"), e.message);
+                            if (!(e is Sit.DialogError.DISMISSED)) win.show_error (_("Can't Save"), e.message);
                         }
                     });
                 });
@@ -762,7 +762,7 @@ namespace Singularity.Apps.Database {
                         dlg.close ();
                         attachment (win, src, rowid, field);
                     } catch (Error e) {
-                        win.show_error (_("Could Not Remove"), e.message);
+                        win.show_error (_("Can't Remove"), e.message);
                     }
                 });
                 row.add_suffix (rm);
@@ -795,7 +795,7 @@ namespace Singularity.Apps.Database {
                         dlg.close ();
                         attachment (win, src, rowid, field);
                     } catch (Error e) {
-                        if (!(e is Sit.DialogError.DISMISSED)) win.show_error (_("Could Not Attach"), e.message);
+                        if (!(e is Sit.DialogError.DISMISSED)) win.show_error (_("Can't Attach"), e.message);
                     }
                 });
             });

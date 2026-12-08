@@ -81,7 +81,7 @@ namespace Singularity.Apps.Database {
             int rc = Sqlite.Database.open_v2 (path, out d.db, flags);
             if (rc != Sqlite.OK) {
                 rc = Sqlite.Database.open_v2 (path, out d.db, Sqlite.OPEN_READONLY);
-                if (rc != Sqlite.OK) throw new SchemaError.SQL (_("The database could not be opened."));
+                if (rc != Sqlite.OK) throw new SchemaError.SQL (_("Couldn't open the database."));
                 d.read_only = true;
             }
             d.db.busy_timeout (3000);
@@ -1300,7 +1300,7 @@ namespace Singularity.Apps.Database {
 
         public void update_value (string table, int64 rowid, string column, DbValue value) throws Error {
             var old = query ("SELECT %s FROM %s WHERE rowid = ?".printf (Sql.quote_ident (column), Sql.quote_ident (table)), { new DbValue.int (rowid) });
-            if (old.rows.size == 0) throw new SchemaError.NOT_FOUND (_("The record no longer exists."));
+            if (old.rows.size == 0) throw new SchemaError.NOT_FOUND (_("Record deleted."));
             var prev = old.rows[0].get (0);
             if (prev.kind == value.kind && prev.equals (value)) return;
             run ("UPDATE %s SET %s = ? WHERE rowid = ?".printf (Sql.quote_ident (table), Sql.quote_ident (column)), { value, new DbValue.int (rowid) });
@@ -1450,8 +1450,8 @@ namespace Singularity.Apps.Database {
             if (rc != Sqlite.OK) {
                 db = null;
                 Crypt.clear_key (path);
-                if ((rc & 0xff) == Sqlite.NOTADB) throw new SchemaError.INVALID (_("The password is not correct."));
-                throw new SchemaError.SQL (_("The database could not be opened."));
+                if ((rc & 0xff) == Sqlite.NOTADB) throw new SchemaError.INVALID (_("Wrong password."));
+                throw new SchemaError.SQL (_("Couldn't open the database."));
             }
             is_encrypted = true;
             try {
@@ -1461,7 +1461,7 @@ namespace Singularity.Apps.Database {
                 db = null;
                 is_encrypted = false;
                 Crypt.clear_key (path);
-                if (wrong) throw new SchemaError.INVALID (_("The password is not correct."));
+                if (wrong) throw new SchemaError.INVALID (_("Wrong password."));
                 throw e;
             }
         }
@@ -1479,7 +1479,7 @@ namespace Singularity.Apps.Database {
             }
             if (rc != Sqlite.OK) {
                 db = null;
-                throw new SchemaError.SQL (_("The database could not be opened."));
+                throw new SchemaError.SQL (_("Couldn't open the database."));
             }
             setup_handle ();
         }
@@ -1490,7 +1490,7 @@ namespace Singularity.Apps.Database {
             if (new_password != null) Crypt.set_key (target, new_password);
             try {
                 Sqlite.Database h;
-                if (Sqlite.Database.open_v2 (path, out h, Sqlite.OPEN_READONLY, Crypt.VFS) != Sqlite.OK) throw new SchemaError.SQL (_("The database could not be opened."));
+                if (Sqlite.Database.open_v2 (path, out h, Sqlite.OPEN_READONLY, Crypt.VFS) != Sqlite.OK) throw new SchemaError.SQL (_("Couldn't open the database."));
                 h.busy_timeout (3000);
                 if (new_password != null) Crypt.set_reserve (h, Crypt.RESERVE);
                 string? err;
@@ -1507,7 +1507,7 @@ namespace Singularity.Apps.Database {
             if (new_password != null) Crypt.set_key (target, new_password);
             try {
                 Sqlite.Database h;
-                if (Sqlite.Database.open_v2 (target, out h, Sqlite.OPEN_READONLY, new_password != null ? Crypt.VFS : null) != Sqlite.OK) throw new SchemaError.SQL (_("The new copy of the database could not be opened."));
+                if (Sqlite.Database.open_v2 (target, out h, Sqlite.OPEN_READONLY, new_password != null ? Crypt.VFS : null) != Sqlite.OK) throw new SchemaError.SQL (_("Couldn't open the new copy of the database."));
                 Sqlite.Statement st;
                 if (h.prepare_v2 ("PRAGMA integrity_check", -1, out st) != Sqlite.OK || st.step () != Sqlite.ROW || st.column_text (0) != "ok") {
                     throw new SchemaError.SQL (_("The new copy of the database did not pass the integrity check."));

@@ -981,7 +981,7 @@ namespace Singularity.Apps.Database {
                     socket_conn = yield client.connect_to_host_async (config.host, (uint16) config.effective_port (), cancellable);
                 }
             } catch (Error e) {
-                throw new RemoteError.CONNECT (_("Could not reach the server: %s").printf (e.message));
+                throw new RemoteError.CONNECT (_("Can't reach the server: %s").printf (e.message));
             }
             io = socket_conn;
             input = io.input_stream;

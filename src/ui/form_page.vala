@@ -345,7 +345,7 @@ namespace Singularity.Apps.Database {
                     if (ac != null) ac.rowid = id;
                 }
             } catch (Error e) {
-                win.show_error (_("Could Not Load Record"), e.message);
+                win.show_error (_("Can't Load Record"), e.message);
             }
         }
 
@@ -386,7 +386,7 @@ namespace Singularity.Apps.Database {
                 src.invalidate ();
                 return true;
             } catch (Error e) {
-                win.show_error (_("Could Not Save the Record"), e.message);
+                win.show_error (_("Can't Save the Record"), e.message);
                 return false;
             }
         }
@@ -506,7 +506,7 @@ namespace Singularity.Apps.Database {
                     try {
                         new ControlObject (view, b).set_member (property_name (args[1]), {}, args[2]);
                     } catch (Error e) {
-                        win.show_error (_("Could Not Set the Property"), e.message);
+                        win.show_error (_("Can't Set the Property"), e.message);
                     }
                     break;
                 case "runcommand":
@@ -613,7 +613,7 @@ namespace Singularity.Apps.Database {
                 title_changed ();
                 return true;
             } catch (Error e) {
-                win.show_error (_("Could Not Save the Form"), e.message);
+                win.show_error (_("Can't Save the Form"), e.message);
                 return false;
             }
         }

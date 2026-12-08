@@ -10,7 +10,7 @@ namespace Singularity.Apps.Database {
                 var renderer = new ReportRenderer ();
                 return renderer.layout (def, s);
             } catch (Error e) {
-                win.show_error (_("Could Not Build the Report"), e.message);
+                win.show_error (_("Can't Build the Report"), e.message);
                 return null;
             }
         }
@@ -68,7 +68,7 @@ namespace Singularity.Apps.Database {
                     new FileLauncher (File.new_for_path (path)).launch.begin (win, null);
                 });
             } catch (Error e) {
-                if (!(e is Sit.DialogError.DISMISSED) && !(e is IOError.CANCELLED)) win.show_error (_("Could Not Export"), e.message);
+                if (!(e is Sit.DialogError.DISMISSED) && !(e is IOError.CANCELLED)) win.show_error (_("Can't Export"), e.message);
             }
         }
     }
@@ -401,7 +401,7 @@ namespace Singularity.Apps.Database {
                 show_banded ();
                 light_change ();
             } catch (Error e) {
-                win.show_error (_("Could Not Convert the Report"), e.message);
+                win.show_error (_("Can't Convert the Report"), e.message);
             }
         }
 
@@ -466,7 +466,7 @@ namespace Singularity.Apps.Database {
                 title_changed ();
                 return true;
             } catch (Error e) {
-                win.show_error (_("Could Not Save the Report"), e.message);
+                win.show_error (_("Can't Save the Report"), e.message);
                 return false;
             }
         }

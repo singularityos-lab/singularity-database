@@ -405,7 +405,7 @@ namespace Singularity.Apps.Database {
             int i = def.index_of (column);
             if (i < 0 || i >= col_key.length || col_key[i] < 0) throw new SchemaError.INVALID (_("\"%s\" is calculated or comes from a summary and cannot be edited.").printf (column));
             var r = row (index);
-            if (r == null || r.keys == null) throw new SchemaError.NOT_FOUND (_("The record no longer exists."));
+            if (r == null || r.keys == null) throw new SchemaError.NOT_FOUND (_("Record deleted."));
             int64 rid = r.keys[col_key[i]];
             db.update_value (plan.tables[col_key[i]], rid, col_origin[i], value);
             invalidate ();

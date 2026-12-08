@@ -124,7 +124,7 @@ namespace Singularity.Apps.Database {
                 win.toast (ngettext ("Exported %lld row to %s", "Exported %lld rows to %s", (ulong) n).printf (n, f.get_basename ()));
             } catch (Error e) {
                 t.dismiss ();
-                win.show_error (_("Could Not Export"), e.message);
+                win.show_error (_("Can't Export"), e.message);
             }
         }
 
@@ -156,7 +156,7 @@ namespace Singularity.Apps.Database {
                 win.toast (ngettext ("Exported %lld row to %s", "Exported %lld rows to %s", (ulong) n).printf (n, f.get_basename ()));
             } catch (Error e) {
                 t.dismiss ();
-                win.show_error (_("Could Not Export"), e.message);
+                win.show_error (_("Can't Export"), e.message);
             }
         }
 
@@ -202,7 +202,7 @@ namespace Singularity.Apps.Database {
                 var e = yield win.ready ();
                 info = yield e.describe_table (o.schema, o.name);
             } catch (Error e) {
-                win.show_error (_("Could Not Import"), e.message);
+                win.show_error (_("Can't Import"), e.message);
                 return;
             }
             var dlg = make (win, _("Import into %s").printf (o.name), 520);
@@ -294,7 +294,7 @@ namespace Singularity.Apps.Database {
                 var e = yield win.ready ();
                 yield e.execute (sql);
             } catch (Error e) {
-                win.show_error (_("Could Not Create Table"), e.message);
+                win.show_error (_("Can't Create Table"), e.message);
                 return;
             }
             yield win.load_catalog ();
@@ -324,7 +324,7 @@ namespace Singularity.Apps.Database {
                     int n = SqlScript.split (text, win.config.kind).size;
                     win.confirm (_("Run %s?").printf (f.get_basename ()), ngettext ("The file has %d statement. It runs against %s.", "The file has %d statements. They run against %s.", n).printf (n, win.config.name), _("Run"), () => run_script.begin (win, text, f.get_basename ()), false);
                 } catch (Error e) {
-                    win.show_error (_("Could Not Read File"), e.message);
+                    win.show_error (_("Can't Read File"), e.message);
                 }
             });
         }
@@ -386,7 +386,7 @@ namespace Singularity.Apps.Database {
                 win.toast (with_data ? ngettext ("Schema and %lld row exported", "Schema and %lld rows exported", (ulong) n).printf (n) : _("Schema exported"));
             } catch (Error e) {
                 t.dismiss ();
-                win.show_error (_("Could Not Export"), e.message);
+                win.show_error (_("Can't Export"), e.message);
             }
         }
     }

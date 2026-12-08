@@ -277,7 +277,7 @@ namespace Singularity.Apps.Database {
                         rebuild ();
                         Dialogs.record_editor (page.win, src, id);
                     } catch (Error e) {
-                        page.win.show_error (_("Could Not Add Record"), e.message);
+                        page.win.show_error (_("Can't Add Record"), e.message);
                     }
                 });
                 add.sensitive = src.editable;
@@ -305,7 +305,7 @@ namespace Singularity.Apps.Database {
                             return Source.REMOVE;
                         });
                     } catch (Error e) {
-                        page.win.show_error (_("Could Not Move Card"), e.message);
+                        page.win.show_error (_("Can't Move Card"), e.message);
                     }
                     return true;
                 });
@@ -512,7 +512,7 @@ namespace Singularity.Apps.Database {
                             rebuild ();
                             Dialogs.record_editor (page.win, src, id);
                         } catch (Error e) {
-                            page.win.show_error (_("Could Not Add Record"), e.message);
+                            page.win.show_error (_("Can't Add Record"), e.message);
                         }
                     });
                     cell.add_controller (click);

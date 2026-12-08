@@ -432,7 +432,7 @@ namespace Singularity.Apps.Database {
             if (unsaved) {
                 Dialogs.ask_name (win, _("Save Macro"), win.db.unique_object_name (_("Macro")), (n) => {
                     if (win.db.get_meta ("macro:" + n) != null) {
-                        win.show_error (_("Could Not Save"), _("An object named \"%s\" already exists.").printf (n));
+                        win.show_error (_("Can't Save"), _("An object named \"%s\" already exists.").printf (n));
                         return false;
                     }
                     string old_key = key ();
@@ -458,7 +458,7 @@ namespace Singularity.Apps.Database {
                 title_changed ();
                 return true;
             } catch (Error e) {
-                win.show_error (_("Could Not Save the Macro"), e.message);
+                win.show_error (_("Can't Save the Macro"), e.message);
                 return false;
             }
         }
@@ -672,7 +672,7 @@ namespace Singularity.Apps.Database {
             if (unsaved) {
                 Dialogs.ask_name (win, _("Save Module"), win.db.unique_object_name (_("Module")), (n) => {
                     if (win.db.get_meta ("module:" + n) != null) {
-                        win.show_error (_("Could Not Save"), _("An object named \"%s\" already exists.").printf (n));
+                        win.show_error (_("Can't Save"), _("An object named \"%s\" already exists.").printf (n));
                         return false;
                     }
                     string old_key = key ();
@@ -708,7 +708,7 @@ namespace Singularity.Apps.Database {
                 title_changed ();
                 return true;
             } catch (Error e) {
-                win.show_error (_("Could Not Save the Module"), e.message);
+                win.show_error (_("Can't Save the Module"), e.message);
                 return false;
             }
         }
@@ -751,7 +751,7 @@ namespace Singularity.Apps.Database {
                     win.toast (_("Data macros saved"));
                     return true;
                 } catch (Error e) {
-                    win.show_error (_("Could Not Save the Data Macros"), e.message);
+                    win.show_error (_("Can't Save the Data Macros"), e.message);
                     return false;
                 }
             });

@@ -77,7 +77,7 @@ namespace Singularity.Apps.Database {
             if (rc != Sqlite.OK) {
                 string msg = db != null ? db.errmsg () : "";
                 db = null;
-                throw new RemoteError.CONNECT (_("Could not open %s: %s").printf (config.file_path, msg));
+                throw new RemoteError.CONNECT (_("Can't open %s: %s").printf (config.file_path, msg));
             }
             db.busy_timeout (5000);
             db.exec ("PRAGMA foreign_keys = ON");

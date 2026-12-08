@@ -502,7 +502,7 @@ namespace Singularity.Apps.Database {
             } catch (IOError.CANCELLED e) {
                 throw new RemoteError.CANCELLED (_("Connecting was cancelled."));
             } catch (Error e) {
-                throw new RemoteError.CONNECT (_("Could not connect to %s: %s").printf (config.summary (), e.message));
+                throw new RemoteError.CONNECT (_("Can't connect to %s: %s").printf (config.summary (), e.message));
             }
         }
 
@@ -518,7 +518,7 @@ namespace Singularity.Apps.Database {
                 return new RemoteError.CONNECT (_("%s closed the connection while signing in. The server may be restarting, refusing this client in pg_hba.conf, or it is not a PostgreSQL server.").printf (where));
             }
             if (e is RemoteError || e is IOError.CANCELLED) return e;
-            if (e is IOError.TIMED_OUT) return new RemoteError.CONNECT (_("%s did not answer while signing in. Check that the server is running and that the port is a PostgreSQL port.").printf (where));
+            if (e is IOError.TIMED_OUT) return new RemoteError.CONNECT (_("No reply from %s during sign-in. Check that the server runs and the port is PostgreSQL.").printf (where));
             if (e is IOError.CONNECTION_CLOSED || e is IOError.BROKEN_PIPE || e is IOError.CONNECTION_REFUSED || e.message.contains ("reset by peer") || e.message.contains ("closed")) {
                 return new RemoteError.CONNECT (_("%s closed the connection while signing in. The server may be restarting, refusing this client in pg_hba.conf, or it is not a PostgreSQL server.").printf (where));
             }

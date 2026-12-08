@@ -827,7 +827,7 @@ namespace Singularity.Apps.Database {
                 for (int p = 1; p < page_count; p++) oc.decrypt_page (data, p * page_size, page_size, p);
                 office_encryption = oc.kind.label ();
                 has_password = true;
-                if (data[2 * page_size] != 0x02) throw new MdbError.PASSWORD (_("The password is not correct."));
+                if (data[2 * page_size] != 0x02) throw new MdbError.PASSWORD (_("Wrong password."));
                 read_catalog ();
                 return;
             }
@@ -837,7 +837,7 @@ namespace Singularity.Apps.Database {
             string stored = stored_password ();
             has_password = stored != "";
             if (has_password && (password == null || password != stored)) {
-                throw new MdbError.PASSWORD (password == null ? _("This Access database is protected with a password.") : _("The password is not correct."));
+                throw new MdbError.PASSWORD (password == null ? _("This Access database is protected with a password.") : _("Wrong password."));
             }
             read_catalog ();
         }
@@ -1361,7 +1361,7 @@ namespace Singularity.Apps.Database {
                     case "Flags": flags_i = i; break;
                 }
             }
-            if (id_i < 0 || name_i < 0 || type_i < 0) throw new MdbError.FORMAT (_("The Access catalog could not be read."));
+            if (id_i < 0 || name_i < 0 || type_i < 0) throw new MdbError.FORMAT (_("Couldn't read the Access catalog."));
             int rel_page = -1;
             var user = new Gee.ArrayList<int> ();
             var names = new Gee.ArrayList<string> ();

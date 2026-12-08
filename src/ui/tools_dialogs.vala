@@ -167,7 +167,7 @@ namespace Singularity.Apps.Database {
                     win.apply_sharing_options ();
                     return true;
                 } catch (Error e) {
-                    win.show_error (_("Could Not Save the Options"), e.message);
+                    win.show_error (_("Can't Save the Options"), e.message);
                     return false;
                 }
             });
@@ -215,7 +215,7 @@ namespace Singularity.Apps.Database {
                 try {
                     server_tables_async.end (res);
                 } catch (Error e) {
-                    win.show_error (_("Could Not Link"), e.message);
+                    win.show_error (_("Can't Link"), e.message);
                 }
             });
         }
@@ -291,7 +291,7 @@ namespace Singularity.Apps.Database {
                     if (file == null) return;
                     choose_link_tables (win, file.get_path ());
                 } catch (Error e) {
-                    if (!(e is Sit.DialogError.DISMISSED)) win.show_error (_("Could Not Link"), e.message);
+                    if (!(e is Sit.DialogError.DISMISSED)) win.show_error (_("Can't Link"), e.message);
                 }
             });
         }
@@ -381,7 +381,7 @@ namespace Singularity.Apps.Database {
                             win.rebuild_sidebar ();
                             linked_table_manager (win);
                         } catch (Error e) {
-                            win.show_error (_("Could Not Delete the Link"), e.message);
+                            win.show_error (_("Can't Delete the Link"), e.message);
                         }
                     });
                     row.add_suffix (rm);
@@ -405,7 +405,7 @@ namespace Singularity.Apps.Database {
                             win.rebuild_sidebar ();
                             linked_table_manager (win);
                         } catch (Error e) {
-                            if (!(e is Sit.DialogError.DISMISSED)) win.show_error (_("Could Not Relink"), e.message);
+                            if (!(e is Sit.DialogError.DISMISSED)) win.show_error (_("Can't Relink"), e.message);
                         }
                     });
                 });
@@ -431,7 +431,7 @@ namespace Singularity.Apps.Database {
 
         public static void split_database (DatabaseWindow win) {
             if (win.db.path == ":memory:") {
-                win.show_error (_("Could Not Split"), _("Save the database before splitting it."));
+                win.show_error (_("Can't Split"), _("Save the database before splitting it."));
                 return;
             }
             var dlg = new ConfirmDialog (win.app, _("Split the Database?"), "dialog-question",
@@ -453,7 +453,7 @@ namespace Singularity.Apps.Database {
                         win.rebuild_sidebar ();
                         win.toast (_("Tables moved to \"%s\"").printf (Path.get_basename (path)));
                     } catch (Error e) {
-                        if (!(e is Sit.DialogError.DISMISSED)) win.show_error (_("Could Not Split"), e.message);
+                        if (!(e is Sit.DialogError.DISMISSED)) win.show_error (_("Can't Split"), e.message);
                     }
                 });
             });
@@ -464,7 +464,7 @@ namespace Singularity.Apps.Database {
             bool enc = win.db.is_encrypted;
             var dlg = Dialogs.make (win, enc ? _("Change Database Password") : _("Encrypt with Password"), 460, 360);
             var box = Dialogs.body (dlg);
-            var g = new PreferencesGroup (_("Password"), enc ? _("Leave both empty to remove the password and store the file unencrypted.") : _("The whole file is encrypted. Without the password nobody can open it, and it cannot be recovered."));
+            var g = new PreferencesGroup (_("Password"), enc ? _("Leave both empty to remove the password and store the file unencrypted.") : _("Encrypts the whole file. The password cannot be recovered."));
             var p1 = new PasswordRow (_("New Password"));
             var p2 = new PasswordRow (_("Confirm Password"));
             g.add_row (p1);
@@ -481,7 +481,7 @@ namespace Singularity.Apps.Database {
                     win.toast (p1.text == "" ? _("Password removed") : _("Database encrypted"));
                     return true;
                 } catch (Error e) {
-                    win.show_error (_("Could Not Change the Password"), e.message);
+                    win.show_error (_("Can't Change the Password"), e.message);
                     return false;
                 }
             });
@@ -534,7 +534,7 @@ namespace Singularity.Apps.Database {
                     win.show_pages (_("Database Documenter"), pages, def);
                     return true;
                 } catch (Error e) {
-                    win.show_error (_("Could Not Document"), e.message);
+                    win.show_error (_("Can't Document"), e.message);
                     return false;
                 }
             });
@@ -573,7 +573,7 @@ namespace Singularity.Apps.Database {
                                 fix.sensitive = false;
                                 fix.label = _("Done");
                             } catch (Error e) {
-                                win.show_error (_("Could Not Optimize"), e.message);
+                                win.show_error (_("Can't Optimize"), e.message);
                             }
                         });
                         row.add_suffix (fix);
@@ -629,7 +629,7 @@ namespace Singularity.Apps.Database {
                 if (notes.length > 0) Dialogs.notes (win, _("Compact and Repair"), notes);
                 else win.toast (_("Database compacted: %s to %s").printf (format_size (before), format_size (after)));
             } catch (Error e) {
-                win.show_error (_("Could Not Compact and Repair"), e.message);
+                win.show_error (_("Can't Compact and Repair"), e.message);
             }
         }
 

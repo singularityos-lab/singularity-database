@@ -827,7 +827,7 @@ namespace Singularity.Apps.Database {
                 if (lost.length > 0) {
                     var names = string.joinv (", ", lost);
                     var dlg = new ConfirmDialog (page.win.app, _("Delete Fields and Their Data?"), "user-trash",
-                        _("The data in %s will be deleted. You can undo this with Ctrl+Z.").printf (names), _("Delete"), ConfirmDialog.ActionStyle.DESTRUCTIVE);
+                        _("Deletes the data in %s. Ctrl+Z undoes it.").printf (names), _("Delete"), ConfirmDialog.ActionStyle.DESTRUCTIVE);
                     dlg.transient_for = page.win;
                     dlg.response.connect ((r) => {
                         if (r == ConfirmDialog.Response.PRIMARY) commit (renames);
@@ -837,7 +837,7 @@ namespace Singularity.Apps.Database {
                 }
                 return commit (renames);
             } catch (Error e) {
-                page.win.show_error (_("Could Not Save the Design"), e.message);
+                page.win.show_error (_("Can't Save the Design"), e.message);
                 return false;
             }
         }
@@ -850,7 +850,7 @@ namespace Singularity.Apps.Database {
                 page.win.sync_bubbles ();
                 return true;
             } catch (Error e) {
-                page.win.show_error (_("Could Not Save the Design"), e.message);
+                page.win.show_error (_("Can't Save the Design"), e.message);
                 return false;
             }
         }
