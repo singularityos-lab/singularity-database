@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 
 namespace Singularity.Apps.Database {
 
@@ -160,8 +160,8 @@ namespace Singularity.Apps.Database {
             base.dispose ();
         }
 
-        public bool get_border (out Gtk.Border border) {
-            border = Gtk.Border ();
+        public bool get_border (out Sit.Border border) {
+            border = Sit.Border ();
             return false;
         }
 
@@ -381,7 +381,7 @@ namespace Singularity.Apps.Database {
             Pango.cairo_show_layout (cr, layout);
         }
 
-        public override void snapshot (Gtk.Snapshot snapshot) {
+        public override void snapshot (Sit.Snapshot snapshot) {
             fg = get_color ();
             dark = (fg.red + fg.green + fg.blue) / 3 > 0.5;
             if (!get_style_context ().lookup_color ("accent_bg_color", out accent)) accent = { 0.21f, 0.52f, 0.89f, 1 };
@@ -746,7 +746,7 @@ namespace Singularity.Apps.Database {
             int mw, nw, mh, nh, mb, nb;
             editor.measure (Orientation.HORIZONTAL, -1, out mw, out nw, out mb, out nb);
             editor.measure (Orientation.VERTICAL, -1, out mh, out nh, out mb, out nb);
-            var alloc = Gtk.Allocation () { x = (int) x + 1, y = (int) y + 1, width = int.max ((int) wv - 2, mw), height = int.max (row_h - 2, mh) };
+            var alloc = Sit.Allocation () { x = (int) x + 1, y = (int) y + 1, width = int.max ((int) wv - 2, mw), height = int.max (row_h - 2, mh) };
             editor.allocate_size (alloc, -1);
         }
 

@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Database {
@@ -745,7 +745,7 @@ namespace Singularity.Apps.Database {
                             FileUtils.set_data (file.get_path (), f.content.get_data ());
                             win.toast (_("Saved \"%s\"").printf (file.get_basename ()));
                         } catch (Error e) {
-                            if (!(e is Gtk.DialogError.DISMISSED)) win.show_error (_("Can't Save"), e.message);
+                            if (!(e is Sit.DialogError.DISMISSED)) win.show_error (_("Can't Save"), e.message);
                         }
                     });
                 });
@@ -795,7 +795,7 @@ namespace Singularity.Apps.Database {
                         dlg.close ();
                         attachment (win, src, rowid, field);
                     } catch (Error e) {
-                        if (!(e is Gtk.DialogError.DISMISSED)) win.show_error (_("Can't Attach"), e.message);
+                        if (!(e is Sit.DialogError.DISMISSED)) win.show_error (_("Can't Attach"), e.message);
                     }
                 });
             });

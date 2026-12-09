@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 
 namespace Singularity.Apps.Database {
 
@@ -31,7 +31,7 @@ namespace Singularity.Apps.Database {
             view.add_css_class ("db-sql-view");
             apply_scheme (settings);
             if (settings != null) settings.changed["sql-color-scheme"].connect (() => apply_scheme (settings));
-            Gtk.Settings.get_default ().notify["gtk-application-prefer-dark-theme"].connect (() => apply_scheme (settings));
+            Sit.Settings.get_default ().notify["gtk-application-prefer-dark-theme"].connect (() => apply_scheme (settings));
             var scroll = new ScrolledWindow ();
             scroll.vexpand = true;
             scroll.child = view;
@@ -71,7 +71,7 @@ namespace Singularity.Apps.Database {
         private void apply_scheme (GLib.Settings? settings) {
             var sm = GtkSource.StyleSchemeManager.get_default ();
             string id = settings != null ? settings.get_string ("sql-color-scheme") : "auto";
-            bool dark = Gtk.Settings.get_default ().gtk_application_prefer_dark_theme;
+            bool dark = Sit.Settings.get_default ().gtk_application_prefer_dark_theme;
             var fg = view.get_color ();
             if ((fg.red + fg.green + fg.blue) / 3 > 0.5) dark = true;
             GtkSource.StyleScheme? scheme = null;

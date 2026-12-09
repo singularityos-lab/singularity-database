@@ -24,7 +24,7 @@ pixbuf_dep  = dependency('gdk-pixbuf-2.0')
 math_dep    = cc.find_library('m')
 nettle_dep  = dependency('nettle')
 
-gtk_dep = dependency('gtk4')
+gtk_dep = dependency('sit-1')
 gtksource_dep = dependency('gtksourceview-5')
 libsingularity_dep = dependency('singularity-1.0',
   fallback: ['libsingularity', 'libsingularity_dep']

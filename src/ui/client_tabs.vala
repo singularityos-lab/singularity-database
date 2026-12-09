@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Database {
@@ -1161,7 +1161,7 @@ namespace Singularity.Apps.Database {
             var sm = GtkSource.StyleSchemeManager.get_default ();
             string id = settings != null ? settings.get_string ("sql-color-scheme") : "auto";
             var fg = view.get_color ();
-            bool dark = Gtk.Settings.get_default ().gtk_application_prefer_dark_theme || (fg.red + fg.green + fg.blue) / 3 > 0.5;
+            bool dark = Sit.Settings.get_default ().gtk_application_prefer_dark_theme || (fg.red + fg.green + fg.blue) / 3 > 0.5;
             GtkSource.StyleScheme? scheme = null;
             if (id != "auto" && id != "") scheme = sm.get_scheme (id);
             if (scheme == null) scheme = sm.get_scheme (dark ? "Adwaita-dark" : "Adwaita");
@@ -1532,7 +1532,7 @@ namespace Singularity.Apps.Database {
             var box = new Box (Orientation.VERTICAL, 6);
             box.margin_start = box.margin_end = box.margin_top = box.margin_bottom = 8;
             box.width_request = 460;
-            var search = new Gtk.SearchEntry ();
+            var search = new Sit.SearchEntry ();
             search.placeholder_text = _("Search History");
             box.append (search);
             var list = new Box (Orientation.VERTICAL, 0);

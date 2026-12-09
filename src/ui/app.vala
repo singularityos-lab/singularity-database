@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 
 namespace Singularity.Apps.Database {
 
@@ -262,11 +262,11 @@ namespace Singularity.Apps.Database {
         public async void restore_model (Variant model) throws Error {
         }
 
-        public string window_kind (Gtk.Window w) {
+        public string window_kind (Sit.Window w) {
             return (w is DatabaseWindow) ? "database" : "";
         }
 
-        public Variant save_window (Gtk.Window w) {
+        public Variant save_window (Sit.Window w) {
             return ((DatabaseWindow) w).save_migration ();
         }
 
@@ -289,7 +289,7 @@ namespace Singularity.Apps.Database {
             }
         }
 
-        public async Gtk.Window? rebuild_window (string kind, Variant data) throws Error {
+        public async Sit.Window? rebuild_window (string kind, Variant data) throws Error {
             if (kind != "database") return null;
             if (!rebuilt) {
                 rebuilt = true;
@@ -340,7 +340,7 @@ namespace Singularity.Apps.Database {
             }
         }
 
-        public void new_connection (Gtk.Window parent) {
+        public void new_connection (Sit.Window parent) {
             ConnectionDialog.open (parent, this, null, (c, pw, spw) => open_connection (c, pw, spw));
         }
 

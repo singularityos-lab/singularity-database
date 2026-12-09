@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 
 namespace Singularity.Apps.Database {
 
@@ -173,8 +173,8 @@ namespace Singularity.Apps.Database {
             queue_draw ();
         }
 
-        public bool get_border (out Gtk.Border border) {
-            border = Gtk.Border ();
+        public bool get_border (out Sit.Border border) {
+            border = Sit.Border ();
             return false;
         }
 
@@ -504,7 +504,7 @@ namespace Singularity.Apps.Database {
             Pango.cairo_show_layout (cr, layout);
         }
 
-        public override void snapshot (Gtk.Snapshot snapshot) {
+        public override void snapshot (Sit.Snapshot snapshot) {
             load_colors ();
             if (layout == null) layout = create_pango_layout (null);
             double w = get_width (), h = get_height ();
@@ -962,7 +962,7 @@ namespace Singularity.Apps.Database {
             }
         }
 
-        private void on_click (Gtk.GestureClick g, int n, double x, double y) {
+        private void on_click (Sit.GestureClick g, int n, double x, double y) {
             grab_focus ();
             uint button = g.get_current_button ();
             var state = g.get_current_event_state ();
@@ -1299,7 +1299,7 @@ namespace Singularity.Apps.Database {
             int nat_w, min_w, nb, mb, nat_h, min_h;
             editor.measure (Orientation.HORIZONTAL, -1, out min_w, out nat_w, out mb, out nb);
             editor.measure (Orientation.VERTICAL, -1, out min_h, out nat_h, out mb, out nb);
-            var alloc = Gtk.Allocation () { x = (int) x, y = (int) y + 1, width = int.max (w, min_w), height = int.max (row_h - 2, min_h) };
+            var alloc = Sit.Allocation () { x = (int) x, y = (int) y + 1, width = int.max (w, min_w), height = int.max (row_h - 2, min_h) };
             editor.allocate_size (alloc, -1);
         }
 
@@ -1513,7 +1513,7 @@ namespace Singularity.Apps.Database {
             if (f.field_type == FieldType.EMAIL && !uri.has_prefix ("mailto:")) uri = "mailto:" + uri;
             if (f.field_type == FieldType.URL && !uri.contains ("://")) uri = "https://" + uri;
             var launcher = new UriLauncher (uri);
-            launcher.launch.begin (get_root () as Gtk.Window, null);
+            launcher.launch.begin (get_root () as Sit.Window, null);
         }
 
         private Gdk.Rectangle cell_rect (int r, int c) {
@@ -1744,7 +1744,7 @@ namespace Singularity.Apps.Database {
             pop.position = PositionType.BOTTOM;
             pop.autohide = true;
             pop.can_focus = false;
-            var cal = new Gtk.Calendar ();
+            var cal = new Sit.Calendar ();
             var v = current_value (f);
             string iso = v.to_string ();
             if (iso.length >= 10) {

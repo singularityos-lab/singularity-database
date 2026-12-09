@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Database {
@@ -228,7 +228,7 @@ namespace Singularity.Apps.Database {
             var save = add_bubble_suggested (_("Save"), () => run ("save"));
             track ("save", save);
             if (Singularity.Collab.Client.installed ()) {
-                Gtk.Widget? together = null;
+                Sit.Widget? together = null;
                 together = add_bubble_icon ("system-users-symbolic", _("Work Together"), () => {
                     if (DatabaseLive.of (this) != null) {
                         var m = new ContextMenu (together);
@@ -917,7 +917,7 @@ namespace Singularity.Apps.Database {
                 else ReportDocument.build (pages_list, title).save (path);
                 toast (_("Exported \"%s\"").printf (Path.get_basename (path)));
             } catch (Error e) {
-                if (!(e is Gtk.DialogError.DISMISSED)) show_error (_("Can't Export"), e.message);
+                if (!(e is Sit.DialogError.DISMISSED)) show_error (_("Can't Export"), e.message);
             }
         }
 
@@ -1752,7 +1752,7 @@ namespace Singularity.Apps.Database {
                 db.vacuum_into (target);
                 toast (_("Saved a copy as \"%s\"").printf (Path.get_basename (target)), _("Open"), () => app.open_file (File.new_for_path (target), null));
             } catch (Error e) {
-                if (!(e is Gtk.DialogError.DISMISSED) && !(e is IOError.CANCELLED)) show_error (_("Can't Save"), e.message);
+                if (!(e is Sit.DialogError.DISMISSED) && !(e is IOError.CANCELLED)) show_error (_("Can't Save"), e.message);
             }
         }
 
@@ -1802,7 +1802,7 @@ namespace Singularity.Apps.Database {
 
         private bool focus_in_text () {
             var f = get_focus ();
-            return f != null && (f is Gtk.Text || f is Gtk.TextView);
+            return f != null && (f is Sit.Text || f is Sit.TextView);
         }
 
         private delegate void Act ();
