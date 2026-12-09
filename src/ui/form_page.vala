@@ -284,7 +284,7 @@ namespace Singularity.Apps.Database {
                 Bytes content;
                 if (Attachment.unpack (v.blob_value, out n, out m, out content) && m.has_prefix ("image/")) {
                     try {
-                        image.paintable = Gdk.Texture.from_bytes (content);
+                        image.paintable = Sit.Texture.from_bytes (content);
                         image.pixel_size = 64;
                         return;
                     } catch (Error e) {

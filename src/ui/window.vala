@@ -170,9 +170,9 @@ namespace Singularity.Apps.Database {
             install_actions ();
             close_request.connect (on_close_request);
 
-            var drop = new DropTarget (typeof (Gdk.FileList), Gdk.DragAction.COPY);
+            var drop = new DropTarget (typeof (Sit.FileList), Sit.DragAction.COPY);
             drop.drop.connect ((value, x, y) => {
-                var list = (Gdk.FileList) value.get_boxed ();
+                var list = (Sit.FileList) value.get_boxed ();
                 foreach (var file in list.get_files ()) {
                     string? p = file.get_path ();
                     if (p == null) continue;
@@ -573,14 +573,14 @@ namespace Singularity.Apps.Database {
             pop.set_parent (content_area);
             Graphene.Rect bounds = Graphene.Rect ();
             if (anchor != null && anchor.get_mapped () && anchor.compute_bounds (content_area, out bounds)) {
-                var rect = Gdk.Rectangle ();
+                var rect = Sit.Rectangle ();
                 rect.x = (int) bounds.origin.x;
                 rect.y = (int) bounds.origin.y;
                 rect.width = (int) bounds.size.width;
                 rect.height = (int) bounds.size.height;
                 pop.pointing_to = rect;
             } else {
-                var rect = Gdk.Rectangle ();
+                var rect = Sit.Rectangle ();
                 rect.x = content_stack.get_width () / 2;
                 rect.y = 48;
                 rect.width = 1;
@@ -709,7 +709,7 @@ namespace Singularity.Apps.Database {
                 });
                 return;
             } catch (Error e) {
-                show_error (_("Can't Open"), _("Can't open \"%s\": %s").printf (Path.get_basename (path), e.message));
+                show_error (_("Can't Open"), _("Can't open \"%s\": %s").printf (GLib.Path.get_basename (path), e.message));
                 return;
             }
             load (d);
@@ -915,7 +915,7 @@ namespace Singularity.Apps.Database {
                 string path = file.get_path ();
                 if (path.down ().has_suffix (".pdf")) ReportRenderer.export_pdf (pages_list, path, title);
                 else ReportDocument.build (pages_list, title).save (path);
-                toast (_("Exported \"%s\"").printf (Path.get_basename (path)));
+                toast (_("Exported \"%s\"").printf (GLib.Path.get_basename (path)));
             } catch (Error e) {
                 if (!(e is Sit.DialogError.DISMISSED)) show_error (_("Can't Export"), e.message);
             }
@@ -1072,7 +1072,7 @@ namespace Singularity.Apps.Database {
             string name = key.substring (colon + 1);
             if (kind == "home" || kind == "relationships") return;
             var menu = new ContextMenu (anchor);
-            var r = Gdk.Rectangle ();
+            var r = Sit.Rectangle ();
             r.x = (int) x;
             r.y = (int) y;
             r.width = 1;
@@ -1252,7 +1252,7 @@ namespace Singularity.Apps.Database {
             string path = app.unique_path (_("Database"));
             try {
                 load (Database.create (path));
-                toast (_("Created \"%s\" in %s").printf (Path.get_basename (path), friendly_folder (Path.get_dirname (path))));
+                toast (_("Created \"%s\" in %s").printf (GLib.Path.get_basename (path), friendly_folder (GLib.Path.get_dirname (path))));
             } catch (Error e) {
                 show_error (_("Can't Create Database"), e.message);
             }
@@ -1278,7 +1278,7 @@ namespace Singularity.Apps.Database {
                 var forms = d.object_names ("form:");
                 if (forms.size > 0) open_object ("form", forms[0]);
                 else if (tables.size > 0) open_object ("table", tables[0]);
-                toast (_("Created \"%s\" in %s").printf (Path.get_basename (path), friendly_folder (Path.get_dirname (path))));
+                toast (_("Created \"%s\" in %s").printf (GLib.Path.get_basename (path), friendly_folder (GLib.Path.get_dirname (path))));
             } catch (Error e) {
                 show_error (_("Can't Create Database"), e.message);
             }
@@ -1291,7 +1291,7 @@ namespace Singularity.Apps.Database {
         }
 
         public void convert_access (string path) {
-            string base_name = Path.get_basename (path);
+            string base_name = GLib.Path.get_basename (path);
             int dot = base_name.last_index_of (".");
             if (dot > 0) base_name = base_name.substring (0, dot);
             string target = app.unique_path (base_name);
@@ -1314,7 +1314,7 @@ namespace Singularity.Apps.Database {
                     rows_n += r.imported;
                     foreach (string n in r.notes) notes += n;
                 }
-                toast (_("Converted %s: %s").printf (Path.get_basename (path), ngettext ("%d table", "%d tables", results.size).printf (results.size) + ", " + ngettext ("%d record", "%d records", rows_n).printf (rows_n)));
+                toast (_("Converted %s: %s").printf (GLib.Path.get_basename (path), ngettext ("%d table", "%d tables", results.size).printf (results.size) + ", " + ngettext ("%d record", "%d records", rows_n).printf (rows_n)));
                 if (notes.length > 0) when_mapped (() => Dialogs.notes (this, _("Access Database Converted"), notes));
                 if (results.size > 0) open_object ("table", results[0].table);
             } catch (Error e) {
@@ -1324,7 +1324,7 @@ namespace Singularity.Apps.Database {
         }
 
         public void convert_access_with (string path, string password) {
-            string base_name = Path.get_basename (path);
+            string base_name = GLib.Path.get_basename (path);
             int dot = base_name.last_index_of (".");
             if (dot > 0) base_name = base_name.substring (0, dot);
             string target = app.unique_path (base_name);
@@ -1344,7 +1344,7 @@ namespace Singularity.Apps.Database {
         }
 
         public void import_into_new (string path) {
-            string base_name = Path.get_basename (path);
+            string base_name = GLib.Path.get_basename (path);
             int dot = base_name.last_index_of (".");
             if (dot > 0) base_name = base_name.substring (0, dot);
             string target = app.unique_path (base_name);
@@ -1668,9 +1668,9 @@ namespace Singularity.Apps.Database {
 
         public void share_object (string kind, string name) {
             try {
-                string dir = Path.build_filename (Environment.get_user_cache_dir (), "dev.sinty.database", "share");
+                string dir = GLib.Path.build_filename (Environment.get_user_cache_dir (), "dev.sinty.database", "share");
                 DirUtils.create_with_parents (dir, 0700);
-                string path = Path.build_filename (dir, name.replace ("/", "_") + (kind == "report" ? ".pdf" : ".xlsx"));
+                string path = GLib.Path.build_filename (dir, name.replace ("/", "_") + (kind == "report" ? ".pdf" : ".xlsx"));
                 export_object_to (kind, name, path);
                 var file = File.new_for_path (path);
                 Singularity.Share.files (this, { file });
@@ -1750,7 +1750,7 @@ namespace Singularity.Apps.Database {
                 string target = file.get_path ();
                 if (target == db.path) return;
                 db.vacuum_into (target);
-                toast (_("Saved a copy as \"%s\"").printf (Path.get_basename (target)), _("Open"), () => app.open_file (File.new_for_path (target), null));
+                toast (_("Saved a copy as \"%s\"").printf (GLib.Path.get_basename (target)), _("Open"), () => app.open_file (File.new_for_path (target), null));
             } catch (Error e) {
                 if (!(e is Sit.DialogError.DISMISSED) && !(e is IOError.CANCELLED)) show_error (_("Can't Save"), e.message);
             }
@@ -2017,9 +2017,9 @@ namespace Singularity.Apps.Database {
         private File? export_for_share () {
             if (db == null) return null;
             try {
-                string dir = Path.build_filename (Environment.get_user_cache_dir (), "dev.sinty.database", "share");
+                string dir = GLib.Path.build_filename (Environment.get_user_cache_dir (), "dev.sinty.database", "share");
                 DirUtils.create_with_parents (dir, 0700);
-                string path = Path.build_filename (dir, db.display_name ().replace ("/", "_") + ".xlsx");
+                string path = GLib.Path.build_filename (dir, db.display_name ().replace ("/", "_") + ".xlsx");
                 Xlsx.save (Transfer.all_tables (db), path);
                 return File.new_for_path (path);
             } catch (Error e) {

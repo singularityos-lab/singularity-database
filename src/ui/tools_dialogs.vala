@@ -304,7 +304,7 @@ namespace Singularity.Apps.Database {
                 if (low.has_suffix (".xlsx")) {
                     foreach (var t in Xlsx.load (path)) names += t.name;
                 } else {
-                    string b = Path.get_basename (path);
+                    string b = GLib.Path.get_basename (path);
                     int dot = b.last_index_of (".");
                     names += dot > 0 ? b.substring (0, dot) : b;
                 }
@@ -363,7 +363,7 @@ namespace Singularity.Apps.Database {
                     if (l.path == p && l.kind == "server") server = true;
                 }
                 var cfg = server ? win.find_connection (p) : null;
-                var g = server ? new PreferencesGroup (cfg != null ? cfg.name : p, cfg != null ? cfg.summary () : _("Connection not saved on this computer")) : new PreferencesGroup (Path.get_basename (p), Links.resolve (win.db, p));
+                var g = server ? new PreferencesGroup (cfg != null ? cfg.name : p, cfg != null ? cfg.summary () : _("Connection not saved on this computer")) : new PreferencesGroup (GLib.Path.get_basename (p), Links.resolve (win.db, p));
                 foreach (var l in links) {
                     if (l.path != p) continue;
                     var st = win.db.linked[l.name.casefold ()];
@@ -451,7 +451,7 @@ namespace Singularity.Apps.Database {
                         if (!path.down ().has_suffix (".sdb")) path += ".sdb";
                         Links.split (win.db, path);
                         win.rebuild_sidebar ();
-                        win.toast (_("Tables moved to \"%s\"").printf (Path.get_basename (path)));
+                        win.toast (_("Tables moved to \"%s\"").printf (GLib.Path.get_basename (path)));
                     } catch (Error e) {
                         if (!(e is Sit.DialogError.DISMISSED)) win.show_error (_("Can't Split"), e.message);
                     }
@@ -496,7 +496,7 @@ namespace Singularity.Apps.Database {
             var box = new Box (Orientation.VERTICAL, 12);
             box.margin_start = box.margin_end = 18;
             box.margin_top = 6;
-            var g = new PreferencesGroup (Path.get_basename (path), problem ?? _("This database is encrypted."));
+            var g = new PreferencesGroup (GLib.Path.get_basename (path), problem ?? _("This database is encrypted."));
             var pw = new PasswordRow (_("Password"));
             g.add_row (pw);
             box.append (g);

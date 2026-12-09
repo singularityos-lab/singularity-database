@@ -701,7 +701,7 @@ namespace Singularity.Apps.Database {
             foreach (var f in files) {
                 if (!f.mime.has_prefix ("image/")) continue;
                 try {
-                    var pic = new Picture.for_paintable (Gdk.Texture.from_bytes (f.content));
+                    var pic = new Picture.for_paintable (Sit.Texture.from_bytes (f.content));
                     pic.height_request = 200;
                     pic.can_shrink = true;
                     pic.content_fit = ContentFit.CONTAIN;
@@ -720,9 +720,9 @@ namespace Singularity.Apps.Database {
                 open_b.add_css_class ("flat");
                 open_b.clicked.connect (() => {
                     try {
-                        string dir = Path.build_filename (Environment.get_user_cache_dir (), "dev.sinty.database", "open");
+                        string dir = GLib.Path.build_filename (Environment.get_user_cache_dir (), "dev.sinty.database", "open");
                         DirUtils.create_with_parents (dir, 0700);
-                        string p = Path.build_filename (dir, f.name.replace ("/", "_"));
+                        string p = GLib.Path.build_filename (dir, f.name.replace ("/", "_"));
                         FileUtils.set_data (p, f.content.get_data ());
                         new FileLauncher (File.new_for_path (p)).launch.begin (win, null);
                     } catch (Error e) {

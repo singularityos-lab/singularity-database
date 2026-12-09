@@ -42,7 +42,7 @@ namespace Singularity.Apps.Database {
             about_description = _("Build databases with tables, queries, forms and reports");
             var schema = SettingsSchemaSource.get_default ()?.lookup ("dev.sinty.database", true);
             if (schema != null) settings = new GLib.Settings ("dev.sinty.database");
-            IconTheme.get_for_display (Gdk.Display.get_default ()).add_resource_path ("/dev/sinty/database/icons");
+            IconTheme.get_for_display (Sit.Display.get_default ()).add_resource_path ("/dev/sinty/database/icons");
             DatabaseIntents.install (this);
             var lm = GtkSource.LanguageManager.get_default ();
             string[] search = lm.get_search_path ();
@@ -426,7 +426,7 @@ namespace Singularity.Apps.Database {
 
         public string new_database_folder () {
             string folder = settings != null ? settings.get_string ("new-database-folder").strip () : "";
-            if (folder.has_prefix ("~/")) folder = Path.build_filename (Environment.get_home_dir (), folder.substring (2));
+            if (folder.has_prefix ("~/")) folder = GLib.Path.build_filename (Environment.get_home_dir (), folder.substring (2));
             if (folder == "" || !FileUtils.test (folder, FileTest.IS_DIR)) {
                 folder = Environment.get_user_special_dir (UserDirectory.DOCUMENTS) ?? Environment.get_home_dir ();
                 if (!FileUtils.test (folder, FileTest.IS_DIR)) folder = Environment.get_home_dir ();
@@ -438,8 +438,8 @@ namespace Singularity.Apps.Database {
             string folder = new_database_folder ();
             string clean = name.replace ("/", "-").strip ();
             if (clean == "") clean = _("Database");
-            string path = Path.build_filename (folder, clean + ".sdb");
-            for (int i = 2; FileUtils.test (path, FileTest.EXISTS); i++) path = Path.build_filename (folder, "%s %d.sdb".printf (clean, i));
+            string path = GLib.Path.build_filename (folder, clean + ".sdb");
+            for (int i = 2; FileUtils.test (path, FileTest.EXISTS); i++) path = GLib.Path.build_filename (folder, "%s %d.sdb".printf (clean, i));
             return path;
         }
 
@@ -569,7 +569,7 @@ button.db-tab-close {
 }
 
 button.db-tab-close image {
-    -gtk-icon-size: 12px;
+    -sit-icon-size: 12px;
 }
 
 .db-result-strip {
@@ -1004,7 +1004,7 @@ entry.db-record-number {
         string locale_dir = "/usr/share/locale";
         try {
             string exe = FileUtils.read_link ("/proc/self/exe");
-            locale_dir = Path.build_filename (Path.get_dirname (Path.get_dirname (exe)), "share", "locale");
+            locale_dir = GLib.Path.build_filename (GLib.Path.get_dirname (GLib.Path.get_dirname (exe)), "share", "locale");
         } catch (Error e) {
         }
         Intl.bindtextdomain ("singularity-database", locale_dir);

@@ -64,7 +64,7 @@ namespace Singularity.Apps.Database {
                 if (pages == null) return;
                 if (path.down ().has_suffix (".pdf")) ReportRenderer.export_pdf (pages, path, def.title);
                 else ReportDocument.build (pages, def.title).save (path);
-                win.toast (_("Exported \"%s\"").printf (Path.get_basename (path)), _("Open"), () => {
+                win.toast (_("Exported \"%s\"").printf (GLib.Path.get_basename (path)), _("Open"), () => {
                     new FileLauncher (File.new_for_path (path)).launch.begin (win, null);
                 });
             } catch (Error e) {
@@ -277,7 +277,7 @@ namespace Singularity.Apps.Database {
             var zoom_ctl = new EventControllerScroll (EventControllerScrollFlags.VERTICAL);
             zoom_ctl.set_propagation_phase (PropagationPhase.CAPTURE);
             zoom_ctl.scroll.connect ((dx, dy) => {
-                if ((zoom_ctl.get_current_event_state () & Gdk.ModifierType.CONTROL_MASK) == 0) return false;
+                if ((zoom_ctl.get_current_event_state () & Sit.ModifierType.CONTROL_MASK) == 0) return false;
                 zoom_to (zoom * (dy < 0 ? 1.1 : 1 / 1.1));
                 return true;
             });

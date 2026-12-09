@@ -215,7 +215,7 @@ namespace Singularity.Apps.Database {
             box.margin_top = 6;
             box.margin_bottom = 8;
             scroll.child = box;
-            var g = new PreferencesGroup (_("Columns"), ngettext ("%d row in %s. Choose where each column goes.", "%d rows in %s. Choose where each column goes.", data.rows.size).printf (data.rows.size, Path.get_basename (path)));
+            var g = new PreferencesGroup (_("Columns"), ngettext ("%d row in %s. Choose where each column goes.", "%d rows in %s. Choose where each column goes.", data.rows.size).printf (data.rows.size, GLib.Path.get_basename (path)));
             string skip = _("Skip");
             string[] targets = { skip };
             foreach (var c in info.columns) targets += c.name;

@@ -361,7 +361,7 @@ namespace Singularity.Apps.Database {
             }
             string n = name_row.text.strip ();
             if (n == "") {
-                if (k == EngineKind.SQLITE) n = Path.get_basename (file_path);
+                if (k == EngineKind.SQLITE) n = GLib.Path.get_basename (file_path);
                 else if (config.database != "") n = "%s on %s".printf (config.database, config.host);
                 else if (config.host != "") n = config.host;
                 else n = k.label ();

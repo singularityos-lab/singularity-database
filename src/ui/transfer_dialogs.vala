@@ -48,13 +48,13 @@ namespace Singularity.Apps.Database {
                     case "accdb":
                         try {
                             var results = Transfer.import_mdb (db, path);
-                            report (win, results, Path.get_basename (path));
+                            report (win, results, GLib.Path.get_basename (path));
                         } catch (MdbError.PASSWORD pe) {
                             ToolDialogs.ask_password (win.app, win, path, null, (pw) => {
                                 try {
-                                    report (win, Transfer.import_mdb (db, path, pw), Path.get_basename (path));
+                                    report (win, Transfer.import_mdb (db, path, pw), GLib.Path.get_basename (path));
                                 } catch (Error e2) {
-                                    win.show_error (_("Could Not Import \"%s\"").printf (Path.get_basename (path)), e2.message);
+                                    win.show_error (_("Could Not Import \"%s\"").printf (GLib.Path.get_basename (path)), e2.message);
                                 }
                             });
                         }
@@ -78,7 +78,7 @@ namespace Singularity.Apps.Database {
                     case "sdb":
                     case "db3":
                         var r2 = Transfer.import_sqlite (db, path);
-                        report (win, r2, Path.get_basename (path));
+                        report (win, r2, GLib.Path.get_basename (path));
                         return;
                     case "sql":
                         confirm_sql (win, path);
@@ -93,7 +93,7 @@ namespace Singularity.Apps.Database {
                     case "xml":
                         string xml_text;
                         FileUtils.get_contents (path, out xml_text);
-                        wizard (win, path, DataExport.from_xml (xml_text, Path.get_basename (path)), false, false);
+                        wizard (win, path, DataExport.from_xml (xml_text, GLib.Path.get_basename (path)), false, false);
                         return;
                     default:
                         var list = new Gee.ArrayList<DataTable> ();
@@ -102,7 +102,7 @@ namespace Singularity.Apps.Database {
                         return;
                 }
             } catch (Error err) {
-                win.show_error (_("Could Not Import \"%s\"").printf (Path.get_basename (path)), err.message);
+                win.show_error (_("Could Not Import \"%s\"").printf (GLib.Path.get_basename (path)), err.message);
             }
         }
 
@@ -124,7 +124,7 @@ namespace Singularity.Apps.Database {
 
         private static void confirm_sql (DatabaseWindow win, string path) {
             var dlg = new ConfirmDialog (win.app, _("Run the SQL Script?"), "dialog-warning",
-                _("Runs \"%s\" on this database. Scripts can create, change and delete tables, irreversibly.").printf (Path.get_basename (path)),
+                _("Runs \"%s\" on this database. Scripts can create, change and delete tables, irreversibly.").printf (GLib.Path.get_basename (path)),
                 _("Run Script"), ConfirmDialog.ActionStyle.DESTRUCTIVE);
             dlg.transient_for = win;
             dlg.response.connect ((r) => {
@@ -151,7 +151,7 @@ namespace Singularity.Apps.Database {
                 win.show_error (_("Nothing to Import"), _("The file does not contain any data."));
                 return;
             }
-            var dlg = Dialogs.make (win, _("Import \"%s\"").printf (Path.get_basename (path)), 760, 680);
+            var dlg = Dialogs.make (win, _("Import \"%s\"").printf (GLib.Path.get_basename (path)), 760, 680);
             var box = Dialogs.body (dlg);
             DataTable current = tables[0];
             var types = new Gee.ArrayList<ChoiceButton> ();
@@ -253,7 +253,7 @@ namespace Singularity.Apps.Database {
                 if (csv) {
                     char sc = ',';
                     for (int i = 0; i < 4; i++) if (seps[i] == sep.current_value) sc = sep_chars[i];
-                    string nm = Path.get_basename (path);
+                    string nm = GLib.Path.get_basename (path);
                     int dot = nm.last_index_of (".");
                     current = Csv.from_text (text, dot > 0 ? nm.substring (0, dot) : nm, sc, header == null || header.active);
                 } else if (header_option) {
@@ -297,7 +297,7 @@ namespace Singularity.Apps.Database {
                     var res = Transfer.import_table (db, current, target, im, add_id.active, im == ImportMode.NEW_TABLE ? over : null);
                     var list = new Gee.ArrayList<ImportResult> ();
                     list.add (res);
-                    report (win, list, Path.get_basename (path));
+                    report (win, list, GLib.Path.get_basename (path));
                 } catch (Error e) {
                     win.show_error (_("Can't Import"), e.message);
                     return false;
@@ -432,7 +432,7 @@ namespace Singularity.Apps.Database {
                         }
                         break;
                 }
-                win.toast (_("Exported \"%s\"").printf (Path.get_basename (path)));
+                win.toast (_("Exported \"%s\"").printf (GLib.Path.get_basename (path)));
             } catch (Error e) {
                 if (!(e is Sit.DialogError.DISMISSED) && !(e is IOError.CANCELLED)) win.show_error (_("Can't Export"), e.message);
             }
@@ -478,7 +478,7 @@ namespace Singularity.Apps.Database {
                         FileUtils.set_contents (path, SqlDump.dump (win.db, dialect));
                         break;
                 }
-                win.toast (_("Exported \"%s\"").printf (Path.get_basename (path)));
+                win.toast (_("Exported \"%s\"").printf (GLib.Path.get_basename (path)));
             } catch (Error e) {
                 if (!(e is Sit.DialogError.DISMISSED) && !(e is IOError.CANCELLED)) win.show_error (_("Can't Export"), e.message);
             }

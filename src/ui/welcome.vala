@@ -162,7 +162,7 @@ namespace Singularity.Apps.Database {
 
         private void connection_menu (ConnectionConfig c, Widget anchor, double x, double y) {
             var menu = new ContextMenu (anchor);
-            var r = Gdk.Rectangle ();
+            var r = Sit.Rectangle ();
             r.x = (int) x;
             r.y = (int) y;
             r.width = r.height = 1;

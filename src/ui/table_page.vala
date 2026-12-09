@@ -810,8 +810,8 @@ namespace Singularity.Apps.Database {
             state_changed ();
         }
 
-        private Gdk.Rectangle point (double x, double y) {
-            var r = Gdk.Rectangle ();
+        private Sit.Rectangle point (double x, double y) {
+            var r = Sit.Rectangle ();
             r.x = (int) x;
             r.y = (int) y;
             r.width = 1;

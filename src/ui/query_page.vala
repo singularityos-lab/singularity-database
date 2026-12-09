@@ -186,8 +186,8 @@ namespace Singularity.Apps.Database {
             load (d);
         }
 
-        private Gdk.Rectangle point (double x, double y) {
-            var r = Gdk.Rectangle ();
+        private Sit.Rectangle point (double x, double y) {
+            var r = Sit.Rectangle ();
             r.x = (int) x;
             r.y = (int) y;
             r.width = r.height = 1;

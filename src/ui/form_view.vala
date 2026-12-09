@@ -35,7 +35,7 @@ namespace Singularity.Apps.Database {
         }
 
         public static int64 color_to_vba (string hex) {
-            var rgba = Gdk.RGBA ();
+            var rgba = Sit.RGBA ();
             if (!rgba.parse (hex)) return 0;
             return ((int64) (rgba.red * 255)) | (((int64) (rgba.green * 255)) << 8) | (((int64) (rgba.blue * 255)) << 16);
         }
@@ -1384,7 +1384,7 @@ namespace Singularity.Apps.Database {
                     pic.height_request = h;
                     if (c.image != "") {
                         try {
-                            pic.paintable = Gdk.Texture.from_bytes (new Bytes (Base64.decode (c.image)));
+                            pic.paintable = Sit.Texture.from_bytes (new Bytes (Base64.decode (c.image)));
                         } catch (Error e) {
                         }
                     }
@@ -1399,7 +1399,7 @@ namespace Singularity.Apps.Database {
                     bool line = c.kind == ControlKind.LINE;
                     string color = c.fore_color;
                     area.set_draw_func ((a, cr, w, hh) => {
-                        var rgba = Gdk.RGBA ();
+                        var rgba = Sit.RGBA ();
                         if (color == "" || !rgba.parse (color)) rgba = a.get_color ();
                         cr.set_source_rgba (rgba.red, rgba.green, rgba.blue, line ? 0.6 : 0.35);
                         cr.set_line_width (1);

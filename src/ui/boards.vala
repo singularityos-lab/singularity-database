@@ -8,9 +8,9 @@ namespace Singularity.Apps.Database {
     }
 
     public class CoverPicture : Widget {
-        private Gdk.Texture texture;
+        private Sit.Texture texture;
 
-        public CoverPicture (Gdk.Texture texture) {
+        public CoverPicture (Sit.Texture texture) {
             this.texture = texture;
             overflow = Overflow.HIDDEN;
             hexpand = true;
@@ -28,7 +28,7 @@ namespace Singularity.Apps.Database {
             float scale = float.max (w / tw, h / th);
             float dw = tw * scale, dh = th * scale;
             var rect = Graphene.Rect ().init (0, 0, w, h);
-            var rr = Gsk.RoundedRect ();
+            var rr = Sit.RoundedRect ();
             rr.init_from_rect (rect, 10);
             snap.push_rounded_clip (rr);
             snap.append_texture (texture, Graphene.Rect ().init ((w - dw) / 2, (h - dh) / 2, dw, dh));
@@ -49,13 +49,13 @@ namespace Singularity.Apps.Database {
                 if (f != null) {
                     var v = row.get (src.def.index_of (f.name));
                     Widget cover;
-                    Gdk.Texture? tex = null;
+                    Sit.Texture? tex = null;
                     if (v.kind == ValueKind.BLOB) {
                         string n, m;
                         Bytes content;
                         if (!Attachment.unpack (v.blob_value, out n, out m, out content)) content = v.blob_value;
                         try {
-                            tex = Gdk.Texture.from_bytes (content);
+                            tex = Sit.Texture.from_bytes (content);
                         } catch (Error e) {
                         }
                     }
@@ -289,10 +289,10 @@ namespace Singularity.Apps.Database {
                 scroll.vexpand = true;
                 scroll.child = cards;
                 lane.append (scroll);
-                var drop = new DropTarget (typeof (int64), Gdk.DragAction.MOVE);
+                var drop = new DropTarget (typeof (int64), Sit.DragAction.MOVE);
                 drop.enter.connect (() => {
                     lane.add_css_class ("drop-target");
-                    return Gdk.DragAction.MOVE;
+                    return Sit.DragAction.MOVE;
                 });
                 drop.leave.connect (() => lane.remove_css_class ("drop-target"));
                 drop.drop.connect ((val, x, y) => {
@@ -332,12 +332,12 @@ namespace Singularity.Apps.Database {
                 var card = new BoardCard (page, src, view, row, false);
                 if (src.editable) {
                     var ds = new DragSource ();
-                    ds.actions = Gdk.DragAction.MOVE;
+                    ds.actions = Sit.DragAction.MOVE;
                     int64 rid = row.rowid;
                     ds.prepare.connect ((x, y) => {
                         var gv = GLib.Value (typeof (int64));
                         gv.set_int64 (rid);
-                        return new Gdk.ContentProvider.for_value (gv);
+                        return new Sit.ContentProvider.for_value (gv);
                     });
                     ds.drag_begin.connect ((d) => {
                         var paint = new WidgetPaintable (card);

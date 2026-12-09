@@ -700,7 +700,7 @@ namespace Singularity.Apps.Database {
 
         private void object_menu (CatalogObject o, Widget anchor, double x, double y) {
             var menu = new ContextMenu (anchor);
-            var r = Gdk.Rectangle ();
+            var r = Sit.Rectangle ();
             r.x = (int) x;
             r.y = (int) y;
             r.width = r.height = 1;

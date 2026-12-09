@@ -191,7 +191,7 @@ namespace Singularity.Apps.Database {
 
         private void cell_menu (double x, double y) {
             var menu = new ContextMenu (pane.grid);
-            var r = Gdk.Rectangle ();
+            var r = Sit.Rectangle ();
             r.x = (int) x;
             r.y = (int) y;
             r.width = r.height = 1;
@@ -1094,13 +1094,13 @@ namespace Singularity.Apps.Database {
             var keys = new EventControllerKey ();
             keys.set_propagation_phase (PropagationPhase.CAPTURE);
             keys.key_pressed.connect ((kv, kc, st) => {
-                bool ctrl = (st & Gdk.ModifierType.CONTROL_MASK) != 0;
-                bool shift = (st & Gdk.ModifierType.SHIFT_MASK) != 0;
-                if ((kv == Gdk.Key.Return || kv == Gdk.Key.KP_Enter) && ctrl) {
+                bool ctrl = (st & Sit.ModifierType.CONTROL_MASK) != 0;
+                bool shift = (st & Sit.ModifierType.SHIFT_MASK) != 0;
+                if ((kv == Sit.Key.Return || kv == Sit.Key.KP_Enter) && ctrl) {
                     run_current (shift);
                     return true;
                 }
-                if (kv == Gdk.Key.Escape && running) {
+                if (kv == Sit.Key.Escape && running) {
                     stop ();
                     return true;
                 }
@@ -1161,7 +1161,7 @@ namespace Singularity.Apps.Database {
             var sm = GtkSource.StyleSchemeManager.get_default ();
             string id = settings != null ? settings.get_string ("sql-color-scheme") : "auto";
             var fg = view.get_color ();
-            bool dark = Sit.Settings.get_default ().gtk_application_prefer_dark_theme || (fg.red + fg.green + fg.blue) / 3 > 0.5;
+            bool dark = Sit.Settings.get_default ().sit_application_prefer_dark_theme || (fg.red + fg.green + fg.blue) / 3 > 0.5;
             GtkSource.StyleScheme? scheme = null;
             if (id != "auto" && id != "") scheme = sm.get_scheme (id);
             if (scheme == null) scheme = sm.get_scheme (dark ? "Adwaita-dark" : "Adwaita");
@@ -1443,7 +1443,7 @@ namespace Singularity.Apps.Database {
 
         private void result_menu (ResultGrid grid, double x, double y) {
             var menu = new ContextMenu (grid);
-            var r = Gdk.Rectangle ();
+            var r = Sit.Rectangle ();
             r.x = (int) x;
             r.y = (int) y;
             r.width = r.height = 1;

@@ -69,8 +69,8 @@ namespace Singularity.Apps.Database {
         private int edit_col;
         private bool committing;
 
-        private Gdk.RGBA fg;
-        private Gdk.RGBA accent;
+        private Sit.RGBA fg;
+        private Sit.RGBA accent;
         private bool dark;
         private Pango.Layout? layout;
         private bool gridlines = true;
@@ -126,7 +126,7 @@ namespace Singularity.Apps.Database {
             editor.add_controller (efocus);
 
             var drag_g = new GestureDrag ();
-            drag_g.button = Gdk.BUTTON_PRIMARY;
+            drag_g.button = Sit.BUTTON_PRIMARY;
             drag_g.drag_begin.connect (on_drag_begin);
             drag_g.drag_update.connect (on_drag_update);
             drag_g.drag_end.connect (() => {
@@ -470,7 +470,7 @@ namespace Singularity.Apps.Database {
             if (!ctx.lookup_color ("accent_bg_color", out accent)) accent = { 0.21f, 0.52f, 0.89f, 1 };
         }
 
-        private static void rgba (Cairo.Context cr, Gdk.RGBA c, double alpha = 1) {
+        private static void rgba (Cairo.Context cr, Sit.RGBA c, double alpha = 1) {
             cr.set_source_rgba (c.red, c.green, c.blue, c.alpha * alpha);
         }
 
@@ -486,7 +486,7 @@ namespace Singularity.Apps.Database {
             b = palette[k, 2];
         }
 
-        private void draw_text (Cairo.Context cr, string text, double x, double y, double w, double h, bool right, bool bold = false, double alpha = 1, Gdk.RGBA? color = null, bool underline = false) {
+        private void draw_text (Cairo.Context cr, string text, double x, double y, double w, double h, bool right, bool bold = false, double alpha = 1, Sit.RGBA? color = null, bool underline = false) {
             if (text == "" || w < 8) return;
             layout.set_text (text.replace ("\n", " "), -1);
             layout.set_width ((int) ((w - 12) * Pango.SCALE));
@@ -638,7 +638,7 @@ namespace Singularity.Apps.Database {
                 }
                 double lo = double.min (0, bar_min[f.name]), hi = bar_max[f.name];
                 double frac = hi > lo ? (v.as_double () - lo) / (hi - lo) : 0;
-                var c = Gdk.RGBA ();
+                var c = Sit.RGBA ();
                 if (!c.parse (set.bar_color)) c = accent;
                 rgba (cr, c, 0.35);
                 rounded (cr, x + 3, y + 4, double.max (0, (cw - 6) * frac.clamp (0, 1)), row_h - 8, 3);
@@ -648,7 +648,7 @@ namespace Singularity.Apps.Database {
             if (format_rt == null) format_rt = ReportRenderer.runtime ?? new ScriptRuntime (src.db);
             var hit = new CondEval ().first_match (set.rules, f.name, f, v, format_rt, new RowScope (src, row));
             if (hit != null && hit.back != "") {
-                var c = Gdk.RGBA ();
+                var c = Sit.RGBA ();
                 if (c.parse (hit.back)) {
                     rgba (cr, c, 0.85);
                     cr.rectangle (x, y, cw, row_h);
@@ -708,7 +708,7 @@ namespace Singularity.Apps.Database {
                 cr.set_source_rgba (r, g, b, (dark ? 0.32 : 0.18) * alpha);
                 rounded (cr, x + 5, y + (row_h - 22) / 2.0, pw, 22, 11);
                 cr.fill ();
-                var c = Gdk.RGBA ();
+                var c = Sit.RGBA ();
                 c.red = (float) (dark ? double.min (1, r + 0.35) : r * 0.7);
                 c.green = (float) (dark ? double.min (1, g + 0.35) : g * 0.7);
                 c.blue = (float) (dark ? double.min (1, b + 0.35) : b * 0.7);
@@ -731,10 +731,10 @@ namespace Singularity.Apps.Database {
             }
             bool right = f.field_type.is_numeric () && f.field_type != FieldType.AUTONUMBER;
             bool link = f.field_type == FieldType.URL || f.field_type == FieldType.EMAIL;
-            Gdk.RGBA? color = null;
+            Sit.RGBA? color = null;
             if (link) color = accent;
             if (hit != null && hit.fore != "") {
-                var hc = Gdk.RGBA ();
+                var hc = Sit.RGBA ();
                 if (hc.parse (hit.fore)) color = hc;
             }
             draw_text (cr, text, x, y, cw, row_h, right, hit != null && hit.bold, alpha * (f.field_type == FieldType.AUTONUMBER ? 0.7 : 1), color, link);
@@ -966,12 +966,12 @@ namespace Singularity.Apps.Database {
             grab_focus ();
             uint button = g.get_current_button ();
             var state = g.get_current_event_state ();
-            bool shift = (state & Gdk.ModifierType.SHIFT_MASK) != 0;
-            bool ctrl = (state & Gdk.ModifierType.CONTROL_MASK) != 0;
+            bool shift = (state & Sit.ModifierType.SHIFT_MASK) != 0;
+            bool ctrl = (state & Sit.ModifierType.CONTROL_MASK) != 0;
             if (y < head_h) {
                 int c = column_at (x);
                 if (c < 0 || column_edge (x) >= 0) return;
-                if (button == Gdk.BUTTON_SECONDARY || n == 2) {
+                if (button == Sit.BUTTON_SECONDARY || n == 2) {
                     header_menu (c, x, y);
                     return;
                 }
@@ -1024,12 +1024,12 @@ namespace Singularity.Apps.Database {
                 anchor_row = r;
                 queue_draw ();
                 selection_changed ();
-                if (button == Gdk.BUTTON_SECONDARY) cell_menu (x, y);
+                if (button == Sit.BUTTON_SECONDARY) cell_menu (x, y);
                 return;
             }
             int c = column_at (x);
             if (c < 0) return;
-            if (button == Gdk.BUTTON_SECONDARY) {
+            if (button == Sit.BUTTON_SECONDARY) {
                 bool inside = in_range (r, c);
                 if (!inside) {
                     if (editing && !commit_edit ()) return;
@@ -1125,47 +1125,47 @@ namespace Singularity.Apps.Database {
             select_cell (r, c, extend);
         }
 
-        private bool on_key (uint keyval, uint code, Gdk.ModifierType state) {
+        private bool on_key (uint keyval, uint code, Sit.ModifierType state) {
             if (editing || src == null) return false;
-            bool shift = (state & Gdk.ModifierType.SHIFT_MASK) != 0;
-            bool ctrl = (state & Gdk.ModifierType.CONTROL_MASK) != 0;
-            bool alt = (state & Gdk.ModifierType.ALT_MASK) != 0;
+            bool shift = (state & Sit.ModifierType.SHIFT_MASK) != 0;
+            bool ctrl = (state & Sit.ModifierType.CONTROL_MASK) != 0;
+            bool alt = (state & Sit.ModifierType.ALT_MASK) != 0;
             int page = int.max (1, (int) ((get_height () - content_top () - footer_h ()) / row_h) - 1);
             switch (keyval) {
-                case Gdk.Key.Up: move (-1, 0, shift); return true;
-                case Gdk.Key.Down:
+                case Sit.Key.Up: move (-1, 0, shift); return true;
+                case Sit.Key.Down:
                     if (alt) {
                         begin_edit (null);
                         return true;
                     }
                     move (1, 0, shift);
                     return true;
-                case Gdk.Key.Left: move (0, -1, shift); return true;
-                case Gdk.Key.Right: move (0, 1, shift); return true;
-                case Gdk.Key.Tab: move (0, 1, false); return true;
-                case Gdk.Key.ISO_Left_Tab: move (0, -1, false); return true;
-                case Gdk.Key.Page_Up: move (-page, 0, shift); return true;
-                case Gdk.Key.Page_Down: move (page, 0, shift); return true;
-                case Gdk.Key.Home:
+                case Sit.Key.Left: move (0, -1, shift); return true;
+                case Sit.Key.Right: move (0, 1, shift); return true;
+                case Sit.Key.Tab: move (0, 1, false); return true;
+                case Sit.Key.ISO_Left_Tab: move (0, -1, false); return true;
+                case Sit.Key.Page_Up: move (-page, 0, shift); return true;
+                case Sit.Key.Page_Down: move (page, 0, shift); return true;
+                case Sit.Key.Home:
                     if (ctrl) select_cell (0, 0, shift);
                     else select_cell (cur_row, 0, shift);
                     return true;
-                case Gdk.Key.End:
+                case Sit.Key.End:
                     if (ctrl) select_cell (display_rows () - 1, cols.size - 1, shift);
                     else select_cell (cur_row, cols.size - 1, shift);
                     return true;
-                case Gdk.Key.Return:
-                case Gdk.Key.KP_Enter:
+                case Sit.Key.Return:
+                case Sit.Key.KP_Enter:
                     if (shift) {
                         if (is_new_row (cur_row)) commit_new_row ();
                         return true;
                     }
                     begin_edit (null);
                     return true;
-                case Gdk.Key.F2:
+                case Sit.Key.F2:
                     begin_edit (null);
                     return true;
-                case Gdk.Key.Escape:
+                case Sit.Key.Escape:
                     if (is_new_row (cur_row) && pending.size > 0) {
                         pending.clear ();
                         queue_draw ();
@@ -1177,18 +1177,18 @@ namespace Singularity.Apps.Database {
                         return true;
                     }
                     return false;
-                case Gdk.Key.Delete:
-                case Gdk.Key.BackSpace:
+                case Sit.Key.Delete:
+                case Sit.Key.BackSpace:
                     clear_cells ();
                     return true;
-                case Gdk.Key.space:
+                case Sit.Key.space:
                     var f = current_field ();
                     if (f != null && f.field_type == FieldType.BOOLEAN && !ctrl) {
                         toggle_boolean ();
                         return true;
                     }
                     break;
-                case Gdk.Key.semicolon:
+                case Sit.Key.semicolon:
                     if (ctrl) {
                         var df = current_field ();
                         if (df != null) {
@@ -1198,7 +1198,7 @@ namespace Singularity.Apps.Database {
                         return true;
                     }
                     break;
-                case Gdk.Key.apostrophe:
+                case Sit.Key.apostrophe:
                     if (ctrl) {
                         ditto ();
                         return true;
@@ -1208,7 +1208,7 @@ namespace Singularity.Apps.Database {
                     break;
             }
             if (ctrl || alt) return false;
-            unichar ch = Gdk.keyval_to_unicode (keyval);
+            unichar ch = Sit.keyval_to_unicode (keyval);
             if (ch >= 32 && ch != 127) {
                 var f = current_field ();
                 if (f == null) return false;
@@ -1303,32 +1303,32 @@ namespace Singularity.Apps.Database {
             editor.allocate_size (alloc, -1);
         }
 
-        private bool on_editor_key (uint keyval, uint code, Gdk.ModifierType state) {
+        private bool on_editor_key (uint keyval, uint code, Sit.ModifierType state) {
             switch (keyval) {
-                case Gdk.Key.Escape:
+                case Sit.Key.Escape:
                     cancel_edit ();
                     grab_focus ();
                     return true;
-                case Gdk.Key.Tab:
+                case Sit.Key.Tab:
                     if (commit_edit ()) move (0, 1, false);
                     return true;
-                case Gdk.Key.ISO_Left_Tab:
+                case Sit.Key.ISO_Left_Tab:
                     if (commit_edit ()) move (0, -1, false);
                     return true;
-                case Gdk.Key.Up:
+                case Sit.Key.Up:
                     if (commit_edit ()) move (-1, 0, false);
                     return true;
-                case Gdk.Key.Down:
-                    if ((state & Gdk.ModifierType.ALT_MASK) != 0) {
+                case Sit.Key.Down:
+                    if ((state & Sit.ModifierType.ALT_MASK) != 0) {
                         var f = current_field ();
                         if (f != null && (f.field_type == FieldType.DATE || f.field_type == FieldType.DATETIME)) show_calendar (f);
                         return true;
                     }
                     if (commit_edit ()) move (1, 0, false);
                     return true;
-                case Gdk.Key.Return:
-                case Gdk.Key.KP_Enter:
-                    if ((state & Gdk.ModifierType.SHIFT_MASK) != 0) {
+                case Sit.Key.Return:
+                case Sit.Key.KP_Enter:
+                    if ((state & Sit.ModifierType.SHIFT_MASK) != 0) {
                         if (commit_edit () && is_new_row (cur_row)) commit_new_row ();
                         return true;
                     }
@@ -1516,8 +1516,8 @@ namespace Singularity.Apps.Database {
             launcher.launch.begin (get_root () as Sit.Window, null);
         }
 
-        private Gdk.Rectangle cell_rect (int r, int c) {
-            var rect = Gdk.Rectangle ();
+        private Sit.Rectangle cell_rect (int r, int c) {
+            var rect = Sit.Rectangle ();
             rect.x = (int) double.max (sel_w, col_x (c));
             rect.y = (int) row_y (r);
             rect.width = c < widths.length ? widths[c] : 100;
@@ -1654,10 +1654,10 @@ namespace Singularity.Apps.Database {
             });
             var skeys = new EventControllerKey ();
             skeys.key_pressed.connect ((kv, kc, st) => {
-                if (kv == Gdk.Key.Down || kv == Gdk.Key.Up) {
+                if (kv == Sit.Key.Down || kv == Sit.Key.Up) {
                     var sel = list.get_selected_row ();
                     int i = sel != null ? sel.get_index () : -1;
-                    int step = kv == Gdk.Key.Down ? 1 : -1;
+                    int step = kv == Sit.Key.Down ? 1 : -1;
                     for (int k = i + step; k >= 0 && k < labels.size; k += step) {
                         var row = list.get_row_at_index (k);
                         string q = search.text.strip ().casefold ();

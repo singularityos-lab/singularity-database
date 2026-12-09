@@ -290,7 +290,7 @@ namespace Singularity.Apps.Database {
                     string oname = arg (args, 1);
                     string file = arg (args, 3);
                     try {
-                        win.export_object_to (okind, oname, file != "" ? file : Path.build_filename (Environment.get_user_special_dir (UserDirectory.DOCUMENTS) ?? Environment.get_home_dir (), oname + ".pdf"));
+                        win.export_object_to (okind, oname, file != "" ? file : GLib.Path.build_filename (Environment.get_user_special_dir (UserDirectory.DOCUMENTS) ?? Environment.get_home_dir (), oname + ".pdf"));
                     } catch (Error e) {
                         throw Script.fail (2302, e.message);
                     }

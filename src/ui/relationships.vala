@@ -73,8 +73,8 @@ namespace Singularity.Apps.Database {
         private double pointer_y;
         private bool linking;
         private Pango.Layout? layout;
-        private Gdk.RGBA fg;
-        private Gdk.RGBA accent;
+        private Sit.RGBA fg;
+        private Sit.RGBA accent;
         private bool dark;
 
         public signal void link_created (string from_box, string from_field, string to_box, string to_field);
@@ -100,7 +100,7 @@ namespace Singularity.Apps.Database {
             add_controller (click);
             var keys = new EventControllerKey ();
             keys.key_pressed.connect ((kv, kc, st) => {
-                if ((kv == Gdk.Key.Delete || kv == Gdk.Key.BackSpace) && selected_link >= 0) {
+                if ((kv == Sit.Key.Delete || kv == Sit.Key.BackSpace) && selected_link >= 0) {
                     link_delete (selected_link);
                     return true;
                 }
@@ -170,7 +170,7 @@ namespace Singularity.Apps.Database {
             if (!get_style_context ().lookup_color ("accent_bg_color", out accent)) accent = { 0.21f, 0.52f, 0.89f, 1 };
         }
 
-        private static void rgba (Cairo.Context cr, Gdk.RGBA c, double a = 1) {
+        private static void rgba (Cairo.Context cr, Sit.RGBA c, double a = 1) {
             cr.set_source_rgba (c.red, c.green, c.blue, c.alpha * a);
         }
 
@@ -183,7 +183,7 @@ namespace Singularity.Apps.Database {
             cr.close_path ();
         }
 
-        private void text (Cairo.Context cr, string s, double x, double y, double w, bool bold, double alpha = 1, Gdk.RGBA? color = null) {
+        private void text (Cairo.Context cr, string s, double x, double y, double w, bool bold, double alpha = 1, Sit.RGBA? color = null) {
             layout.set_text (s, -1);
             layout.set_width ((int) (w * Pango.SCALE));
             layout.set_ellipsize (Pango.EllipsizeMode.END);
@@ -452,7 +452,7 @@ namespace Singularity.Apps.Database {
             var b = box_at (x, y);
             if (b != null) {
                 selected_link = -1;
-                if (button == Gdk.BUTTON_SECONDARY) {
+                if (button == Sit.BUTTON_SECONDARY) {
                     box_menu (b.id, x, y);
                     return;
                 }
@@ -468,9 +468,9 @@ namespace Singularity.Apps.Database {
             selected_box = "";
             queue_draw ();
             if (l >= 0) {
-                if (button == Gdk.BUTTON_SECONDARY) link_menu (l, x, y);
+                if (button == Sit.BUTTON_SECONDARY) link_menu (l, x, y);
                 else if (n == 2) link_activated (l);
-            } else if (button == Gdk.BUTTON_SECONDARY) {
+            } else if (button == Sit.BUTTON_SECONDARY) {
                 background_menu (x, y);
             }
         }
@@ -516,7 +516,7 @@ namespace Singularity.Apps.Database {
             canvas.link_delete.connect ((i) => delete_link (i));
             canvas.link_menu.connect ((i, x, y) => {
                 var menu = new ContextMenu (canvas);
-                var r = Gdk.Rectangle ();
+                var r = Sit.Rectangle ();
                 r.x = (int) x;
                 r.y = (int) y;
                 r.width = r.height = 1;
@@ -528,7 +528,7 @@ namespace Singularity.Apps.Database {
             });
             canvas.box_menu.connect ((id, x, y) => {
                 var menu = new ContextMenu (canvas);
-                var r = Gdk.Rectangle ();
+                var r = Sit.Rectangle ();
                 r.x = (int) x;
                 r.y = (int) y;
                 r.width = r.height = 1;
@@ -541,7 +541,7 @@ namespace Singularity.Apps.Database {
             canvas.box_moved.connect (() => save_positions ());
             canvas.background_menu.connect ((x, y) => {
                 var menu = new ContextMenu (canvas);
-                var r = Gdk.Rectangle ();
+                var r = Sit.Rectangle ();
                 r.x = (int) x;
                 r.y = (int) y;
                 r.width = r.height = 1;
