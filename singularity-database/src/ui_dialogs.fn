@@ -1163,7 +1163,7 @@ fn DialogsAttachment(win DatabaseWindow, src RecordSource, rowid i64, field Fiel
         if f.Mime() == "application/octet-stream" {
             var uncertain = false
             const m = gio.ContentTypeGetMimeType(mimeOf(f.Name(), f.Content()))
-            if !false {
+            if m != "" {
                 f.SetMime(strings.Copy(m))
             }
         }
@@ -1345,7 +1345,7 @@ fn DialogsAttachment(win DatabaseWindow, src RecordSource, rowid i64, field Fiel
                     }
                     const info = got3.Clone()
                     const found = gio.ContentTypeGetMimeType(cells.OrEmpty(info.GetContentType()))
-                    const m = strings.Copy(found) if !false else "application/octet-stream"
+                    const m = strings.Copy(found) if found != "" else "application/octet-stream"
                     files2.Add(NewAttachmentFile(cells.OrEmpty(file.GetBasename()), m, data.Copy()))
                     k = values.AddU32(k, 1)
                 }

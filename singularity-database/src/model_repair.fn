@@ -512,7 +512,7 @@ fn RepairOpenHandle(path String, flags i32, password Option<String>) Result<sqli
         vfs = .Some(CryptVfs())
     }
     var made = sqlite.NilDatabase()
-    const code = sqlite.OpenV2(path, &made, flags, "")
+    const code = sqlite.OpenV2(path, &made, flags, cells.OrEmpty(vfs))
     h = made.Clone()
     const rc = code
     if rc != sqlite.Ok() {

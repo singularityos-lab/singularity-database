@@ -670,7 +670,7 @@ fn NewGroupInfo(key DbValue, label String, count i64) GroupInfo {
 
 struct recordSourceData {
     stateValue ViewState
-    customSql String
+    customSql Option<String>
     plan UpdatePlan
     colKey cells.List<i32>
     colOrigin cells.List<String>
@@ -703,9 +703,9 @@ struct RecordSource implements cells.Handle<RecordSource> {
 
     fn SetState(self, value ViewState) void { self.cell.Edit(fn(&data recordSourceData) void capture(value) { data.stateValue = value.Clone() }) }
 
-    fn CustomSql(self) String { cells.Read(self.cell, fn(data recordSourceData) String { strings.Copy(data.customSql) }) }
+    fn CustomSql(self) Option<String> { cells.Read(self.cell, fn(data recordSourceData) Option<String> { cells.CopyOption(data.customSql) }) }
 
-    fn SetCustomSql(self, value String) void { self.cell.Edit(fn(&data recordSourceData) void capture(value) { data.customSql = strings.Copy(value) }) }
+    fn SetCustomSql(self, value Option<String>) void { self.cell.Edit(fn(&data recordSourceData) void capture(value) { data.customSql = cells.CopyOption(value) }) }
 
     fn Plan(self) UpdatePlan { cells.Read(self.cell, fn(data recordSourceData) UpdatePlan { data.plan.Clone() }) }
 
@@ -778,7 +778,7 @@ struct RecordSource implements cells.Handle<RecordSource> {
     }
 
     fn ReloadSchema(self) Result<bool, values.Fault> {
-        if false && self.Db().ObjectExists(self.Source(), .Some("table")) {
+        if self.CustomSql().IsNone() && self.Db().ObjectExists(self.Source(), .Some("table")) {
             const got = self.Db().LoadTable(self.Source()) else fault { return .Err(fault) }
             self.SetDef(got.Clone())
             self.SetIsTable(true)
@@ -833,7 +833,7 @@ struct RecordSource implements cells.Handle<RecordSource> {
     }
 
     fn PlainSql(self) String {
-        if !false return self.BaseSql()
+        if !self.CustomSql().IsNone() return self.BaseSql()
         const q = self.Db().LoadQuery(self.Source())
         return cells.Strip(q.Sql()) if !q.IsNull() else self.BaseSql()
     }
@@ -985,8 +985,8 @@ struct RecordSource implements cells.Handle<RecordSource> {
     }
 
     fn BaseSql(self) String {
-        if !false {
-            var s = cells.Strip(self.CustomSql())
+        if !self.CustomSql().IsNone() {
+            var s = cells.Strip(cells.OrEmpty(self.CustomSql()))
             while strings.EndsWith(s, ";") {
                 s = cells.Strip(cells.Substring(s, 0, cells.Length(s) - 1))
             }
@@ -1502,7 +1502,7 @@ fn recordSourceFields() recordSourceData {
 
     recordSourceData {
         stateValue = NoViewState()
-        customSql = ""
+        customSql = .None
         plan = NoUpdatePlan()
         colKey = cells.Ints()
         colOrigin = cells.Texts()
@@ -1541,7 +1541,7 @@ fn NewRecordSourceForSql(db Database, sql String) Result<RecordSource, values.Fa
     const made = freshRecordSource()
     made.SetDb(db.Clone())
     made.SetSource("")
-    made.SetCustomSql(strings.Copy(sql))
+    made.SetCustomSql(.Some(strings.Copy(sql)))
     made.SetState(NewViewState())
     const done = made.ReloadSchema() else fault { return .Err(fault) }
     discard done

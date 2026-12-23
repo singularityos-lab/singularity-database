@@ -2292,12 +2292,12 @@ struct Database implements cells.Handle<Database> {
         discard done
         self.SetReadOnly(false)
         var made = sqlite.NilDatabase()
-        const code = sqlite.OpenV2(self.Path(), &made, sqlite.OpenReadWrite(), "")
+        const code = sqlite.OpenV2(self.Path(), &made, sqlite.OpenReadWrite(), CryptVfs())
         self.SetDb(made.Clone())
         var rc = code
         if rc != sqlite.Ok() && (rc & 0xff) != sqlite.NotADb() {
             var made2 = sqlite.NilDatabase()
-            const code2 = sqlite.OpenV2(self.Path(), &made2, sqlite.OpenReadOnly(), "")
+            const code2 = sqlite.OpenV2(self.Path(), &made2, sqlite.OpenReadOnly(), CryptVfs())
             self.SetDb(made2.Clone())
             rc = code2
             self.SetReadOnly(true)
@@ -2377,7 +2377,7 @@ struct Database implements cells.Handle<Database> {
         while true {
             var h = sqlite.NilDatabase()
             var made = sqlite.NilDatabase()
-            const code = sqlite.OpenV2(self.Path(), &made, sqlite.OpenReadOnly(), "")
+            const code = sqlite.OpenV2(self.Path(), &made, sqlite.OpenReadOnly(), CryptVfs())
             h = made.Clone()
             if code != sqlite.Ok() {
                 left = .Some(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.TrIn("singularity-database", "Couldn't open the database.")))
@@ -2905,7 +2905,7 @@ fn DatabaseVerifyCopy(target String, newPassword Option<String>) Result<bool, va
     while true {
         var h = sqlite.NilDatabase()
         var made = sqlite.NilDatabase()
-        const code = sqlite.OpenV2(target, &made, sqlite.OpenReadOnly(), "")
+        const code = sqlite.OpenV2(target, &made, sqlite.OpenReadOnly(), CryptVfs() if !newPassword.IsNone() else "")
         h = made.Clone()
         if code != sqlite.Ok() {
             left = .Some(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.TrIn("singularity-database", "Couldn't open the new copy of the database.")))
