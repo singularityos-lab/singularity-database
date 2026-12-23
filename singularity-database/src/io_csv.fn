@@ -11,7 +11,7 @@ import std.text as strings
 struct dataTableData {
     name String
     columns cells.List<String>
-    types cells.List<FieldType>
+    types cells.List<Option<FieldType>>
     rows cells.List<Row>
 }
 
@@ -34,9 +34,9 @@ struct DataTable implements cells.Handle<DataTable> {
 
     fn SetColumns(self, value cells.List<String>) void { self.cell.Edit(fn(&data dataTableData) void capture(value) { data.columns = value.Clone() }) }
 
-    fn Types(self) cells.List<FieldType> { cells.Read(self.cell, fn(data dataTableData) cells.List<FieldType> { data.types.Clone() }) }
+    fn Types(self) cells.List<Option<FieldType>> { cells.Read(self.cell, fn(data dataTableData) cells.List<Option<FieldType>> { data.types.Clone() }) }
 
-    fn SetTypes(self, value cells.List<FieldType>) void { self.cell.Edit(fn(&data dataTableData) void capture(value) { data.types = value.Clone() }) }
+    fn SetTypes(self, value cells.List<Option<FieldType>>) void { self.cell.Edit(fn(&data dataTableData) void capture(value) { data.types = value.Clone() }) }
 
     fn Rows(self) cells.List<Row> { cells.Read(self.cell, fn(data dataTableData) cells.List<Row> { data.rows.Clone() }) }
 
@@ -47,6 +47,25 @@ struct DataTable implements cells.Handle<DataTable> {
     }
 }
 
+/// Makes the types of some columns, none of them known yet.
+fn NewColumnTypes(size i32) cells.List<Option<FieldType>> {
+    const types = cells.NewList<Option<FieldType>>(copyColumnType, sameColumnType)
+    types.Resize(size, .None)
+    types
+}
+
+fn copyColumnType(value Option<FieldType>) Option<FieldType> {
+    match value {
+        Some(known): .Some(known)
+        None: .None
+    }
+}
+
+fn sameColumnType(left Option<FieldType>, right Option<FieldType>) bool {
+    if left.IsNone() || right.IsNone() return left.IsNone() && right.IsNone()
+    values.Must(left) == values.Must(right)
+}
+
 fn NoDataTable() DataTable { DataTable { cell = cells.NullCell<dataTableData>() } }
 
 fn dataTableFields() dataTableData {
@@ -54,7 +73,7 @@ fn dataTableFields() dataTableData {
     dataTableData {
         name = ""
         columns = cells.Texts()
-        types = cells.NewList<FieldType>(fn(value FieldType) FieldType { value }, fn(left FieldType, right FieldType) bool { left == right })
+        types = NewColumnTypes(0)
         rows = cells.Handles<Row>()
     }
 }
@@ -273,9 +292,7 @@ fn CsvFromText(text String, name String, sep u8, header bool) DataTable {
         }
     }
     dt.SetColumns(cols.Copy())
-    const items = cells.NewList<FieldType>(fn(value FieldType) FieldType { value }, fn(left FieldType, right FieldType) bool { left == right })
-    items.Resize(width, FieldType.Autonumber)
-    dt.SetTypes(items.Clone())
+    dt.SetTypes(NewColumnTypes(width))
     for r2 in range(start, rows.Size(), 1) {
         const src = rows.At(r2)
         var empty = true

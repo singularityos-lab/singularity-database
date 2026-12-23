@@ -73,7 +73,7 @@ fn JsonIOTableArray(b jsondoc.Builder, dt DataTable) void {
         var c = 0
         while c < dt.Columns().Size() {
             b.SetMemberName(dt.Columns().At(c))
-            JsonIOAddValue(b, r.Get(c), .Some(dt.Types().At(c)) if c < dt.Types().Size() else .None)
+            JsonIOAddValue(b, r.Get(c), dt.Types().At(c) if c < dt.Types().Size() else .None)
             c += 1
         }
         b.EndObject()
@@ -138,9 +138,7 @@ fn JsonIOTableFromArray(name String, arr jsondoc.Array) DataTable {
         cols.Add(i18n.TrIn("singularity-database", "Value"))
     }
     dt.SetColumns(cols.Copy())
-    const items = cells.NewList<FieldType>(fn(value FieldType) FieldType { value }, fn(left FieldType, right FieldType) bool { left == right })
-    items.Resize(cols.Size(), FieldType.Autonumber)
-    dt.SetTypes(items.Clone())
+    dt.SetTypes(NewColumnTypes(cols.Size()))
     const boolCols = values.FlagsFilled(cols.Size(), false)
     for c in range(0, cols.Size(), 1) {
         boolCols.Set(c, true)
@@ -183,7 +181,7 @@ fn JsonIOTableFromArray(name String, arr jsondoc.Array) DataTable {
                 }
             }
             if any {
-                dt.Types().Set(c, FieldType.Boolean)
+                dt.Types().Set(c, .Some(FieldType.Boolean))
             }
         }
     }

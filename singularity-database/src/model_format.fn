@@ -267,7 +267,7 @@ fn CodecParseNumber(input String, &result f64) bool {
 
 fn CodecValidYmd(y i32, m i32, d i32) bool {
     if m < 1 || m > 12 || d < 1 || y < 1 || y > 9999 return false
-    return d <= platform.DaysInMonth(i32.From(values.UshortOfI32(y)), 0)
+    return d <= platform.DaysInMonth(m, i32.From(values.UshortOfI32(y)))
 }
 
 fn CodecParseDate(input String, &iso String) bool {

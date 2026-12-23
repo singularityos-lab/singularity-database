@@ -109,7 +109,7 @@ fn DataExportToXml(dt DataTable, schemaFile Option<String>) String {
                 continue
             }
             const cn = DataExportXmlName(dt.Columns().At(i))
-            sb.Append("<" + cn + ">" + DataExportEsc(DataExportXmlValue(v, .Some(dt.Types().At(i)) if i < dt.Types().Size() else .None)) + "</" + cn + ">\n")
+            sb.Append("<" + cn + ">" + DataExportEsc(DataExportXmlValue(v, dt.Types().At(i) if i < dt.Types().Size() else .None)) + "</" + cn + ">\n")
             i += 1
         }
         sb.Append("</" + tn + ">\n")
@@ -125,7 +125,7 @@ fn DataExportToXsd(dt DataTable) String {
     sb.Append("<xsd:element name=\"" + tn + "\"><xsd:complexType><xsd:sequence>\n")
     var i = 0
     while i < dt.Columns().Size() {
-        sb.Append("<xsd:element name=\"" + DataExportXmlName(dt.Columns().At(i)) + "\" minOccurs=\"0\" type=\"" + DataExportXsdType(.Some(dt.Types().At(i)) if i < dt.Types().Size() else .None) + "\"/>\n")
+        sb.Append("<xsd:element name=\"" + DataExportXmlName(dt.Columns().At(i)) + "\" minOccurs=\"0\" type=\"" + DataExportXsdType(dt.Types().At(i) if i < dt.Types().Size() else .None) + "\"/>\n")
         i += 1
     }
     sb.Append("</xsd:sequence></xsd:complexType></xsd:element>\n</xsd:schema>\n")

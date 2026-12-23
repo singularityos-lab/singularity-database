@@ -130,7 +130,7 @@ fn TransferImportExtensions() cells.List<String> {
 }
 
 fn TransferInferColumn(dt DataTable, c i32) FieldType {
-    const fixedType Option<FieldType> = .Some(dt.Types().At(c)) if c < dt.Types().Size() else .None
+    const fixedType Option<FieldType> = dt.Types().At(c) if c < dt.Types().Size() else .None
     if !fixedType.IsNone() return values.Must(fixedType)
     var ints = 0
     var realsValue = 0
@@ -389,10 +389,10 @@ fn TransferFromSource(rs RecordSource, formatted bool, visibleOnly bool) Result<
         fields.Add(f.Clone())
     }
     var cols = cells.Texts()
-    var types = cells.NewList<FieldType>(fn(value FieldType) FieldType { value }, fn(left FieldType, right FieldType) bool { left == right })
+    const types = NewColumnTypes(0)
     for f2 in fields.Items() {
         cols.Add(f2.Name())
-        types.Add(FieldType.Text if formatted else f2.FieldType())
+        types.Add(.Some(FieldType.Text if formatted else f2.FieldType()))
     }
     dt.SetColumns(cols.Copy())
     dt.SetTypes(types.Copy())

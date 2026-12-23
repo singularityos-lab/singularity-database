@@ -387,18 +387,13 @@ fn MdbEncodeAttachment(ext String, content values.Octets, compress bool) Result<
     body.AddAll(content)
     var payload = body.Copy()
     if compress {
-        const conv = streams.ZipSettings { Format = streams.ZipFormat.Zlib Level = 3 }
-        const stream = streams.InflateInput(streams.InputFromOctets(payload.Copy()), conv.Format)
-        const outb = values.NewOctets(0)
-        const chunk = values.NewOctets(4096)
-        var n i64 = 0
-        while true {
-            const got = stream.Read(chunk, streams.NoCancellable()) else fault { return .Err(fault) }
-            n = got
-            if !(n > 0) break
-            outb.AddAll(chunk.Slice(0, values.IntOfI64(n)))
-        }
-        payload = outb.Copy()
+        const packed = streams.NewMemoryOutput()
+        const stream = streams.DeflateOutput(packed, streams.ZipFormat.Zlib, 3)
+        const written = stream.Send(payload, streams.NoCancellable()) else fault { return .Err(fault) }
+        discard written
+        const closed = stream.Close(streams.NoCancellable()) else fault { return .Err(fault) }
+        discard closed
+        payload = packed.StealData()
     }
     const all = values.NewOctets(0)
     all.AddAll(MdbLe(1 if compress else 0))

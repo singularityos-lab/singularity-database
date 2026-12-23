@@ -242,9 +242,7 @@ struct Xlsx implements cells.Handle<Xlsx> {
             cols.Add(strings.Copy(n))
         }
         dt.SetColumns(cols.Copy())
-        const items = cells.NewList<FieldType>(fn(value FieldType) FieldType { value }, fn(left FieldType, right FieldType) bool { left == right })
-        items.Resize(width, FieldType.Autonumber)
-        dt.SetTypes(items.Clone())
+        dt.SetTypes(NewColumnTypes(width))
         for key in cellsValue.Keys().Items() {
             const entry = cellsValue.At(key)
             if header && key == first continue
@@ -661,7 +659,7 @@ fn XlsxSheetXml(dt DataTable, stringsValue cells.List<String>, index cells.Map<S
             const v = row.Get(c)
             if v.IsNullValue() || v.Kind() == ValueKind.Blob continue
             const cref = XlsxColumnName(c) + format.I32(rn)
-            const ft Option<FieldType> = .Some(dt.Types().At(c)) if c < dt.Types().Size() else .None
+            const ft Option<FieldType> = dt.Types().At(c) if c < dt.Types().Size() else .None
             if !ft.IsNone() && (ft.IsSome() && values.Must(ft) == FieldType.Boolean) {
                 sb.Append("<c r=\"" + cref + "\" t=\"b\"><v>" + format.I32(1 if v.AsBool() else 0) + "</v></c>")
                 continue

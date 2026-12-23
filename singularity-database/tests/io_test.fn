@@ -215,7 +215,7 @@ fn IoTestJson() Result<bool, values.Fault> {
     const back = got4.Clone()
     IoOk(back.Size() == 1 && back.At(0).Rows().Size() == 9 && back.At(0).Columns().Size() == 10, "json roundtrip shape")
     IoOk(back.At(0).Rows().At(0).Get(5).RealValue() == 18.9 && back.At(0).Rows().At(0).Get(1).ToString() == "Espresso Beans 1 kg", "json values")
-    IoOk(back.At(0).Types().At(8) == FieldType.Boolean, "json bool column")
+    IoOk(back.At(0).Types().At(8).IsSome() && values.Must(back.At(0).Types().At(8)) == FieldType.Boolean, "json bool column")
     const got5 = DatabaseCreate(IoTmpPath("j.sdb")) else fault { return .Err(fault) }
     const target = got5.Clone()
     const got6 = TransferImportTable(target, back.At(0), "Products", ImportMode.NewTable, true, cells.NullList<FieldType>()) else fault { return .Err(fault) }
@@ -508,11 +508,11 @@ fn IoReadBytes(path String) Result<values.Octets, values.Fault> {
 fn IoTestDataExports() Result<bool, values.Fault> {
     const dt = NewDataTable("Price List")
     dt.SetColumns(cells.TextsOf(["Item Name", "Price", "In Stock", "Note"]))
-    const items = cells.NewList<FieldType>(fn(value FieldType) FieldType { value }, fn(left FieldType, right FieldType) bool { left == right })
-    items.Add(FieldType.Text)
-    items.Add(FieldType.Currency)
-    items.Add(FieldType.Boolean)
-    items.Add(FieldType.LongText)
+    const items = NewColumnTypes(0)
+    items.Add(.Some(FieldType.Text))
+    items.Add(.Some(FieldType.Currency))
+    items.Add(.Some(FieldType.Boolean))
+    items.Add(.Some(FieldType.LongText))
     dt.SetTypes(items.Clone())
     const items2 = cells.Handles<DbValue>()
     items2.Add(NewDbValueText("Pen & Ink"))

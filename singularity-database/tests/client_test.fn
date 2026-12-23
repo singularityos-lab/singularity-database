@@ -12,6 +12,8 @@ import sit
 import std.format
 import std.text as strings
 
+extern c fn sleepMicros(amount u32) i32 as usleep
+
 struct clientCancellerData {
     e SqliteEngine
 }
@@ -32,8 +34,13 @@ struct ClientCanceller implements cells.Handle<ClientCanceller> {
     fn SetE(self, value SqliteEngine) void { self.cell.Edit(fn(&data clientCancellerData) void capture(value) { data.e = value.Clone() }) }
 
     fn Run(self) void {
-        fibers.Sleep(300)
-        self.E().CancelRunning()
+        const running = self.E().Db()
+        const stopped = fibers.InWorker<bool>(fn() bool capture($running) {
+            discard sleepMicros(300000)
+            running.Interrupt()
+            true
+        })
+        discard stopped
     }
 }
 
