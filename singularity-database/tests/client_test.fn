@@ -12,30 +12,6 @@ import sit
 import std.format
 import std.text as strings
 
-struct sourceFuncData {
-    run fn() bool
-}
-
-struct SourceFunc implements cells.Handle<SourceFunc> {
-    cell cells.Cell<sourceFuncData>
-
-    fn Clone(self) SourceFunc { SourceFunc { cell = self.cell.Clone() } }
-
-    fn Same(self, other SourceFunc) bool { self.cell.Same(other.cell) }
-
-    fn IsNull(self) bool { self.cell.IsNull() }
-
-    fn Id(self) u64 { self.cell.Id() }
-
-    fn Call(self) bool { cells.Read(self.cell, fn(data sourceFuncData) bool { runSourceFunc(data.run) }) }
-}
-
-fn NoSourceFunc() SourceFunc { SourceFunc { cell = cells.NullCell<sourceFuncData>() } }
-
-fn NewSourceFunc($run fn() bool) SourceFunc { SourceFunc { cell = cells.NewCell<sourceFuncData>(sourceFuncData { run = run }) } }
-
-fn runSourceFunc(call fn() bool) bool { call() }
-
 struct clientCancellerData {
     e SqliteEngine
 }

@@ -215,7 +215,7 @@ fn keepStyleProvider(name String, provider sit.CssProvider, widget sit.WidgetRef
 /// the tags of the editor.
 fn writeMarkup(buffer sit.TextBuffer, markup String, bold sit.TextTag, italic sit.TextTag, underline sit.TextTag, red sit.TextTag) void {
     var parsed = sit.ParseMarkup(markup, false)
-    buffer.SetText(parsed.Text, -1)
+    discard sit.TextBufferInsertMarkup(buffer, sit.TextBufferEndIter(buffer), markup)
     const count = parsed.Attributes.Count()
     var index u64 = 0
     while index < count {
