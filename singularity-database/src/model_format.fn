@@ -107,7 +107,7 @@ fn LocaleNeutral() Locale {
 fn LocaleDetect() Locale {
     const l = NewLocale()
     const lang = cells.Or(i18n.CurrentLocale(.Numeric), "C")
-    const sample = values.Fixed(1.5, 1)
+    const sample = i18n.FormatFixed(1.5, 1)
     if strings.Contains(sample, ",") {
         l.SetDecimalSep(44)
         l.SetThousandsSep(46)

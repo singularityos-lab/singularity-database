@@ -156,7 +156,7 @@ fn AccessSqlParseUsDate(text String, &iso String) bool {
     var m = 0
     var d = 0
     if p.Size() == 3 {
-        if !values.TryInt(p.At(0), &m) || !values.TryInt(p.At(1), &d) || !values.TryInt(p.At(2), &y) return ScriptParseDateText(t, &serial) && AccessSqlFillIso(serial, &iso)
+        if !values.TryIntIn(p.At(0), 10, &m) || !values.TryIntIn(p.At(1), 10, &d) || !values.TryIntIn(p.At(2), 10, &y) return ScriptParseDateText(t, &serial) && AccessSqlFillIso(serial, &iso)
         if cells.Length(p.At(0)) == 4 {
             y = numeric.ParseInt(p.At(0))
             m = numeric.ParseInt(p.At(1))
@@ -186,13 +186,13 @@ fn AccessSqlParseUsDate(text String, &iso String) bool {
         tp = cells.Strip(values.Replaced(values.Replaced(tp, "pm", ""), "am", ""))
         const q = cells.Split(tp, ":", 0)
         if q.Size() >= 1 {
-            discard values.TryInt(q.At(0), &hh)
+            discard values.TryIntIn(q.At(0), 10, &hh)
         }
         if q.Size() >= 2 {
-            discard values.TryInt(q.At(1), &mi)
+            discard values.TryIntIn(q.At(1), 10, &mi)
         }
         if q.Size() >= 3 {
-            discard values.TryInt(q.At(2), &ss)
+            discard values.TryIntIn(q.At(2), 10, &ss)
         }
         if pm && hh < 12 {
             hh += 12

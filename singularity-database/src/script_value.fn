@@ -1534,7 +1534,7 @@ fn ScriptIsoToSerial(iso String, &serial f64) bool {
     var ss = 0
     var hasDate = false
     if cells.Length(t) >= 10 && cells.ByteAt(t, 4) == 45 && cells.ByteAt(t, 7) == 45 {
-        if !values.TryInt(cells.Substring(t, 0, 4), &y) || !values.TryInt(cells.Substring(t, 5, 2), &m) || !values.TryInt(cells.Substring(t, 8, 2), &d) return false
+        if !values.TryIntIn(cells.Substring(t, 0, 4), 10, &y) || !values.TryIntIn(cells.Substring(t, 5, 2), 10, &m) || !values.TryIntIn(cells.Substring(t, 8, 2), 10, &d) return false
         if m < 1 || m > 12 || d < 1 || d > ScriptFunctionsDaysInMonth(y, m) return false
         hasDate = true
         t = cells.Strip(cells.Substring(t, 10, -1))
@@ -1543,9 +1543,9 @@ fn ScriptIsoToSerial(iso String, &serial f64) bool {
         }
     }
     if cells.Length(t) >= 5 && cells.ByteAt(t, 2) == 58 {
-        if !values.TryInt(cells.Substring(t, 0, 2), &hh) || !values.TryInt(cells.Substring(t, 3, 2), &mi) return false
+        if !values.TryIntIn(cells.Substring(t, 0, 2), 10, &hh) || !values.TryIntIn(cells.Substring(t, 3, 2), 10, &mi) return false
         if cells.Length(t) >= 8 && cells.ByteAt(t, 5) == 58 {
-            discard values.TryInt(cells.Substring(t, 6, 2), &ss)
+            discard values.TryIntIn(cells.Substring(t, 6, 2), 10, &ss)
         }
         t = ""
     }
@@ -1626,7 +1626,7 @@ fn ScriptParseDateText(text String, &serial f64) bool {
                 }
             }
             var n = 0
-            if values.TryInt(p2, &n) {
+            if values.TryIntIn(p2, 10, &n) {
                 if n > 31 {
                     year = n
                 } else {

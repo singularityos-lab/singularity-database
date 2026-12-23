@@ -576,7 +576,7 @@ fn ClientDialogsRunFile(win ClientWindow) void {
                 failure = .Some(fault)
                 break
             }
-            text.Set(.Some(got2.Text()))
+            text.Set(.Some(values.TextFrom(got2, 0)))
             const n = SqlScriptSplit(cells.OrEmpty(text.Get()), win4.Config().Kind()).Size()
             const win3 = win4.Clone()
             const text3 = text.Clone()

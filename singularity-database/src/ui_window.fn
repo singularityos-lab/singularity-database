@@ -3900,8 +3900,8 @@ fn NewDatabaseWindow(app DatabaseApp) DatabaseWindow {
 
 fn DatabaseWindowCompactCount(n i64) String {
     if n < 1000 return format.I64(n)
-    if n < 1000000 return values.Replaced(values.Fixed(values.RealOfI64(n) / 1000.0, 1) + "k", ".0k", "k")
-    return values.Replaced(values.Fixed(values.RealOfI64(n) / 1000000.0, 1) + "M", ".0M", "M")
+    if n < 1000000 return values.Replaced(i18n.FormatFixed(values.RealOfI64(n) / 1000.0, 1) + "k", ".0k", "k")
+    return values.Replaced(i18n.FormatFixed(values.RealOfI64(n) / 1000000.0, 1) + "M", ".0M", "M")
 }
 
 fn DatabaseWindowPopupMenu(menu sinty.ContextMenu) void {

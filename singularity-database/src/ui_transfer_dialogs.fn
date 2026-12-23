@@ -219,7 +219,7 @@ fn TransferDialogsImportFile(win DatabaseWindow, path String) void {
                 failure = .Some(fault)
                 break
             }
-            xmlText = .Some(got.Text())
+            xmlText = .Some(values.TextFrom(got, 0))
             const got2 = DataExportFromXml(cells.OrEmpty(xmlText), values.BaseName(path)) else fault {
                 failure = .Some(fault)
                 break
@@ -285,7 +285,7 @@ fn TransferDialogsConfirmSql(win DatabaseWindow, path String) void {
                 failure = .Some(fault)
                 break
             }
-            text = .Some(got.Text())
+            text = .Some(values.TextFrom(got, 0))
             const before = win2.Db().TableNames().Size()
             const done = SqlDumpImportScript(win2.Db(), cells.OrEmpty(text)) else fault {
                 failure = .Some(fault)
@@ -608,7 +608,7 @@ fn TransferDialogsImportPath(win DatabaseWindow, path String, table String) Resu
             if e == "xml" {
                 var text Option<String> = .None
                 const got = values.ReadFile(path) else fault { return .Err(fault) }
-                text = .Some(got.Text())
+                text = .Some(values.TextFrom(got, 0))
                 const got2 = DataExportFromXml(cells.OrEmpty(text), table) else fault { return .Err(fault) }
                 tables = got2.Clone()
             } else {

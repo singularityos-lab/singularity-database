@@ -193,7 +193,7 @@ fn JsonIOTableFromArray(name String, arr jsondoc.Array) DataTable {
 fn JsonIOLoad(path String) Result<cells.List<DataTable>, values.Fault> {
     var text Option<String> = .None
     const got = values.ReadFile(path) else fault { return .Err(fault) }
-    text = .Some(got.Text())
+    text = .Some(values.TextFrom(got, 0))
     var name = values.BaseName(path)
     const dot = values.LastIndexOf(name, ".", 0)
     if dot > 0 {
