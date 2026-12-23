@@ -1,0 +1,1259 @@
+package main
+
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.streams
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+extern c fn openSocket(family i32, kind i32, protocol i32) i32 as socket
+extern c fn listenSocket(descriptor i32, backlog i32) i32 as listen
+extern c fn acceptSocket(descriptor i32, address u64, size u64, flags i32) i32 as accept4
+extern c fn closeSocket(descriptor i32) i32 as close
+extern c fn portOfSocket(descriptor i32, remote i32) i32 as sinty_socket_port
+
+struct closingServerData {
+    descriptor i32
+    running bool
+}
+
+/// A server that ends every connection as soon as it comes.
+struct closingServer {
+    cell cells.Cell<closingServerData>
+
+    fn Clone(self) closingServer { closingServer { cell = self.cell.Clone() } }
+
+    fn Descriptor(self) i32 { cells.Read(self.cell, fn(data closingServerData) i32 { data.descriptor + 0 }) }
+
+    fn Running(self) bool { cells.Read(self.cell, fn(data closingServerData) bool { data.running }) }
+
+    fn Port(self) i32 { portOfSocket(self.Descriptor(), 0) }
+
+    fn Start(self) void {
+        const server = self.Clone()
+        fibers.Start(fn() void capture($server) {
+            while server.Running() {
+                const taken = acceptSocket(server.Descriptor(), 0, 0, 0)
+                if taken >= 0 { discard closeSocket(taken) }
+                fibers.Sleep(10)
+            }
+        })
+    }
+
+    fn Stop(self) void {
+        self.cell.Edit(fn(&data closingServerData) void { data.running = false })
+        discard closeSocket(self.Descriptor())
+    }
+}
+
+fn newClosingServer() closingServer {
+    const descriptor = openSocket(2, 2049, 0)
+    if descriptor < 0 { panic("no socket") }
+    if listenSocket(descriptor, 8) != 0 { panic("the socket does not listen") }
+    closingServer { cell = cells.NewCell<closingServerData>(closingServerData { descriptor = descriptor running = true }) }
+}
+
+@threadlocal
+var pgChecksKeptKept i32 = 0
+
+fn PgChecksKept() i32 { pgChecksKeptKept.With(fn(value i32) i32 { value }) }
+
+fn SetPgChecksKept(fresh i32) void {
+    pgChecksKeptKept.Edit(fn(&value i32) void capture(fresh) { value = fresh })
+}
+
+@threadlocal
+var pgFailedKeptKept bool = false
+
+fn PgFailedKept() bool { pgFailedKeptKept.With(fn(value bool) bool { value }) }
+
+fn SetPgFailedKept(fresh bool) void {
+    pgFailedKeptKept.Edit(fn(&value bool) void capture(fresh) { value = fresh })
+}
+
+fn PgOk(cond bool, what String) void {
+    SetPgChecksKept(PgChecksKept() + 1)
+    if !values.EnvironmentText("SDB_TRACE").IsNone() {
+        values.Print("ok " + format.I32(PgChecksKept()) + " " + what + "\n")
+    }
+    if !cond {
+        values.PrintError("FAIL: " + what + "\n")
+        panic("a check failed")
+    }
+}
+
+fn PgHex(data values.Octets) String {
+    const sb = cells.NewWriter()
+    for b in data.Items() {
+        sb.Append(values.Hex(u64.From(b), 2))
+    }
+    return sb.Text()
+}
+
+fn PgEnv(name String, fallback String) String {
+    return cells.Or(values.EnvironmentText(name), fallback)
+}
+
+fn PgMakeEngine(user String, mode SslMode, host String, unixSocket bool, database String) PgEngine {
+    const c = NewConnectionConfig()
+    c.SetKind(EngineKind.Postgresql)
+    c.SetHost(strings.Copy(host) if host != "" else PgEnv("SDB_PG_HOST", "127.0.0.1"))
+    c.SetPort(numeric.ParseInt(PgEnv("SDB_PG_PORT", "")))
+    c.SetUser(strings.Copy(user))
+    c.SetDatabase(strings.Copy(database) if database != "" else PgEnv("SDB_PG_DB", "postgres"))
+    c.SetSslMode(mode)
+    c.SetSslCaFile(PgEnv("SDB_PG_CA", ""))
+    c.SetConnectTimeout(5)
+    if unixSocket {
+        c.SetSocketPath(PgEnv("SDB_PG_SOCKET_DIR", ""))
+    }
+    return NewPgEngine(c)
+}
+
+fn PgSampleTable() TableInfo {
+    const t = NewTableInfo()
+    t.SetSchema("public")
+    t.SetName("people")
+    const id = NewColumnInfo()
+    id.SetName("id")
+    id.SetDataType("integer")
+    id.SetNullable(false)
+    id.SetPrimaryKey(true)
+    id.SetAutoIncrement(true)
+    t.Columns().Add(id.Clone())
+    const name = NewColumnInfo()
+    name.SetName("name")
+    name.SetDataType("text")
+    t.Columns().Add(name.Clone())
+    const old = NewColumnInfo()
+    old.SetName("old")
+    old.SetDataType("text")
+    t.Columns().Add(old.Clone())
+    const ix = NewIndexInfo()
+    ix.SetName("people_name_idx")
+    ix.SetColumns(cells.TextsOf(["name"]))
+    ix.SetMethod("btree")
+    t.Indexes().Add(ix.Clone())
+    return t
+}
+
+fn PgTestCodec() void {
+    const w = NewPgWriter()
+    w.PutInt16(-2)
+    w.PutInt32(123456789)
+    w.PutInt32(-1)
+    w.PutCstr("héllo")
+    w.PutByte(7)
+    const framed = w.Finish(81)
+    PgOk(i32.From(framed.At(0)) == 81, "codec type byte")
+    const len = (((u32.From(framed.At(1)) << 24) | (u32.From(framed.At(2)) << 16)) | (u32.From(framed.At(3)) << 8)) | u32.From(framed.At(4))
+    PgOk(len == values.UintOfI32(framed.Size() - 1), "codec length includes itself")
+    const m = NewPgMessage(81, framed.Slice(5, framed.Size()))
+    PgOk(m.ReadInt16() == -2, "codec int16")
+    PgOk(m.ReadInt32() == 123456789, "codec int32")
+    PgOk(m.ReadInt32() == -1, "codec negative int32")
+    PgOk(m.ReadCstr() == "héllo", "codec utf8 cstring")
+    PgOk(i32.From(m.ReadByte()) == 7 && m.AtEnd(), "codec byte and end")
+    const raw = NewPgWriter()
+    raw.PutInt32(80877103)
+    PgOk(PgHex(raw.Finish(0)) == "0000000804d2162f", "codec untyped frame")
+    const row = NewPgMessage(68, values.OctetsOfInts([0, 2, 0, 0, 0, 2, 52, 50, 0xff, 0xff, 0xff, 0xff]))
+    PgOk(row.ReadInt16() == 2 && row.ReadInt32() == 2 && row.ReadText(2) == "42" && row.ReadInt32() == -1, "codec data row")
+}
+
+fn PgTestCrypto() Result<bool, values.Fault> {
+    PgOk(PgHex(PgScramPbkdf2(values.OctetsOfText("passwd"), values.OctetsOfText("salt"), 1, 32)) == "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc", "pbkdf2 c=1")
+    PgOk(PgHex(PgScramPbkdf2(values.OctetsOfText("password"), values.OctetsOfText("salt"), 2, 32)) == "ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43", "pbkdf2 c=2")
+    PgOk(PgHex(PgScramPbkdf2(values.OctetsOfText("password"), values.OctetsOfText("salt"), 4096, 32)) == "c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134a", "pbkdf2 c=4096")
+    const s = NewPgScram("user", .Some("rOprNGfwEbeRWgbNEkqO"))
+    PgOk(s.ClientFirst() == "n,,n=user,r=rOprNGfwEbeRWgbNEkqO", "scram client first")
+    const got = s.ClientFinal("r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,s=W22ZaJ0SNY7soEsUEjb6gQ==,i=4096", "pencil") else fault { return .Err(fault) }
+    const fin = strings.Copy(got)
+    PgOk(fin == "c=biws,r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,p=dHzbZapWIk4jUhN+Ute9ytag9zjfMHgsqmmiz7AndVQ=", "scram rfc7677 proof")
+    PgOk(s.VerifyServer("v=6rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4="), "scram rfc7677 server signature")
+    PgOk(!s.VerifyServer("v=AAAA"), "scram rejects bad server signature")
+    var threw = false
+    var failure Option<values.Fault> = .None
+    while true {
+        const got2 = NewPgScram("user", .Some("abc")).ClientFinal("r=xyz,s=QQ==,i=1", "p") else fault {
+            failure = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            threw = true
+        }
+        None: {}
+    }
+    PgOk(threw, "scram rejects foreign nonce")
+    PgOk(strings.StartsWith(NewPgScram("a=b,c", .None).ClientFirst(), "n,,n=a=3Db=2Cc,r="), "scram username escaping")
+    PgOk(PgScramMd5Password("sdb_md5", "md5pass", values.OctetsOfInts([1, 2, 3, 4])) == "md5a672b9d1d76a51283386d00cfff0a55b", "md5 password hash")
+    .Ok(true)
+}
+
+fn PgTestTypes() void {
+    var v = PgTypesDecode(23, "42")
+    PgOk(v.Kind() == ValueKind.Integer && v.IntValue() == 42, "int4 decodes int")
+    v = PgTypesDecode(20, "-9223372036854775808")
+    PgOk(v.Kind() == ValueKind.Integer && v.IntValue() == values.LowestLong(), "int8 min")
+    PgOk(PgTypesDecode(21, "7").Kind() == ValueKind.Integer && PgTypesDecode(26, "16384").IntValue() == 16384, "int2 and oid")
+    v = PgTypesDecode(701, "1.5")
+    PgOk(v.Kind() == ValueKind.Real && v.RealValue() == 1.5, "float8 real")
+    PgOk(PgTypesDecode(701, "NaN").Kind() == ValueKind.Text, "float NaN stays text")
+    v = PgTypesDecode(1700, "12.50")
+    PgOk(v.Kind() == ValueKind.Real && v.RealValue() == 12.5, "numeric round trippable is real")
+    PgOk(PgTypesDecode(1700, "10").Kind() == ValueKind.Real, "numeric integer real")
+    v = PgTypesDecode(1700, "123456789012345678901234.5")
+    PgOk(v.Kind() == ValueKind.Text && cells.IsText(v.TextValue(), "123456789012345678901234.5"), "numeric precise stays text")
+    PgOk(PgTypesDecode(1700, "0.1000000000000000000001").Kind() == ValueKind.Text, "numeric long fraction stays text")
+    PgOk(PgTypesDecode(16, "t").IntValue() == 1 && PgTypesDecode(16, "f").IntValue() == 0, "bool 0/1")
+    v = PgTypesDecode(17, "\\x00ff10")
+    PgOk(v.Kind() == ValueKind.Blob && PgHex(v.BlobValue()) == "00ff10", "bytea hex blob")
+    PgOk(PgTypesDecode(2950, "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11").Kind() == ValueKind.Text, "uuid text")
+    PgOk(PgTypesNameFor(1184) == "timestamptz" && PgTypesNameFor(3802) == "jsonb", "type names")
+    PgOk(PgTypesEncode(NewDbValueBlob(values.OctetsOfInts([0, 255]))) == "\\x00ff", "encode blob")
+    PgOk(PgTypesEncode(NewDbValueReal(0.25)) == "0.25" && PgTypesEncode(NewDbValueInt(-3)) == "-3", "encode numbers")
+    var r = NewQueryResult()
+    PgEngineApplyTag(r, "INSERT 0 5")
+    PgOk(r.Affected() == 5 && r.Command() == "INSERT", "tag insert")
+    r = NewQueryResult()
+    PgEngineApplyTag(r, "CREATE TABLE")
+    PgOk(r.Affected() == -1 && r.Command() == "CREATE TABLE", "tag ddl")
+}
+
+fn PgTestSql() void {
+    const e = NewPgEngine(NewConnectionConfig())
+    PgOk(e.QuoteIdent("abc_1") == "abc_1", "ident plain")
+    PgOk(e.QuoteIdent("Abc") == "\"Abc\"", "ident uppercase")
+    PgOk(e.QuoteIdent("user") == "\"user\"", "ident reserved")
+    PgOk(e.QuoteIdent("a\"b c") == "\"a\"\"b c\"", "ident escaping")
+    PgOk(e.QuoteIdent("1a") == "\"1a\"", "ident leading digit")
+    PgOk(e.base.Qualified("public", "My Table") == "public.\"My Table\"", "qualified")
+    PgOk(e.Placeholder(1) == "$1" && e.Placeholder(12) == "$12", "placeholder")
+    PgOk(e.Literal(NewDbValueText("it's")) == "'it''s'", "literal quote")
+    PgOk(e.Literal(NewDbValueText("a\\b")) == "E'a\\\\b'", "literal backslash")
+    PgOk(e.Literal(NewDbValueBlob(values.OctetsOfInts([1, 2]))) == "'\\x0102'::bytea", "literal bytea")
+    PgOk(e.Literal(NewDbValueNull()) == "NULL" && e.Literal(NewDbValueInt(5)) == "5", "literal null int")
+    PgOk(e.TextCast("x") == "CAST(x AS TEXT)", "text cast")
+    PgOk(e.ExplainSql("SELECT 1", true) == "EXPLAIN (ANALYZE, BUFFERS) SELECT 1" && e.ExplainSql("SELECT 1", false) == "EXPLAIN SELECT 1", "explain")
+    PgOk(e.base.LimitClause(10, 20) == " LIMIT 10 OFFSET 20", "limit clause")
+    PgOk(e.Keywords().Size() > 20 && e.TypeNames().Size() > 20, "keywords and types")
+    const before = PgSampleTable()
+    const after = before.Copy()
+    const changes = cells.Handles<ColumnChange>()
+    const renamed = after.Find("name")
+    renamed.SetName("full_name")
+    renamed.SetDataType("varchar(200)")
+    renamed.SetNullable(false)
+    renamed.SetComment("Full name")
+    changes.Add(NewColumnChange(.Some("id"), after.Find("id")))
+    changes.Add(NewColumnChange(.Some("name"), renamed))
+    discard after.Columns().Remove(after.Find("old"))
+    changes.Add(NewColumnChange(.Some("old"), NoColumnInfo()))
+    const added = NewColumnInfo()
+    added.SetName("Score")
+    added.SetDataType("numeric(5,2)")
+    added.SetNullable(false)
+    added.SetDefaultExpr("0")
+    after.Columns().Add(added.Clone())
+    changes.Add(NewColumnChange(.None, added))
+    after.Indexes().At(0).SetColumns(cells.TextsOf(["full_name"]))
+    const sql = e.AlterTableSql(before, after, changes)
+    const joined = cells.Join(";\n", sql)
+    PgOk(sql.Size() == 6, "alter statement count: " + joined)
+    PgOk(sql.At(0) == "ALTER TABLE public.people DROP COLUMN old", "alter drop")
+    PgOk(sql.At(1) == "ALTER TABLE public.people RENAME COLUMN name TO full_name", "alter rename")
+    PgOk(sql.At(2) == "ALTER TABLE public.people ALTER COLUMN full_name TYPE varchar(200) USING full_name::varchar(200)", "alter type")
+    PgOk(sql.At(3) == "ALTER TABLE public.people ALTER COLUMN full_name SET NOT NULL", "alter not null")
+    PgOk(sql.At(4) == "COMMENT ON COLUMN public.people.full_name IS 'Full name'", "alter comment")
+    PgOk(sql.At(5) == "ALTER TABLE public.people ADD COLUMN \"Score\" numeric(5,2) NOT NULL DEFAULT 0", "alter add")
+    const after2 = before.Copy()
+    after2.SetName("persons")
+    after2.Find("name").SetPrimaryKey(true)
+    after2.Indexes().At(0).SetUnique(true)
+    const fk = NewForeignKeyInfo()
+    fk.SetName("persons_team_fk")
+    fk.SetColumns(cells.TextsOf(["old"]))
+    fk.SetRefSchema("public")
+    fk.SetRefTable("teams")
+    fk.SetRefColumns(cells.TextsOf(["code"]))
+    fk.SetOnDelete("CASCADE")
+    after2.ForeignKeys().Add(fk.Clone())
+    after2.SetChecks(cells.TextsOf(["CHECK (id > 0)"]))
+    after2.SetComment("People")
+    const sql2 = e.AlterTableSql(before, after2, cells.Handles<ColumnChange>())
+    const j2 = cells.Join(";\n", sql2)
+    PgOk(sql2.At(0) == "ALTER TABLE public.people RENAME TO persons", "alter rename table: " + j2)
+    PgOk(sql2.Contains("DROP INDEX public.people_name_idx"), "alter drop changed index")
+    PgOk(sql2.Contains("ALTER TABLE public.persons DROP CONSTRAINT people_pkey"), "alter drop pk")
+    PgOk(sql2.Contains("ALTER TABLE public.persons ADD PRIMARY KEY (id, name)"), "alter add pk")
+    PgOk(sql2.Contains("CREATE UNIQUE INDEX people_name_idx ON public.persons (name)"), "alter recreate index")
+    PgOk(sql2.Contains("ALTER TABLE public.persons ADD CONSTRAINT persons_team_fk FOREIGN KEY (old) REFERENCES public.teams (code) ON DELETE CASCADE"), "alter add fk")
+    PgOk(sql2.Contains("ALTER TABLE public.persons ADD CHECK (id > 0)"), "alter add check")
+    PgOk(sql2.Contains("COMMENT ON TABLE public.persons IS 'People'"), "alter table comment")
+    PgOk(e.AlterTableSql(before, before.Copy(), cells.Handles<ColumnChange>()).Size() == 0, "alter no changes")
+    const create = e.CreateTableSql(before)
+    PgOk(strings.StartsWith(create, "CREATE TABLE public.people (\n    id integer GENERATED BY DEFAULT AS IDENTITY NOT NULL,\n    name text,\n    old text,\n    PRIMARY KEY (id)\n);"), "create table: " + create)
+}
+
+fn PgRunE2e() Result<bool, values.Fault> {
+    const admin = PgMakeEngine(PgEnv("SDB_PG_ADMIN", "postgres"), SslMode.Disable, "", true, "")
+    const done = admin.Open(.None, streams.NoCancellable()) else fault { return .Err(fault) }
+    discard done
+    PgOk(admin.base.Connected() && admin.base.ServerVersion() != "", "unix socket trust connect")
+    PgOk(!admin.TlsActive(), "unix socket no tls")
+    const u = PgMakeEngine("sdb_scram", SslMode.Disable, "", true, "")
+    const done2 = u.Open(.Some("scrampass"), streams.NoCancellable()) else fault { return .Err(fault) }
+    discard done2
+    const got = u.Execute("SELECT current_user", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    PgOk(got.Text(0, "current_user") == "sdb_scram", "unix socket scram")
+    u.CloseAsync()
+    const items = cells.NewList<SslMode>(fn(value SslMode) SslMode { value }, fn(left SslMode, right SslMode) bool { left == right })
+    items.Add(SslMode.Disable)
+    items.Add(SslMode.Prefer)
+    items.Add(SslMode.Require)
+    items.Add(SslMode.VerifyFull)
+    for mode in items.Items() {
+        const e = PgMakeEngine("sdb_scram", mode, "", false, "")
+        const done3 = e.Open(.Some("scrampass"), streams.NoCancellable()) else fault { return .Err(fault) }
+        discard done3
+        const got2 = e.Execute("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+        const r = got2.Clone()
+        const ssl = r.Rows().At(0).Get(0).AsBool()
+        PgOk(ssl == (mode != SslMode.Disable) && e.TlsActive() == ssl, "tcp scram sslmode " + mode.IdValue())
+        e.CloseAsync()
+    }
+    const loc = PgMakeEngine("sdb_scram", SslMode.VerifyFull, "localhost", false, "")
+    const done3 = loc.Open(.Some("scrampass"), streams.NoCancellable()) else fault { return .Err(fault) }
+    discard done3
+    PgOk(loc.TlsActive(), "verify-full by dns name")
+    loc.CloseAsync()
+    const badCa = PgMakeEngine("sdb_scram", SslMode.VerifyFull, "", false, "")
+    badCa.base.Config().SetSslCaFile(PgEnv("SDB_PG_OTHER_CA", ""))
+    var msg = ""
+    var failure Option<values.Fault> = .None
+    while true {
+        const done4 = badCa.Open(.Some("scrampass"), streams.NoCancellable()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done4
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.TLS") {
+                const e = raised.Clone()
+                msg = strings.Copy(e.Message)
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    PgOk(msg != "", "verify-full wrong CA fails")
+    const badHost = PgMakeEngine("sdb_scram", SslMode.VerifyFull, "127.0.0.2", false, "")
+    msg = ""
+    var failure2 Option<values.Fault> = .None
+    while true {
+        const done4 = badHost.Open(.Some("scrampass"), streams.NoCancellable()) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        discard done4
+        break
+    }
+    match failure2 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.TLS") {
+                const e = raised.Clone()
+                msg = strings.Copy(e.Message)
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    PgOk(msg != "", "verify-full wrong host fails")
+    const reqHost = PgMakeEngine("sdb_scram", SslMode.Require, "127.0.0.2", false, "")
+    const done4 = reqHost.Open(.Some("scrampass"), streams.NoCancellable()) else fault { return .Err(fault) }
+    discard done4
+    PgOk(reqHost.TlsActive(), "require accepts unverified host")
+    reqHost.CloseAsync()
+    const noCa = PgMakeEngine("sdb_scram", SslMode.VerifyFull, "", false, "")
+    noCa.base.Config().SetSslCaFile("")
+    msg = ""
+    var failure3 Option<values.Fault> = .None
+    while true {
+        const done5 = noCa.Open(.Some("scrampass"), streams.NoCancellable()) else fault {
+            failure3 = .Some(fault)
+            break
+        }
+        discard done5
+        break
+    }
+    match failure3 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.TLS") {
+                const e = raised.Clone()
+                msg = strings.Copy(e.Message)
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    PgOk(msg != "", "verify-full without trusted CA fails")
+    const md5 = PgMakeEngine("sdb_md5", SslMode.Prefer, "", false, "")
+    const done5 = md5.Open(.Some("md5pass"), streams.NoCancellable()) else fault { return .Err(fault) }
+    discard done5
+    const got2 = md5.Execute("SELECT 1 AS x", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    PgOk(got2.Text(0, "x") == "1", "md5 auth")
+    md5.CloseAsync()
+    const plain = PgMakeEngine("sdb_plain", SslMode.Require, "", false, "")
+    const done6 = plain.Open(.Some("plainpass"), streams.NoCancellable()) else fault { return .Err(fault) }
+    discard done6
+    const got3 = plain.Execute("SELECT current_user AS u", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    PgOk(got3.Text(0, "u") == "sdb_plain", "cleartext auth")
+    plain.CloseAsync()
+    for who in cells.TextsOf(["sdb_scram", "sdb_md5", "sdb_plain"]).Items() {
+        const w = PgMakeEngine(who, SslMode.Prefer, "", false, "")
+        msg = ""
+        var failure4 Option<values.Fault> = .None
+        while true {
+            const done7 = w.Open(.Some("wrong"), streams.NoCancellable()) else fault {
+                failure4 = .Some(fault)
+                break
+            }
+            discard done7
+            break
+        }
+        match failure4 {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Database.RemoteError.AUTH") {
+                    const e = raised.Clone()
+                    msg = strings.Copy(e.Message)
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        PgOk(strings.Contains(msg, "password authentication failed") && strings.Contains(msg, "28P01"), "wrong password " + who + ": " + msg)
+    }
+    const nodb = PgMakeEngine("sdb_scram", SslMode.Disable, "", false, "no_such_db")
+    msg = ""
+    var failure4 Option<values.Fault> = .None
+    while true {
+        const done7 = nodb.Open(.Some("scrampass"), streams.NoCancellable()) else fault {
+            failure4 = .Some(fault)
+            break
+        }
+        discard done7
+        break
+    }
+    match failure4 {
+        Some(e): {
+            msg = strings.Copy(e.Message)
+        }
+        None: {}
+    }
+    PgOk(strings.Contains(msg, "no_such_db") && strings.Contains(msg, "3D000"), "missing database error")
+    const e = PgMakeEngine("sdb_scram", SslMode.Require, "", false, "")
+    const done7 = e.Open(.Some("scrampass"), streams.NoCancellable()) else fault { return .Err(fault) }
+    discard done7
+    PgOk(e.base.CurrentDatabase() == PgEnv("SDB_PG_DB", "sdb_test"), "current database")
+    const notices = cells.Texts()
+    const notices2 = notices.Clone()
+    discard e.base.OnNotice(fn(m String) void capture($notices2) {
+        notices2.Add(strings.Copy(m))
+    })
+    const got4 = e.Execute("DROP SCHEMA IF EXISTS t_s CASCADE; CREATE SCHEMA t_s; COMMENT ON SCHEMA t_s IS 'test'", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got5 = e.Execute("\n        CREATE TABLE t_s.teams (code text PRIMARY KEY, label text);\n        CREATE TABLE t_s.items (\n            id integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,\n            serial_no bigserial,\n            name varchar(80) NOT NULL DEFAULT 'none',\n            price numeric(10,2),\n            ratio double precision,\n            active boolean,\n            data bytea,\n            born date,\n            seen timestamptz,\n            doc json,\n            tags text[],\n            ref uuid,\n            team text REFERENCES t_s.teams (code) ON DELETE CASCADE ON UPDATE SET NULL,\n            note text,\n            CONSTRAINT price_positive CHECK (price >= 0)\n        );\n        COMMENT ON TABLE t_s.items IS 'Things';\n        COMMENT ON COLUMN t_s.items.name IS 'Item name';\n        CREATE INDEX items_tags_gin ON t_s.items USING gin (tags);\n        CREATE UNIQUE INDEX items_name_team ON t_s.items (name, team);\n        CREATE VIEW t_s.cheap AS SELECT id, name FROM t_s.items WHERE price < 10;\n        CREATE MATERIALIZED VIEW t_s.totals AS SELECT count(*) AS n FROM t_s.items;\n        CREATE SEQUENCE t_s.counter START 5;\n        CREATE FUNCTION t_s.add_one(x integer) RETURNS integer LANGUAGE sql AS $$ SELECT x + 1 $$;\n        COMMENT ON FUNCTION t_s.add_one(integer) IS 'adds';\n        CREATE PROCEDURE t_s.noop() LANGUAGE plpgsql AS $$ BEGIN END $$;\n        CREATE FUNCTION t_s.touch() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.note := coalesce(NEW.note, 'touched'); RETURN NEW; END $$;\n        CREATE TRIGGER items_touch BEFORE INSERT ON t_s.items FOR EACH ROW EXECUTE FUNCTION t_s.touch();\n        INSERT INTO t_s.teams VALUES ('a', 'Alpha'), ('b', 'Beta');\n    ", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const items2 = cells.Handles<DbValue>()
+    items2.Add(NewDbValueText("Ünïcødé ✓ 日本"))
+    items2.Add(NewDbValueText("12.34"))
+    items2.Add(NewDbValueReal(0.125))
+    items2.Add(NewDbValueBool(true))
+    items2.Add(NewDbValueBlob(values.OctetsOfInts([0, 1, 254, 255])))
+    items2.Add(NewDbValueText("2024-02-29"))
+    items2.Add(NewDbValueText("2024-03-01 12:30:00+00"))
+    items2.Add(NewDbValueText("{\"k\": [1, 2]}"))
+    items2.Add(NewDbValueText("a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"))
+    items2.Add(NewDbValueText("a"))
+    items2.Add(NewDbValueNull())
+    const p = items2.Clone()
+    const got6 = e.Execute("INSERT INTO t_s.items (name, price, ratio, active, data, born, seen, doc, ref, team, note) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id", p, streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const ins = got6.Clone()
+    PgOk(ins.Affected() == 1 && ins.Rows().Size() == 1 && ins.Rows().At(0).Get(0).IntValue() == 1, "parameterized insert returning")
+    const items3 = cells.Handles<DbValue>()
+    items3.Add(NewDbValueText("second"))
+    items3.Add(NewDbValueNull())
+    items3.Add(NewDbValueNull())
+    items3.Add(NewDbValueNull())
+    items3.Add(NewDbValueNull())
+    items3.Add(NewDbValueNull())
+    items3.Add(NewDbValueNull())
+    items3.Add(NewDbValueNull())
+    items3.Add(NewDbValueNull())
+    items3.Add(NewDbValueNull())
+    items3.Add(NewDbValueText("given"))
+    const p2 = items3.Clone()
+    const got7 = e.Execute("INSERT INTO t_s.items (name, price, ratio, active, data, born, seen, doc, ref, team, note) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)", p2, streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got8 = e.Execute("SELECT id, serial_no, name, price, ratio, active, data, born, seen, doc, ref, team, note, 9223372036854775807::bigint AS big, 1e400::numeric AS huge, 'NaN'::float8 AS nan, (-5)::int2 AS small FROM t_s.items ORDER BY id", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const r = got8.Clone()
+    PgOk(r.Rows().Size() == 2 && r.Columns().Size() == 17, "select shape")
+    const row = r.Rows().At(0)
+    PgOk(r.Columns().At(0).TypeName() == "int4" && r.Columns().At(0).TypeOid() == 23 && row.Get(0).IntValue() == 1, "int column")
+    PgOk(r.Columns().At(1).TypeName() == "int8" && row.Get(1).IntValue() == 1, "bigserial")
+    PgOk(cells.IsText(row.Get(2).TextValue(), "Ünïcødé ✓ 日本"), "unicode text round trip")
+    PgOk(row.Get(3).Kind() == ValueKind.Real && row.Get(3).RealValue() == 12.34, "numeric round trip")
+    PgOk(row.Get(4).RealValue() == 0.125, "float round trip")
+    PgOk(row.Get(5).Kind() == ValueKind.Integer && row.Get(5).IntValue() == 1, "bool round trip")
+    PgOk(row.Get(6).Kind() == ValueKind.Blob && PgHex(row.Get(6).BlobValue()) == "0001feff", "bytea round trip")
+    PgOk(cells.IsText(row.Get(7).TextValue(), "2024-02-29"), "date round trip")
+    PgOk(strings.StartsWith(cells.OrEmpty(row.Get(8).TextValue()), "2024-03-01") && r.Columns().At(8).TypeName() == "timestamptz", "timestamptz round trip " + row.Get(8).ToString())
+    PgOk(cells.IsText(row.Get(9).TextValue(), "{\"k\": [1, 2]}"), "json round trip")
+    PgOk(cells.IsText(row.Get(10).TextValue(), "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11") && r.Columns().At(10).TypeName() == "uuid", "uuid round trip")
+    PgOk(cells.IsText(row.Get(12).TextValue(), "touched"), "trigger fired and null param")
+    PgOk(row.Get(13).IntValue() == values.HighestLong(), "bigint max")
+    PgOk(row.Get(14).Kind() == ValueKind.Text && strings.StartsWith(cells.OrEmpty(row.Get(14).TextValue()), "1000000000"), "huge numeric text")
+    PgOk(row.Get(15).Kind() == ValueKind.Text && row.Get(16).IntValue() == -5, "nan and int2")
+    PgOk(r.Rows().At(1).Get(3).IsNullValue() && r.Rows().At(1).Get(6).IsNullValue() && cells.IsText(r.Rows().At(1).Get(12).TextValue(), "given"), "null round trips")
+    const items4 = cells.Handles<DbValue>()
+    items4.Add(NewDbValueNull())
+    const got9 = e.Execute("SELECT name FROM t_s.items WHERE note IS NOT DISTINCT FROM $1", items4, streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const sel = got9.Clone()
+    PgOk(sel.Rows().Size() == 0, "null param comparison")
+    const items5 = cells.Handles<DbValue>()
+    items5.Add(NewDbValueInt(0))
+    const got10 = e.Execute("UPDATE t_s.items SET ratio = 2 WHERE id > $1", items5, streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const up = got10.Clone()
+    PgOk(up.Affected() == 2 && up.Command() == "UPDATE", "update affected")
+    const got11 = e.Execute("SELECT g FROM generate_series(1, 10) g", cells.NullList<DbValue>(), streams.NoCancellable(), 3) else fault { return .Err(fault) }
+    const lim = got11.Clone()
+    PgOk(lim.Rows().Size() == 3 && lim.Truncated(), "execute max_rows truncates")
+    const got12 = e.Execute("SELECT 1; SELECT g FROM generate_series(1, 10) g", cells.NullList<DbValue>(), streams.NoCancellable(), 4) else fault { return .Err(fault) }
+    const lim2 = got12.Clone()
+    PgOk(lim2.Rows().Size() == 4 && lim2.Truncated(), "simple max_rows truncates")
+    const got13 = e.Execute("SELECT g FROM generate_series(1, 10) g", cells.NullList<DbValue>(), streams.NoCancellable(), 10) else fault { return .Err(fault) }
+    const full = got13.Clone()
+    PgOk(full.Rows().Size() == 10 && !full.Truncated(), "exact max_rows not truncated")
+    const got14 = e.Execute("SELECT 1 AS a; SELECT 2 AS b, 3 AS c", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const multi = got14.Clone()
+    PgOk(multi.Columns().Size() == 2 && multi.Text(0, "c") == "3", "multi statement last result")
+    notices.Clear()
+    const got15 = e.Execute("DO $$ BEGIN RAISE NOTICE 'hello %', 42; END $$", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const nr = got15.Clone()
+    PgOk(nr.Notices().Size() == 1 && strings.Contains(nr.Notices().At(0), "hello 42") && notices.Size() == 1, "notices collected and signalled")
+    const got16 = e.Execute("BEGIN", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    PgOk(e.TransactionStatus() == 84, "transaction status in tx")
+    var code = ""
+    var failure5 Option<values.Fault> = .None
+    while true {
+        const got17 = e.Execute("SELECT 1/0", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault {
+            failure5 = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure5 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.SERVER") {
+                const x = raised.Clone()
+                code = e.LastSqlstate()
+                msg = strings.Copy(x.Message)
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    PgOk(code == "22012" && strings.Contains(msg, "division by zero") && strings.Contains(msg, "22012"), "division by zero sqlstate")
+    PgOk(e.TransactionStatus() == 69, "failed transaction status")
+    const done8 = e.base.Rollback(streams.NoCancellable()) else fault { return .Err(fault) }
+    discard done8
+    PgOk(e.TransactionStatus() == 73, "idle after rollback")
+    msg = ""
+    var failure6 Option<values.Fault> = .None
+    while true {
+        const got17 = e.Execute("SELEC 1", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault {
+            failure6 = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure6 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.SERVER") {
+                const x = raised.Clone()
+                msg = strings.Copy(x.Message)
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    PgOk(strings.Contains(msg, "42601") && strings.Contains(msg, "At character 1"), "syntax error with position: " + msg)
+    msg = ""
+    var failure7 Option<values.Fault> = .None
+    while true {
+        const items6 = cells.Handles<DbValue>()
+        items6.Add(NewDbValueText("a"))
+        const got17 = e.Execute("INSERT INTO t_s.teams VALUES ($1, 'dup')", items6, streams.NoCancellable(), -1) else fault {
+            failure7 = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure7 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.SERVER") {
+                const x = raised.Clone()
+                msg = strings.Copy(x.Message)
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    PgOk(strings.Contains(msg, "23505") && strings.Contains(msg, "Key (code)=(a) already exists"), "unique violation detail")
+    msg = ""
+    var failure8 Option<values.Fault> = .None
+    while true {
+        const got17 = e.Execute("SELECT * FROM t_s.nope", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault {
+            failure8 = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure8 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.SERVER") {
+                const x = raised.Clone()
+                msg = strings.Copy(x.Message)
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    PgOk(strings.Contains(msg, "42P01"), "undefined table")
+    const got17 = e.Execute("SELECT 5 AS x", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    PgOk(got17.Text(0, "x") == "5", "usable after errors")
+    const got18 = e.OpenCursor("SELECT g, md5(g::text) AS h FROM generate_series(1, 100000) g", cells.NullList<DbValue>(), streams.NoCancellable()) else fault { return .Err(fault) }
+    const cursor = got18.Clone()
+    PgOk(cursor.Columns().Size() == 2 && cursor.Columns().At(1).Name() == "h", "cursor columns")
+    var total i64 = 0
+    var sum i64 = 0
+    var batches = 0
+    var lastHash Option<String> = .Some("")
+    while !cursor.Done() {
+        const got19 = cursor.Fetch(7000, streams.NoCancellable()) else fault { return .Err(fault) }
+        const rows = got19.Clone()
+        batches += 1
+        for rr in rows.Items() {
+            total = total + 1
+            sum += rr.Get(0).IntValue()
+            lastHash = rr.Get(1).TextValue()
+        }
+    }
+    PgOk(total == 100000 && sum == i64.From(values.MulI32(100000, 100001) / 2), "cursor streamed 100000 rows")
+    PgOk(batches == 15 && cells.IsText(lastHash, platform.ComputeForText(platform.ChecksumType.Md5, "100000")), "cursor batches and last row")
+    const done9 = cursor.CloseAsync() else fault { return .Err(fault) }
+    discard done9
+    const items6 = cells.Handles<DbValue>()
+    items6.Add(NewDbValueInt(990))
+    const got19 = e.OpenCursor("SELECT g FROM generate_series(1, 1000) g WHERE g > $1", items6, streams.NoCancellable()) else fault { return .Err(fault) }
+    const c2 = got19.Clone()
+    const got20 = c2.Fetch(3, streams.NoCancellable()) else fault { return .Err(fault) }
+    const first = got20.Clone()
+    PgOk(first.Size() == 3 && first.At(0).Get(0).IntValue() == 991, "param cursor first batch")
+    const got21 = e.Execute("SELECT 7 AS x", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    PgOk(got21.Text(0, "x") == "7", "execute auto-closes open cursor")
+    var holds = c2.Done()
+    if holds {
+        const got22 = c2.Fetch(3, streams.NoCancellable()) else fault { return .Err(fault) }
+        holds = got22.Size() == 0
+    }
+    PgOk(holds, "closed cursor is done")
+    const got23 = e.OpenCursor("SELECT 1 / (g - 3) AS x FROM generate_series(1, 5) g", cells.NullList<DbValue>(), streams.NoCancellable()) else fault { return .Err(fault) }
+    const c3 = got23.Clone()
+    msg = ""
+    var failure9 Option<values.Fault> = .None
+    while true {
+        const got24 = c3.Fetch(10, streams.NoCancellable()) else fault {
+            failure9 = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure9 {
+        Some(x): {
+            msg = strings.Copy(x.Message)
+        }
+        None: {}
+    }
+    PgOk(strings.Contains(msg, "22012") && c3.Done(), "cursor error")
+    msg = ""
+    var failure10 Option<values.Fault> = .None
+    while true {
+        const got24 = e.OpenCursor("SELECT nope", cells.NullList<DbValue>(), streams.NoCancellable()) else fault {
+            failure10 = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure10 {
+        Some(x): {
+            msg = strings.Copy(x.Message)
+        }
+        None: {}
+    }
+    PgOk(strings.Contains(msg, "42703"), "cursor parse error")
+    const got24 = e.Execute("SELECT 8 AS x", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    PgOk(got24.Text(0, "x") == "8", "usable after cursor errors")
+    const cancel = streams.NewCancellable()
+    const cancel2 = cancel.Clone()
+    discard sit.AddTimeout(0, 300, fn() bool capture($cancel2) {
+        cancel2.Cancel()
+        return false
+    })
+    var timer = values.MonotonicMicros()
+    msg = ""
+    var failure11 Option<values.Fault> = .None
+    while true {
+        const got25 = e.Execute("SELECT pg_sleep(30)", cells.NullList<DbValue>(), cancel, -1) else fault {
+            failure11 = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure11 {
+        Some(raised): {
+            if raised.Matches("GLib.IOError.CANCELLED") {
+                const x = raised.Clone()
+                msg = strings.Copy(x.Message)
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    var took = secondsSince(timer)
+    PgOk(msg != "" && e.LastSqlstate() == "57014" && took < 2.0, "cancellable cancels pg_sleep in " + values.Fixed(took, 2) + "s")
+    const e2 = e.Clone()
+    discard sit.AddTimeout(0, 300, fn() bool capture($e2) {
+        e2.CancelRunning()
+        return false
+    })
+    timer = values.MonotonicMicros()
+    msg = ""
+    var failure12 Option<values.Fault> = .None
+    while true {
+        const got25 = e.Execute("SELECT pg_sleep(30)", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault {
+            failure12 = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure12 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.CANCELLED") {
+                const x = raised.Clone()
+                msg = strings.Copy(x.Message)
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    took = secondsSince(timer)
+    PgOk(msg != "" && took < 2.0, "cancel_running cancels in " + values.Fixed(took, 2) + "s")
+    const sc = streams.NewCancellable()
+    const got25 = e.OpenCursor("SELECT pg_sleep(0.001), g FROM generate_series(1, 100000) g", cells.NullList<DbValue>(), streams.NoCancellable()) else fault { return .Err(fault) }
+    const scur = got25.Clone()
+    const sc2 = sc.Clone()
+    discard sit.AddTimeout(0, 300, fn() bool capture($sc2) {
+        sc2.Cancel()
+        return false
+    })
+    timer = values.MonotonicMicros()
+    msg = ""
+    var failure13 Option<values.Fault> = .None
+    while true {
+        const got26 = scur.Fetch(100000, sc) else fault {
+            failure13 = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure13 {
+        Some(raised): {
+            if raised.Matches("GLib.IOError.CANCELLED") {
+                const x = raised.Clone()
+                msg = strings.Copy(x.Message)
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    took = secondsSince(timer)
+    PgOk(msg != "" && e.LastSqlstate() == "57014" && took < 2.0 && scur.Done(), "cursor fetch cancel in " + values.Fixed(took, 2) + "s")
+    const got26 = e.Execute("SELECT 9 AS x", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    PgOk(got26.Text(0, "x") == "9", "usable after cancel")
+    const got27 = e.ListDatabases(streams.NoCancellable()) else fault { return .Err(fault) }
+    const dbs = got27.Clone()
+    PgOk(dbs.Contains("sdb_test") && dbs.Contains("postgres") && !dbs.Contains("template0"), "list databases")
+    const got28 = e.ListSchemas(streams.NoCancellable()) else fault { return .Err(fault) }
+    const schemas = got28.Clone()
+    PgOk(schemas.Contains("t_s") && schemas.Contains("public"), "list schemas")
+    const tail = schemas.At(schemas.Size() - 1)
+    PgOk(schemas.IndexOf("t_s") < schemas.IndexOf("pg_catalog") && (tail == "pg_catalog" || tail == "information_schema"), "system schemas last")
+    var toast = false
+    for s in schemas.Items() {
+        if strings.StartsWith(s, "pg_toast") || strings.StartsWith(s, "pg_temp") {
+            toast = true
+        }
+    }
+    PgOk(!toast, "toast and temp schemas hidden")
+    const got29 = e.Execute("ANALYZE t_s.items", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got30 = e.ListObjects("t_s", streams.NoCancellable()) else fault { return .Err(fault) }
+    const objs = got30.Clone()
+    const found = cells.TextMap<CatalogObject>(fn(value CatalogObject) CatalogObject { value.Clone() })
+    for o in objs.Items() {
+        found.Set(o.Kind().Label() + ":" + o.Name(), o.Clone())
+    }
+    PgOk(found.Has("Table:items") && values.ValueOr<CatalogObject>(found.Get("Table:items"), NoCatalogObject()).Comment() == "Things" && values.ValueOr<CatalogObject>(found.Get("Table:items"), NoCatalogObject()).RowEstimate() == 2, "list objects table with estimate")
+    PgOk(found.Has("View:cheap") && found.Has("Materialized View:totals"), "list views")
+    PgOk(found.Has("Index:items_tags_gin") && values.ValueOr<CatalogObject>(found.Get("Index:items_tags_gin"), NoCatalogObject()).Parent() == "items" && strings.Contains(values.ValueOr<CatalogObject>(found.Get("Index:items_tags_gin"), NoCatalogObject()).Detail(), "gin"), "list index parent")
+    PgOk(found.Has("Index:items_pkey") && strings.Contains(values.ValueOr<CatalogObject>(found.Get("Index:items_pkey"), NoCatalogObject()).Detail(), i18n.TrIn("singularity-database", "primary key")), "list pk index")
+    PgOk(found.Has("Function:add_one") && values.ValueOr<CatalogObject>(found.Get("Function:add_one"), NoCatalogObject()).Comment() == "adds" && values.ValueOr<CatalogObject>(found.Get("Function:add_one"), NoCatalogObject()).Detail() == "x integer", "list function")
+    PgOk(found.Has("Procedure:noop"), "list procedure")
+    PgOk(found.Has("Trigger:items_touch") && values.ValueOr<CatalogObject>(found.Get("Trigger:items_touch"), NoCatalogObject()).Parent() == "items", "list trigger parent")
+    PgOk(found.Has("Sequence:counter") && found.Has("Sequence:items_serial_no_seq"), "list sequences")
+    const got31 = e.DescribeTable("t_s", "items", streams.NoCancellable()) else fault { return .Err(fault) }
+    const t = got31.Clone()
+    PgOk(t.Comment() == "Things" && t.Columns().Size() == 14, "describe table columns")
+    const id = t.Find("id")
+    PgOk(id.PrimaryKey() && id.AutoIncrement() && !id.Nullable() && id.DataType() == "integer", "describe identity pk")
+    const sn = t.Find("serial_no")
+    PgOk(sn.AutoIncrement() && strings.StartsWith(sn.DefaultExpr(), "nextval(") && sn.DataType() == "bigint", "describe serial")
+    const nm = t.Find("name")
+    PgOk(nm.DataType() == "character varying(80)" && !nm.Nullable() && strings.Contains(nm.DefaultExpr(), "'none'") && nm.Comment() == "Item name", "describe varchar default comment")
+    PgOk(t.Find("price").DataType() == "numeric(10,2)" && t.Find("tags").DataType() == "text[]", "describe formatted types")
+    PgOk(t.Find("price").Nullable() && t.Find("seen").DataType() == "timestamp with time zone", "describe nullable")
+    var gin = NoIndexInfo()
+    var uq = NoIndexInfo()
+    for i in t.Indexes().Items() {
+        if i.Name() == "items_tags_gin" {
+            gin = i.Clone()
+        }
+        if i.Name() == "items_name_team" {
+            uq = i.Clone()
+        }
+    }
+    PgOk(!gin.IsNull() && gin.Method() == "gin" && gin.Columns().Size() == 1 && gin.Columns().At(0) == "tags", "describe gin index")
+    PgOk(!uq.IsNull() && uq.Unique() && uq.Columns().Size() == 2 && uq.Columns().At(1) == "team", "describe unique index")
+    PgOk(t.ForeignKeys().Size() == 1 && t.ForeignKeys().At(0).RefTable() == "teams" && t.ForeignKeys().At(0).Columns().At(0) == "team" && t.ForeignKeys().At(0).RefColumns().At(0) == "code", "describe fk")
+    PgOk(t.ForeignKeys().At(0).OnDelete() == "CASCADE" && t.ForeignKeys().At(0).OnUpdate() == "SET NULL" && t.ForeignKeys().At(0).RefSchema() == "t_s", "describe fk actions")
+    PgOk(t.Checks().Size() == 1 && t.Checks().At(0) == "CHECK (price >= 0::numeric)", "describe check " + cells.Join("|", t.Checks()))
+    const got32 = e.ObjectDefinition(values.ValueOr<CatalogObject>(found.Get("View:cheap"), NoCatalogObject()), streams.NoCancellable()) else fault { return .Err(fault) }
+    const vdef = strings.Copy(got32)
+    PgOk(strings.StartsWith(vdef, "CREATE OR REPLACE VIEW t_s.cheap AS") && strings.Contains(vdef, "price < 10"), "view definition")
+    const got33 = e.ObjectDefinition(values.ValueOr<CatalogObject>(found.Get("Function:add_one"), NoCatalogObject()), streams.NoCancellable()) else fault { return .Err(fault) }
+    const fdef = strings.Copy(got33)
+    PgOk(strings.Contains(fdef, "CREATE OR REPLACE FUNCTION t_s.add_one(x integer)"), "function definition")
+    const got34 = e.ObjectDefinition(values.ValueOr<CatalogObject>(found.Get("Index:items_tags_gin"), NoCatalogObject()), streams.NoCancellable()) else fault { return .Err(fault) }
+    const idef = strings.Copy(got34)
+    PgOk(idef == "CREATE INDEX items_tags_gin ON t_s.items USING gin (tags);", "index definition " + idef)
+    const got35 = e.ObjectDefinition(values.ValueOr<CatalogObject>(found.Get("Trigger:items_touch"), NoCatalogObject()), streams.NoCancellable()) else fault { return .Err(fault) }
+    const tdef = strings.Copy(got35)
+    PgOk(strings.Contains(tdef, "CREATE TRIGGER items_touch BEFORE INSERT ON t_s.items"), "trigger definition")
+    const got36 = e.ObjectDefinition(values.ValueOr<CatalogObject>(found.Get("Sequence:counter"), NoCatalogObject()), streams.NoCancellable()) else fault { return .Err(fault) }
+    const sdef = strings.Copy(got36)
+    PgOk(strings.Contains(sdef, "START WITH 5"), "sequence definition " + sdef)
+    const got37 = e.ObjectDefinition(values.ValueOr<CatalogObject>(found.Get("Materialized View:totals"), NoCatalogObject()), streams.NoCancellable()) else fault { return .Err(fault) }
+    const mdef = strings.Copy(got37)
+    PgOk(strings.StartsWith(mdef, "CREATE MATERIALIZED VIEW t_s.totals AS"), "matview definition")
+    const got38 = e.ObjectDefinition(values.ValueOr<CatalogObject>(found.Get("Table:items"), NoCatalogObject()), streams.NoCancellable()) else fault { return .Err(fault) }
+    const tbl = strings.Copy(got38)
+    const got39 = e.Execute(values.Replaced(values.Replaced(values.Replaced(values.Replaced(tbl, "t_s.items", "t_s.items_copy"), "CONSTRAINT items_team_fkey", ""), "items_tags_gin", "copy_tags_gin"), "items_name_team", "copy_name_team"), cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got40 = e.DescribeTable("t_s", "items_copy", streams.NoCancellable()) else fault { return .Err(fault) }
+    const copy = got40.Clone()
+    PgOk(copy.Columns().Size() == 14 && copy.Find("name").Comment() == "Item name" && copy.Comment() == "Things" && copy.Indexes().Size() == 3, "table definition recreates: " + tbl)
+    PgOk(copy.Find("id").AutoIncrement() && copy.ForeignKeys().Size() == 1 && copy.Checks().Size() == 1, "table definition keeps identity fk check")
+    const got41 = e.DescribeTable("t_s", "items", streams.NoCancellable()) else fault { return .Err(fault) }
+    const before = got41.Clone()
+    const after = before.Copy()
+    const changes = cells.Handles<ColumnChange>()
+    const note = after.Find("note")
+    note.SetName("Remark")
+    note.SetDataType("varchar(300)")
+    note.SetComment("free text")
+    changes.Add(NewColumnChange(.Some("note"), note))
+    const ratio = after.Find("ratio")
+    ratio.SetNullable(false)
+    ratio.SetDefaultExpr("1")
+    changes.Add(NewColumnChange(.Some("ratio"), ratio))
+    discard after.Columns().Remove(after.Find("born"))
+    changes.Add(NewColumnChange(.Some("born"), NoColumnInfo()))
+    const extra = NewColumnInfo()
+    extra.SetName("extra")
+    extra.SetDataType("integer")
+    extra.SetNullable(false)
+    extra.SetDefaultExpr("3")
+    after.Columns().Add(extra.Clone())
+    changes.Add(NewColumnChange(.None, extra))
+    after.SetComment("Stuff")
+    after.SetChecks(cells.TextsOf([before.Checks().At(0), "CHECK (extra < 100)"]))
+    const ix = NewIndexInfo()
+    ix.SetName("items_extra_idx")
+    ix.SetColumns(cells.TextsOf(["extra"]))
+    after.Indexes().Add(ix.Clone())
+    const alter = e.AlterTableSql(before, after, changes)
+    const got42 = e.Execute("BEGIN", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    for s2 in alter.Items() {
+        const got43 = e.Execute(s2, cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    }
+    const got43 = e.Execute("COMMIT", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got44 = e.DescribeTable("t_s", "items", streams.NoCancellable()) else fault { return .Err(fault) }
+    const re = got44.Clone()
+    PgOk(re.Find("note").IsNull() && !re.Find("Remark").IsNull() && re.Find("Remark").DataType() == "character varying(300)" && re.Find("Remark").Comment() == "free text", "alter applied rename type comment")
+    PgOk(!re.Find("ratio").Nullable() && re.Find("ratio").DefaultExpr() == "1", "alter applied not null default")
+    PgOk(re.Find("born").IsNull() && !re.Find("extra").IsNull() && re.Find("extra").DefaultExpr() == "3", "alter applied drop add")
+    PgOk(re.Comment() == "Stuff" && re.Checks().Size() == 2, "alter applied comment check")
+    var hasIx = false
+    for i2 in re.Indexes().Items() {
+        if i2.Name() == "items_extra_idx" {
+            hasIx = true
+        }
+    }
+    PgOk(hasIx, "alter applied index")
+    const again = e.AlterTableSql(re, re.Copy(), cells.Handles<ColumnChange>())
+    PgOk(again.Size() == 0, "alter idempotent after describe")
+    const pkAfter = re.Copy()
+    pkAfter.Find("id").SetPrimaryKey(false)
+    pkAfter.Find("serial_no").SetPrimaryKey(true)
+    pkAfter.SetName("items2")
+    for s3 in e.AlterTableSql(re, pkAfter, cells.Handles<ColumnChange>()).Items() {
+        const got45 = e.Execute(s3, cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    }
+    const got45 = e.DescribeTable("t_s", "items2", streams.NoCancellable()) else fault { return .Err(fault) }
+    const re2 = got45.Clone()
+    PgOk(re2.PrimaryKey().Size() == 1 && re2.PrimaryKey().At(0) == "serial_no", "alter applied pk change and rename table")
+    const got46 = e.ListUsers(streams.NoCancellable()) else fault { return .Err(fault) }
+    const users = got46.Clone()
+    var seen = false
+    var i3 = 0
+    while i3 < users.Rows().Size() {
+        if users.Rows().At(i3).Get(0).ToString() == "sdb_scram" {
+            seen = true
+        }
+        i3 += 1
+    }
+    PgOk(seen && users.Columns().Size() == 8, "list users")
+    const got47 = e.ListPrivileges("sdb_scram", streams.NoCancellable()) else fault { return .Err(fault) }
+    const privs = got47.Clone()
+    var hasDb = false
+    var i4 = 0
+    while i4 < privs.Rows().Size() {
+        if privs.Rows().At(i4).Get(1).ToString() == "sdb_test" && strings.Contains(privs.Rows().At(i4).Get(2).ToString(), "CREATE") {
+            hasDb = true
+        }
+        i4 += 1
+    }
+    PgOk(hasDb && privs.Columns().Size() == 3, "list privileges")
+    const victim = PgMakeEngine("sdb_scram", SslMode.Prefer, "", false, "")
+    const done10 = victim.Open(.Some("scrampass"), streams.NoCancellable()) else fault { return .Err(fault) }
+    discard done10
+    const got48 = victim.Execute("SELECT pg_backend_pid() AS p", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const vpid = got48.Text(0, "p")
+    const vmsg = values.NewTextVar("")
+    const vdone = values.NewFlagVar(false)
+    const victim2 = victim.Clone()
+    const vmsg2 = vmsg.Clone()
+    const vdone2 = vdone.Clone()
+    fibers.Start(fn() void capture($victim2, $vmsg2, $vdone2) {
+        var failure14 Option<values.Fault> = .None
+        while true {
+            const outcome = victim2.Execute("SELECT pg_sleep(30)", cells.NullList<DbValue>(), streams.NoCancellable(), -1)
+            const got49 = outcome else fault {
+                failure14 = .Some(fault)
+                break
+            }
+            discard got49
+            break
+        }
+        match failure14 {
+            Some(x): {
+                vmsg2.Set(strings.Copy(x.Message))
+            }
+            None: {}
+        }
+        vdone2.Set(true)
+    })
+    PgSleepMs(300)
+    const got49 = e.ListActivity(streams.NoCancellable()) else fault { return .Err(fault) }
+    const act = got49.Clone()
+    var listed = false
+    var i5 = 0
+    while i5 < act.Rows().Size() {
+        if act.Rows().At(i5).Get(0).ToString() == vpid && strings.Contains(act.Rows().At(i5).Get(8).ToString(), "pg_sleep") {
+            listed = true
+        }
+        i5 += 1
+    }
+    PgOk(listed && act.Columns().Size() == 9, "list activity")
+    const done11 = e.KillActivity(vpid, false, streams.NoCancellable()) else fault { return .Err(fault) }
+    discard done11
+    var i6 = 0
+    while i6 < 40 && !vdone.Get() {
+        PgSleepMs(50)
+        i6 += 1
+    }
+    PgOk(vdone.Get() && strings.Contains(vmsg.Get(), "57014"), "kill query cancels")
+    const got50 = victim.Execute("SELECT 1 AS x", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    PgOk(got50.Text(0, "x") == "1", "victim alive after cancel")
+    const done12 = e.KillActivity(vpid, true, streams.NoCancellable()) else fault { return .Err(fault) }
+    discard done12
+    PgSleepMs(200)
+    msg = ""
+    var failure14 Option<values.Fault> = .None
+    while true {
+        const got51 = victim.Execute("SELECT 1", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault {
+            failure14 = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure14 {
+        Some(x): {
+            msg = strings.Copy(x.Message)
+        }
+        None: {}
+    }
+    PgOk(msg != "", "kill connection terminates: " + msg)
+    msg = ""
+    var failure15 Option<values.Fault> = .None
+    while true {
+        const done13 = e.KillActivity("abc", false, streams.NoCancellable()) else fault {
+            failure15 = .Some(fault)
+            break
+        }
+        discard done13
+        break
+    }
+    match failure15 {
+        Some(x): {
+            msg = strings.Copy(x.Message)
+        }
+        None: {}
+    }
+    PgOk(msg != "", "kill rejects bad id")
+    const done13 = e.UseDatabase("postgres", streams.NoCancellable()) else fault { return .Err(fault) }
+    discard done13
+    var holds2 = e.base.CurrentDatabase() == "postgres"
+    if holds2 {
+        const got51 = e.Execute("SELECT current_database() AS d", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+        holds2 = got51.Text(0, "d") == "postgres"
+    }
+    PgOk(holds2, "use database reconnects")
+    const done14 = e.UseDatabase("sdb_test", streams.NoCancellable()) else fault { return .Err(fault) }
+    discard done14
+    const got52 = e.Execute("DROP SCHEMA t_s CASCADE", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    e.CloseAsync()
+    PgOk(!e.base.Connected(), "closed")
+    msg = ""
+    var failure16 Option<values.Fault> = .None
+    while true {
+        const got53 = e.Execute("SELECT 1", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault {
+            failure16 = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure16 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.CONNECT") {
+                const x = raised.Clone()
+                msg = strings.Copy(x.Message)
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    PgOk(msg != "", "execute after close fails")
+    admin.CloseAsync()
+    .Ok(true)
+}
+
+fn PgTestLoginErrors() Result<bool, values.Fault> {
+    const svc = newClosingServer()
+    const port = svc.Port()
+    svc.Start()
+    const c = NewConnectionConfig()
+    c.SetKind(EngineKind.Postgresql)
+    c.SetHost("127.0.0.1")
+    c.SetPort(port)
+    c.SetUser("nobody")
+    c.SetSslMode(SslMode.Disable)
+    c.SetConnectTimeout(5)
+    var msg = ""
+    var connectErr = false
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = NewPgEngine(c).Open(.Some("x"), streams.NoCancellable()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.CONNECT") {
+                const e = raised.Clone()
+                connectErr = true
+                msg = strings.Copy(e.Message)
+            } else {
+                const e = raised.Clone()
+                msg = "unexpected " + e.Code + ": " + e.Message
+            }
+        }
+        None: {}
+    }
+    PgOk(connectErr && strings.Contains(msg, "closed the connection while signing in"), "login read error is a friendly connect error: " + msg)
+    c.SetSslMode(SslMode.Prefer)
+    connectErr = false
+    var failure2 Option<values.Fault> = .None
+    while true {
+        const done = NewPgEngine(c).Open(.Some("x"), streams.NoCancellable()) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        discard done
+        break
+    }
+    match failure2 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.CONNECT") {
+                const e = raised.Clone()
+                connectErr = true
+                msg = strings.Copy(e.Message)
+            } else {
+                const e = raised.Clone()
+                msg = "unexpected " + e.Code + ": " + e.Message
+            }
+        }
+        None: {}
+    }
+    PgOk(connectErr, "login close during ssl request is a connect error: " + msg)
+    svc.Stop()
+    .Ok(true)
+}
+
+fn PgSleepMs(ms u32) void {
+    const waiting = fibers.Current()
+    const resume = NewSourceFunc(fn() bool capture($waiting) {
+        waiting.Resume()
+        false
+    })
+    const resume2 = resume.Clone()
+    discard sit.AddTimeout(0, ms, fn() bool capture($resume2) {
+        discard resume2.Call()
+        return false
+    })
+    fibers.Pause()
+}
+
+fn PgMain() i32 {
+    discard i18n.SetLocaleCategory(.All, "C")
+    var failure Option<values.Fault> = .None
+    while true {
+        PgTestCodec()
+        const done = PgTestCrypto() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        PgTestTypes()
+        PgTestSql()
+        break
+    }
+    match failure {
+        Some(e): {
+            values.PrintError("FAIL: " + e.Message + "\n")
+            return 1
+        }
+        None: {}
+    }
+    const lloop = fibers.NewMainLoop()
+    const lloop2 = lloop.Clone()
+    fibers.Start(fn() void capture($lloop2) {
+        var failure2 Option<values.Fault> = .None
+        while true {
+            const outcome = PgTestLoginErrors()
+            const done = outcome else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure2 {
+            Some(e): {
+                values.PrintError("FAIL login errors: " + e.Message + "\n")
+                SetPgFailedKept(true)
+            }
+            None: {}
+        }
+        lloop2.Quit()
+    })
+    lloop.Run()
+    if PgFailedKept() return 1
+    const units = PgChecksKept()
+    if PgEnv("SDB_PG_PORT", "") == "" {
+        values.Print("pg: " + format.I32(PgChecksKept()) + " checks passed (server tests skipped, SDB_PG_PORT not set)\n")
+        return 0
+    }
+    const loop = fibers.NewMainLoop()
+    const loop2 = loop.Clone()
+    fibers.Start(fn() void capture($loop2) {
+        var failure2 Option<values.Fault> = .None
+        while true {
+            const outcome = PgRunE2e()
+            const done = outcome else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure2 {
+            Some(e): {
+                values.PrintError("FAIL after " + format.I32(PgChecksKept()) + " checks: " + e.Message + " (" + e.Code + ")\n")
+                SetPgFailedKept(true)
+            }
+            None: {}
+        }
+        loop2.Quit()
+    })
+    loop.Run()
+    if PgFailedKept() return 1
+    values.Print("pg: " + format.I32(PgChecksKept()) + " checks passed (" + format.I32(units) + " unit, " + format.I32(PgChecksKept() - units) + " server)\n")
+    return 0
+}
+
+test "pg" {
+    expect(PgMain() == 0)
+}

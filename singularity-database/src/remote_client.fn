@@ -1577,7 +1577,7 @@ fn ClientStoreLoad(name String) jsondoc.Node {
 }
 
 fn ClientStoreSave(name String, root jsondoc.Node) Result<bool, values.Fault> {
-    discard values.MakeDirectories(ClientStoreConfigDir())
+    discard gio.MkdirWithParents(ClientStoreConfigDir(), 448)
     const gen = jsondoc.NewGenerator()
     gen.SetPretty(true)
     discard gen.IsNull()

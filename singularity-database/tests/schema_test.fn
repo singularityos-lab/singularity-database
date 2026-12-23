@@ -1,0 +1,982 @@
+package main
+
+import sinty.cells
+import sinty.numeric
+import sinty.values
+import std.format
+import std.text as strings
+
+@threadlocal
+var schemaChecksKeptKept i32 = 0
+
+fn SchemaChecksKept() i32 { schemaChecksKeptKept.With(fn(value i32) i32 { value }) }
+
+fn SetSchemaChecksKept(fresh i32) void {
+    schemaChecksKeptKept.Edit(fn(&value i32) void capture(fresh) { value = fresh })
+}
+
+fn SchemaOk(cond bool, what String) void {
+    SetSchemaChecksKept(SchemaChecksKept() + 1)
+    if !cond {
+        values.PrintError("FAIL: " + what + "\n")
+        panic("a check failed")
+    }
+}
+
+fn SchemaTmpPath(name String) String {
+    return values.JoinPath([values.TemporaryDirectory(), "sdb-schema-" + format.I32(values.RandomBetween(0, 1000000)) + "-" + name])
+}
+
+fn SchemaFails(db Database, sql String) bool {
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = db.Run(sql, cells.NullList<DbValue>()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        return false
+    }
+    match failure {
+        Some(e): {
+            return true
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn SchemaSampleDef() TableDef {
+    const t = NewTableDef("Items")
+    const id = t.AddField("ID", FieldType.Autonumber)
+    id.SetPrimaryKey(true)
+    const name = t.AddField("Name", FieldType.Text)
+    name.SetRequired(true)
+    name.SetMaxLength(20)
+    const code = t.AddField("Code", FieldType.Text)
+    code.SetUnique(true)
+    t.AddField("Notes", FieldType.LongText).SetDescription("Free notes")
+    t.AddField("Qty", FieldType.Integer).SetDefaultValue("1")
+    const price = t.AddField("Price", FieldType.Currency)
+    price.SetDecimals(2)
+    price.SetValidation("\"Price\" >= 0")
+    discard t.AddField("Discount", FieldType.Percent)
+    t.AddField("Weight", FieldType.Number).SetIndexed(true)
+    t.AddField("Added", FieldType.Date).SetDefaultValue("Date()")
+    discard t.AddField("Updated", FieldType.Datetime)
+    discard t.AddField("Opens", FieldType.Time)
+    t.AddField("Active", FieldType.Boolean).SetDefaultValue("Yes")
+    const status = t.AddField("Status", FieldType.Choice)
+    status.SetChoices(cells.TextsOf(["New", "Used", "Broken, old"]))
+    status.SetDefaultValue("New")
+    discard t.AddField("Contact", FieldType.Email)
+    discard t.AddField("Site", FieldType.Url)
+    discard t.AddField("Phone", FieldType.Phone)
+    discard t.AddField("Picture", FieldType.Attachment)
+    t.Indexes().Add(NewIndexDef("idx_name_code", cells.TextsOf(["Name", "Code"]), false))
+    t.SetDescription("Things we own")
+    return t
+}
+
+fn SchemaTestTypes() void {
+    for t in FieldTypeAll().Items() {
+        SchemaOk(FieldTypeFromId(t.IdValue()) == t, "id roundtrip " + t.IdValue())
+        SchemaOk(t.Label() != "", "label " + t.IdValue())
+    }
+    SchemaOk(FieldTypeFromDeclared("VARCHAR(40)") == FieldType.Text, "varchar")
+    SchemaOk(FieldTypeFromDeclared("bigint") == FieldType.Integer, "bigint")
+    SchemaOk(FieldTypeFromDeclared("DOUBLE PRECISION") == FieldType.Number, "double")
+    SchemaOk(FieldTypeFromDeclared("LONG TEXT") == FieldType.LongText, "long text")
+    SchemaOk(FieldTypeFromDeclared("") == FieldType.Text, "no type")
+    SchemaOk(FieldTypeFromDeclared("BLOB") == FieldType.Attachment, "blob")
+    SchemaOk(FieldTypeFromDeclared("timestamp") == FieldType.Datetime, "timestamp")
+    SchemaOk(FieldTypeFromDeclared("DECIMAL(10,2)") == FieldType.Number, "decimal")
+}
+
+fn SchemaTestSqlHelpers() void {
+    SchemaOk(SqlQuoteIdent("a\"b") == "\"a\"\"b\"", "quote ident")
+    SchemaOk(SqlQuoteString("it's") == "'it''s'", "quote string")
+    SchemaOk(SqlUnquoteIdent("[My Field]") == "My Field", "unquote bracket")
+    SchemaOk(SqlUnquoteIdent("`x``y`") == "x`y", "unquote backtick")
+    const toks = SqlTokenize("SELECT count(*) AS n, 'a;b' FROM \"T\" -- c\nWHERE x >= 1.5e3 AND y <> ?", false)
+    SchemaOk(toks.At(0).Kind() == TokenKind.Keyword && toks.At(1).Kind() == TokenKind.Function, "keyword and function")
+    var hasString = false
+    var hasComment = false
+    var hasParam = false
+    var hasNumber = false
+    for t in toks.Items() {
+        if t.Kind() == TokenKind.String {
+            hasString = t.Text() == "'a;b'"
+        }
+        if t.Kind() == TokenKind.Comment {
+            hasComment = true
+        }
+        if t.Kind() == TokenKind.Parameter {
+            hasParam = true
+        }
+        if t.Kind() == TokenKind.Number && t.Text() == "1.5e3" {
+            hasNumber = true
+        }
+    }
+    SchemaOk(hasString && hasComment && hasParam && hasNumber, "token kinds")
+    const stmts = SqlSplitStatements("CREATE TABLE a(x); INSERT INTO a VALUES('1;2');\n-- only comment;\nCREATE TRIGGER t AFTER INSERT ON a BEGIN UPDATE a SET x = 1; DELETE FROM a WHERE 0; END; SELECT 1")
+    SchemaOk(stmts.Size() == 4, "split statements " + format.I32(stmts.Size()))
+    SchemaOk(strings.EndsWith(stmts.At(2), "END"), "trigger kept whole")
+    SchemaOk(SqlIsReadOnly("  select 1") && SqlIsReadOnly("WITH x AS (SELECT 1) SELECT * FROM x") && !SqlIsReadOnly("WITH x AS (SELECT 1) DELETE FROM t"), "read only")
+    SchemaOk(!SqlIsReadOnly("UPDATE t SET a = 1"), "update not read only")
+    const f = SqlFormat("select a,count(*) from t where b=1 group by a order by a")
+    SchemaOk(strings.Contains(f, "\nFROM") && strings.Contains(f, "\nGROUP BY") && strings.Contains(f, "COUNT(*)") == false && strings.Contains(f, "count(*)"), "format: " + f)
+}
+
+fn SchemaTestCodec() void {
+    LocaleSetDefault(LocaleNeutral())
+    var d = 0.0
+    SchemaOk(CodecParseNumber("1,234.50", &d) && d == 1234.5, "grouped number")
+    SchemaOk(CodecParseNumber("$ 12", &d) && d == 12.0, "currency number")
+    SchemaOk(CodecParseNumber("(5)", &d) && d == -5.0, "negative parens")
+    SchemaOk(!CodecParseNumber("abc", &d), "not number")
+    var iso Option<String> = .None
+    var result String = ""
+    const outcome = CodecParseDate("2024-02-29", &result)
+    iso = .Some(strings.Copy(result))
+    SchemaOk(outcome && cells.IsText(iso, "2024-02-29"), "iso date")
+    var result2 String = ""
+    const outcome2 = CodecParseDate("2023-02-29", &result2)
+    iso = .Some(strings.Copy(result2))
+    SchemaOk(!outcome2, "invalid leap day")
+    var result3 String = ""
+    const outcome3 = CodecParseDate("3/14/2025", &result3)
+    iso = .Some(strings.Copy(result3))
+    SchemaOk(outcome3 && cells.IsText(iso, "2025-03-14"), "us date")
+    var result4 String = ""
+    const outcome4 = CodecParseDate("14/3/2025", &result4)
+    iso = .Some(strings.Copy(result4))
+    SchemaOk(outcome4 && cells.IsText(iso, "2025-03-14"), "swapped date")
+    var result5 String = ""
+    const outcome5 = CodecParseDatetime("2025-01-02T03:04:05Z", &result5)
+    iso = .Some(strings.Copy(result5))
+    SchemaOk(outcome5 && cells.IsText(iso, "2025-01-02 03:04:05"), "iso datetime")
+    var result6 String = ""
+    const outcome6 = CodecParseTime("3:30 pm", &result6)
+    iso = .Some(strings.Copy(result6))
+    SchemaOk(outcome6 && cells.IsText(iso, "15:30:00"), "time pm")
+    var result7 String = ""
+    const outcome7 = CodecParseDate("2024-08-09", &result7)
+    iso = .Some(strings.Copy(result7))
+    SchemaOk(outcome7 && cells.IsText(iso, "2024-08-09"), "leading zero 08 and 09 are decimal")
+    var result8 String = ""
+    const outcome8 = CodecParseDate("09/08/2024", &result8)
+    iso = .Some(strings.Copy(result8))
+    SchemaOk(outcome8 && cells.IsText(iso, "2024-09-08"), "leading zero in slashed date")
+    var result9 String = ""
+    const outcome9 = CodecParseTime("08:09", &result9)
+    iso = .Some(strings.Copy(result9))
+    SchemaOk(outcome9 && cells.IsText(iso, "08:09:00"), "leading zero time")
+    const status = NewField("S", FieldType.Choice)
+    status.SetChoices(cells.TextsOf(["Open", "Closed"]))
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = CodecParse(status, "open") else fault {
+            failure = .Some(fault)
+            break
+        }
+        SchemaOk(cells.IsText(got.TextValue(), "Open"), "choice case insensitive")
+        const pct = NewField("P", FieldType.Percent)
+        const got2 = CodecParse(pct, "25%") else fault {
+            failure = .Some(fault)
+            break
+        }
+        SchemaOk(numeric.Abs(got2.RealValue() - 0.25) < 1e-12, "percent")
+        const b = NewField("B", FieldType.Boolean)
+        const got3 = CodecParse(b, "yes") else fault {
+            failure = .Some(fault)
+            break
+        }
+        var holds = got3.IntValue() == 1
+        if holds {
+            const got4 = CodecParse(b, "no") else fault {
+                failure = .Some(fault)
+                break
+            }
+            holds = got4.IntValue() == 0
+        }
+        SchemaOk(holds, "boolean")
+        const i = NewField("I", FieldType.Integer)
+        const got5 = CodecParse(i, "1,000") else fault {
+            failure = .Some(fault)
+            break
+        }
+        SchemaOk(got5.IntValue() == 1000, "integer grouped")
+        const got6 = CodecParse(i, "") else fault {
+            failure = .Some(fault)
+            break
+        }
+        SchemaOk(got6.IsNullValue(), "empty is null")
+        break
+    }
+    match failure {
+        Some(e): {
+            SchemaOk(false, e.Message)
+        }
+        None: {}
+    }
+    var threw = false
+    var failure2 Option<values.Fault> = .None
+    while true {
+        const got = CodecParse(status, "Maybe") else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure2 {
+        Some(e): {
+            threw = true
+        }
+        None: {}
+    }
+    SchemaOk(threw, "choice rejects")
+    threw = false
+    var failure3 Option<values.Fault> = .None
+    while true {
+        const got = CodecParse(NewField("I", FieldType.Integer), "1.5") else fault {
+            failure3 = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure3 {
+        Some(e): {
+            threw = true
+        }
+        None: {}
+    }
+    SchemaOk(threw, "integer rejects fraction")
+    const cur = NewField("C", FieldType.Currency)
+    cur.SetDecimals(2)
+    SchemaOk(CodecDisplay(cur, NewDbValueReal(1234.5)) == "$1,234.50", "currency display " + CodecDisplay(cur, NewDbValueReal(1234.5)))
+    SchemaOk(CodecDisplay(NewField("D", FieldType.Date), NewDbValueText("2025-03-14")) == "03/14/2025", "date display")
+    SchemaOk(CodecDisplay(NewField("P", FieldType.Percent), NewDbValueReal(0.125)) == "13%" || CodecDisplay(NewField("P", FieldType.Percent), NewDbValueReal(0.125)) == "12%", "percent display")
+    const samplesValue = cells.Texts()
+    samplesValue.Add("1")
+    samplesValue.Add("22")
+    SchemaOk(CodecInfer(samplesValue) == FieldType.Integer, "infer int")
+    samplesValue.Add("2.5")
+    SchemaOk(CodecInfer(samplesValue) == FieldType.Number, "infer number")
+    const ds = cells.Texts()
+    ds.Add("2024-01-01")
+    ds.Add("2024-05-06")
+    SchemaOk(CodecInfer(ds) == FieldType.Date, "infer date")
+    const bs = cells.Texts()
+    bs.Add("true")
+    bs.Add("FALSE")
+    SchemaOk(CodecInfer(bs) == FieldType.Boolean, "infer bool")
+    const es = cells.Texts()
+    es.Add("a@b.example")
+    SchemaOk(CodecInfer(es) == FieldType.Email, "infer email")
+    const packed = AttachmentPack("photo.png", "image/png", values.OctetsOfInts([1, 2, 3]))
+    var fnValue Option<String> = .None
+    var mime Option<String> = .None
+    var content = values.NoOctets()
+    var result10 String = ""
+    var result11 String = ""
+    const outcome10 = AttachmentUnpack(packed, &result10, &result11, &content)
+    fnValue = .Some(strings.Copy(result10))
+    mime = .Some(strings.Copy(result11))
+    SchemaOk(outcome10 && cells.IsText(fnValue, "photo.png") && cells.IsText(mime, "image/png") && content.Size() == 3, "attachment pack")
+    SchemaOk(strings.StartsWith(AttachmentDescribe(packed), "photo.png"), "attachment describe")
+}
+
+fn SchemaTestCreateAndIntrospect() Result<bool, values.Fault> {
+    const got = DatabaseCreate(SchemaTmpPath("create.sdb")) else fault { return .Err(fault) }
+    const db = got.Clone()
+    SchemaOk(db.IsSdb(), "sdb flag")
+    const def = SchemaSampleDef()
+    const done = db.CreateTable(def) else fault { return .Err(fault) }
+    discard done
+    const got2 = db.LoadTable("items") else fault { return .Err(fault) }
+    const back = got2.Clone()
+    SchemaOk(back.Name() == "Items", "name case")
+    SchemaOk(back.Fields().Size() == def.Fields().Size(), "field count")
+    SchemaOk(back.Description() == "Things we own", "table description")
+    for i in range(0, def.Fields().Size(), 1) {
+        SchemaOk(back.Fields().At(i).Name() == def.Fields().At(i).Name(), "field name " + def.Fields().At(i).Name())
+        SchemaOk(back.Fields().At(i).FieldType() == def.Fields().At(i).FieldType(), "field type " + def.Fields().At(i).Name() + " " + back.Fields().At(i).FieldType().IdValue())
+    }
+    SchemaOk(back.Find("ID").PrimaryKey(), "pk")
+    SchemaOk(back.Find("Name").Required() && back.Find("Name").MaxLength() == 20, "required and max length")
+    SchemaOk(back.Find("Code").Unique(), "unique")
+    SchemaOk(back.Find("Notes").Description() == "Free notes", "field description")
+    SchemaOk(back.Find("Qty").DefaultValue() == "1", "default")
+    SchemaOk(back.Find("Added").DefaultValue() == "Date()", "date default")
+    SchemaOk(back.Find("Price").Decimals() == 2, "decimals")
+    SchemaOk(strings.Contains(back.Find("Price").Validation(), "Price") && strings.Contains(back.Find("Price").Validation(), ">= 0"), "validation " + back.Find("Price").Validation())
+    SchemaOk(back.Find("Status").Choices().Size() == 3 && back.Find("Status").Choices().At(2) == "Broken, old", "choices")
+    SchemaOk(back.Find("Weight").Indexed(), "field index")
+    SchemaOk(back.Indexes().Size() == 1 && back.Indexes().At(0).Columns().Size() == 2, "composite index")
+    const got3 = db.Run("INSERT INTO Items (Name) VALUES ('Chair')", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    const got4 = db.Query("SELECT Qty, Active, Status, Added FROM Items", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    const rs = got4.Clone()
+    SchemaOk(rs.Rows().At(0).Get(0).AsInt() == 1 && rs.Rows().At(0).Get(1).AsInt() == 1 && rs.Rows().At(0).Get(2).ToString() == "New", "defaults applied")
+    SchemaOk(cells.Length(rs.Rows().At(0).Get(3).ToString()) == 10, "date default applied")
+    SchemaOk(SchemaFails(db, "INSERT INTO Items (Name, Status) VALUES ('x', 'Lost')"), "choice check")
+    SchemaOk(SchemaFails(db, "INSERT INTO Items (Name, Active) VALUES ('x', 2)"), "boolean check")
+    SchemaOk(SchemaFails(db, "INSERT INTO Items (Name) VALUES ('this name is far too long for twenty')"), "max length check")
+    SchemaOk(SchemaFails(db, "INSERT INTO Items (Name, Price) VALUES ('x', -1)"), "validation check")
+    SchemaOk(SchemaFails(db, "INSERT INTO Items (Notes) VALUES ('no name')"), "required check")
+    const got5 = db.Run("INSERT INTO Items (Name, Code) VALUES ('A', 'X1')", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    SchemaOk(SchemaFails(db, "INSERT INTO Items (Name, Code) VALUES ('B', 'X1')"), "unique check")
+    var threw = false
+    var failure Option<values.Fault> = .None
+    while true {
+        const got6 = db.Run("INSERT INTO Items (Name, Code) VALUES ('B', 'X1')", cells.NullList<DbValue>()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.SchemaError") {
+                const e = raised.Clone()
+                threw = e.Matches("Singularity.Apps.Database.SchemaError.CONSTRAINT") && strings.Contains(e.Message, "Code")
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    SchemaOk(threw, "friendly constraint message")
+    const dup = SchemaSampleDef()
+    threw = false
+    var failure2 Option<values.Fault> = .None
+    while true {
+        const done2 = db.CreateTable(dup) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        discard done2
+        break
+    }
+    match failure2 {
+        Some(e): {
+            threw = true
+        }
+        None: {}
+    }
+    SchemaOk(threw, "duplicate table rejected")
+    const bad = NewTableDef("Bad")
+    discard bad.AddField("A", FieldType.Text)
+    discard bad.AddField("a", FieldType.Text)
+    threw = false
+    var failure3 Option<values.Fault> = .None
+    while true {
+        const done2 = db.CreateTable(bad) else fault {
+            failure3 = .Some(fault)
+            break
+        }
+        discard done2
+        break
+    }
+    match failure3 {
+        Some(e): {
+            threw = true
+        }
+        None: {}
+    }
+    SchemaOk(threw, "duplicate field rejected")
+    const got6 = DatabaseOpen(db.Path(), false) else fault { return .Err(fault) }
+    const reopened = got6.Clone()
+    const got7 = reopened.LoadTable("Items") else fault { return .Err(fault) }
+    SchemaOk(got7.Find("Price").FieldType() == FieldType.Currency, "reopen keeps types")
+    SchemaOk(reopened.TableNames().Size() == 1, "meta table hidden")
+    .Ok(true)
+}
+
+fn SchemaTestPlainSqlite() Result<bool, values.Fault> {
+    const p = SchemaTmpPath("plain.sqlite")
+    const got = DatabaseOpen(p, true) else fault { return .Err(fault) }
+    const db = got.Clone()
+    SchemaOk(!db.IsSdb(), "plain sqlite not sdb")
+    const done = db.Exec("CREATE TABLE people (id INTEGER PRIMARY KEY, name VARCHAR(30) NOT NULL, kind TEXT CHECK (kind IN ('a', 'b')), born DATE, rate REAL DEFAULT 1.5, flag BOOLEAN)") else fault { return .Err(fault) }
+    discard done
+    const done2 = db.Exec("CREATE TABLE pets (pid INTEGER PRIMARY KEY, owner INTEGER REFERENCES people(id) ON DELETE CASCADE, name TEXT)") else fault { return .Err(fault) }
+    discard done2
+    const got2 = db.LoadTable("people") else fault { return .Err(fault) }
+    const def = got2.Clone()
+    SchemaOk(def.Find("id").FieldType() == FieldType.Autonumber, "rowid alias is autonumber")
+    SchemaOk(def.Find("name").MaxLength() == 30 && def.Find("name").Required(), "varchar length")
+    SchemaOk(def.Find("kind").FieldType() == FieldType.Choice && def.Find("kind").Choices().Size() == 2, "check in becomes choice")
+    SchemaOk(def.Find("born").FieldType() == FieldType.Date, "date declared")
+    SchemaOk(def.Find("rate").DefaultValue() == "1.5", "real default")
+    const got3 = db.LoadTable("pets") else fault { return .Err(fault) }
+    const pets = got3.Clone()
+    SchemaOk(pets.Relationships().Size() == 1 && pets.Relationships().At(0).OnDelete() == RefAction.Cascade, "fk introspected")
+    SchemaOk(!db.HasMetaTable(), "opening plain sqlite does not add metadata")
+    .Ok(true)
+}
+
+fn SchemaTestRelationships() Result<bool, values.Fault> {
+    const got = DatabaseCreate(SchemaTmpPath("rel.sdb")) else fault { return .Err(fault) }
+    const db = got.Clone()
+    const cust = NewTableDef("Customers")
+    const cid = cust.AddField("ID", FieldType.Autonumber)
+    cid.SetPrimaryKey(true)
+    discard cust.AddField("Name", FieldType.Text)
+    const done = db.CreateTable(cust) else fault { return .Err(fault) }
+    discard done
+    const ord = NewTableDef("Orders")
+    const oid = ord.AddField("ID", FieldType.Autonumber)
+    oid.SetPrimaryKey(true)
+    const oc = ord.AddField("Customer", FieldType.Lookup)
+    oc.SetLookupTable("Customers")
+    oc.SetLookupField("ID")
+    oc.SetLookupDisplay("Name")
+    discard ord.AddField("Total", FieldType.Currency)
+    const rel = NewRelationship("Orders", "Customer", "Customers", "ID")
+    rel.SetOnDelete(RefAction.Cascade)
+    ord.Relationships().Add(rel.Clone())
+    const done2 = db.CreateTable(ord) else fault { return .Err(fault) }
+    discard done2
+    const got2 = db.LoadTable("Orders") else fault { return .Err(fault) }
+    const back = got2.Clone()
+    SchemaOk(back.Find("Customer").FieldType() == FieldType.Lookup && back.Find("Customer").LookupDisplay() == "Name", "lookup kept")
+    SchemaOk(back.Relationships().Size() == 1 && back.Relationships().At(0).OnDelete() == RefAction.Cascade, "cascade relationship")
+    SchemaOk(db.RelationshipsTo("Customers").Size() == 1, "relationships to parent")
+    const got3 = db.Run("INSERT INTO Customers (Name) VALUES ('Ada'), ('Bob')", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    const got4 = db.Run("INSERT INTO Orders (Customer, Total) VALUES (1, 10), (1, 20), (2, 5)", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    SchemaOk(SchemaFails(db, "INSERT INTO Orders (Customer, Total) VALUES (99, 1)"), "orphan rejected")
+    const got5 = db.Run("DELETE FROM Customers WHERE ID = 1", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    SchemaOk(db.CountRows("Orders") == 1, "cascade delete")
+    const got6 = NewRecordSource(db, "Orders", NoViewState()) else fault { return .Err(fault) }
+    const rs = got6.Clone()
+    SchemaOk(rs.Display(rs.Def().Find("Customer"), NewDbValueInt(2)) == "Bob", "lookup display")
+    const weak = NewTableDef("Notes")
+    const nid = weak.AddField("ID", FieldType.Autonumber)
+    nid.SetPrimaryKey(true)
+    const nc = weak.AddField("Customer Name", FieldType.Lookup)
+    nc.SetLookupTable("Customers")
+    nc.SetLookupField("Name")
+    var threw = false
+    var failure Option<values.Fault> = .None
+    while true {
+        const done3 = db.CreateTable(weak) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done3
+        break
+    }
+    match failure {
+        Some(e): {
+            threw = strings.Contains(e.Message, "unique")
+        }
+        None: {}
+    }
+    SchemaOk(threw, "enforced relationship needs unique key")
+    const got7 = db.Run("INSERT INTO Customers (ID, Name) VALUES (7, 'Cy')", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    const done3 = db.Exec("PRAGMA foreign_keys = OFF") else fault { return .Err(fault) }
+    discard done3
+    const got8 = db.Run("INSERT INTO Orders (Customer, Total) VALUES (42, 1)", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    const done4 = db.Exec("PRAGMA foreign_keys = ON") else fault { return .Err(fault) }
+    discard done4
+    const got9 = db.LoadTable("Orders") else fault { return .Err(fault) }
+    const o2 = got9.Clone()
+    o2.Relationships().Clear()
+    const of = o2.Find("Customer")
+    of.SetFieldType(FieldType.Integer)
+    of.SetLookupTable("")
+    of.SetLookupField("")
+    const done5 = db.AlterTable("Orders", o2, cells.NullMap<String, String>(), "") else fault { return .Err(fault) }
+    discard done5
+    const got10 = db.LoadTable("Orders") else fault { return .Err(fault) }
+    SchemaOk(got10.EffectiveRelationships().Size() == 0, "relationship removed")
+    const got11 = db.LoadTable("Orders") else fault { return .Err(fault) }
+    const o3 = got11.Clone()
+    const again = NewRelationship("Orders", "Customer", "Customers", "ID")
+    o3.Relationships().Add(again.Clone())
+    threw = false
+    var failure2 Option<values.Fault> = .None
+    while true {
+        const done6 = db.AlterTable("Orders", o3, cells.NullMap<String, String>(), "") else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        discard done6
+        break
+    }
+    match failure2 {
+        Some(e): {
+            threw = e.Matches("Singularity.Apps.Database.SchemaError.CONSTRAINT")
+        }
+        None: {}
+    }
+    SchemaOk(threw, "integrity violation blocks relationship")
+    const got12 = db.LoadTable("Orders") else fault { return .Err(fault) }
+    SchemaOk(got12.Relationships().Size() == 0, "failed change rolled back")
+    SchemaOk(db.CountRows("Orders") == 2, "data intact after rollback")
+    .Ok(true)
+}
+
+fn SchemaTestAlterAndUndo() Result<bool, values.Fault> {
+    const got = DatabaseCreate(SchemaTmpPath("alter.sdb")) else fault { return .Err(fault) }
+    const db = got.Clone()
+    const t = NewTableDef("People")
+    const id = t.AddField("ID", FieldType.Autonumber)
+    id.SetPrimaryKey(true)
+    discard t.AddField("Name", FieldType.Text)
+    discard t.AddField("Age", FieldType.Text)
+    const done = db.CreateTable(t) else fault { return .Err(fault) }
+    discard done
+    const got2 = db.Run("INSERT INTO People (Name, Age) VALUES ('Ada', '36'), ('Bob', 'n/a'), ('Cy', ' 7 ')", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    const child = NewTableDef("Pets")
+    const pid = child.AddField("ID", FieldType.Autonumber)
+    pid.SetPrimaryKey(true)
+    const owner = child.AddField("Owner", FieldType.Lookup)
+    owner.SetLookupTable("People")
+    owner.SetLookupField("ID")
+    owner.SetLookupDisplay("Name")
+    const done2 = db.CreateTable(child) else fault { return .Err(fault) }
+    discard done2
+    const got3 = db.Run("INSERT INTO Pets (Owner) VALUES (1), (3)", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    SchemaOk(db.CanUndo() && db.UndoLabel() != "", "create recorded")
+    const got4 = db.LoadTable("People") else fault { return .Err(fault) }
+    const def = got4.Clone()
+    def.Find("Name").SetName("Full Name")
+    def.Find("Age").SetFieldType(FieldType.Integer)
+    discard def.AddField("Email", FieldType.Email)
+    const renames = cells.TextTable()
+    renames.Set("Full Name", "Name")
+    const done3 = db.AlterTable("People", def, renames, "") else fault { return .Err(fault) }
+    discard done3
+    const got5 = db.Query("SELECT \"Full Name\", Age, Email FROM People ORDER BY ID", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    const rs = got5.Clone()
+    SchemaOk(rs.Rows().At(0).Get(0).ToString() == "Ada" && rs.Rows().At(0).Get(1).Kind() == ValueKind.Integer && rs.Rows().At(0).Get(1).IntValue() == 36, "renamed and converted")
+    SchemaOk(rs.Rows().At(1).Get(1).ToString() == "n/a", "unconvertible kept")
+    SchemaOk(rs.Rows().At(2).Get(1).AsInt() == 7, "trimmed number")
+    const done4 = db.Undo() else fault { return .Err(fault) }
+    discard done4
+    const got6 = db.LoadTable("People") else fault { return .Err(fault) }
+    const undone = got6.Clone()
+    SchemaOk(!undone.Find("Name").IsNull() && undone.Find("Full Name").IsNull() && undone.Find("Email").IsNull(), "undo restores design")
+    const got7 = db.Query("SELECT Age FROM People WHERE Name = 'Ada'", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    SchemaOk(got7.Rows().At(0).Get(0).Kind() == ValueKind.Text, "undo restores data type")
+    SchemaOk(db.CanRedo(), "redo available")
+    const done5 = db.Redo() else fault { return .Err(fault) }
+    discard done5
+    const got8 = db.LoadTable("People") else fault { return .Err(fault) }
+    SchemaOk(!got8.Find("Full Name").IsNull(), "redo reapplies")
+    SchemaOk(db.CountRows("People") == 3, "rows kept through redo")
+    const done6 = db.RenameTable("People", "Humans") else fault { return .Err(fault) }
+    discard done6
+    SchemaOk(db.ObjectExists("Humans", .None) && !db.ObjectExists("People", .None), "renamed table")
+    const got9 = db.LoadTable("Pets") else fault { return .Err(fault) }
+    const pets = got9.Clone()
+    SchemaOk(pets.Find("Owner").LookupTable() == "Humans", "lookup retargeted " + pets.Find("Owner").LookupTable())
+    const got10 = db.Run("INSERT INTO Pets (Owner) VALUES (2)", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    SchemaOk(SchemaFails(db, "INSERT INTO Pets (Owner) VALUES (77)"), "fk follows rename")
+    const done7 = db.Undo() else fault { return .Err(fault) }
+    discard done7
+    SchemaOk(db.ObjectExists("People", .None) && !db.ObjectExists("Humans", .None), "undo rename")
+    const got11 = db.LoadTable("Pets") else fault { return .Err(fault) }
+    SchemaOk(got11.Find("Owner").LookupTable() == "People", "undo rename child")
+    SchemaOk(db.CountRows("Pets") == 2, "undo rename restores child rows")
+    const done8 = db.DropObject("Pets") else fault { return .Err(fault) }
+    discard done8
+    SchemaOk(!db.ObjectExists("Pets", .None), "dropped")
+    const done9 = db.Undo() else fault { return .Err(fault) }
+    discard done9
+    SchemaOk(db.ObjectExists("Pets", .None) && db.CountRows("Pets") == 2, "undo drop restores data")
+    const extra = NewTableDef("Temp")
+    discard extra.AddField("X", FieldType.Text)
+    const done10 = db.CreateTable(extra) else fault { return .Err(fault) }
+    discard done10
+    const done11 = db.Undo() else fault { return .Err(fault) }
+    discard done11
+    SchemaOk(!db.ObjectExists("Temp", .None), "undo create drops")
+    const done12 = db.Redo() else fault { return .Err(fault) }
+    discard done12
+    SchemaOk(db.ObjectExists("Temp", .None), "redo create")
+    .Ok(true)
+}
+
+fn SchemaTestDataUndo() Result<bool, values.Fault> {
+    const got = DatabaseCreate(SchemaTmpPath("data.sdb")) else fault { return .Err(fault) }
+    const db = got.Clone()
+    const t = NewTableDef("T")
+    const id = t.AddField("ID", FieldType.Autonumber)
+    id.SetPrimaryKey(true)
+    discard t.AddField("V", FieldType.Text)
+    const done = db.CreateTable(t) else fault { return .Err(fault) }
+    discard done
+    db.ClearHistory()
+    const items = cells.Handles<DbValue>()
+    items.Add(NewDbValueText("one"))
+    const got2 = db.InsertRow("T", cells.TextsOf(["V"]), items) else fault { return .Err(fault) }
+    const a = got2
+    const items2 = cells.Handles<DbValue>()
+    items2.Add(NewDbValueText("two"))
+    const got3 = db.InsertRow("T", cells.TextsOf(["V"]), items2) else fault { return .Err(fault) }
+    const b = got3
+    const done2 = db.UpdateValue("T", a, "V", NewDbValueText("uno")) else fault { return .Err(fault) }
+    discard done2
+    const items3 = cells.Handles<DbValue>()
+    items3.Add(NewDbValueInt(a))
+    const got4 = db.Query("SELECT V FROM T WHERE ID = ?", items3, -1) else fault { return .Err(fault) }
+    SchemaOk(got4.Rows().At(0).Get(0).ToString() == "uno", "update")
+    const done3 = db.Undo() else fault { return .Err(fault) }
+    discard done3
+    const items4 = cells.Handles<DbValue>()
+    items4.Add(NewDbValueInt(a))
+    const got5 = db.Query("SELECT V FROM T WHERE ID = ?", items4, -1) else fault { return .Err(fault) }
+    SchemaOk(got5.Rows().At(0).Get(0).ToString() == "one", "undo update")
+    const done4 = db.Redo() else fault { return .Err(fault) }
+    discard done4
+    const items5 = cells.Handles<DbValue>()
+    items5.Add(NewDbValueInt(a))
+    const got6 = db.Query("SELECT V FROM T WHERE ID = ?", items5, -1) else fault { return .Err(fault) }
+    SchemaOk(got6.Rows().At(0).Get(0).ToString() == "uno", "redo update")
+    const items6 = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+    items6.Add(a)
+    items6.Add(b)
+    const got7 = db.DeleteRows("T", items6) else fault { return .Err(fault) }
+    SchemaOk(db.CountRows("T") == 0, "deleted")
+    const done5 = db.Undo() else fault { return .Err(fault) }
+    discard done5
+    SchemaOk(db.CountRows("T") == 2, "undo delete")
+    const items7 = cells.Handles<DbValue>()
+    items7.Add(NewDbValueInt(b))
+    const got8 = db.Query("SELECT V FROM T WHERE ID = ?", items7, -1) else fault { return .Err(fault) }
+    SchemaOk(got8.Rows().At(0).Get(0).ToString() == "two", "undo delete keeps ids")
+    const done6 = db.Undo() else fault { return .Err(fault) }
+    discard done6
+    const done7 = db.Undo() else fault { return .Err(fault) }
+    discard done7
+    const done8 = db.Undo() else fault { return .Err(fault) }
+    discard done8
+    SchemaOk(db.CountRows("T") == 0, "undo inserts")
+    .Ok(true)
+}
+
+fn SchemaTestRecordsource() Result<bool, values.Fault> {
+    const got = DatabaseCreate(SchemaTmpPath("rs.sdb")) else fault { return .Err(fault) }
+    const db = got.Clone()
+    const t = NewTableDef("Big")
+    const id = t.AddField("ID", FieldType.Autonumber)
+    id.SetPrimaryKey(true)
+    discard t.AddField("Name", FieldType.Text)
+    const g = t.AddField("Group", FieldType.Choice)
+    g.SetChoices(cells.TextsOf(["Red", "Green", "Blue"]))
+    discard t.AddField("Value", FieldType.Number)
+    discard t.AddField("Done", FieldType.Boolean)
+    discard t.AddField("When", FieldType.Date)
+    const done = db.CreateTable(t) else fault { return .Err(fault) }
+    discard done
+    const done2 = db.Begin() else fault { return .Err(fault) }
+    discard done2
+    const groups = cells.TextsOf(["Red", "Green", "Blue"])
+    for i in range(0, 5000, 1) {
+        const items = cells.Handles<DbValue>()
+        items.Add(NewDbValueText("Item " + values.PadZero(format.I32(i), 4)))
+        items.Add(NewDbValueNull() if i % 10 == 0 else NewDbValueText(groups.At(i % 3)))
+        items.Add(NewDbValueReal(f64.From(i) * 0.5))
+        items.Add(NewDbValueBool(i % 2 == 0))
+        items.Add(NewDbValueText("2025-" + values.PadZero(format.I32(1 + i % 12), 2) + "-" + values.PadZero(format.I32(1 + i % 28), 2)))
+        const got2 = db.Run("INSERT INTO Big (Name, \"Group\", Value, Done, \"When\") VALUES (?, ?, ?, ?, ?)", items) else fault { return .Err(fault) }
+    }
+    const done3 = db.Commit() else fault { return .Err(fault) }
+    discard done3
+    const got2 = NewRecordSource(db, "Big", NoViewState()) else fault { return .Err(fault) }
+    const rs = got2.Clone()
+    SchemaOk(rs.Count() == 5000 && rs.Editable(), "count")
+    SchemaOk(rs.Row(4999).Get(1).ToString() == "Item 4999", "last row paged")
+    SchemaOk(rs.Row(250).Get(1).ToString() == "Item 0250", "middle page")
+    rs.State().Sorts().Add(NewSortSpec("Value", true))
+    rs.Invalidate()
+    SchemaOk(rs.Row(0).Get(1).ToString() == "Item 4999", "sort desc")
+    rs.State().Filters().Add(NewFilterSpec("Group", FilterOp.Equals, "red"))
+    rs.Invalidate()
+    const got3 = db.QueryInt("SELECT count(*) FROM Big WHERE \"Group\" = 'Red'", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    const reds = got3
+    SchemaOk(rs.Count() == reds, "filter equals case insensitive")
+    rs.State().Filters().Add(NewFilterSpec("Value", FilterOp.Greater, "1000"))
+    rs.Invalidate()
+    const got4 = db.QueryInt("SELECT count(*) FROM Big WHERE \"Group\" = 'Red' AND Value > 1000", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    SchemaOk(rs.Count() == got4, "filter and")
+    rs.State().SetMatchAny(true)
+    rs.Invalidate()
+    const got5 = db.QueryInt("SELECT count(*) FROM Big WHERE \"Group\" = 'Red' OR Value > 1000", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    SchemaOk(rs.Count() == got5, "filter or")
+    rs.State().Filters().Clear()
+    rs.State().SetMatchAny(false)
+    const between = NewFilterSpec("When", FilterOp.Between, "2025-03-01")
+    between.SetValue2("2025-03-31")
+    rs.State().Filters().Add(between.Clone())
+    rs.Invalidate()
+    const got6 = db.QueryInt("SELECT count(*) FROM Big WHERE \"When\" BETWEEN '2025-03-01' AND '2025-03-31'", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    SchemaOk(rs.Count() == got6, "between dates")
+    rs.State().Filters().Clear()
+    rs.State().Filters().Add(NewFilterSpec("Group", FilterOp.IsEmpty, ""))
+    rs.Invalidate()
+    SchemaOk(rs.Count() == 500, "is empty")
+    rs.State().Filters().Clear()
+    const any = NewFilterSpec("Group", FilterOp.OneOf, "")
+    any.SetValues(cells.TextsOf(["Blue", ""]))
+    rs.State().Filters().Add(any.Clone())
+    rs.Invalidate()
+    const got7 = db.QueryInt("SELECT count(*) FROM Big WHERE \"Group\" = 'Blue' OR \"Group\" IS NULL", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    SchemaOk(rs.Count() == got7, "one of with empty")
+    rs.State().Filters().Clear()
+    rs.State().Filters().Add(NewFilterSpec("Done", FilterOp.IsTrue, ""))
+    rs.Invalidate()
+    SchemaOk(rs.Count() == 2500, "is true")
+    rs.State().Filters().Clear()
+    rs.State().SetSearch("item 012")
+    rs.Invalidate()
+    SchemaOk(rs.Count() == 10, "search " + format.I64(rs.Count()))
+    rs.State().SetSearch("")
+    rs.State().Sorts().Clear()
+    rs.State().SetGroupBy("Group")
+    rs.Invalidate()
+    const gs = rs.Groups()
+    SchemaOk(gs.Size() == 4 && gs.At(0).Key().IsNullValue() && gs.At(0).Count() == 500, "groups with empty first")
+    var total i64 = 0
+    for gi in gs.Items() {
+        total += gi.Count()
+    }
+    SchemaOk(total == 5000 && gs.At(1).Start() == 500, "group starts")
+    SchemaOk(rs.Row(0).Get(2).IsNullValue() && rs.Row(500).Get(2).ToString() == "Blue", "grouped order")
+    rs.State().SetGroupBy("")
+    rs.Invalidate()
+    SchemaOk(rs.IndexOfRowid(4321) == 4320, "index of rowid")
+    SchemaOk(rs.Aggregate("Value", Aggregate.Sum).AsDouble() == 0.5 * 4999.0 * 5000.0 / 2.0, "aggregate sum")
+    SchemaOk(rs.DistinctValues("Group", 200).Size() == 4, "distinct values")
+    const items = cells.Handles<DbValue>()
+    items.Add(NewDbValueText("New"))
+    const got8 = rs.AddRow(cells.TextsOf(["Name"]), items) else fault { return .Err(fault) }
+    const nid = got8
+    SchemaOk(rs.Count() == 5001 && nid == 5001, "add row")
+    const done4 = rs.SetValue(nid, "Value", NewDbValueReal(3.0)) else fault { return .Err(fault) }
+    discard done4
+    const got9 = db.QueryInt("SELECT Value FROM Big WHERE ID = 5001", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    SchemaOk(got9 == 3, "set value")
+    const items2 = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+    items2.Add(nid)
+    const done5 = rs.Delete(items2) else fault { return .Err(fault) }
+    discard done5
+    SchemaOk(rs.Count() == 5000, "delete row")
+    const timer = values.MonotonicMicros()
+    const got10 = NewRecordSource(db, "Big", NoViewState()) else fault { return .Err(fault) }
+    const rs2 = got10.Clone()
+    rs2.State().Sorts().Add(NewSortSpec("Name", false))
+    var i i64 = 0
+    while i < 5000 {
+        discard rs2.Row(i)
+        i = i + 7
+    }
+    SchemaOk(secondsSince(timer) < 5.0, "paging speed")
+    .Ok(true)
+}
+
+fn SchemaTestQueriesAndObjects() Result<bool, values.Fault> {
+    const got = DatabaseCreate(SchemaTmpPath("obj.sdb")) else fault { return .Err(fault) }
+    const db = got.Clone()
+    const done = TemplatesBuild(db, "invoices") else fault { return .Err(fault) }
+    discard done
+    SchemaOk(db.TableNames().Size() == 3, "invoice tables")
+    SchemaOk(db.ViewNames().Size() == 1, "invoice query")
+    const q = db.LoadQuery("Invoice Totals")
+    SchemaOk(!q.IsNull() && strings.StartsWith(q.Sql(), "SELECT"), "load query body")
+    const got2 = NewRecordSource(db, "Invoice Totals", NoViewState()) else fault { return .Err(fault) }
+    const rs = got2.Clone()
+    SchemaOk(rs.Count() == 5 && !rs.Editable(), "query rows")
+    const got3 = db.Query("SELECT \"Total\" FROM \"Invoice Totals\" WHERE \"Number\" = '2026-001'", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    const totals = got3.Clone()
+    SchemaOk(numeric.Abs(totals.Rows().At(0).Get(0).AsDouble() - (850.0 + 40.0 * 12.5) * 1.22) < 0.01, "computed total")
+    var threw = false
+    var failure Option<values.Fault> = .None
+    while true {
+        const done2 = db.SaveQuery(NewQueryDef("Bad", "DELETE FROM Invoices"), .None) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done2
+        break
+    }
+    match failure {
+        Some(e): {
+            threw = true
+        }
+        None: {}
+    }
+    SchemaOk(threw, "action query not saved as view")
+    threw = false
+    var failure2 Option<values.Fault> = .None
+    while true {
+        const done2 = db.SaveQuery(NewQueryDef("Broken", "SELECT nope FROM Invoices"), .None) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        discard done2
+        break
+    }
+    match failure2 {
+        Some(e): {
+            threw = true
+        }
+        None: {}
+    }
+    SchemaOk(threw && !db.ObjectExists("Broken", .None), "invalid query rejected")
+    const qd = NewQueryDef("Paid", "SELECT * FROM Invoices WHERE Status = 'Paid'")
+    qd.SetDescription("Only paid")
+    qd.SetDesign("{}")
+    const done2 = db.SaveQuery(qd, .None) else fault { return .Err(fault) }
+    discard done2
+    const back = db.LoadQuery("Paid")
+    SchemaOk(back.Description() == "Only paid" && back.Design() == "{}", "query meta")
+    const changed = NewQueryDef("Settled", back.Sql())
+    const done3 = db.SaveQuery(changed, .Some("Paid")) else fault { return .Err(fault) }
+    discard done3
+    SchemaOk(db.ObjectExists("Settled", .None) && !db.ObjectExists("Paid", .None), "rename query")
+    const done4 = db.Undo() else fault { return .Err(fault) }
+    discard done4
+    SchemaOk(db.ObjectExists("Paid", .None) && !db.ObjectExists("Settled", .None), "undo query rename")
+    const forms = db.ObjectNames("form:")
+    SchemaOk(forms.Size() == 1, "template form")
+    const form = FormDefFromJson(forms.At(0), db.GetMeta("form:" + forms.At(0)))
+    SchemaOk(!form.IsNull() && form.Subforms().Size() == 1 && form.Subforms().At(0).Table() == "Invoice Lines", "subform generated")
+    const f2 = FormDefFromJson("x", .Some(form.ToJson()))
+    SchemaOk(f2.Controls().Size() == form.Controls().Size() && f2.Subforms().At(0).LinkField() == form.Subforms().At(0).LinkField(), "form json roundtrip")
+    const got4 = FormDefGenerate(db, "Customers", FormLayout.Columnar) else fault { return .Err(fault) }
+    const gen = got4.Clone()
+    SchemaOk(gen.Subforms().Size() == 1 && gen.Subforms().At(0).Table() == "Invoices", "customer subform")
+    gen.Controls().At(1).SetX(13)
+    gen.Controls().At(1).SetY(5)
+    gen.Snap()
+    SchemaOk(gen.Controls().At(1).X() == 16 && gen.Controls().At(1).Y() == 8, "snap to grid")
+    const done5 = db.SaveObjectMeta("Save Form", "form:", "Customers Form", .Some(gen.ToJson()), .None) else fault { return .Err(fault) }
+    discard done5
+    SchemaOk(!db.GetMeta("form:Customers Form").IsNone(), "form saved")
+    const done6 = db.Undo() else fault { return .Err(fault) }
+    discard done6
+    SchemaOk(db.GetMeta("form:Customers Form").IsNone(), "undo form save")
+    const views = ViewDefLoadAll(db, "Invoices")
+    SchemaOk(views.Size() == 3 && views.At(1).Kind() == ViewKind.Kanban && views.At(2).Kind() == ViewKind.Calendar, "views")
+    views.At(1).State().Filters().Add(NewFilterSpec("Status", FilterOp.NotEquals, "Paid"))
+    discard views.At(1).State().Hidden().Add("Notes")
+    views.At(1).State().Widths().Set("Number", 140)
+    const done7 = db.SetMeta("views:Invoices", .Some(ViewDefToJsonAll(views))) else fault { return .Err(fault) }
+    discard done7
+    const v2 = ViewDefLoadAll(db, "Invoices")
+    SchemaOk(v2.At(1).State().Filters().Size() == 1 && v2.At(1).State().Hidden().Has("Notes") && values.ValueOr<i32>(v2.At(1).State().Widths().Get("Number"), 0) == 140, "view state roundtrip")
+    for info in TemplatesList().Items() {
+        const got5 = DatabaseCreate(SchemaTmpPath(info.IdValue() + ".sdb")) else fault { return .Err(fault) }
+        const tdb = got5.Clone()
+        const done8 = TemplatesBuild(tdb, info.IdValue()) else fault { return .Err(fault) }
+        discard done8
+        SchemaOk(tdb.TableNames().Size() >= 2, "template tables " + info.IdValue())
+        SchemaOk(tdb.ObjectNames("report:").Size() >= 1, "template report " + info.IdValue())
+        for rn in tdb.ObjectNames("report:").Items() {
+            const rep = ReportDefFromJson(rn, tdb.GetMeta("report:" + rn))
+            const got6 = ReportEngineOpenSource(tdb, rep) else fault { return .Err(fault) }
+            const src = got6.Clone()
+            SchemaOk(src.Count() > 0, "report source rows " + rn)
+        }
+        const got6 = tdb.IntegrityCheck() else fault { return .Err(fault) }
+        SchemaOk(strings.StartsWith(got6, "ok"), "template integrity " + info.IdValue())
+        SchemaOk(!tdb.CanUndo(), "template history cleared")
+    }
+    const got5 = db.IntegrityCheck() else fault { return .Err(fault) }
+    const text = strings.Copy(got5)
+    SchemaOk(strings.StartsWith(text, "ok"), "integrity")
+    const copy = SchemaTmpPath("copy.sdb")
+    const done8 = db.VacuumInto(copy) else fault { return .Err(fault) }
+    discard done8
+    const got6 = DatabaseOpen(copy, false) else fault { return .Err(fault) }
+    const c = got6.Clone()
+    SchemaOk(c.TableNames().Size() == 3 && c.ObjectNames("form:").Size() == 1, "vacuum into keeps objects")
+    .Ok(true)
+}
+
+fn SchemaTestSqlFunctions() Result<bool, values.Fault> {
+    const got = DatabaseMemory() else fault { return .Err(fault) }
+    const db = got.Clone()
+    const got2 = db.Query("SELECT year('2024-05-06'), month('2024-05-06'), day('2024-05-06'), ucase('ab'), lcase('AB'), len('città'), left('abcdef', 2), right('abcdef', 3), nz(NULL, 5), 'abc' REGEXP '^a.c$', hour('2024-01-01 13:45:00')", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    const rs = got2.Clone()
+    const r = rs.Rows().At(0)
+    SchemaOk(r.Get(0).AsInt() == 2024 && r.Get(1).AsInt() == 5 && r.Get(2).AsInt() == 6, "date parts")
+    SchemaOk(r.Get(3).ToString() == "AB" && r.Get(4).ToString() == "ab", "case functions")
+    SchemaOk(r.Get(5).AsInt() == 5, "len unicode")
+    SchemaOk(r.Get(6).ToString() == "ab" && r.Get(7).ToString() == "def", "left right")
+    SchemaOk(r.Get(8).AsInt() == 5 && r.Get(9).AsInt() == 1 && r.Get(10).AsInt() == 13, "nz regexp hour")
+    const got3 = db.QueryInt("SELECT month('2024-08-09') * 100 + day('2024-08-09')", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    SchemaOk(got3 == 809, "date parts with 08 and 09")
+    var last = NoResultSet()
+    const got4 = db.ExecuteScript("CREATE TABLE s (a); INSERT INTO s VALUES (1), (2); UPDATE s SET a = a * 10; SELECT sum(a) FROM s;", &last) else fault { return .Err(fault) }
+    const changed = got4
+    SchemaOk(changed == 4 && !last.IsNull() && last.Rows().At(0).Get(0).AsInt() == 30, "script")
+    .Ok(true)
+}
+
+fn SchemaMain(args cells.List<String>) i32 {
+    LocaleSetDefault(LocaleNeutral())
+    var failure Option<values.Fault> = .None
+    while true {
+        SchemaTestTypes()
+        SchemaTestSqlHelpers()
+        SchemaTestCodec()
+        const done = SchemaTestCreateAndIntrospect() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        const done2 = SchemaTestPlainSqlite() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done2
+        const done3 = SchemaTestRelationships() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done3
+        const done4 = SchemaTestAlterAndUndo() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done4
+        const done5 = SchemaTestDataUndo() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done5
+        const done6 = SchemaTestRecordsource() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done6
+        const done7 = SchemaTestQueriesAndObjects() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done7
+        const done8 = SchemaTestSqlFunctions() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done8
+        break
+    }
+    match failure {
+        Some(e): {
+            values.PrintError("FAIL: unexpected error: " + e.Message + "\n")
+            return 1
+        }
+        None: {}
+    }
+    values.Print("schema: " + format.I32(SchemaChecksKept()) + " checks passed\n")
+    return 0
+}
+
+test "schema" {
+    expect(SchemaMain(cells.Texts()) == 0)
+}

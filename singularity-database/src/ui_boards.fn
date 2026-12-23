@@ -265,6 +265,7 @@ struct GalleryBoard implements cells.Handle<GalleryBoard> {
             c = self.Flow().GetFirstChild()
             if !(!c.IsNone()) break
             self.Flow().Remove(values.Must(c))
+            sit.ReleaseWidget(values.Must(c))
         }
         const n = values.MinLong(self.Src().Count(), 2000)
         var i i64 = 0
@@ -425,6 +426,7 @@ struct KanbanBoard implements cells.Handle<KanbanBoard> {
             c = self.Lanes().GetFirstChild()
             if !(!c.IsNone()) break
             self.Lanes().Remove(values.Must(c))
+            sit.ReleaseWidget(values.Must(c))
         }
         const f = self.Src().Def().Find(self.View().GroupField())
         if f.IsNull() {
@@ -695,6 +697,7 @@ struct CalendarBoard implements cells.Handle<CalendarBoard> {
             c = self.Grid().GetFirstChild()
             if !(!c.IsNone()) break
             self.Grid().Remove(values.Must(c))
+            sit.ReleaseWidget(values.Must(c))
         }
         self.MonthLabel().SetLabel(self.Month().Format("%B %Y"))
         const f = self.Src().Def().Find(self.View().DateField())

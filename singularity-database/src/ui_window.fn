@@ -951,6 +951,7 @@ struct DatabaseWindow implements cells.Handle<DatabaseWindow> {
                     discard m.Popover.OnClosed(fn() void capture(m) {
                         discard sit.AddIdle(200, fn() bool capture(m) {
                             m.Popover.Unparent()
+                            sit.ReleaseWidget(m.Popover)
                             return false
                         })
                     })
@@ -1416,6 +1417,7 @@ struct DatabaseWindow implements cells.Handle<DatabaseWindow> {
         discard pop.OnClosed(fn() void capture(pop) {
             discard sit.AddIdle(200, fn() bool capture(pop) {
                 pop.Unparent()
+                sit.ReleaseWidget(pop)
                 return false
             })
         })
@@ -1604,6 +1606,7 @@ struct DatabaseWindow implements cells.Handle<DatabaseWindow> {
         }
         for p in self.Pages().Values().Items() {
             self.PageStack().Remove(p.base())
+            sit.ReleaseWidget(p.base())
         }
         self.Pages().Clear()
         self.SetDb(d.Clone())
@@ -1959,6 +1962,7 @@ struct DatabaseWindow implements cells.Handle<DatabaseWindow> {
                 const wasCurrent = p.Same(owner.Current())
                 discard owner.Pages().Unset(k)
                 owner.PageStack().Remove(p.base())
+                sit.ReleaseWidget(p.base())
                 if wasCurrent {
                     owner.ShowHome()
                 }
@@ -2076,6 +2080,7 @@ struct DatabaseWindow implements cells.Handle<DatabaseWindow> {
             child = self.ObjectList().GetFirstChild()
             if !(!child.IsNone()) break
             self.ObjectList().Remove(values.Must(child))
+            sit.ReleaseWidget(values.Must(child))
         }
         self.Rows().Clear()
         if self.Db().IsNull() return
@@ -2406,6 +2411,7 @@ struct DatabaseWindow implements cells.Handle<DatabaseWindow> {
     fn ForgetPage(self, page ObjectPage) void {
         discard self.Pages().Unset(page.Key())
         self.PageStack().Remove(page.base())
+        sit.ReleaseWidget(page.base())
         if self.Current().Same(page) {
             self.ShowHome()
         }
@@ -2744,6 +2750,7 @@ struct DatabaseWindow implements cells.Handle<DatabaseWindow> {
         self.ConfirmPages(NewDatabaseWindowCallback(fn() void capture($owner) {
             for p in owner.Pages().Values().Items() {
                 owner.PageStack().Remove(p.base())
+                sit.ReleaseWidget(p.base())
             }
             owner.Pages().Clear()
             owner.Db().Close()
@@ -2799,6 +2806,7 @@ struct DatabaseWindow implements cells.Handle<DatabaseWindow> {
                 if page2.Dirty() {
                     discard owner.Pages().Unset(page2.Key())
                     owner.PageStack().Remove(page2.base())
+                    sit.ReleaseWidget(page2.base())
                     if owner.Current().Same(page2) {
                         owner.SetCurrent(NoObjectPage())
                     }
@@ -3098,6 +3106,7 @@ struct DatabaseWindow implements cells.Handle<DatabaseWindow> {
                 c = into.GetFirstChild()
                 if !(!c.IsNone()) break
                 into.Remove(values.Must(c))
+                sit.ReleaseWidget(values.Must(c))
             }
             if !result.HasRows() {
                 const sp = sinty.NewStatusPage("", "", "")
@@ -3167,7 +3176,7 @@ struct DatabaseWindow implements cells.Handle<DatabaseWindow> {
         var failure Option<values.Fault> = .None
         while true {
             const dir = values.JoinPath([values.UserCacheDirectory(), "dev.sinty.database", "share"])
-            discard values.MakeDirectories(dir)
+            discard gio.MkdirWithParents(dir, 448)
             const path = values.JoinPath([strings.Copy(dir), values.Replaced(name, "/", "_") + (".pdf" if kind == "report" else ".xlsx")])
             const done = self.ExportObjectTo(kind, name, path) else fault {
                 failure = .Some(fault)
@@ -3745,7 +3754,7 @@ struct DatabaseWindow implements cells.Handle<DatabaseWindow> {
         var failure Option<values.Fault> = .None
         while true {
             const dir = values.JoinPath([values.UserCacheDirectory(), "dev.sinty.database", "share"])
-            discard values.MakeDirectories(dir)
+            discard gio.MkdirWithParents(dir, 448)
             const path = values.JoinPath([strings.Copy(dir), values.Replaced(self.Db().DisplayName(), "/", "_") + ".xlsx"])
             const got = TransferAllTables(self.Db()) else fault {
                 failure = .Some(fault)
@@ -3899,6 +3908,7 @@ fn DatabaseWindowPopupMenu(menu sinty.ContextMenu) void {
     discard menu.Popover.OnClosed(fn() void capture(menu) {
         discard sit.AddIdle(200, fn() bool capture(menu) {
             menu.Popover.Unparent()
+            sit.ReleaseWidget(menu.Popover)
             return false
         })
     })

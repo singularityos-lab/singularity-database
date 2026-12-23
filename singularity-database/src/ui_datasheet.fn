@@ -453,8 +453,10 @@ struct DatasheetView implements cells.Handle<DatasheetView> {
     }
 
     fn Dispose(self) void {
+        self.Wires().Cut("source")
         if self.HasEditor() {
             self.Editor().Unparent()
+            sit.ReleaseWidget(self.Editor())
             self.cell.Edit(fn(&data datasheetViewData) void { data.editor = .None })
         }
     }
@@ -486,7 +488,9 @@ struct DatasheetView implements cells.Handle<DatasheetView> {
         self.SetSrc(s.Clone())
         if !self.Src().IsNull() {
             const owner = self.Clone()
-            discard self.Src().OnReset(fn() void capture($owner) { discard owner.OnReset() })
+            const followed = self.Src().OnReset(fn() void capture($owner) { discard owner.OnReset() })
+            const heard = self.Src()
+            self.Wires().Set("source", fn() void capture($heard, followed) { heard.ForgetReset(followed) })
         }
         self.Pending().Clear()
         self.SelectedRecords().Clear()
@@ -2199,6 +2203,7 @@ struct DatasheetView implements cells.Handle<DatasheetView> {
         discard pop.OnClosed(fn() void capture(pop) {
             discard sit.AddIdle(200, fn() bool capture(pop) {
                 pop.Unparent()
+                sit.ReleaseWidget(pop)
                 return false
             })
         })
@@ -2326,6 +2331,7 @@ struct DatasheetView implements cells.Handle<DatasheetView> {
             const owner2 = owner3.Clone()
             discard sit.AddIdle(200, fn() bool capture(pop, $owner2) {
                 pop.Unparent()
+                sit.ReleaseWidget(pop)
                 discard owner2.base.GrabFocus()
                 return false
             })
@@ -2386,6 +2392,7 @@ struct DatasheetView implements cells.Handle<DatasheetView> {
             const owner2 = owner3.Clone()
             discard sit.AddIdle(200, fn() bool capture(pop, $owner2) {
                 pop.Unparent()
+                sit.ReleaseWidget(pop)
                 discard owner2.base.GrabFocus()
                 owner2.base.QueueDraw()
                 return false
@@ -2431,6 +2438,7 @@ struct DatasheetView implements cells.Handle<DatasheetView> {
         discard pop.OnClosed(fn() void capture(pop) {
             discard sit.AddIdle(200, fn() bool capture(pop) {
                 pop.Unparent()
+                sit.ReleaseWidget(pop)
                 return false
             })
         })

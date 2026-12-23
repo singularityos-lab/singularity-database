@@ -151,6 +151,7 @@ fn ExpressionBuilderShow(win DatabaseWindow, fieldsOf TableDef, current String, 
             ch = items.GetFirstChild()
             if !(!ch.IsNone()) break
             items.Remove(values.Must(ch))
+            sit.ReleaseWidget(values.Must(ch))
         }
         if !row.IsAlive() return
         const cat = categories2.At(row.GetIndex())

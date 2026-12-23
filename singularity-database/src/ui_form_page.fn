@@ -1778,6 +1778,7 @@ struct FormPage implements cells.Handle<FormPage> {
             child = self.FormBox().GetFirstChild()
             if !(!child.IsNone()) break
             self.FormBox().Remove(values.Must(child))
+            sit.ReleaseWidget(values.Must(child))
         }
         self.SetView(NewFormView(self.base.Win(), self.Def(), NoFormView()))
         self.View().base().SetVexpand(true)

@@ -364,6 +364,7 @@ struct QueryDesigner implements cells.Handle<QueryDesigner> {
             c = self.Grid().GetFirstChild()
             if !(!c.IsNone()) break
             self.Grid().Remove(values.Must(c))
+            sit.ReleaseWidget(values.Must(c))
         }
         const upd = self.Design().QueryType() == QueryType.Update
         const app = self.Design().QueryType() == QueryType.Append
@@ -1252,6 +1253,7 @@ struct QueryPage implements cells.Handle<QueryPage> {
                     c = owner.ResultsBox().GetFirstChild()
                     if !(!c.IsNone()) break
                     owner.ResultsBox().Remove(values.Must(c))
+                    sit.ReleaseWidget(values.Must(c))
                 }
                 owner.ResultsBox().Append(page.base.base())
                 page.base.base().SetVexpand(true)

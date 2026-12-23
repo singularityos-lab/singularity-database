@@ -324,6 +324,7 @@ struct TableDesigner implements cells.Handle<TableDesigner> {
                 c = values.Must(c).GetNextSibling()
             }
             self.FieldRows().Remove(values.Must(child))
+            sit.ReleaseWidget(values.Must(child))
         }
         var typeLabels = cells.Texts()
         for t in FieldTypeAll().Items() {

@@ -184,15 +184,18 @@ fn NewSqlEditor(db Database, settings appcore.Settings) SqlEditor {
     if !settings.IsNull() {
         const owner = made.Clone()
         const settings2 = settings.Clone()
-        discard settings.OnChanged("sql-color-scheme", fn(key String) void capture($owner, $settings2) {
+        const followed = settings.OnChanged("sql-color-scheme", fn(key String) void capture($owner, $settings2) {
             owner.ApplyScheme(settings2)
         })
+        const heard = settings.Clone()
+        discard made.base().OnDestroy(fn() void capture($heard, followed) { heard.Disconnect(followed) })
     }
     const owner = made.Clone()
     const settings2 = settings.Clone()
-    discard values.Must(sit.SettingsGetDefault()).OnNotify("sit-application-prefer-dark-theme", fn() void capture($owner, $settings2) {
+    const watched = values.Must(sit.SettingsGetDefault()).OnNotify("sit-application-prefer-dark-theme", fn() void capture($owner, $settings2) {
         owner.ApplyScheme(settings2)
     })
+    discard made.base().OnDestroy(fn() void capture(watched) { watched.Cancel() })
     const scroll = sit.NewScrolledWindow()
     scroll.SetVexpand(true)
     scroll.SetChild(made.View())

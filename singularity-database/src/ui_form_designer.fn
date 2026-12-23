@@ -226,6 +226,7 @@ fn CondFormatDialogShow(win DatabaseWindow, title String, current cells.List<Con
             c = list.GetFirstChild()
             if !(!c.IsNone()) break
             list.Remove(values.Must(c))
+            sit.ReleaseWidget(values.Must(c))
         }
         var i = 0
         while i < rules3.Size() {
@@ -653,6 +654,7 @@ struct FormDesigner implements cells.Handle<FormDesigner> {
             child = self.CanvasBox().GetFirstChild()
             if !(!child.IsNone()) break
             self.CanvasBox().Remove(values.Must(child))
+            sit.ReleaseWidget(values.Must(child))
         }
         self.Frames().Clear()
         self.Containers().Clear()
@@ -1027,6 +1029,7 @@ struct FormDesigner implements cells.Handle<FormDesigner> {
             ch = self.Inspector().GetFirstChild()
             if !(!ch.IsNone()) break
             self.Inspector().Remove(values.Must(ch))
+            sit.ReleaseWidget(values.Must(ch))
         }
         const switcher = sinty.NewSidebarTabs(.None)
         switcher.Switcher.AddOption("format", i18n.TrIn("singularity-database", "Format"))

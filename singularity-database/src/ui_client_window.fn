@@ -1245,6 +1245,7 @@ struct ClientWindow implements cells.Handle<ClientWindow> {
             child = self.ObjectList().GetFirstChild()
             if !(!child.IsNone()) break
             self.ObjectList().Remove(values.Must(child))
+            sit.ReleaseWidget(values.Must(child))
         }
         self.Rows().Clear()
         const items = cells.NewList<ObjectKind>(fn(value ObjectKind) ObjectKind { value }, fn(left ObjectKind, right ObjectKind) bool { left == right })
@@ -1715,9 +1716,11 @@ struct ClientWindow implements cells.Handle<ClientWindow> {
         const btn = self.TabButtons().Get(tab)
         if !btn.IsNone() {
             self.TabStrip().Remove(values.Must(btn))
+            sit.ReleaseWidget(values.Must(btn))
         }
         discard self.TabButtons().Unset(tab)
         self.TabStack().Remove(tab.base())
+        sit.ReleaseWidget(tab.base())
         if self.CurrentTab().Same(tab) {
             self.SetCurrentTab(NoClientTab())
             if self.Tabs().Size() > 0 {
@@ -2059,6 +2062,7 @@ struct OverviewTab implements cells.Handle<OverviewTab> {
             c = self.Body().GetFirstChild()
             if !(!c.IsNone()) break
             self.Body().Remove(values.Must(c))
+            sit.ReleaseWidget(values.Must(c))
         }
         if self.base.Win().Session().Engine().IsNull() return
         const e = self.base.Win().Engine()
@@ -2226,9 +2230,11 @@ fn NewOverviewTab(win ClientWindow) OverviewTab {
     scroll.SetChild(clamp)
     made.base.base().Append(scroll)
     const owner = made.Clone()
-    discard win.OnCatalogChanged(fn() void capture($owner) {
+    const followed = win.OnCatalogChanged(fn() void capture($owner) {
         owner.Rebuild()
     })
+    const heard = win.Clone()
+    discard made.base.base().OnDestroy(fn() void capture($heard, followed) { heard.ForgetCatalogChanged(followed) })
     made.Rebuild()
     made
 }

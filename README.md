@@ -33,6 +33,13 @@ The tests of the engine, the file formats and the server clients run without a d
 foundationc test singularity-database
 ```
 
+With PostgreSQL, MariaDB or sshd binaries on the machine, the server clients can also be tested against servers started
+for the test:
+
+```sh
+singularity-database/tests/run-server-tests.sh
+```
+
 ## License
 
 GPL-3.0-only - see [LICENSE](LICENSE).

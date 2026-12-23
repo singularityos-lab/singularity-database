@@ -194,7 +194,7 @@ struct TablePage implements cells.Handle<TablePage> {
             self.Sheet().SetStyle(s.GetBoolean("show-gridlines"), s.GetBoolean("alternate-rows"))
             const owner = self.Clone()
             const s2 = s.Clone()
-            discard s.OnChanged("", fn(k String) void capture($owner, $s2) {
+            const followed = s.OnChanged("", fn(k String) void capture($owner, $s2) {
                 if k == "row-density" {
                     owner.Sheet().SetDensity(s2.GetString("row-density"))
                 }
@@ -202,6 +202,8 @@ struct TablePage implements cells.Handle<TablePage> {
                     owner.Sheet().SetStyle(s2.GetBoolean("show-gridlines"), s2.GetBoolean("alternate-rows"))
                 }
             })
+            const heard = s.Clone()
+            discard self.base.base().OnDestroy(fn() void capture($heard, followed) { heard.Disconnect(followed) })
         }
         self.SetSheetScroll(sit.NewScrolledWindow())
         self.SheetScroll().SetChild(self.Sheet().base)
@@ -1717,6 +1719,7 @@ struct FilterPopover implements cells.Handle<FilterPopover> {
         discard remove.OnClicked(fn() void capture($owner6, $spec7, row) {
             discard owner6.Page().Src().State().Filters().Remove(spec7)
             owner6.Rows().Remove(row)
+            sit.ReleaseWidget(row)
             owner6.Page().StateChanged()
         })
         self.Rows().Append(row)
@@ -1890,6 +1893,7 @@ struct SortPopover implements cells.Handle<SortPopover> {
         discard remove.OnClicked(fn() void capture($owner3, $spec4, row) {
             discard owner3.Page().Src().State().Sorts().Remove(spec4)
             owner3.Rows().Remove(row)
+            sit.ReleaseWidget(row)
             owner3.Page().StateChanged()
         })
         self.Rows().Append(row)

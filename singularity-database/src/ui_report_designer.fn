@@ -235,6 +235,7 @@ struct ReportDesigner implements cells.Handle<ReportDesigner> {
             ch = self.Canvas().GetFirstChild()
             if !(!ch.IsNone()) break
             self.Canvas().Remove(values.Must(ch))
+            sit.ReleaseWidget(values.Must(ch))
         }
         self.Frames().Clear()
         ReportDesignOrderSections(self.Def())
@@ -494,6 +495,7 @@ struct ReportDesigner implements cells.Handle<ReportDesigner> {
             ch = self.Inspector().GetFirstChild()
             if !(!ch.IsNone()) break
             self.Inspector().Remove(values.Must(ch))
+            sit.ReleaseWidget(values.Must(ch))
         }
         const switcher = sinty.NewSidebarTabs(.None)
         switcher.Switcher.AddOption("format", i18n.TrIn("singularity-database", "Format"))
@@ -1073,6 +1075,7 @@ struct ReportDesigner implements cells.Handle<ReportDesigner> {
                 c = list.GetFirstChild()
                 if !(!c.IsNone()) break
                 list.Remove(values.Must(c))
+                sit.ReleaseWidget(values.Must(c))
             }
             var i = 0
             while i < work3.Size() {

@@ -177,6 +177,7 @@ struct MacroEditor implements cells.Handle<MacroEditor> {
             c = self.List().GetFirstChild()
             if !(!c.IsNone()) break
             self.List().Remove(values.Must(c))
+            sit.ReleaseWidget(values.Must(c))
         }
         if self.Def().Items().Size() == 0 {
             const hint = sit.NewLabel(i18n.TrIn("singularity-database", "Add actions that run when records change.") if self.DataMode() else i18n.TrIn("singularity-database", "Add actions to automate the database. They run from top to bottom."))
@@ -1081,6 +1082,8 @@ fn freshModulePage() ModulePage {
 
 fn NewModulePage(win DatabaseWindow, name String) Result<ModulePage, values.Fault> {
     const made = freshModulePage()
+    const gone = made.Clone()
+    discard made.base.base().OnDestroy(fn() void capture($gone) { gone.Dispose() })
     const win2 = win.Clone()
     const kind = "module"
     const name2 = strings.Copy(name)
@@ -1100,6 +1103,8 @@ fn NewModulePage(win DatabaseWindow, name String) Result<ModulePage, values.Faul
 
 fn NewModulePageUntitled(win DatabaseWindow) ModulePage {
     const made = freshModulePage()
+    const gone = made.Clone()
+    discard made.base.base().OnDestroy(fn() void capture($gone) { gone.Dispose() })
     const win2 = win.Clone()
     const kind = "module"
     SetModulePageCounter(ModulePageCounter() + 1)

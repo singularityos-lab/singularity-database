@@ -1,0 +1,613 @@
+package main
+
+import sinty.cells
+import sinty.values
+import std.format
+import std.text as strings
+
+@threadlocal
+var ioChecksKeptKept i32 = 0
+
+fn IoChecksKept() i32 { ioChecksKeptKept.With(fn(value i32) i32 { value }) }
+
+fn SetIoChecksKept(fresh i32) void {
+    ioChecksKeptKept.Edit(fn(&value i32) void capture(fresh) { value = fresh })
+}
+
+fn IoOk(cond bool, what String) void {
+    SetIoChecksKept(IoChecksKept() + 1)
+    if !cond {
+        values.PrintError("FAIL: " + what + "\n")
+        panic("a check failed")
+    }
+}
+
+fn IoTmpPath(name String) String {
+    return values.JoinPath([values.TemporaryDirectory(), "sdb-io-" + format.I32(values.RandomBetween(0, 1000000)) + "-" + name])
+}
+
+fn IoSample() Result<Database, values.Fault> {
+    const got = DatabaseCreate(IoTmpPath("sample.sdb")) else fault { return .Err(fault) }
+    const db = got.Clone()
+    const done = TemplatesBuild(db, "inventory") else fault { return .Err(fault) }
+    discard done
+    return .Ok(db)
+}
+
+fn IoTestCsv() Result<bool, values.Fault> {
+    const text = "﻿Name;Qty;Price;Note;When;Ok\r\n\"Apple; green\";3;1.5;\"say \"\"hi\"\"\";2024-01-02;yes\nPear;;2;\"multi\nline\";2024-02-03;no\n\n"
+    IoOk(CsvDetect(text) == 59, "detect semicolon")
+    const dt = CsvFromText(text, "Fruit", 59, true)
+    IoOk(dt.Columns().Size() == 6 && dt.Columns().At(0) == "Name", "header")
+    IoOk(dt.Rows().Size() == 2, "rows skip blank")
+    IoOk(dt.Rows().At(0).Get(0).ToString() == "Apple; green", "quoted separator")
+    IoOk(dt.Rows().At(0).Get(3).ToString() == "say \"hi\"", "escaped quote")
+    IoOk(dt.Rows().At(1).Get(3).ToString() == "multi\nline", "multiline field")
+    IoOk(dt.Rows().At(1).Get(1).IsNullValue(), "empty is null")
+    IoOk(TransferInferColumn(dt, 1) == FieldType.Integer && TransferInferColumn(dt, 2) == FieldType.Number, "infer numbers")
+    IoOk(TransferInferColumn(dt, 4) == FieldType.Date && TransferInferColumn(dt, 5) == FieldType.Boolean, "infer date bool")
+    IoOk(TransferInferColumn(dt, 3) == FieldType.LongText, "infer long text")
+    const dup = CsvFromText("a,a,\n1,2,3\n", "D", 44, true)
+    IoOk(dup.Columns().At(1) == "a 2" && dup.Columns().At(2) == "Field 3", "unique and blank header names")
+    const nohead = CsvFromText("1,2\n3,4\n", "N", 44, false)
+    IoOk(nohead.Rows().Size() == 2 && nohead.Columns().At(0) == "Field 1", "no header")
+    const got = DatabaseCreate(IoTmpPath("csv.sdb")) else fault { return .Err(fault) }
+    const db = got.Clone()
+    const got2 = TransferImportTable(db, dt, "Fruit", ImportMode.NewTable, true, cells.NullList<FieldType>()) else fault { return .Err(fault) }
+    const res = got2.Clone()
+    IoOk(res.Imported() == 2 && res.Failed() == 0, "import csv")
+    const got3 = db.LoadTable("Fruit") else fault { return .Err(fault) }
+    const def = got3.Clone()
+    IoOk(def.Fields().At(0).Name() == "ID" && def.Fields().At(0).FieldType() == FieldType.Autonumber, "id added")
+    IoOk(def.Find("When").FieldType() == FieldType.Date && def.Find("Ok").FieldType() == FieldType.Boolean, "types stored")
+    const got4 = db.Query("SELECT \"Ok\", \"When\" FROM Fruit ORDER BY ID", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    IoOk(got4.Rows().At(0).Get(0).AsInt() == 1, "bool converted")
+    IoOk(db.CanUndo(), "import undoable")
+    const done = db.Undo() else fault { return .Err(fault) }
+    discard done
+    IoOk(!db.ObjectExists("Fruit", .None), "undo import")
+    const done2 = db.Redo() else fault { return .Err(fault) }
+    discard done2
+    IoOk(db.CountRows("Fruit") == 2, "redo import")
+    const more = CsvFromText("Name,Qty,Extra\nKiwi,x,1\nPlum,4,2\n", "More", 44, true)
+    const got5 = TransferImportTable(db, more, "Fruit", ImportMode.Append, true, cells.NullList<FieldType>()) else fault { return .Err(fault) }
+    const r2 = got5.Clone()
+    IoOk(r2.Imported() == 2 && r2.Failed() == 1 && r2.Notes().Size() == 1, "append with conversion failure")
+    IoOk(db.CountRows("Fruit") == 4, "appended")
+    const got6 = TransferImportTable(db, more, "Fruit", ImportMode.Replace, true, cells.NullList<FieldType>()) else fault { return .Err(fault) }
+    const r3 = got6.Clone()
+    IoOk(db.CountRows("Fruit") == 2 && r3.Imported() == 2, "replace")
+    const got7 = TransferImportTable(db, more, "Fruit", ImportMode.NewTable, true, cells.NullList<FieldType>()) else fault { return .Err(fault) }
+    const r4 = got7.Clone()
+    IoOk(r4.Table() == "Fruit 2", "new table gets unique name")
+    const got8 = NewRecordSource(db, "Fruit", NoViewState()) else fault { return .Err(fault) }
+    const got9 = TransferFromSource(got8, false, false) else fault { return .Err(fault) }
+    const outDt = got9.Clone()
+    const csv = CsvExport(outDt, 44, true)
+    IoOk(strings.StartsWith(csv, "ID,Name,Qty,Price,Note,When,Ok\r\n"), "export header")
+    const again = CsvFromText(csv, "Again", 44, true)
+    IoOk(again.Rows().Size() == 2 && again.Rows().At(0).Get(1).ToString() == "Kiwi", "csv roundtrip")
+    const path = IoTmpPath("fruit.csv")
+    const done3 = CsvSave(outDt, path, 44) else fault { return .Err(fault) }
+    discard done3
+    const got10 = CsvLoad(path, 0, true) else fault { return .Err(fault) }
+    const loaded = got10.Clone()
+    IoOk(strings.EndsWith(loaded.Name(), "fruit") && loaded.Rows().Size() == 2, "csv file roundtrip")
+    const latin = IoTmpPath("latin.csv")
+    const done4 = values.WriteFile(latin, values.OctetsOfInts([78, 97, 109, 101, 10, 67, 97, 102, 0xE9, 10])) else fault { return .Err(fault) }
+    discard done4
+    const got11 = CsvLoad(latin, 0, true) else fault { return .Err(fault) }
+    IoOk(got11.Rows().At(0).Get(0).ToString() == "Café", "windows-1252 fallback")
+    const got12 = NewRecordSource(db, "Fruit", NoViewState()) else fault { return .Err(fault) }
+    const got13 = TransferFromSource(got12, true, false) else fault { return .Err(fault) }
+    const formatted = got13.Clone()
+    IoOk(formatted.Rows().At(1).Get(2).Kind() == ValueKind.Text && formatted.Rows().At(1).Get(2).ToString() == "4" && formatted.Rows().At(0).Get(6).IsNullValue(), "formatted export")
+    .Ok(true)
+}
+
+fn IoTestXlsx() Result<bool, values.Fault> {
+    const got = IoSample() else fault { return .Err(fault) }
+    const db = got.Clone()
+    const got2 = TransferAllTables(db) else fault { return .Err(fault) }
+    const tables = got2.Clone()
+    IoOk(tables.Size() == 4, "all tables")
+    const path = IoTmpPath("inventory.xlsx")
+    const done = XlsxSave(tables, path) else fault { return .Err(fault) }
+    discard done
+    const got3 = XlsxLoad(path, true) else fault { return .Err(fault) }
+    const back = got3.Clone()
+    IoOk(back.Size() == 4, "sheet count")
+    var products = NoDataTable()
+    for t in back.Items() {
+        if t.Name() == "Products" {
+            products = t.Clone()
+        }
+    }
+    IoOk(!products.IsNull(), "products sheet")
+    IoOk(products.Columns().Size() == 10 && products.Columns().At(1) == "Name", "columns")
+    IoOk(products.Rows().Size() == 9, "rows")
+    IoOk(products.Rows().At(0).Get(1).ToString() == "Espresso Beans 1 kg", "text cell")
+    IoOk(products.Rows().At(0).Get(5).Kind() == ValueKind.Real && products.Rows().At(0).Get(5).RealValue() == 18.9, "currency number")
+    IoOk(products.Rows().At(0).Get(6).Kind() == ValueKind.Integer && products.Rows().At(0).Get(6).IntValue() == 42, "integer")
+    IoOk(products.Rows().At(5).Get(8).Kind() == ValueKind.Integer && products.Rows().At(5).Get(8).IntValue() == 1, "boolean cell")
+    var moves = NoDataTable()
+    for t2 in back.Items() {
+        if t2.Name() == "Stock Movements" {
+            moves = t2.Clone()
+        }
+    }
+    const got4 = db.Query("SELECT \"Date\" FROM \"Stock Movements\" ORDER BY ID LIMIT 1", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    const firstDate = got4.Rows().At(0).Get(0).ToString()
+    IoOk(moves.Rows().At(0).Get(2).ToString() == firstDate, "date cell roundtrip " + moves.Rows().At(0).Get(2).ToString())
+    const got5 = DatabaseCreate(IoTmpPath("x.sdb")) else fault { return .Err(fault) }
+    const target = got5.Clone()
+    const got6 = TransferImportTable(target, products, "Products", ImportMode.NewTable, true, cells.NullList<FieldType>()) else fault { return .Err(fault) }
+    const res = got6.Clone()
+    IoOk(res.Imported() == 9, "import xlsx")
+    const got7 = target.LoadTable("Products") else fault { return .Err(fault) }
+    const def = got7.Clone()
+    IoOk(def.Find("ID").PrimaryKey() && def.Find("ID").FieldType() == FieldType.Autonumber, "existing unique ID becomes key")
+    IoOk(def.Find("Unit Price").FieldType() == FieldType.Number && def.Find("In Stock").FieldType() == FieldType.Integer, "xlsx types")
+    IoOk(XlsxColumnName(0) == "A" && XlsxColumnName(25) == "Z" && XlsxColumnName(26) == "AA" && XlsxColumnName(701) == "ZZ", "column names")
+    var r = 0
+    var c = 0
+    XlsxParseRef("AB12", &r, &c)
+    IoOk(r == 11 && c == 27, "parse ref")
+    IoOk(XlsxSerialToIso(45292.0, false, false) == "2024-01-01", "serial to date")
+    IoOk(XlsxSerialToIso(45292.5, true, false) == "2024-01-01 12:00:00", "serial to datetime")
+    IoOk(XlsxIsoToSerial("2024-01-01 12:00:00") == 45292.5, "iso to serial")
+    IoOk(XlsxIsDateFormat("dd/mm/yyyy") && XlsxIsDateFormat("[h]:mm:ss") && !XlsxIsDateFormat("0.00") && !XlsxIsDateFormat("\"d\"0"), "date format detection")
+    const weird = NewDataTable("A/B:C*[x]?")
+    weird.SetColumns(cells.TextsOf(["N"]))
+    const items = cells.Handles<DbValue>()
+    items.Add(NewDbValueText("x"))
+    weird.AddRow(items)
+    const w2 = NewDataTable("A/B:C*[x]?")
+    w2.SetColumns(cells.TextsOf(["N"]))
+    const list = cells.Handles<DataTable>()
+    list.Add(weird.Clone())
+    list.Add(w2.Clone())
+    const wp = IoTmpPath("weird.xlsx")
+    const done2 = XlsxSave(list, wp) else fault { return .Err(fault) }
+    discard done2
+    const got8 = XlsxLoad(wp, true) else fault { return .Err(fault) }
+    const wb = got8.Clone()
+    IoOk(wb.Size() == 2 && wb.At(0).Name() == "ABCx" && wb.At(1).Name() == "ABCx 2", "sheet names sanitized")
+    IoOk(wb.At(1).Rows().Size() == 0, "empty sheet")
+    const got9 = IoReadBytes(wp) else fault { return .Err(fault) }
+    const got10 = NewZipReader(got9) else fault { return .Err(fault) }
+    const zr = got10.Clone()
+    IoOk(zr.Has("xl/workbook.xml") && zr.Has("[Content_Types].xml") && zr.Has("xl/sharedStrings.xml"), "package parts")
+    var threw = false
+    var failure Option<values.Fault> = .None
+    while true {
+        const junk = IoTmpPath("junk.xlsx")
+        const done3 = values.WriteFile(junk, values.OctetsOfText("not a zip")) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done3
+        const got11 = XlsxLoad(junk, true) else fault {
+            failure = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            threw = true
+        }
+        None: {}
+    }
+    IoOk(threw, "bad xlsx rejected")
+    .Ok(true)
+}
+
+fn IoTestJson() Result<bool, values.Fault> {
+    const got = IoSample() else fault { return .Err(fault) }
+    const db = got.Clone()
+    const got2 = NewRecordSource(db, "Products", NoViewState()) else fault { return .Err(fault) }
+    const got3 = TransferFromSource(got2, false, false) else fault { return .Err(fault) }
+    const dt = got3.Clone()
+    const jsonValue = JsonIOExport(dt, true)
+    IoOk(strings.StartsWith(jsonValue, "[") && strings.Contains(jsonValue, "\"Discontinued\" : false"), "json booleans")
+    const got4 = JsonIOParse(jsonValue, "Products") else fault { return .Err(fault) }
+    const back = got4.Clone()
+    IoOk(back.Size() == 1 && back.At(0).Rows().Size() == 9 && back.At(0).Columns().Size() == 10, "json roundtrip shape")
+    IoOk(back.At(0).Rows().At(0).Get(5).RealValue() == 18.9 && back.At(0).Rows().At(0).Get(1).ToString() == "Espresso Beans 1 kg", "json values")
+    IoOk(back.At(0).Types().At(8) == FieldType.Boolean, "json bool column")
+    const got5 = DatabaseCreate(IoTmpPath("j.sdb")) else fault { return .Err(fault) }
+    const target = got5.Clone()
+    const got6 = TransferImportTable(target, back.At(0), "Products", ImportMode.NewTable, true, cells.NullList<FieldType>()) else fault { return .Err(fault) }
+    const res = got6.Clone()
+    var holds = res.Imported() == 9
+    if holds {
+        const got7 = target.LoadTable("Products") else fault { return .Err(fault) }
+        holds = got7.Find("Discontinued").FieldType() == FieldType.Boolean
+    }
+    IoOk(holds, "json import")
+    const got8 = TransferAllTables(db) else fault { return .Err(fault) }
+    const all = JsonIOExportMany(got8, true)
+    const got9 = JsonIOParse(all, "x") else fault { return .Err(fault) }
+    const many = got9.Clone()
+    IoOk(many.Size() == 4, "json many tables")
+    const got10 = JsonIOParse("{\"a\": 1, \"b\": \"x\"}\n{\"a\": 2, \"c\": null}\n", "nd") else fault { return .Err(fault) }
+    const nd = got10.Clone()
+    IoOk(nd.Size() == 1 && nd.At(0).Rows().Size() == 2 && nd.At(0).Columns().Size() == 3, "ndjson")
+    const got11 = JsonIOParse("{\"name\": \"x\", \"tags\": [1, 2]}", "one") else fault { return .Err(fault) }
+    const single = got11.Clone()
+    IoOk(single.At(0).Rows().Size() == 1 && single.At(0).Rows().At(0).Get(1).ToString() == "[1,2]", "nested kept as json text")
+    const got12 = JsonIOParse("[1, 2, 3]", "s") else fault { return .Err(fault) }
+    const scalars = got12.Clone()
+    IoOk(scalars.At(0).Columns().At(0) == "Value" && scalars.At(0).Rows().Size() == 3, "scalar array")
+    var threw = false
+    var failure Option<values.Fault> = .None
+    while true {
+        const got13 = JsonIOParse("42", "n") else fault {
+            failure = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            threw = true
+        }
+        None: {}
+    }
+    IoOk(threw, "json scalar rejected")
+    .Ok(true)
+}
+
+fn IoTestSqlDump() Result<bool, values.Fault> {
+    const got = IoSample() else fault { return .Err(fault) }
+    const db = got.Clone()
+    const got2 = db.Run("UPDATE Products SET Photo = X'89504E47' WHERE ID = 1", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    const got3 = db.Run("UPDATE Products SET Name = 'It''s; tricky' WHERE ID = 2", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    const got4 = SqlDumpDump(db, SqlDialect.Sqlite) else fault { return .Err(fault) }
+    const dump = strings.Copy(got4)
+    IoOk(strings.StartsWith(dump, "PRAGMA foreign_keys=OFF;\nBEGIN TRANSACTION;\n") && strings.EndsWith(dump, "COMMIT;\n"), "dump frame")
+    IoOk(strings.Contains(dump, "X'89504E47'") && strings.Contains(dump, "'It''s; tricky'"), "dump literals")
+    IoOk(strings.Contains(dump, "CREATE VIEW"), "dump views")
+    const got5 = DatabaseCreate(IoTmpPath("dump.sdb")) else fault { return .Err(fault) }
+    const copy = got5.Clone()
+    const done = SqlDumpImportScript(copy, dump) else fault { return .Err(fault) }
+    discard done
+    for t in db.TableNames().Items() {
+        IoOk(copy.CountRows(t) == db.CountRows(t), "dump rows " + t)
+    }
+    IoOk(copy.ViewNames().Size() == db.ViewNames().Size(), "dump views restored")
+    const got6 = copy.LoadTable("Products") else fault { return .Err(fault) }
+    IoOk(got6.Find("Unit Price").FieldType() == FieldType.Currency, "meta restored")
+    IoOk(copy.ObjectNames("report:").Size() == db.ObjectNames("report:").Size(), "reports restored")
+    const got7 = copy.Query("SELECT Name FROM Products WHERE ID = 2", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    IoOk(got7.Rows().At(0).Get(0).ToString() == "It's; tricky", "tricky string")
+    const got8 = copy.IntegrityCheck() else fault { return .Err(fault) }
+    IoOk(strings.StartsWith(got8, "ok"), "restored integrity")
+    const got9 = SqlDumpDump(db, SqlDialect.Postgresql) else fault { return .Err(fault) }
+    const pg = strings.Copy(got9)
+    IoOk(strings.Contains(pg, "BIGSERIAL") && strings.Contains(pg, "DECIMAL(19,4)") && strings.Contains(pg, "ALTER TABLE \"Products\" ADD FOREIGN KEY") && strings.Contains(pg, "::bytea") && strings.Contains(pg, "setval("), "postgres dialect")
+    IoOk(strings.Contains(pg, "FALSE") || strings.Contains(pg, "TRUE"), "postgres booleans")
+    const got10 = SqlDumpDump(db, SqlDialect.Mysql) else fault { return .Err(fault) }
+    const my = strings.Copy(got10)
+    IoOk(strings.Contains(my, "`Products`") && strings.Contains(my, "AUTO_INCREMENT") && strings.Contains(my, "SET FOREIGN_KEY_CHECKS=0"), "mysql dialect")
+    const n = db.CountRows("Products")
+    const got11 = DatabaseMemory() else fault { return .Err(fault) }
+    const mem = got11.Clone()
+    const got12 = SqlDumpDump(db, SqlDialect.Postgresql) else fault { return .Err(fault) }
+    const portable = strings.Copy(got12)
+    var inserts = 0
+    for line in cells.Split(portable, "\n", 0).Items() {
+        if strings.StartsWith(line, "INSERT INTO \"Products\"") {
+            inserts += 1
+        }
+    }
+    IoOk(i64.From(inserts) == n, "portable inserts")
+    mem.Close()
+    .Ok(true)
+}
+
+fn IoTestSqliteImport() Result<bool, values.Fault> {
+    const p = IoTmpPath("other.sqlite")
+    const got = DatabaseOpen(p, true) else fault { return .Err(fault) }
+    const other = got.Clone()
+    const done = other.Exec("CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT, stars INTEGER)") else fault { return .Err(fault) }
+    discard done
+    const done2 = other.Exec("INSERT INTO notes (body, stars) VALUES ('a', 1), ('b', 5)") else fault { return .Err(fault) }
+    discard done2
+    other.Close()
+    const got2 = DatabaseCreate(IoTmpPath("imp.sdb")) else fault { return .Err(fault) }
+    const db = got2.Clone()
+    const got3 = TransferImportSqlite(db, p) else fault { return .Err(fault) }
+    const res = got3.Clone()
+    IoOk(res.Size() == 1 && res.At(0).Imported() == 2, "sqlite import")
+    const got4 = db.LoadTable("notes") else fault { return .Err(fault) }
+    IoOk(got4.Find("id").FieldType() == FieldType.Autonumber, "sqlite key")
+    .Ok(true)
+}
+
+fn IoTestMdb() Result<bool, values.Fault> {
+    const dir = values.EnvironmentText("MDB_FIXTURES")
+    if dir.IsNone() || !values.FileExists(values.JoinPath([cells.OrEmpty(dir), "nwind.mdb"])) {
+        values.Print("io: Access fixtures not found, set MDB_FIXTURES to run the import checks\n")
+        return .Ok(true)
+    }
+    const enc = values.JoinPath([cells.OrEmpty(dir), "encrypted", "db2013-enc.accdb"])
+    if values.FileExists(enc) {
+        const got = DatabaseCreate(IoTmpPath("enc.sdb")) else fault { return .Err(fault) }
+        const edb = got.Clone()
+        var asked = false
+        var failure Option<values.Fault> = .None
+        while true {
+            const got2 = TransferImportMdb(edb, enc, .None) else fault {
+                failure = .Some(fault)
+                break
+            }
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Database.MdbError.PASSWORD") {
+                    const e = raised.Clone()
+                    asked = true
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        IoOk(asked, "encrypted accdb asks for the password")
+        var wrong = false
+        var failure2 Option<values.Fault> = .None
+        while true {
+            const got2 = TransferImportMdb(edb, enc, .Some("0000")) else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            break
+        }
+        match failure2 {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Database.MdbError.PASSWORD") {
+                    const e = raised.Clone()
+                    wrong = e.Message == "The password is not correct."
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        IoOk(wrong, "encrypted accdb rejects a wrong password")
+        const got2 = TransferImportMdb(edb, enc, .Some("1234")) else fault { return .Err(fault) }
+        IoOk(edb.CountRows("Customers") == 7, "encrypted accdb imported with the right password")
+        edb.Close()
+    }
+    const got = DatabaseCreate(IoTmpPath("nwind.sdb")) else fault { return .Err(fault) }
+    const db = got.Clone()
+    const got2 = TransferImportMdb(db, values.JoinPath([cells.OrEmpty(dir), "nwind.mdb"]), .None) else fault { return .Err(fault) }
+    const results = got2.Clone()
+    var total = 0
+    for r in results.Items() {
+        total += r.Imported()
+    }
+    IoOk(db.CountRows("Customers") == 91 && db.CountRows("Orders") == 830 && db.CountRows("Order Details") == 2155, "northwind rows")
+    IoOk(total >= 91 + 830 + 2155 + 77, "total imported")
+    const got3 = db.LoadTable("Orders") else fault { return .Err(fault) }
+    const orders = got3.Clone()
+    var rel = false
+    for r2 in orders.EffectiveRelationships().Items() {
+        if r2.RefTable() == "Customers" {
+            rel = true
+        }
+    }
+    IoOk(rel, "orders to customers relationship")
+    IoOk(orders.Find("OrderDate").FieldType() == FieldType.Date || orders.Find("OrderDate").FieldType() == FieldType.Datetime, "order date type")
+    const got4 = db.LoadTable("Products") else fault { return .Err(fault) }
+    IoOk(got4.Find("UnitPrice").FieldType() == FieldType.Currency, "money type")
+    const got5 = db.Query("SELECT CompanyName FROM Customers WHERE CustomerID = 'ALFKI'", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    IoOk(got5.Rows().At(0).Get(0).ToString() == "Alfreds Futterkiste", "customer value")
+    const got6 = db.IntegrityCheck() else fault { return .Err(fault) }
+    IoOk(strings.StartsWith(got6, "ok"), "northwind integrity")
+    const got7 = db.QueryInt("SELECT count(*) FROM Orders WHERE OrderDate IS NULL", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    IoOk(got7 == 0, "every order date converted")
+    const got8 = db.Query("SELECT OrderDate FROM Orders WHERE OrderID = 10330", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    IoOk(got8.Rows().At(0).Get(0).ToString() == "1994-11-16", "order date value")
+    var failed = 0
+    for r3 in results.Items() {
+        failed = failed + r3.Failed()
+    }
+    IoOk(failed == 0, "no conversion failures (" + format.I32(failed) + ")")
+    IoOk(db.CanUndo(), "access import undoable")
+    const got9 = DatabaseCreate(IoTmpPath("sample.sdb")) else fault { return .Err(fault) }
+    const db2 = got9.Clone()
+    const got10 = TransferImportMdb(db2, values.JoinPath([cells.OrEmpty(dir), "ASampleDatabase.accdb"]), .None) else fault { return .Err(fault) }
+    const r22 = got10.Clone()
+    IoOk(r22.Size() == 1 && r22.At(0).Imported() == 65, "accdb rows")
+    const got11 = DatabaseCreate(IoTmpPath("dates.sdb")) else fault { return .Err(fault) }
+    const db3 = got11.Clone()
+    const got12 = TransferImportMdb(db3, values.JoinPath([cells.OrEmpty(dir), "DateTestDatabase.mdb"]), .None) else fault { return .Err(fault) }
+    IoOk(db3.TableNames().Size() >= 1, "date test tables")
+    var converted = cells.Texts()
+    for r4 in results.Items() {
+        for n in r4.Notes().Items() {
+            converted.Add(strings.Copy(n))
+        }
+    }
+    const notes = cells.Join("\n", converted)
+    IoOk(strings.Contains(notes, "queries were converted"), "northwind queries converted: " + notes)
+    const views = db.ViewNames()
+    const saved = views.Size() + db.ObjectNames("action:").Size()
+    IoOk(saved >= 20, "northwind saved queries " + format.I32(saved))
+    const cat = SavedQueriesLoad(db, "Category Sales for 1995")
+    if !cat.IsNull() {
+        const got13 = QueryPrepPrepare(db, cat.Sql(), cells.NullList<QueryParam>()) else fault { return .Err(fault) }
+        const got14 = db.Query(got13, cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+        const rs = got14.Clone()
+        IoOk(rs.Rows().Size() > 0, "converted query runs")
+    }
+    const cross = SavedQueriesLoad(db, "Quarterly Orders by Product")
+    if !cross.IsNull() {
+        IoOk(cross.Kind() == "crosstab", "crosstab imported as crosstab")
+        const params = QueryPrepFindParameters(db, cross.Sql(), cells.NullList<QueryParam>())
+        const got13 = QueryPrepPrepare(db, cross.Sql(), params) else fault { return .Err(fault) }
+        const got14 = db.Query(got13, cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+        const rs = got14.Clone()
+        IoOk(rs.Columns().Size() >= 3, "imported crosstab runs")
+    }
+    const sales = SavedQueriesLoad(db, "Employee Sales by Country")
+    if !sales.IsNull() {
+        const params = QueryPrepFindParameters(db, sales.Sql(), cells.NullList<QueryParam>())
+        IoOk(params.Size() == 2, "parameter query keeps parameters")
+        params.At(0).SetValue(NewDbValueText("1994-01-01"))
+        params.At(1).SetValue(NewDbValueText("1996-12-31"))
+        const got13 = QueryPrepPrepare(db, sales.Sql(), params) else fault { return .Err(fault) }
+        const got14 = db.Query(got13, cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+        const rs = got14.Clone()
+        IoOk(rs.Rows().Size() > 0, "imported parameter query runs")
+    }
+    IoOk(strings.Contains(notes, "SaveAsText"), "forms and reports explained")
+    const complex = values.JoinPath([cells.OrEmpty(dir), "complexDataTestV2010.accdb"])
+    if values.FileExists(complex) {
+        const got13 = DatabaseCreate(IoTmpPath("complex.sdb")) else fault { return .Err(fault) }
+        const db4 = got13.Clone()
+        const got14 = TransferImportMdb(db4, complex, .None) else fault { return .Err(fault) }
+        var attach = 0
+        var multi = 0
+        for t in db4.TableNames().Items() {
+            const got15 = db4.LoadTable(t) else fault { return .Err(fault) }
+            const def = got15.Clone()
+            for f in def.Fields().Items() {
+                if f.FieldType() == FieldType.Attachment {
+                    const got16 = db4.Query("SELECT " + SqlQuoteIdent(f.Name()) + " FROM " + SqlQuoteIdent(t) + " WHERE " + SqlQuoteIdent(f.Name()) + " IS NOT NULL", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+                    const rs = got16.Clone()
+                    for r5 in rs.Rows().Items() {
+                        attach += AttachmentUnpackAll(r5.Get(0).BlobValue()).Size()
+                    }
+                }
+                if f.MultiValue() {
+                    const got16 = db4.Query("SELECT " + SqlQuoteIdent(f.Name()) + " FROM " + SqlQuoteIdent(t) + " WHERE " + SqlQuoteIdent(f.Name()) + " IS NOT NULL", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+                    const rs = got16.Clone()
+                    for r5 in rs.Rows().Items() {
+                        multi += MultiValueItems(r5.Get(0)).Size()
+                    }
+                }
+            }
+        }
+        IoOk(attach >= 2 && multi == 6, "attachments " + format.I32(attach) + " and multi values " + format.I32(multi) + " imported")
+    }
+    .Ok(true)
+}
+
+fn IoReadBytes(path String) Result<values.Octets, values.Fault> {
+    var data = values.NoOctets()
+    const got = values.ReadFile(path) else fault { return .Err(fault) }
+    data = got.Clone()
+    return .Ok(data.Copy())
+}
+
+fn IoTestDataExports() Result<bool, values.Fault> {
+    const dt = NewDataTable("Price List")
+    dt.SetColumns(cells.TextsOf(["Item Name", "Price", "In Stock", "Note"]))
+    const items = cells.NewList<FieldType>(fn(value FieldType) FieldType { value }, fn(left FieldType, right FieldType) bool { left == right })
+    items.Add(FieldType.Text)
+    items.Add(FieldType.Currency)
+    items.Add(FieldType.Boolean)
+    items.Add(FieldType.LongText)
+    dt.SetTypes(items.Clone())
+    const items2 = cells.Handles<DbValue>()
+    items2.Add(NewDbValueText("Pen & Ink"))
+    items2.Add(NewDbValueReal(2.5))
+    items2.Add(NewDbValueBool(true))
+    items2.Add(NewDbValueText("città {curly}"))
+    dt.AddRow(items2)
+    const items3 = cells.Handles<DbValue>()
+    items3.Add(NewDbValueText("Paper"))
+    items3.Add(NewDbValueReal(10.0))
+    items3.Add(NewDbValueBool(false))
+    items3.Add(NewDbValueNull())
+    dt.AddRow(items3)
+    const path = IoTmpPath("prices.xml")
+    const done = DataExportWrite(dt, path) else fault { return .Err(fault) }
+    discard done
+    var xml Option<String> = .None
+    var xsd Option<String> = .None
+    const got = values.ReadFile(path) else fault { return .Err(fault) }
+    xml = .Some(got.Text())
+    const got2 = values.ReadFile(cells.Substring(path, 0, cells.Length(path) - 4) + ".xsd") else fault { return .Err(fault) }
+    xsd = .Some(got2.Text())
+    IoOk(strings.Contains(cells.OrEmpty(xml), "<Price_List>") && strings.Contains(cells.OrEmpty(xml), "<Item_Name>Pen &amp; Ink</Item_Name>") && strings.Contains(cells.OrEmpty(xml), "prices.xsd\""), "xml export")
+    IoOk(strings.Contains(cells.OrEmpty(xsd), "name=\"Price\" minOccurs=\"0\" type=\"xsd:decimal\"") && strings.Contains(cells.OrEmpty(xsd), "xsd:boolean"), "xsd export")
+    const got3 = DataExportFromXml(cells.OrEmpty(xml), "x") else fault { return .Err(fault) }
+    const back = got3.Clone()
+    IoOk(back.Size() == 1 && back.At(0).Name() == "Price_List" && back.At(0).Rows().Size() == 2 && back.At(0).Rows().At(0).Get(0).ToString() == "Pen & Ink" && back.At(0).Rows().At(1).Get(3).IsNullValue(), "xml round trip")
+    const html = DataExportToHtml(dt)
+    IoOk(strings.Contains(html, "<th>Item Name</th>") && strings.Contains(html, "<td class=\"n\">2.5</td>"), "html export")
+    const rtf = DataExportToRtf(dt)
+    IoOk(strings.StartsWith(rtf, "{\\rtf1") && strings.Contains(rtf, "\\{curly\\}") && strings.Contains(rtf, "citt\\u224?") && strings.Contains(rtf, "\\cell"), "rtf export")
+    const fixedText = DataExportToFixedWidth(dt, true)
+    const lines = cells.Split(fixedText, "\n", 0)
+    IoOk(cells.IndexOf(lines.At(0), "Price", 0) == cells.IndexOf(lines.At(1), "  2.5", 0) || strings.Contains(lines.At(1), "  2.5"), "fixed width right aligns numbers")
+    IoOk(cells.CharCount(lines.At(0)) == cells.CharCount(lines.At(1)), "fixed width columns")
+    const got4 = DatabaseMemory() else fault { return .Err(fault) }
+    const db = got4.Clone()
+    const got5 = TransferImportTable(db, back.At(0), "Imported", ImportMode.NewTable, true, cells.NullList<FieldType>()) else fault { return .Err(fault) }
+    const r = got5.Clone()
+    IoOk(r.Imported() == 2, "xml import into table")
+    .Ok(true)
+}
+
+fn IoMain(args cells.List<String>) i32 {
+    LocaleSetDefault(LocaleNeutral())
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = IoTestCsv() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        const done2 = IoTestXlsx() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done2
+        const done3 = IoTestJson() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done3
+        const done4 = IoTestSqlDump() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done4
+        const done5 = IoTestSqliteImport() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done5
+        const done6 = IoTestMdb() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done6
+        const done7 = IoTestDataExports() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done7
+        break
+    }
+    match failure {
+        Some(e): {
+            values.PrintError("FAIL: unexpected error: " + e.Message + "\n")
+            return 1
+        }
+        None: {}
+    }
+    values.Print("io: " + format.I32(IoChecksKept()) + " checks passed\n")
+    return 0
+}
+
+test "io" {
+    expect(IoMain(cells.Texts()) == 0)
+}

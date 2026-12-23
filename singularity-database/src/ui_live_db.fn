@@ -8,6 +8,7 @@ import sinty.jsondoc
 import sinty.live
 import sinty.values
 import sit
+import sit.gio
 import std.text as strings
 
 struct databaseCollabBusData {
@@ -369,7 +370,7 @@ fn DatabaseLiveJoin(win DatabaseWindow, sessionId String, title String, snapshot
     const from2 = strings.Copy(from)
     discard liveValue.Session().OnWelcome(fn(stateValue jsondoc.Object) void capture($title2, $win2, $liveValue2, $from2) {
         const dir = values.JoinPath([values.UserDataDirectory(), "singularity", "database", "shared"])
-        discard values.MakeDirectories(dir)
+        discard gio.MkdirWithParents(dir, 448)
         const name = values.Replaced(strings.Copy(title2) if title2 != "" else i18n.TrIn("singularity-database", "Shared Database"), "/", "-")
         const path = values.JoinPath([strings.Copy(dir), strings.Copy(name) if strings.EndsWith(name, ".db") else name + ".db"])
         var failure Option<values.Fault> = .None

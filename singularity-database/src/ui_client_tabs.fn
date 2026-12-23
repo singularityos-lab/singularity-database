@@ -1182,6 +1182,7 @@ struct StructureEditor implements cells.Handle<StructureEditor> {
             c = self.RowsGrid().GetFirstChild()
             if !(!c.IsNone()) break
             self.RowsGrid().Remove(values.Must(c))
+            sit.ReleaseWidget(values.Must(c))
         }
         const titles = cells.TextsOf(["", i18n.TrIn("singularity-database", "Column"), i18n.TrIn("singularity-database", "Type"), i18n.TrIn("singularity-database", "Not Null"), i18n.TrIn("singularity-database", "Default"), i18n.TrIn("singularity-database", "Comment"), ""])
         for t in range(0, titles.Size(), 1) {
@@ -1203,6 +1204,7 @@ struct StructureEditor implements cells.Handle<StructureEditor> {
             c = self.IndexBox().GetFirstChild()
             if !(!c.IsNone()) break
             self.IndexBox().Remove(values.Must(c))
+            sit.ReleaseWidget(values.Must(c))
         }
         for ix in self.Indexes().Items() {
             self.IndexBox().Append(self.IndexRow(ix))
@@ -1214,6 +1216,7 @@ struct StructureEditor implements cells.Handle<StructureEditor> {
             c = self.FkBox().GetFirstChild()
             if !(!c.IsNone()) break
             self.FkBox().Remove(values.Must(c))
+            sit.ReleaseWidget(values.Must(c))
         }
         if !self.Before().IsNull() {
             for fk in self.Before().ForeignKeys().Items() {
@@ -1533,6 +1536,7 @@ struct StructureEditor implements cells.Handle<StructureEditor> {
         discard pop.OnClosed(fn() void capture(pop) {
             discard sit.AddIdle(200, fn() bool capture(pop) {
                 pop.Unparent()
+                sit.ReleaseWidget(pop)
                 return false
             })
         })
@@ -2156,6 +2160,7 @@ struct SqlTab implements cells.Handle<SqlTab> {
         }
         for w in remove.Items() {
             self.ResultStack().Remove(w)
+            sit.ReleaseWidget(w)
         }
         self.RebuildStrip()
     }
@@ -2519,6 +2524,7 @@ struct SqlTab implements cells.Handle<SqlTab> {
             c = self.ResultStrip().GetFirstChild()
             if !(!c.IsNone()) break
             self.ResultStrip().Remove(values.Must(c))
+            sit.ReleaseWidget(values.Must(c))
         }
         self.ResultButtons().Clear()
         for r in self.Results().Items() {
@@ -2587,6 +2593,7 @@ struct SqlTab implements cells.Handle<SqlTab> {
                 ch = list.GetFirstChild()
                 if !(!ch.IsNone()) break
                 list.Remove(values.Must(ch))
+                sit.ReleaseWidget(values.Must(ch))
             }
             const q = platform.CaseFold(cells.Strip(search.GetText()))
             var shownN = 0
@@ -2700,6 +2707,7 @@ struct SqlTab implements cells.Handle<SqlTab> {
                 ch = list.GetFirstChild()
                 if !(!ch.IsNone()) break
                 list.Remove(values.Must(ch))
+                sit.ReleaseWidget(values.Must(ch))
             }
             for s in store3.Items().Items() {
                 const row = sit.NewBox(sit.Orientation.Horizontal, 4)

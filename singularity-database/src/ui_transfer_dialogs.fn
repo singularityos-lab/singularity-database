@@ -410,6 +410,7 @@ fn TransferDialogsWizard(win DatabaseWindow, path String, tables cells.List<Data
             c = preview.GetFirstChild()
             if !(!c.IsNone()) break
             preview.Remove(values.Must(c))
+            sit.ReleaseWidget(values.Must(c))
         }
         types2.Clear()
         var colValue = 0

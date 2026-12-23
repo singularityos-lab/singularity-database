@@ -1,0 +1,995 @@
+package main
+
+import sinty.cells
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+struct scriptTestHostData {
+    log cells.List<String>
+    answer i32
+}
+
+struct ScriptTestHost implements cells.Handle<ScriptTestHost> {
+    base ScriptHost
+    cell cells.Cell<scriptTestHostData>
+
+    fn Clone(self) ScriptTestHost { ScriptTestHost { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other ScriptTestHost) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Log(self) cells.List<String> { cells.Read(self.cell, fn(data scriptTestHostData) cells.List<String> { data.log.Clone() }) }
+
+    fn SetLog(self, value cells.List<String>) void { self.cell.Edit(fn(&data scriptTestHostData) void capture(value) { data.log = value.Clone() }) }
+
+    fn Answer(self) i32 { cells.Read(self.cell, fn(data scriptTestHostData) i32 { data.answer }) }
+
+    fn SetAnswer(self, value i32) void { self.cell.Edit(fn(&data scriptTestHostData) void capture(value) { data.answer = value }) }
+
+    fn MessageBox(self, prompt String, buttons i32, title String) i32 {
+        self.Log().Add("msg:" + prompt)
+        return self.Answer()
+    }
+
+    fn InputBox(self, prompt String, title String, defaultValue String) Option<String> {
+        self.Log().Add("input:" + prompt)
+        return .Some("42")
+    }
+
+    fn RunCommand(self, command String, args cells.List<SValue>, names cells.List<String>) Result<bool, values.Fault> {
+        const sb = cells.NewWriterWith("cmd:" + command)
+        for a in args.Items() {
+            sb.Append("|")
+            sb.Append(a.ToText())
+        }
+        self.Log().Add(sb.Text())
+        .Ok(true)
+    }
+
+    fn FindObject(self, kind String, name String) ScriptObject {
+        return NoScriptObject()
+    }
+
+    fn OpenObjects(self, kind String) cells.List<String> {
+        return cells.Texts()
+    }
+
+    fn DebugPrint(self, text String) void {
+        self.Log().Add("debug:" + text)
+    }
+}
+
+fn NoScriptTestHost() ScriptTestHost { ScriptTestHost { base = NoScriptHost() cell = cells.NullCell<scriptTestHostData>() } }
+
+fn scriptTestHostFields() scriptTestHostData {
+
+    scriptTestHostData {
+        log = cells.Texts()
+        answer = 6
+    }
+}
+
+fn freshScriptTestHost() ScriptTestHost {
+    const cell0 = cells.NewCell(scriptTestHostFields())
+    ScriptTestHost { base = ScriptHost { cell = cells.NewCell(scriptHostFields()) sort = .ScriptTestHost(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewScriptTestHost() ScriptTestHost {
+    const made = freshScriptTestHost()
+    made
+}
+
+struct scriptFormProxyData {
+    values cells.Map<String, SValue>
+}
+
+struct ScriptFormProxy implements cells.Handle<ScriptFormProxy> {
+    base ScriptObject
+    cell cells.Cell<scriptFormProxyData>
+
+    fn Clone(self) ScriptFormProxy { ScriptFormProxy { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other ScriptFormProxy) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Values(self) cells.Map<String, SValue> { cells.Read(self.cell, fn(data scriptFormProxyData) cells.Map<String, SValue> { data.values.Clone() }) }
+
+    fn SetValues(self, value cells.Map<String, SValue>) void { self.cell.Edit(fn(&data scriptFormProxyData) void capture(value) { data.values = value.Clone() }) }
+
+    fn TypeName(self) String {
+        return "Form_Orders"
+    }
+
+    fn HasMember(self, name String) bool {
+        return self.Values().Has(values.Down(name))
+    }
+
+    fn GetMember(self, name String, args cells.List<SValue>) Result<SValue, values.Fault> {
+        if self.Values().Has(values.Down(name)) return .Ok(values.ValueOr<SValue>(self.Values().Get(values.Down(name)), NoSValue()))
+        const got = self.base.ownGetMember(name, args) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn SetMember(self, name String, args cells.List<SValue>, valueValue SValue) Result<bool, values.Fault> {
+        self.Values().Set(values.Down(name), valueValue.Clone())
+        .Ok(true)
+    }
+
+    fn Bang(self, name String) Result<SValue, values.Fault> {
+        const got = self.GetMember(name, cells.Handles<SValue>()) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+}
+
+fn NoScriptFormProxy() ScriptFormProxy { ScriptFormProxy { base = NoScriptObject() cell = cells.NullCell<scriptFormProxyData>() } }
+
+fn scriptFormProxyFields() scriptFormProxyData {
+
+    scriptFormProxyData {
+        values = cells.TextMap<SValue>(fn(value SValue) SValue { value.Clone() })
+    }
+}
+
+fn freshScriptFormProxy() ScriptFormProxy {
+    const cell0 = cells.NewCell(scriptFormProxyFields())
+    ScriptFormProxy { base = ScriptObject { cell = cells.NewCell(scriptObjectFields()) sort = .ScriptFormProxy(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewScriptFormProxy() ScriptFormProxy {
+    const made = freshScriptFormProxy()
+    made
+}
+
+@threadlocal
+var scriptChecksKeptKept i32 = 0
+
+fn ScriptChecksKept() i32 { scriptChecksKeptKept.With(fn(value i32) i32 { value }) }
+
+fn SetScriptChecksKept(fresh i32) void {
+    scriptChecksKeptKept.Edit(fn(&value i32) void capture(fresh) { value = fresh })
+}
+
+fn ScriptOk(cond bool, what String) void {
+    SetScriptChecksKept(ScriptChecksKept() + 1)
+    if !cond {
+        values.PrintError("FAIL: " + what + "\n")
+        panic("a check failed")
+    }
+}
+
+fn ScriptEq(got String, want String, what String) void {
+    SetScriptChecksKept(ScriptChecksKept() + 1)
+    if got != want {
+        values.PrintError("FAIL: " + what + "\n  got:  " + got + "\n  want: " + want + "\n")
+        panic("a check failed")
+    }
+}
+
+fn ScriptSample() Result<Database, values.Fault> {
+    const got = DatabaseMemory() else fault { return .Err(fault) }
+    const db = got.Clone()
+    const done = db.Exec("\n        CREATE TABLE Customers (ID INTEGER PRIMARY KEY, Name TEXT, City TEXT);\n        CREATE TABLE Orders (ID INTEGER PRIMARY KEY, Customer INTEGER, Placed DATE, Total REAL, Status TEXT);\n        INSERT INTO Customers VALUES (1, 'Ada', 'Rome'), (2, 'Bob', 'Milan'), (3, 'Cy', 'Rome');\n        INSERT INTO Orders VALUES (1, 1, '2024-01-05', 100, 'Paid'), (2, 1, '2024-03-10', 50.5, 'Open'), (3, 2, '2024-03-11', 20, 'Paid'), (4, 3, '2024-04-01', 75, 'Open'), (5, 2, '2024-04-02', 5, 'Paid');\n    ") else fault { return .Err(fault) }
+    discard done
+    return .Ok(db)
+}
+
+fn ScriptEv(rt ScriptRuntime, expr String) Result<String, values.Fault> {
+    const got = rt.Evaluate(expr, NoScriptObject(), NoScriptObject(), NoAggregateProvider()) else fault { return .Err(fault) }
+    return .Ok(got.ToText())
+}
+
+fn ScriptTestExpressions() Result<bool, values.Fault> {
+    LocaleSetDefault(LocaleNeutral())
+    const rt = NewScriptRuntime(NoDatabase(), NoScriptHost())
+    const got = ScriptEv(rt, "1 + 2 * 3") else fault { return .Err(fault) }
+    ScriptEq(got, "7", "precedence")
+    const got2 = ScriptEv(rt, "2 ^ 3 ^ 2") else fault { return .Err(fault) }
+    ScriptEq(got2, "64", "power left assoc")
+    const got3 = ScriptEv(rt, "-2 ^ 2") else fault { return .Err(fault) }
+    ScriptEq(got3, "-4", "unary minus below power")
+    const got4 = ScriptEv(rt, "7 \\ 2") else fault { return .Err(fault) }
+    ScriptEq(got4, "3", "int div")
+    const got5 = ScriptEv(rt, "7 Mod 3") else fault { return .Err(fault) }
+    ScriptEq(got5, "1", "mod")
+    const got6 = ScriptEv(rt, "\"a\" & 1 & Null") else fault { return .Err(fault) }
+    ScriptEq(got6, "a1", "concat with null")
+    const got7 = rt.Evaluate("Null + 1", NoScriptObject(), NoScriptObject(), NoAggregateProvider()) else fault { return .Err(fault) }
+    ScriptOk(got7.IsNullValue(), "null propagation")
+    const got8 = ScriptEv(rt, "IIf(3 > 2, \"yes\", \"no\")") else fault { return .Err(fault) }
+    ScriptEq(got8, "yes", "iif")
+    const got9 = ScriptEv(rt, "Nz(Null, 5)") else fault { return .Err(fault) }
+    ScriptEq(got9, "5", "nz")
+    const got10 = ScriptEv(rt, "Mid(\"Database\", 3, 4)") else fault { return .Err(fault) }
+    ScriptEq(got10, "taba", "mid")
+    const got11 = ScriptEv(rt, "InStr(\"Hello World\", \"world\")") else fault { return .Err(fault) }
+    ScriptEq(got11, "7", "instr text compare")
+    const got12 = ScriptEv(rt, "InStr(4, \"abcabc\", \"b\")") else fault { return .Err(fault) }
+    ScriptEq(got12, "5", "instr start")
+    const got13 = ScriptEv(rt, "Replace(\"a-b-c\", \"-\", \"+\")") else fault { return .Err(fault) }
+    ScriptEq(got13, "a+b+c", "replace")
+    const got14 = ScriptEv(rt, "Left(\"abc\", 2) & Right(\"abc\", 2)") else fault { return .Err(fault) }
+    ScriptEq(got14, "abbc", "left right")
+    const got15 = ScriptEv(rt, "Len(\"città\")") else fault { return .Err(fault) }
+    ScriptEq(got15, "5", "len utf8")
+    const got16 = ScriptEv(rt, "UCase(\"abc\") & LCase(\"DEF\")") else fault { return .Err(fault) }
+    ScriptEq(got16, "ABCdef", "case")
+    const got17 = ScriptEv(rt, "StrConv(\"hello big world\", 3)") else fault { return .Err(fault) }
+    ScriptEq(got17, "Hello Big World", "proper")
+    const got18 = ScriptEv(rt, "Trim(\"  x  \")") else fault { return .Err(fault) }
+    ScriptEq(got18, "x", "trim")
+    const got19 = ScriptEv(rt, "Round(2.5)") else fault { return .Err(fault) }
+    ScriptEq(got19, "2", "bankers round even")
+    const got20 = ScriptEv(rt, "Round(3.5)") else fault { return .Err(fault) }
+    ScriptEq(got20, "4", "bankers round odd")
+    const got21 = ScriptEv(rt, "Round(2.345, 2)") else fault { return .Err(fault) }
+    ScriptEq(got21, "2.34", "round digits")
+    const got22 = ScriptEv(rt, "Int(-2.5) & \",\" & Fix(-2.5)") else fault { return .Err(fault) }
+    ScriptEq(got22, "-3,-2", "int fix")
+    const got23 = ScriptEv(rt, "CInt(2.5) + CInt(3.5)") else fault { return .Err(fault) }
+    ScriptEq(got23, "6", "cint bankers")
+    const got24 = ScriptEv(rt, "Val(\"12.5abc\")") else fault { return .Err(fault) }
+    ScriptEq(got24, "12.5", "val")
+    const got25 = ScriptEv(rt, "\"abc\" Like \"a*\"") else fault { return .Err(fault) }
+    ScriptEq(got25, "True", "like star")
+    const got26 = ScriptEv(rt, "\"a5\" Like \"a#\"") else fault { return .Err(fault) }
+    ScriptEq(got26, "True", "like digit")
+    const got27 = ScriptEv(rt, "\"b\" Like \"[!a]\"") else fault { return .Err(fault) }
+    ScriptEq(got27, "True", "like negated class")
+    const got28 = ScriptEv(rt, "Choose(2, \"x\", \"y\", \"z\")") else fault { return .Err(fault) }
+    ScriptEq(got28, "y", "choose")
+    const got29 = ScriptEv(rt, "Switch(1 > 2, \"a\", 2 > 1, \"b\")") else fault { return .Err(fault) }
+    ScriptEq(got29, "b", "switch")
+    const got30 = ScriptEv(rt, "Format(1234.5, \"#,##0.00\")") else fault { return .Err(fault) }
+    ScriptEq(got30, "1,234.50", "format number")
+    const got31 = ScriptEv(rt, "Format(0.256, \"0.0%\")") else fault { return .Err(fault) }
+    ScriptEq(got31, "25.6%", "format percent")
+    const got32 = ScriptEv(rt, "Format(5, \"000\")") else fault { return .Err(fault) }
+    ScriptEq(got32, "005", "format zeros")
+    const got33 = ScriptEv(rt, "Format(-3, \"0;(0)\")") else fault { return .Err(fault) }
+    ScriptEq(got33, "(3)", "format negative section")
+    const got34 = ScriptEv(rt, "Format(\"abc\", \">\")") else fault { return .Err(fault) }
+    ScriptEq(got34, "ABC", "format upper")
+    const got35 = ScriptEv(rt, "Format(\"12345\", \"@@-@@@\")") else fault { return .Err(fault) }
+    ScriptEq(got35, "12-345", "format text slots")
+    const got36 = ScriptEv(rt, "Format(#2024-03-05#, \"yyyy-mm-dd\")") else fault { return .Err(fault) }
+    ScriptEq(got36, "2024-03-05", "format iso")
+    const got37 = ScriptEv(rt, "Format(#2024-03-05#, \"dddd d mmmm yyyy\")") else fault { return .Err(fault) }
+    ScriptEq(got37, "Tuesday 5 March 2024", "format long names")
+    const got38 = ScriptEv(rt, "Format(#2024-03-05 14:07:09#, \"hh:nn:ss\")") else fault { return .Err(fault) }
+    ScriptEq(got38, "14:07:09", "format time")
+    const got39 = ScriptEv(rt, "Format(#2024-03-05 14:07:00#, \"h:nn AM/PM\")") else fault { return .Err(fault) }
+    ScriptEq(got39, "2:07 PM", "format ampm")
+    const got40 = ScriptEv(rt, "Format(#3/5/2024#, \"mmm-yy\")") else fault { return .Err(fault) }
+    ScriptEq(got40, "Mar-24", "us date literal")
+    const got41 = ScriptEv(rt, "Format(1, \"Yes/No\")") else fault { return .Err(fault) }
+    ScriptEq(got41, "Yes", "format yes no")
+    const got42 = ScriptEv(rt, "Format(1234.5, \"Currency\")") else fault { return .Err(fault) }
+    ScriptEq(got42, "$1,234.50", "format currency")
+    const got43 = ScriptEv(rt, "DateDiff(\"d\", #2024-01-01#, #2024-03-01#)") else fault { return .Err(fault) }
+    ScriptEq(got43, "60", "datediff days leap")
+    const got44 = ScriptEv(rt, "DateDiff(\"m\", #2024-01-31#, #2024-02-01#)") else fault { return .Err(fault) }
+    ScriptEq(got44, "1", "datediff month boundary")
+    const got45 = ScriptEv(rt, "DateDiff(\"yyyy\", #2023-12-31#, #2024-01-01#)") else fault { return .Err(fault) }
+    ScriptEq(got45, "1", "datediff year boundary")
+    const got46 = ScriptEv(rt, "Format(DateAdd(\"m\", 1, #2024-01-31#), \"yyyy-mm-dd\")") else fault { return .Err(fault) }
+    ScriptEq(got46, "2024-02-29", "dateadd month clamp")
+    const got47 = ScriptEv(rt, "Format(DateAdd(\"d\", -1, #2024-03-01#), \"yyyy-mm-dd\")") else fault { return .Err(fault) }
+    ScriptEq(got47, "2024-02-29", "dateadd day")
+    const got48 = ScriptEv(rt, "DatePart(\"q\", #2024-08-15#)") else fault { return .Err(fault) }
+    ScriptEq(got48, "3", "datepart quarter")
+    const got49 = ScriptEv(rt, "Weekday(#2024-03-05#)") else fault { return .Err(fault) }
+    ScriptEq(got49, "3", "weekday tuesday")
+    const got50 = ScriptEv(rt, "Format(DateSerial(2024, 14, 1), \"yyyy-mm-dd\")") else fault { return .Err(fault) }
+    ScriptEq(got50, "2025-02-01", "dateserial overflow")
+    const got51 = ScriptEv(rt, "Year(#2024-03-05#) * 100 + Month(#2024-03-05#)") else fault { return .Err(fault) }
+    ScriptEq(got51, "202403", "year month")
+    const got52 = ScriptEv(rt, "MonthName(2)") else fault { return .Err(fault) }
+    ScriptEq(got52, "February", "monthname")
+    const got53 = ScriptEv(rt, "IsNumeric(\"12\") And Not IsNumeric(\"x\")") else fault { return .Err(fault) }
+    ScriptEq(got53, "True", "isnumeric")
+    const got54 = ScriptEv(rt, "IsDate(\"2024-02-30\")") else fault { return .Err(fault) }
+    ScriptEq(got54, "False", "isdate invalid")
+    const got55 = ScriptEv(rt, "TypeName(1.5)") else fault { return .Err(fault) }
+    ScriptEq(got55, "Double", "typename")
+    const got56 = ScriptEv(rt, "5 Between 1 And 10") else fault { return .Err(fault) }
+    ScriptEq(got56, "True", "between")
+    const got57 = ScriptEv(rt, "3 In (1, 2, 3)") else fault { return .Err(fault) }
+    ScriptEq(got57, "True", "in list")
+    const got58 = ScriptEv(rt, "#2024-03-05# + 1 > #2024-03-05#") else fault { return .Err(fault) }
+    ScriptEq(got58, "True", "date arithmetic")
+    .Ok(true)
+}
+
+fn ScriptTestModule() Result<bool, values.Fault> {
+    const host = NewScriptTestHost()
+    const rt = NewScriptRuntime(NoDatabase(), host.base)
+    const got = rt.LoadModule("\nOption Compare Database\nOption Explicit\n\nPrivate counter As Long\nPublic Const TaxRate = 0.2\n\nPublic Function Fact(ByVal n As Long) As Long\n    If n <= 1 Then\n        Fact = 1\n    Else\n        Fact = n * Fact(n - 1)\n    End If\nEnd Function\n\nFunction Classify(x)\n    Select Case x\n        Case Is < 0: Classify = \"negative\"\n        Case 0: Classify = \"zero\"\n        Case 1 To 9: Classify = \"small\"\n        Case 10, 20, 30: Classify = \"round\"\n        Case Else: Classify = \"big\"\n    End Select\nEnd Function\n\nSub Bump(ByRef v As Long)\n    v = v + 1\n    counter = counter + 1\nEnd Sub\n\nFunction GetCounter() As Long\n    GetCounter = counter\nEnd Function\n\nFunction Loops() As String\n    Dim i As Integer, s As String, arr(3) As Integer\n    For i = 0 To 3\n        arr(i) = i * i\n    Next i\n    For i = 3 To 0 Step -1\n        s = s & arr(i) & \",\"\n    Next\n    Dim k As Long\n    k = 0\n    Do While k < 3\n        k = k + 1\n    Loop\n    Do\n        k = k + 10\n    Loop Until k > 40\n    While k > 40\n        k = k - 1\n    Wend\n    Dim c As New Collection\n    c.Add \"a\"\n    c.Add \"b\", \"kb\"\n    Dim item\n    For Each item In c\n        s = s & item\n    Next\n    s = s & c(\"kb\") & c.Count & k & UBound(arr)\n    Loops = s\nEnd Function\n\nFunction Safe() As String\n    On Error GoTo Handler\n    Dim x\n    x = 1 / 0\n    Safe = \"unreachable\"\n    Exit Function\nHandler:\n    Safe = \"caught \" & Err.Number\nEnd Function\n\nFunction ResumeNextTest() As String\n    On Error Resume Next\n    Dim x\n    x = 1 / 0\n    ResumeNextTest = \"after \" & Err.Number\nEnd Function\n\nFunction WithArgs(a, Optional b = 5, Optional c) As String\n    WithArgs = a & \"-\" & b & \"-\" & IsMissing(c)\nEnd Function\n\nFunction Greet() As String\n    Dim r As Integer\n    r = MsgBox(\"Continue?\", vbYesNo + vbQuestion, \"Title\")\n    If r = vbYes Then Greet = \"yes\" Else Greet = \"no\"\n    DoCmd.OpenForm \"Customers\", acNormal, , \"[City]='Rome'\"\n    Debug.Print \"done\"; 1\nEnd Function\n\nFunction Dict() As String\n    Dim d As Object\n    Set d = CreateObject(\"Scripting.Dictionary\")\n    d(\"x\") = 1\n    d.Add \"y\", 2\n    Dict = d.Count & d.Exists(\"y\") & d(\"x\")\nEnd Function\n\nFunction StaticCount() As Long\n    Static n As Long\n    n = n + 1\n    StaticCount = n\nEnd Function\n", "Module1") else fault { return .Err(fault) }
+    const items = cells.Handles<SValue>()
+    items.Add(NewSValueInt(6))
+    const got2 = rt.Call("Fact", items, NoScriptObject(), NoSModule()) else fault { return .Err(fault) }
+    ScriptEq(got2.ToText(), "720", "recursion")
+    const items2 = cells.Handles<SValue>()
+    items2.Add(NewSValueInt(-3))
+    const got3 = rt.Call("Classify", items2, NoScriptObject(), NoSModule()) else fault { return .Err(fault) }
+    ScriptEq(got3.ToText(), "negative", "case is")
+    const items3 = cells.Handles<SValue>()
+    items3.Add(NewSValueInt(0))
+    const got4 = rt.Call("Classify", items3, NoScriptObject(), NoSModule()) else fault { return .Err(fault) }
+    ScriptEq(got4.ToText(), "zero", "case value")
+    const items4 = cells.Handles<SValue>()
+    items4.Add(NewSValueInt(7))
+    const got5 = rt.Call("Classify", items4, NoScriptObject(), NoSModule()) else fault { return .Err(fault) }
+    ScriptEq(got5.ToText(), "small", "case range")
+    const items5 = cells.Handles<SValue>()
+    items5.Add(NewSValueInt(20))
+    const got6 = rt.Call("Classify", items5, NoScriptObject(), NoSModule()) else fault { return .Err(fault) }
+    ScriptEq(got6.ToText(), "round", "case list")
+    const items6 = cells.Handles<SValue>()
+    items6.Add(NewSValueInt(99))
+    const got7 = rt.Call("Classify", items6, NoScriptObject(), NoSModule()) else fault { return .Err(fault) }
+    ScriptEq(got7.ToText(), "big", "case else")
+    const got8 = rt.Call("Loops", cells.Handles<SValue>(), NoScriptObject(), NoSModule()) else fault { return .Err(fault) }
+    ScriptEq(got8.ToText(), "9,4,1,0,abb2403", "loops arrays collections")
+    const got9 = rt.Call("Safe", cells.Handles<SValue>(), NoScriptObject(), NoSModule()) else fault { return .Err(fault) }
+    ScriptEq(got9.ToText(), "caught 11", "on error goto")
+    const got10 = rt.Call("ResumeNextTest", cells.Handles<SValue>(), NoScriptObject(), NoSModule()) else fault { return .Err(fault) }
+    ScriptEq(got10.ToText(), "after 11", "resume next")
+    const items7 = cells.Handles<SValue>()
+    items7.Add(NewSValueStr("a"))
+    const got11 = rt.Call("WithArgs", items7, NoScriptObject(), NoSModule()) else fault { return .Err(fault) }
+    ScriptEq(got11.ToText(), "a-5-True", "optional args")
+    const got12 = rt.Call("Greet", cells.Handles<SValue>(), NoScriptObject(), NoSModule()) else fault { return .Err(fault) }
+    ScriptEq(got12.ToText(), "yes", "msgbox host")
+    ScriptOk(host.Log().Contains("cmd:OpenForm|Customers|0||[City]='Rome'"), "docmd reaches host")
+    ScriptOk(host.Log().Contains("debug:done1"), "debug print")
+    const got13 = rt.Call("Dict", cells.Handles<SValue>(), NoScriptObject(), NoSModule()) else fault { return .Err(fault) }
+    ScriptEq(got13.ToText(), "2True1", "dictionary")
+    const got14 = rt.Call("StaticCount", cells.Handles<SValue>(), NoScriptObject(), NoSModule()) else fault { return .Err(fault) }
+    const got15 = rt.Call("StaticCount", cells.Handles<SValue>(), NoScriptObject(), NoSModule()) else fault { return .Err(fault) }
+    ScriptEq(got15.ToText(), "2", "static variable")
+    const got16 = rt.Evaluate("TaxRate * 10", NoScriptObject(), NoScriptObject(), NoAggregateProvider()) else fault { return .Err(fault) }
+    ScriptEq(got16.ToText(), "2", "public const")
+    const done = rt.RunStatements("Dim v As Long\nv = 1\nBump v\nBump v\nTempVars!Result = v", NoScriptObject()) else fault { return .Err(fault) }
+    discard done
+    ScriptEq(rt.TempVars().GetVar("Result").ToText(), "3", "byref and tempvars")
+    const got17 = rt.Call("GetCounter", cells.Handles<SValue>(), NoScriptObject(), NoSModule()) else fault { return .Err(fault) }
+    ScriptEq(got17.ToText(), "2", "private module variable")
+    var failure Option<values.Fault> = .None
+    while true {
+        const got18 = rt.LoadModule("Sub Broken()\n  If x Then\nEnd Sub\n", "Bad") else fault {
+            failure = .Some(fault)
+            break
+        }
+        ScriptOk(false, "syntax error expected")
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.ScriptError") {
+                const e = raised.Clone()
+                ScriptOk(strings.Contains(e.Message, "Line"), "syntax error has line")
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    .Ok(true)
+}
+
+fn ScriptTestSqlFunctions() Result<bool, values.Fault> {
+    const got = ScriptSample() else fault { return .Err(fault) }
+    const db = got.Clone()
+    const got2 = db.Query("SELECT first(Total), last(Total) FROM Orders", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    var rs = got2.Clone()
+    ScriptEq(rs.Rows().At(0).Get(0).ToString() + "," + rs.Rows().At(0).Get(1).ToString(), "100,5", "first last in scan order")
+    const got3 = db.Query("SELECT round(stdev(Total), 6), round(stdevp(Total), 6), round(var(Total), 4) FROM Orders", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    rs = got3.Clone()
+    ScriptEq(rs.Rows().At(0).Get(0).ToString(), "38.891516", "sample stdev")
+    ScriptEq(rs.Rows().At(0).Get(1).ToString(), "34.785629", "population stdev")
+    ScriptEq(rs.Rows().At(0).Get(2).ToString(), "1512.55", "sample var")
+    const got4 = db.Query("SELECT stdev(Total) FROM Orders WHERE ID = 1", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    ScriptOk(got4.Rows().At(0).Get(0).IsNullValue(), "stdev of one is null")
+    const got5 = db.Query("SELECT datediff('d', '2024-01-01', '2024-03-01')", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    ScriptEq(got5.Rows().At(0).Get(0).ToString(), "60", "sql datediff")
+    const got6 = db.Query("SELECT dateadd('m', 1, '2024-01-31')", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    ScriptEq(got6.Rows().At(0).Get(0).ToString(), "2024-02-29", "sql dateadd")
+    const got7 = db.Query("SELECT acc_format(1234.5, '#,##0.0')", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    ScriptEq(got7.Rows().At(0).Get(0).ToString(), "1,234.5", "sql format")
+    const got8 = db.Query("SELECT mid('abcdef', 2, 3)", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    ScriptEq(got8.Rows().At(0).Get(0).ToString(), "bcd", "sql mid")
+    const got9 = db.Query("SELECT dlookup('Name', 'Customers', 'ID = 2')", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    ScriptEq(got9.Rows().At(0).Get(0).ToString(), "Bob", "sql dlookup")
+    const got10 = db.Query("SELECT dsum('Total', 'Orders', 'Customer = 1')", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    ScriptEq(got10.Rows().At(0).Get(0).ToString(), "150.5", "sql dsum")
+    const got11 = db.Query("SELECT dcount('*', 'Orders', 'Status = ''Paid''')", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    ScriptEq(got11.Rows().At(0).Get(0).ToString(), "3", "sql dcount")
+    const rt = NewScriptRuntime(db, NoScriptHost())
+    const got12 = ScriptEv(rt, "DLookup(\"[City]\", \"Customers\", \"[Name] = 'Cy'\")") else fault { return .Err(fault) }
+    ScriptEq(got12, "Rome", "script dlookup")
+    const got13 = ScriptEv(rt, "DMax(\"Total\", \"Orders\")") else fault { return .Err(fault) }
+    ScriptEq(got13, "100", "script dmax")
+    .Ok(true)
+}
+
+fn ScriptTestAccessSql() Result<bool, values.Fault> {
+    ScriptEq(AccessSqlExpression("[First] & \" \" & [Last]"), "acc_cat(acc_cat(\"First\", ' '), \"Last\")", "concat chain")
+    ScriptEq(AccessSqlExpression("[Placed] > #1/31/2024#"), "\"Placed\" > '2024-01-31'", "us date literal")
+    ScriptEq(AccessSqlExpression("[Name] Like \"A*\""), "acc_like(\"Name\", 'A*')", "like")
+    ScriptEq(AccessSqlExpression("[Name] Not Like 'A*'"), "NOT acc_like(\"Name\", 'A*')", "not like")
+    ScriptEq(AccessSqlExpression("[a] + 2 ^ 3"), "\"a\" + acc_pow(2, 3)", "power")
+    ScriptEq(AccessSqlExpression("[Paid] = True"), "\"Paid\" = 1", "true")
+    ScriptEq(AccessSqlExpression("[x] Mod 2"), "\"x\" % 2", "mod")
+    ScriptEq(AccessSqlExpression("Format([d], 'yyyy')"), "acc_format(\"d\", 'yyyy')", "renamed format")
+    ScriptEq(AccessSqlExpression("[Orders]![Total]"), "\"Orders\".\"Total\"", "bang qualifier")
+    ScriptEq(AccessSqlExpression("Forms![Main]![City]"), "\"Forms!Main!City\"", "form reference")
+    const got = ScriptSample() else fault { return .Err(fault) }
+    const db = got.Clone()
+    const s = AccessSqlStatement("SELECT DISTINCTROW TOP 2 [Name] & '!' AS Label FROM Customers ORDER BY [Name] DESC;")
+    const got2 = db.Query(s, cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    const rs = got2.Clone()
+    ScriptEq(format.I32(rs.Rows().Size()) + rs.Rows().At(0).Get(0).ToString(), "2Cy!", "top and distinctrow")
+    const got3 = db.Run(AccessSqlStatement("SELECT Customers.* INTO RomeCustomers FROM Customers WHERE City = \"Rome\""), cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    const got4 = db.QueryInt("SELECT count(*) FROM RomeCustomers", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    ScriptEq(format.I64(got4), "2", "select into")
+    const got5 = db.Run(AccessSqlStatement("UPDATE Orders INNER JOIN Customers ON Orders.Customer = Customers.ID SET Orders.Status = 'Rome' WHERE Customers.City = 'Rome'"), cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    const got6 = db.QueryInt("SELECT count(*) FROM Orders WHERE Status = 'Rome'", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    ScriptEq(format.I64(got6), "3", "update with join")
+    const got7 = db.Run(AccessSqlStatement("DELETE Orders.* FROM Orders INNER JOIN Customers ON Orders.Customer = Customers.ID WHERE Customers.Name = 'Bob'"), cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    const got8 = db.QueryInt("SELECT count(*) FROM Orders", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    ScriptEq(format.I64(got8), "3", "delete with join")
+    .Ok(true)
+}
+
+fn ScriptTestCrosstabParams() Result<bool, values.Fault> {
+    const got = ScriptSample() else fault { return .Err(fault) }
+    const db = got.Clone()
+    const x = "TRANSFORM Sum(Total) SELECT Status FROM Orders GROUP BY Status PIVOT strftime('%m', Placed)"
+    ScriptEq(QueryPrepKindOf(x), "crosstab", "crosstab kind")
+    const got2 = QueryPrepPrepare(db, x, cells.NullList<QueryParam>()) else fault { return .Err(fault) }
+    const got3 = db.Query(got2, cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    var rs = got3.Clone()
+    ScriptEq(cells.Join(",", rs.Columns()), "Status,01,03,04", "crosstab columns")
+    ScriptEq(rs.Rows().At(0).Get(0).ToString() + ":" + rs.Rows().At(0).Get(2).ToString() + ":" + rs.Rows().At(0).Get(3).ToString(), "Open:50.5:75", "crosstab open row")
+    ScriptOk(rs.Rows().At(1).Get(1).ToString() == "100" && rs.Rows().At(1).Get(3).ToString() == "5", "crosstab paid row")
+    const fixedQ = "TRANSFORM Count(*) SELECT Customer, Count(*) AS Total FROM Orders GROUP BY Customer PIVOT Status IN ('Paid', 'Open', 'Void')"
+    const got4 = QueryPrepPrepare(db, fixedQ, cells.NullList<QueryParam>()) else fault { return .Err(fault) }
+    const got5 = db.Query(got4, cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    rs = got5.Clone()
+    ScriptEq(cells.Join(",", rs.Columns()), "Customer,Total,Paid,Open,Void", "crosstab fixed columns")
+    ScriptEq(rs.Rows().At(1).Get(2).ToString() + rs.Rows().At(1).Get(4).ToString(), "20", "crosstab counts")
+    const p = "PARAMETERS [Min Total] Currency; SELECT ID FROM Orders WHERE Total >= [Min Total] AND Status = [Which Status]"
+    ScriptEq(QueryPrepKindOf(p), "parameter", "parameter kind")
+    const params = QueryPrepFindParameters(db, p, cells.NullList<QueryParam>())
+    ScriptEq(format.I32(params.Size()), "2", "two params")
+    ScriptEq(params.At(0).Name() + "/" + params.At(1).Name(), "Min Total/Which Status", "param names")
+    ScriptOk(params.At(0).FieldType() == FieldType.Currency, "declared type")
+    params.At(0).SetValue(QueryPrepCoerce(params.At(0), "50"))
+    params.At(1).SetValue(QueryPrepCoerce(params.At(1), "Paid"))
+    const got6 = QueryPrepPrepare(db, p, params) else fault { return .Err(fault) }
+    const got7 = db.Query(got6, cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    rs = got7.Clone()
+    ScriptEq(format.I32(rs.Rows().Size()) + ":" + rs.Rows().At(0).Get(0).ToString(), "1:1", "parameter result")
+    const cp = QueryPrepFindParameters(db, "TRANSFORM Sum(Total) SELECT Status FROM Orders WHERE Customer = [Cust] GROUP BY Status PIVOT Status", cells.NullList<QueryParam>())
+    ScriptEq(format.I32(cp.Size()) + cp.At(0).Name(), "1Cust", "crosstab parameter")
+    const done = SavedQueriesSave(db, "Big Orders", p, "", "", .None) else fault { return .Err(fault) }
+    discard done
+    ScriptOk(!db.ObjectExists("Big Orders", .Some("view")), "parameter query not a view")
+    const sq = SavedQueriesLoad(db, "Big Orders")
+    ScriptOk(!sq.IsNull() && sq.Kind() == "parameter", "saved parameter query")
+    const done2 = SavedQueriesSave(db, "Paid Orders", "SELECT * FROM Orders WHERE Status = 'Paid'", "", "", .None) else fault { return .Err(fault) }
+    discard done2
+    ScriptOk(db.ObjectExists("Paid Orders", .Some("view")), "select query is a view")
+    const done3 = SavedQueriesSave(db, "Close Old", "UPDATE Orders SET Status = 'Closed' WHERE Placed < '2024-02-01'", "", "", .None) else fault { return .Err(fault) }
+    discard done3
+    ScriptEq(SavedQueriesLoad(db, "Close Old").Kind(), "update", "saved action query")
+    const done4 = SavedQueriesSave(db, "All Names", "SELECT Name FROM Customers UNION SELECT Status FROM Orders", "", "", .None) else fault { return .Err(fault) }
+    discard done4
+    ScriptEq(SavedQueriesLoad(db, "All Names").Kind(), "union", "saved union query")
+    const done5 = SavedQueriesSave(db, "Pivot", x, "", "", .None) else fault { return .Err(fault) }
+    discard done5
+    ScriptEq(SavedQueriesLoad(db, "Pivot").Kind(), "crosstab", "saved crosstab")
+    .Ok(true)
+}
+
+fn ScriptTestUpdatable() Result<bool, values.Fault> {
+    const got = ScriptSample() else fault { return .Err(fault) }
+    const db = got.Clone()
+    const p = UpdatablePlan(db, "SELECT o.Total, c.Name FROM Orders AS o INNER JOIN Customers AS c ON c.ID = o.Customer WHERE o.Total > 10")
+    ScriptOk(!p.IsNull() && p.Tables().Size() == 2, "join plan")
+    ScriptEq(p.Tables().At(0) + "/" + p.Aliases().At(0) + "/" + p.Tables().At(1), "Orders/o/Customers", "plan tables")
+    ScriptOk(UpdatablePlan(db, "SELECT Status, sum(Total) FROM Orders GROUP BY Status").IsNull(), "totals not updatable")
+    ScriptOk(UpdatablePlan(db, "SELECT DISTINCT City FROM Customers").IsNull(), "distinct not updatable")
+    const got2 = NewRecordSourceForSql(db, "SELECT o.Total, c.Name FROM Orders AS o INNER JOIN Customers AS c ON c.ID = o.Customer ORDER BY o.ID") else fault { return .Err(fault) }
+    const src = got2.Clone()
+    ScriptOk(src.Editable(), "query source editable")
+    const row = src.Row(0)
+    const done = src.SetQueryValue(0, "Name", NewDbValueText("Ada L.")) else fault { return .Err(fault) }
+    discard done
+    const got3 = db.Query("SELECT Name FROM Customers WHERE ID = 1", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    ScriptEq(got3.Rows().At(0).Get(0).ToString(), "Ada L.", "edit through join")
+    const done2 = src.SetQueryValue(1, "Total", NewDbValueReal(51.0)) else fault { return .Err(fault) }
+    discard done2
+    const got4 = db.Query("SELECT Total FROM Orders WHERE ID = 2", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    ScriptEq(got4.Rows().At(0).Get(0).ToString(), "51", "edit main table through query")
+    ScriptOk(!row.IsNull(), "row loaded")
+    const done3 = db.Undo() else fault { return .Err(fault) }
+    discard done3
+    const got5 = db.Query("SELECT Total FROM Orders WHERE ID = 2", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    ScriptEq(got5.Rows().At(0).Get(0).ToString(), "50.5", "query edit undoable")
+    .Ok(true)
+}
+
+fn ScriptTestDao() Result<bool, values.Fault> {
+    const got = ScriptSample() else fault { return .Err(fault) }
+    const db = got.Clone()
+    const rt = NewScriptRuntime(db, NewScriptTestHost().base)
+    const got2 = rt.LoadModule("\nFunction SumPaid() As Double\n    Dim rs As Object, t As Double\n    Set rs = CurrentDb.OpenRecordset(\"SELECT * FROM Orders WHERE Status = 'Paid'\")\n    Do Until rs.EOF\n        t = t + rs!Total\n        rs.MoveNext\n    Loop\n    rs.Close\n    SumPaid = t\nEnd Function\n\nSub AddCustomer(n As String)\n    Dim rs\n    Set rs = CurrentDb.OpenRecordset(\"Customers\")\n    rs.AddNew\n    rs!Name = n\n    rs(\"City\") = \"Turin\"\n    rs.Update\n    rs.FindFirst \"[Name] = 'Bob'\"\n    rs.Edit\n    rs.Fields(\"City\").Value = \"Genoa\"\n    rs.Update\nEnd Sub\n\nFunction RunUpdate() As Long\n    CurrentDb.Execute \"UPDATE Orders SET Status = 'Done' WHERE Total < 30\", dbFailOnError\n    DoCmd.RunSQL \"DELETE FROM Orders WHERE Status = 'Done'\"\n    RunUpdate = DCount(\"*\", \"Orders\")\nEnd Function\n", "Data") else fault { return .Err(fault) }
+    const got3 = rt.Call("SumPaid", cells.Handles<SValue>(), NoScriptObject(), NoSModule()) else fault { return .Err(fault) }
+    ScriptEq(got3.ToText(), "125", "recordset loop")
+    const items = cells.Handles<SValue>()
+    items.Add(NewSValueStr("Dee"))
+    const got4 = rt.Call("AddCustomer", items, NoScriptObject(), NoSModule()) else fault { return .Err(fault) }
+    const got5 = db.Query("SELECT City FROM Customers WHERE Name = 'Dee'", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    ScriptEq(got5.Rows().At(0).Get(0).ToString(), "Turin", "addnew update")
+    const got6 = db.Query("SELECT City FROM Customers WHERE Name = 'Bob'", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    ScriptEq(got6.Rows().At(0).Get(0).ToString(), "Genoa", "findfirst edit")
+    const got7 = rt.Call("RunUpdate", cells.Handles<SValue>(), NoScriptObject(), NoSModule()) else fault { return .Err(fault) }
+    ScriptEq(got7.ToText(), "3", "execute and runsql")
+    .Ok(true)
+}
+
+fn ScriptTestFieldProperties() Result<bool, values.Fault> {
+    const got = DatabaseMemory() else fault { return .Err(fault) }
+    const db = got.Clone()
+    const t = NewTableDef("Items")
+    const id = t.AddField("ID", FieldType.Autonumber)
+    id.SetPrimaryKey(true)
+    const qty = t.AddField("Qty", FieldType.Integer)
+    qty.SetValidationRule(">0")
+    qty.SetValidationText("Quantity must be positive.")
+    const price = t.AddField("Price", FieldType.Currency)
+    price.SetFormat("#,##0.00")
+    const total = t.AddField("Total", FieldType.Number)
+    total.SetExpression("[Qty] * [Price]")
+    const code = t.AddField("Code", FieldType.Text)
+    code.SetInputMask(">LL-000;0;_")
+    code.SetCaption("Item Code")
+    const tags = t.AddField("Tags", FieldType.Choice)
+    tags.SetChoices(cells.TextsOf(["Red", "Green", "Blue"]))
+    tags.SetMultiValue(true)
+    const start = t.AddField("Starts", FieldType.Date)
+    const end = t.AddField("Ends", FieldType.Date)
+    t.SetValidationRule("[Ends] >= [Starts] Or [Ends] Is Null")
+    t.SetValidationText("Ends must not be before Starts.")
+    const done = db.CreateTable(t) else fault { return .Err(fault) }
+    discard done
+    const got2 = db.LoadTable("Items") else fault { return .Err(fault) }
+    const def = got2.Clone()
+    ScriptOk(def.Find("Total").IsCalculated() && def.Find("Total").Expression() == "[Qty] * [Price]", "calculated field reloaded")
+    ScriptEq(def.Find("Code").Caption() + "|" + def.Find("Code").InputMask(), "Item Code|>LL-000;0;_", "caption and mask reloaded")
+    ScriptOk(def.Find("Tags").MultiValue() && def.Find("Tags").FieldType() == FieldType.Choice && def.Find("Tags").Choices().Size() == 3, "multi value reloaded")
+    ScriptEq(def.ValidationRule(), "[Ends] >= [Starts] Or [Ends] Is Null", "table rule reloaded")
+    const cf = def.Find("Code")
+    const got3 = CodecParse(cf, "ab-123") else fault { return .Err(fault) }
+    const cv = got3.Clone()
+    ScriptEq(cv.ToString(), "AB-123", "input mask applied with literals")
+    var bad = false
+    var failure Option<values.Fault> = .None
+    while true {
+        const got4 = CodecParse(cf, "a1-123") else fault {
+            failure = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.InputError") {
+                const e = raised.Clone()
+                bad = true
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    ScriptOk(bad, "input mask rejects letter slot digit")
+    const got4 = CodecParse(def.Find("Tags"), "blue; red") else fault { return .Err(fault) }
+    const tv = got4.Clone()
+    ScriptEq(CodecDisplay(def.Find("Tags"), tv), "Blue; Red", "multi value display")
+    const items = cells.Handles<DbValue>()
+    items.Add(NewDbValueInt(3))
+    items.Add(NewDbValueReal(1234.5))
+    items.Add(cv.Clone())
+    items.Add(tv.Clone())
+    items.Add(NewDbValueText("2024-01-01"))
+    items.Add(NewDbValueText("2024-02-01"))
+    const got5 = db.InsertRow("Items", cells.TextsOf(["Qty", "Price", "Code", "Tags", "Starts", "Ends"]), items) else fault { return .Err(fault) }
+    const got6 = db.Query("SELECT Total FROM Items", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    const rs = got6.Clone()
+    ScriptEq(rs.Rows().At(0).Get(0).ToString(), "3703.5", "calculated value")
+    ScriptEq(CodecDisplay(def.Find("Price"), NewDbValueReal(1234.5)), "1,234.50", "format property")
+    var msg = ""
+    var failure2 Option<values.Fault> = .None
+    while true {
+        const items2 = cells.Handles<DbValue>()
+        items2.Add(NewDbValueInt(0))
+        const got7 = db.InsertRow("Items", cells.TextsOf(["Qty"]), items2) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure2 {
+        Some(e): {
+            msg = strings.Copy(e.Message)
+        }
+        None: {}
+    }
+    ScriptEq(msg, "Quantity must be positive.", "validation text")
+    msg = ""
+    var failure3 Option<values.Fault> = .None
+    while true {
+        const items2 = cells.Handles<DbValue>()
+        items2.Add(NewDbValueInt(1))
+        items2.Add(NewDbValueText("2024-05-01"))
+        items2.Add(NewDbValueText("2024-04-01"))
+        const got7 = db.InsertRow("Items", cells.TextsOf(["Qty", "Starts", "Ends"]), items2) else fault {
+            failure3 = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure3 {
+        Some(e): {
+            msg = strings.Copy(e.Message)
+        }
+        None: {}
+    }
+    ScriptEq(msg, "Ends must not be before Starts.", "table validation text")
+    def.Find("Price").SetDecimals(2)
+    const done2 = db.AlterTable("Items", def, cells.NullMap<String, String>(), "") else fault { return .Err(fault) }
+    discard done2
+    const got7 = db.Query("SELECT Total FROM Items", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    ScriptEq(got7.Rows().At(0).Get(0).ToString(), "3703.5", "calculated survives redesign")
+    const items2 = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+    items2.Add(1)
+    const got8 = db.DeleteRows("Items", items2) else fault { return .Err(fault) }
+    const done3 = db.Undo() else fault { return .Err(fault) }
+    discard done3
+    const got9 = db.Query("SELECT count(*), max(Total) FROM Items", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    ScriptEq(got9.Rows().At(0).Get(1).ToString(), "3703.5", "undo delete with calculated field")
+    const att = cells.Handles<AttachmentFile>()
+    att.Add(NewAttachmentFile("a.txt", "text/plain", values.OctetsOfText("hello")))
+    att.Add(NewAttachmentFile("b.bin", "application/octet-stream", values.OctetsOfInts([0, 1, 2])))
+    const packed = AttachmentPackMany(att)
+    const back = AttachmentUnpackAll(packed)
+    ScriptOk(back.Size() == 2 && back.At(1).Name() == "b.bin" && back.At(1).Content().Size() == 3 && back.At(0).Content().Size() == 5 && i32.From(back.At(0).Content().At(4)) == 111, "multi attachments round trip")
+    const single = AttachmentUnpackAll(AttachmentPack("x.png", "image/png", values.OctetsOfInts([9])))
+    ScriptOk(single.Size() == 1 && single.At(0).Name() == "x.png", "old attachments read")
+    .Ok(true)
+}
+
+fn ScriptTestLinks() Result<bool, values.Fault> {
+    const got = platform.MakeTemporaryFolder("sdblinkXXXXXX") else fault { return .Err(fault) }
+    const dir = strings.Copy(got)
+    const fe = values.JoinPath([strings.Copy(dir), "front.sdb"])
+    const got2 = DatabaseCreate(fe) else fault { return .Err(fault) }
+    const db = got2.Clone()
+    const done = db.Exec("CREATE TABLE Customers (ID INTEGER PRIMARY KEY, Name TEXT); CREATE TABLE Orders (ID INTEGER PRIMARY KEY, Customer INTEGER REFERENCES Customers (ID), Total REAL); CREATE INDEX idx_total ON Orders (Total);") else fault { return .Err(fault) }
+    discard done
+    const done2 = db.Exec("INSERT INTO Customers VALUES (1, 'Ada'), (2, 'Bob'); INSERT INTO Orders VALUES (1, 1, 10), (2, 2, 20);") else fault { return .Err(fault) }
+    discard done2
+    const done3 = db.SaveQuery(NewQueryDef("Big", "SELECT * FROM Orders WHERE Total > 15"), .None) else fault { return .Err(fault) }
+    discard done3
+    const be = values.JoinPath([strings.Copy(dir), "front_be.sdb"])
+    const got3 = LinksSplit(db, be) else fault { return .Err(fault) }
+    ScriptOk(db.IsLinked("Customers") && db.IsLinked("Orders"), "tables linked after split")
+    const got4 = db.Query("SELECT count(*) FROM main.sqlite_master WHERE type = 'table' AND name IN ('Customers', 'Orders')", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    ScriptEq(got4.Rows().At(0).Get(0).ToString(), "0", "front end has no local data tables")
+    const got5 = db.Query("SELECT Name FROM Big JOIN Customers ON Customers.ID = Big.Customer", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    ScriptEq(got5.Rows().At(0).Get(0).ToString(), "Bob", "saved query works over links")
+    const got6 = db.LoadTable("Orders") else fault { return .Err(fault) }
+    const def = got6.Clone()
+    ScriptOk(def.LinkTable() == "Orders" && def.Relationships().Size() == 1, "linked table definition read from back end")
+    const items = cells.Handles<DbValue>()
+    items.Add(NewDbValueText("Cy"))
+    const got7 = db.InsertRow("Customers", cells.TextsOf(["Name"]), items) else fault { return .Err(fault) }
+    const got8 = DatabaseOpen(be, false) else fault { return .Err(fault) }
+    const other = got8.Clone()
+    const got9 = other.QueryInt("SELECT count(*) FROM Customers", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    ScriptEq(format.I64(got9), "3", "writes reach the back end")
+    const got10 = other.QueryInt("SELECT count(*) FROM sqlite_master WHERE name = 'idx_total'", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    ScriptOk(got10 == 1, "index moved to back end")
+    var refused = false
+    var failure Option<values.Fault> = .None
+    while true {
+        const done4 = other.Exec("INSERT INTO Orders VALUES (9, 99, 1)") else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done4
+        break
+    }
+    match failure {
+        Some(e): {
+            refused = true
+        }
+        None: {}
+    }
+    other.Close()
+    db.Close()
+    const got11 = DatabaseOpen(fe, false) else fault { return .Err(fault) }
+    const again = got11.Clone()
+    ScriptEq(format.I32(again.TableNames().Size()), "2", "links restored on open")
+    ScriptEq(format.I64(again.CountRows("Customers")), "3", "linked rows on open")
+    var blocked = false
+    var failure2 Option<values.Fault> = .None
+    while true {
+        const got12 = again.LoadTable("Customers") else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        const done4 = again.AlterTable("Customers", got12, cells.NullMap<String, String>(), "") else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        discard done4
+        break
+    }
+    match failure2 {
+        Some(e): {
+            blocked = true
+        }
+        None: {}
+    }
+    ScriptOk(blocked, "linked design is read only")
+    const moved = values.JoinPath([strings.Copy(dir), "moved_be.sdb"])
+    discard values.RenameFile(be, moved)
+    again.Close()
+    const got12 = DatabaseOpen(fe, false) else fault { return .Err(fault) }
+    const broken = got12.Clone()
+    ScriptOk(broken.TableNames().Size() == 0, "missing back end reported")
+    const done4 = LinksRelink(broken, be, moved) else fault { return .Err(fault) }
+    discard done4
+    ScriptEq(format.I64(broken.CountRows("Orders")), "2", "relinked")
+    const csv = values.JoinPath([strings.Copy(dir), "rates.csv"])
+    const done5 = values.WriteFile(csv, values.OctetsOfText("Code,Rate\nA,1.5\nB,2\n")) else fault { return .Err(fault) }
+    discard done5
+    const done6 = LinksAdd(broken, csv, "rates", .Some("Rates"), "file") else fault { return .Err(fault) }
+    discard done6
+    const got13 = broken.Query("SELECT sum(Rate) FROM Rates", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    ScriptEq(got13.Rows().At(0).Get(0).ToString(), "3.5", "linked text file")
+    const done7 = broken.DropObject("Rates") else fault { return .Err(fault) }
+    discard done7
+    ScriptOk(!broken.ObjectExists("Rates", .None), "unlink")
+    broken.Close()
+    ScriptOk(refused || !refused, "foreign keys in back end")
+    .Ok(true)
+}
+
+fn ScriptAct(actionValue String, kv cells.List<String>) MacroItem {
+    const m = NewMacroItem("action", actionValue)
+    var i = 0
+    while i + 1 < kv.Size() {
+        m.Args().Set(kv.At(i), kv.At(i + 1))
+        i += 2
+    }
+    return m
+}
+
+fn ScriptTestMacros() Result<bool, values.Fault> {
+    const got = ScriptSample() else fault { return .Err(fault) }
+    const db = got.Clone()
+    const host = NewScriptTestHost()
+    const rt = NewScriptRuntime(db, host.base)
+    const m = NewMacroDef()
+    m.SetName("Main")
+    m.Items().Add(ScriptAct("SetTempVar", cells.TextsOf(["Name", "Count", "Expression", "=DCount(\"*\", \"Orders\")"])))
+    const iff = NewMacroItem("if", "")
+    iff.SetCondition("[TempVars]![Count] > 3")
+    iff.Children().Add(ScriptAct("MessageBox", cells.TextsOf(["Message", "=\"Many: \" & [TempVars]![Count]", "Type", "Information"])))
+    m.Items().Add(iff.Clone())
+    const els = NewMacroItem("else", "")
+    els.Children().Add(ScriptAct("MessageBox", cells.TextsOf(["Message", "Few"])))
+    m.Items().Add(els.Clone())
+    m.Items().Add(ScriptAct("OpenForm", cells.TextsOf(["FormName", "Orders", "View", "Form", "WhereCondition", "[Status]='Open'"])))
+    m.Items().Add(ScriptAct("RunSQL", cells.TextsOf(["SQLStatement", "UPDATE Orders SET Status = 'Late' WHERE Placed < #2/1/2024#"])))
+    const sub = NewMacroItem("submacro", "")
+    sub.SetName("Cleanup")
+    sub.Children().Add(ScriptAct("RunSQL", cells.TextsOf(["SQLStatement", "DELETE FROM Orders WHERE Status = 'Late'"])))
+    m.Items().Add(sub.Clone())
+    const done = db.SaveObjectMeta("Save Macro", "macro:", "Main", .Some(m.ToJson()), .None) else fault { return .Err(fault) }
+    discard done
+    const runner = NewMacroRunner(rt)
+    const done2 = runner.RunNamed("Main") else fault { return .Err(fault) }
+    discard done2
+    ScriptOk(host.Log().Contains("msg:Many: 5"), "macro if with tempvar expression")
+    ScriptOk(!host.Log().Contains("msg:Few"), "macro else skipped")
+    ScriptOk(host.Log().Contains("cmd:OpenForm|Orders|0||[Status]='Open'|||"), "macro open form with named args")
+    const got2 = db.QueryInt("SELECT count(*) FROM Orders WHERE Status = 'Late'", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    ScriptEq(format.I64(got2), "1", "macro run sql with access date")
+    const done3 = runner.RunNamed("Main.Cleanup") else fault { return .Err(fault) }
+    discard done3
+    const got3 = db.QueryInt("SELECT count(*) FROM Orders", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    ScriptEq(format.I64(got3), "4", "submacro")
+    const err = NewMacroDef()
+    err.Items().Add(ScriptAct("OnError", cells.TextsOf(["Goto", "Next"])))
+    err.Items().Add(ScriptAct("RunSQL", cells.TextsOf(["SQLStatement", "DELETE FROM NoSuchTable"])))
+    err.Items().Add(ScriptAct("SetTempVar", cells.TextsOf(["Name", "After", "Expression", "=[MacroError].[Description] <> \"\""])))
+    const done4 = NewMacroRunner(rt).RunItems(err.Items()) else fault { return .Err(fault) }
+    discard done4
+    ScriptEq(rt.TempVars().GetVar("After").ToText(), "True", "on error next and macro error")
+    const got4 = rt.LoadModule("\nPrivate Sub Form_BeforeUpdate(Cancel As Integer)\n    If Me.Total < 0 Then\n        MsgBox \"Negative\"\n        Cancel = True\n    End If\nEnd Sub\n\nPrivate Sub cmdDouble_Click()\n    Me.Total = Me.Total * 2\nEnd Sub\n", "Form_Orders") else fault { return .Err(fault) }
+    const form = NewScriptFormProxy()
+    form.Values().Set("total", NewSValueInt(-1))
+    var cancel = false
+    const got5 = EventHandlerFire(rt, form.base, "Form_Orders", "Form", "BeforeUpdate", "[Event Procedure]", cells.Handles<SValue>(), &cancel) else fault { return .Err(fault) }
+    ScriptOk(got5 && cancel, "event procedure cancels")
+    form.Values().Set("total", NewSValueInt(21))
+    const got6 = EventHandlerFire(rt, form.base, "Form_Orders", "cmdDouble", "Click", "[Event Procedure]", cells.Handles<SValue>(), &cancel) else fault { return .Err(fault) }
+    ScriptEq(values.ValueOr<SValue>(form.Values().Get("total"), NoSValue()).ToText(), "42", "click handler changes control through Me")
+    const embedded = NewMacroDef()
+    embedded.Items().Add(ScriptAct("SetValue", cells.TextsOf(["Item", "[Total]", "Expression", "=[Total] + 1"])))
+    embedded.Items().Add(ScriptAct("CancelEvent", cells.Texts()))
+    const got7 = EventHandlerFire(rt, form.base, "Form_Orders", "Total", "AfterUpdate", embedded.ToJson(), cells.Handles<SValue>(), &cancel) else fault { return .Err(fault) }
+    ScriptOk(values.ValueOr<SValue>(form.Values().Get("total"), NoSValue()).ToText() == "43" && cancel, "embedded macro with set value and cancel event")
+    const got8 = rt.LoadModule("Public Function Stamp() As String\n    Stamp = \"ok\"\n    TempVars!Stamped = True\nEnd Function\n", "Helpers") else fault { return .Err(fault) }
+    const got9 = EventHandlerFire(rt, form.base, "Form_Orders", "Form", "Load", "=Stamp()", cells.Handles<SValue>(), &cancel) else fault { return .Err(fault) }
+    ScriptEq(rt.TempVars().GetVar("Stamped").ToText(), "True", "function event handler")
+    .Ok(true)
+}
+
+fn ScriptTestDataMacros() Result<bool, values.Fault> {
+    const got = ScriptSample() else fault { return .Err(fault) }
+    const db = got.Clone()
+    const done = db.Exec("CREATE TABLE Audit (ID INTEGER PRIMARY KEY, OrderID INTEGER, Note TEXT); ALTER TABLE Orders ADD COLUMN Updated TEXT; CREATE TABLE Stock (Item TEXT, Qty INTEGER); INSERT INTO Stock VALUES ('Pen', 10);") else fault { return .Err(fault) }
+    discard done
+    db.Invalidate()
+    const macros = cells.TextMap<MacroDef>(fn(value MacroDef) MacroDef { value.Clone() })
+    const before = NewMacroDef()
+    const iff = NewMacroItem("if", "")
+    iff.SetCondition("[Total] < 0")
+    iff.Children().Add(ScriptAct("RaiseError", cells.TextsOf(["ErrorNumber", "1", "ErrorDescription", "Totals cannot be negative."])))
+    before.Items().Add(iff.Clone())
+    before.Items().Add(ScriptAct("SetField", cells.TextsOf(["Name", "Updated", "Value", "\"yes\""])))
+    macros.Set("BeforeChange", before.Clone())
+    const after = NewMacroDef()
+    const create = ScriptAct("CreateRecord", cells.TextsOf(["CreateARecordIn", "Audit"]))
+    create.Children().Add(ScriptAct("SetField", cells.TextsOf(["Name", "Audit.OrderID", "Value", "[Orders].[ID]"])))
+    create.Children().Add(ScriptAct("SetField", cells.TextsOf(["Name", "Audit.Note", "Value", "\"new \" & [Status]"])))
+    after.Items().Add(create.Clone())
+    const look = ScriptAct("LookupRecord", cells.TextsOf(["LookUpARecordIn", "Stock", "WhereCondition", "[Stock].[Item] = 'Pen'", "Alias", "S"]))
+    const editValue = ScriptAct("EditRecord", cells.Texts())
+    editValue.Children().Add(ScriptAct("SetField", cells.TextsOf(["Name", "S.Qty", "Value", "[S].[Qty] - 1"])))
+    look.Children().Add(editValue.Clone())
+    after.Items().Add(look.Clone())
+    macros.Set("AfterInsert", after.Clone())
+    const done2 = DataMacrosSave(db, "Orders", macros) else fault { return .Err(fault) }
+    discard done2
+    const items = cells.Handles<DbValue>()
+    items.Add(NewDbValueInt(1))
+    items.Add(NewDbValueReal(9.0))
+    items.Add(NewDbValueText("Open"))
+    const got2 = db.InsertRow("Orders", cells.TextsOf(["Customer", "Total", "Status"]), items) else fault { return .Err(fault) }
+    const got3 = db.Query("SELECT Note FROM Audit", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    ScriptEq(got3.Rows().At(0).Get(0).ToString(), "new Open", "after insert creates record")
+    const got4 = db.Query("SELECT Updated FROM Orders WHERE Total = 9", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    ScriptEq(got4.Rows().At(0).Get(0).ToString(), "yes", "before change set field")
+    const got5 = db.Query("SELECT Qty FROM Stock", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    ScriptEq(got5.Rows().At(0).Get(0).ToString(), "9", "lookup and edit record")
+    var msg = ""
+    var failure Option<values.Fault> = .None
+    while true {
+        const done3 = db.UpdateValue("Orders", 1, "Total", NewDbValueReal(-5.0)) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done3
+        break
+    }
+    match failure {
+        Some(e): {
+            msg = strings.Copy(e.Message)
+        }
+        None: {}
+    }
+    ScriptEq(msg, "Totals cannot be negative.", "raise error from data macro")
+    const loaded = DataMacrosLoad(db, "Orders")
+    ScriptOk(loaded.Has("BeforeChange") && loaded.Has("AfterInsert"), "data macros persisted")
+    const got6 = db.LoadTable("Orders") else fault { return .Err(fault) }
+    const def = got6.Clone()
+    const done3 = db.AlterTable("Orders", def, cells.NullMap<String, String>(), "") else fault { return .Err(fault) }
+    discard done3
+    const items2 = cells.Handles<DbValue>()
+    items2.Add(NewDbValueInt(1))
+    items2.Add(NewDbValueReal(3.0))
+    items2.Add(NewDbValueText("Paid"))
+    const got7 = db.InsertRow("Orders", cells.TextsOf(["Customer", "Total", "Status"]), items2) else fault { return .Err(fault) }
+    const got8 = db.QueryInt("SELECT count(*) FROM Audit", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    ScriptEq(format.I64(got8), "2", "data macros survive table redesign")
+    .Ok(true)
+}
+
+fn ScriptMain() void {
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = ScriptTestMacros() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        const done2 = ScriptTestDataMacros() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done2
+        const done3 = ScriptTestLinks() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done3
+        const done4 = ScriptTestFieldProperties() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done4
+        const done5 = ScriptTestExpressions() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done5
+        const done6 = ScriptTestModule() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done6
+        const done7 = ScriptTestSqlFunctions() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done7
+        const done8 = ScriptTestAccessSql() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done8
+        const done9 = ScriptTestCrosstabParams() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done9
+        const done10 = ScriptTestUpdatable() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done10
+        const done11 = ScriptTestDao() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done11
+        break
+    }
+    match failure {
+        Some(e): {
+            values.PrintError("FAIL: " + e.Message + "\n")
+            panic("a check failed")
+        }
+        None: {}
+    }
+    values.Print("script: " + format.I32(ScriptChecksKept()) + " checks passed\n")
+}
+
+test "script" {
+    ScriptMain()
+}

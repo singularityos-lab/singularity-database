@@ -1991,6 +1991,7 @@ struct FormView implements cells.Handle<FormView> {
             child = self.base().GetFirstChild()
             if !(!child.IsNone()) break
             self.base().Remove(values.Must(child))
+            sit.ReleaseWidget(values.Must(child))
         }
         self.Bindings().Clear()
         self.RowBindings().Clear()

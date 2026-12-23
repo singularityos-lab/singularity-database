@@ -298,8 +298,10 @@ struct ResultGrid implements cells.Handle<ResultGrid> {
     }
 
     fn Dispose(self) void {
+        self.Wires().Cut("pending")
         if self.HasEditor() {
             self.Editor().Unparent()
+            sit.ReleaseWidget(self.Editor())
             self.cell.Edit(fn(&data resultGridData) void { data.editor = .None })
         }
     }

@@ -1,0 +1,811 @@
+package main
+
+import sinty.cells
+import sinty.drawing
+import sinty.numeric
+import sinty.values
+import sinty.xmldoc
+import std.format
+import std.text as strings
+
+struct _LocalFunc0_Data {
+    run fn(String, String, String, String, f64, f64) ReportControl
+}
+
+struct _LocalFunc0_ implements cells.Handle<_LocalFunc0_> {
+    cell cells.Cell<_LocalFunc0_Data>
+
+    fn Clone(self) _LocalFunc0_ { _LocalFunc0_ { cell = self.cell.Clone() } }
+
+    fn Same(self, other _LocalFunc0_) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, section String, name String, kind String, source String, x f64, w f64) ReportControl { cells.Read(self.cell, fn(data _LocalFunc0_Data) ReportControl capture(section, name, kind, source, x, w) { run_LocalFunc0_(data.run, section, name, kind, source, x, w) }) }
+}
+
+fn No_LocalFunc0_() _LocalFunc0_ { _LocalFunc0_ { cell = cells.NullCell<_LocalFunc0_Data>() } }
+
+fn New_LocalFunc0_($run fn(String, String, String, String, f64, f64) ReportControl) _LocalFunc0_ { _LocalFunc0_ { cell = cells.NewCell<_LocalFunc0_Data>(_LocalFunc0_Data { run = run }) } }
+
+fn run_LocalFunc0_(call fn(String, String, String, String, f64, f64) ReportControl, section String, name String, kind String, source String, x f64, w f64) ReportControl { call(section, name, kind, source, x, w) }
+
+@threadlocal
+var reportChecksKeptKept i32 = 0
+
+fn ReportChecksKept() i32 { reportChecksKeptKept.With(fn(value i32) i32 { value }) }
+
+fn SetReportChecksKept(fresh i32) void {
+    reportChecksKeptKept.Edit(fn(&value i32) void capture(fresh) { value = fresh })
+}
+
+fn ReportOk(cond bool, what String) void {
+    SetReportChecksKept(ReportChecksKept() + 1)
+    if !cond {
+        values.PrintError("FAIL: " + what + "\n")
+        panic("a check failed")
+    }
+}
+
+fn ReportTmpPath(name String) String {
+    return values.JoinPath([values.TemporaryDirectory(), "sdb-report-" + format.I32(values.RandomBetween(0, 1000000)) + "-" + name])
+}
+
+fn ReportFixedMeasure(text String, role TextRole, width f64, scale f64) f64 {
+    const size = role.Size() * scale
+    const chars = numeric.Max(1.0, f64.From(cells.CharCount(text))) * size * 0.5
+    const lines = numeric.Max(1.0, numeric.Ceil(chars / numeric.Max(1.0, width)))
+    return lines * size * 1.3
+}
+
+fn ReportSample() Result<Database, values.Fault> {
+    const got = DatabaseMemory() else fault { return .Err(fault) }
+    const db = got.Clone()
+    const t = NewTableDef("Sales")
+    const id = t.AddField("ID", FieldType.Autonumber)
+    id.SetPrimaryKey(true)
+    discard t.AddField("Region", FieldType.Text)
+    discard t.AddField("Rep", FieldType.Text)
+    const amt = t.AddField("Amount", FieldType.Currency)
+    amt.SetDecimals(2)
+    discard t.AddField("Units", FieldType.Integer)
+    discard t.AddField("Day", FieldType.Date)
+    const done = db.CreateTable(t) else fault { return .Err(fault) }
+    discard done
+    const regions = cells.TextsOf(["North", "South", "East"])
+    const reps = cells.TextsOf(["Ada", "Bob"])
+    const done2 = db.Begin() else fault { return .Err(fault) }
+    discard done2
+    for i in range(0, 120, 1) {
+        const items = cells.Handles<DbValue>()
+        items.Add(NewDbValueText(regions.At(i % 3)))
+        items.Add(NewDbValueText(reps.At(i % 2)))
+        items.Add(NewDbValueReal(f64.From(10 + i)))
+        items.Add(NewDbValueInt(i64.From(i % 5 + 1)))
+        items.Add(NewDbValueText("2025-01-" + values.PadZero(format.I32(1 + i % 28), 2)))
+        const got2 = db.Run("INSERT INTO Sales (Region, Rep, Amount, Units, Day) VALUES (?, ?, ?, ?, ?)", items) else fault { return .Err(fault) }
+    }
+    const done3 = db.Commit() else fault { return .Err(fault) }
+    discard done3
+    return .Ok(db)
+}
+
+fn ReportBaseDef() ReportDef {
+    const r = NewReportDef()
+    r.SetName("Sales Report")
+    r.SetSource("Sales")
+    r.SetTitle("Sales Report")
+    r.SetSubtitle("January")
+    r.Columns().Add(NewReportColumn("Rep", "Rep"))
+    const a = NewReportColumn("Amount", "Amount")
+    a.SetTotal(ReportTotal.Sum)
+    r.Columns().Add(a.Clone())
+    const u = NewReportColumn("Units", "Units")
+    u.SetTotal(ReportTotal.Avg)
+    r.Columns().Add(u.Clone())
+    r.Columns().Add(NewReportColumn("Day", "Day"))
+    return r
+}
+
+fn ReportRun(db Database, def ReportDef) Result<cells.List<LayoutPage>, values.Fault> {
+    const got = ReportEngineOpenSource(db, def) else fault { return .Err(fault) }
+    const src = got.Clone()
+    const engine = NewReportEngine(def, src, NewMeasureFunc(fn(value1 String, value2 TextRole, value3 f64, value4 f64) f64 { ReportFixedMeasure(value1, value2, value3, value4) }))
+    engine.ApplyDateText("DATE")
+    return .Ok(engine.Run())
+}
+
+fn ReportAllTexts(pages cells.List<LayoutPage>, role TextRole) cells.List<String> {
+    const list = cells.Texts()
+    for p in pages.Items() {
+        list.AddAll(p.Texts(.Some(role)))
+    }
+    return list
+}
+
+fn ReportTestTabular(db Database) Result<bool, values.Fault> {
+    LocaleSetDefault(LocaleNeutral())
+    const def = ReportBaseDef()
+    def.Groups().Add(NewReportGroup("Region"))
+    const got = ReportRun(db, def) else fault { return .Err(fault) }
+    const pages = got.Clone()
+    ReportOk(pages.Size() >= 3, "multiple pages (" + format.I32(pages.Size()) + ")")
+    const titles = pages.At(0).Texts(.Some(TextRole.Title))
+    ReportOk(titles.Size() == 1 && titles.At(0) == "Sales Report", "title on first page")
+    ReportOk(pages.At(1).Texts(.Some(TextRole.Title)).Size() == 0, "title only once")
+    for p in pages.Items() {
+        ReportOk(p.Texts(.Some(TextRole.ColumnHeader)).Size() == 4, "column headers repeat")
+    }
+    const groups = ReportAllTexts(pages, TextRole.GroupHeader)
+    ReportOk(groups.Size() == 3 && groups.At(0) == "Region: East" && groups.At(1) == "Region: North" && groups.At(2) == "Region: South", "group headers sorted")
+    const subs = ReportAllTexts(pages, TextRole.Subtotal)
+    ReportOk(subs.Contains("Total for East (40)"), "subtotal caption")
+    var east = 0.0
+    for i in range(0, 120, 1) {
+        if i % 3 == 2 {
+            east = east + f64.From(10 + i)
+        }
+    }
+    ReportOk(subs.Contains(CodecFormatCurrency(east, 2)), "east sum " + CodecFormatCurrency(east, 2))
+    var units = 0.0
+    for i in range(2, 120, 3) {
+        units = units + f64.From(i % 5 + 1)
+    }
+    ReportOk(subs.Contains(CodecFormatNumber(units / 40.0, 2, true)), "average units " + CodecFormatNumber(units / 40.0, 2, true))
+    const grand = ReportAllTexts(pages, TextRole.GrandTotal)
+    var total = 0.0
+    for i in range(0, 120, 1) {
+        total = total + f64.From(10 + i)
+    }
+    ReportOk(grand.Contains("Grand Total (120 records)") && grand.Contains(CodecFormatCurrency(total, 2)), "grand total")
+    const footers = ReportAllTexts(pages, TextRole.Footer)
+    ReportOk(footers.Contains("Page 1 of " + format.I32(pages.Size())) && footers.Contains("Page " + format.I32(pages.Size()) + " of " + format.I32(pages.Size())) && footers.Contains("DATE"), "page footers")
+    var bodies = 0
+    for p2 in pages.Items() {
+        for it in p2.Items().Items() {
+            if it.Kind() == ItemKind.Text && it.Role() == TextRole.Body && it.Text() == "Ada" {
+                bodies += 1
+            }
+            if it.Kind() == ItemKind.Text {
+                ReportOk(it.Y() + it.H() <= p2.Height(), "item inside page")
+            }
+        }
+    }
+    ReportOk(bodies == 60, "all rows rendered once")
+    for p3 in pages.Items() {
+        for it in p3.Items().Items() {
+            if it.Kind() == ItemKind.Text && it.Role() == TextRole.Body && strings.StartsWith(it.Text(), "$") {
+                ReportOk(it.Align() == ReportAlign.Right, "currency right aligned")
+            }
+        }
+    }
+    .Ok(true)
+}
+
+fn ReportTestNestedAndBreaks(db Database) Result<bool, values.Fault> {
+    const def = ReportBaseDef()
+    def.SetTitle("")
+    def.SetSubtitle("")
+    def.Groups().Add(NewReportGroup("Region"))
+    def.Groups().Add(NewReportGroup("Rep"))
+    def.Groups().At(0).SetPageBreak(true)
+    def.Groups().At(0).SetDescending(true)
+    const got = ReportRun(db, def) else fault { return .Err(fault) }
+    var pages = got.Clone()
+    const heads = ReportAllTexts(pages, TextRole.GroupHeader)
+    ReportOk(heads.Size() == 9 && heads.At(0) == "Region: South" && heads.At(1) == "Rep: Ada" && heads.At(2) == "Rep: Bob" && heads.At(3) == "Region: North", "nested groups order")
+    var starts = 0
+    for p in pages.Items() {
+        const h = p.Texts(.Some(TextRole.GroupHeader))
+        if h.Size() > 0 && strings.StartsWith(h.At(0), "Region:") {
+            starts += 1
+        }
+    }
+    ReportOk(starts >= 3, "page break before each region")
+    const subs = ReportAllTexts(pages, TextRole.Subtotal)
+    ReportOk(subs.Contains("Total for Ada (20)") && subs.Contains("Total for South (40)"), "nested subtotals")
+    def.Groups().At(1).SetFooter(false)
+    def.Groups().At(1).SetHeader(false)
+    const got2 = ReportRun(db, def) else fault { return .Err(fault) }
+    pages = got2.Clone()
+    ReportOk(ReportAllTexts(pages, TextRole.GroupHeader).Size() == 3, "hidden inner header")
+    ReportOk(!ReportAllTexts(pages, TextRole.Subtotal).Contains("Total for Ada (20)"), "hidden inner footer")
+    .Ok(true)
+}
+
+fn ReportTestFiltersAndEmpty(db Database) Result<bool, values.Fault> {
+    const def = ReportBaseDef()
+    def.State().Filters().Add(NewFilterSpec("Region", FilterOp.Equals, "North"))
+    def.State().Sorts().Add(NewSortSpec("Amount", true))
+    const got = ReportRun(db, def) else fault { return .Err(fault) }
+    var pages = got.Clone()
+    const grand = ReportAllTexts(pages, TextRole.GrandTotal)
+    ReportOk(grand.Contains("Grand Total (40 records)"), "filtered grand total")
+    var firstAmount = ""
+    for it in pages.At(0).Items().Items() {
+        if it.Kind() == ItemKind.Text && it.Role() == TextRole.Body && strings.StartsWith(it.Text(), "$") {
+            firstAmount = it.Text()
+            break
+        }
+    }
+    ReportOk(firstAmount == CodecFormatCurrency(f64.From(10 + 117), 2), "sorted desc first " + firstAmount)
+    def.State().Filters().Clear()
+    def.State().Filters().Add(NewFilterSpec("Region", FilterOp.Equals, "Nowhere"))
+    const got2 = ReportRun(db, def) else fault { return .Err(fault) }
+    pages = got2.Clone()
+    ReportOk(pages.Size() == 1 && pages.At(0).Texts(.None).Contains("No records to show."), "empty report")
+    def.State().Filters().Clear()
+    def.SetGrandTotal(false)
+    def.SetShowCount(false)
+    const got3 = ReportRun(db, def) else fault { return .Err(fault) }
+    pages = got3.Clone()
+    ReportOk(ReportAllTexts(pages, TextRole.GrandTotal).Size() == 0, "no grand total")
+    .Ok(true)
+}
+
+fn ReportTestLayouts(db Database) Result<bool, values.Fault> {
+    const def = ReportBaseDef()
+    def.SetLayout(ReportLayoutKind.Stacked)
+    def.Groups().Add(NewReportGroup("Region"))
+    const got = ReportRun(db, def) else fault { return .Err(fault) }
+    var pages = got.Clone()
+    const labels = ReportAllTexts(pages, TextRole.FieldLabel)
+    ReportOk(labels.Size() == 480, "stacked labels per record " + format.I32(labels.Size()))
+    ReportOk(pages.Size() > 5, "stacked spans pages")
+    for p in pages.Items() {
+        ReportOk(p.Texts(.Some(TextRole.ColumnHeader)).Size() == 0, "no column headers in stacked")
+    }
+    const subs = ReportAllTexts(pages, TextRole.Subtotal)
+    var found = false
+    for s in subs.Items() {
+        if strings.StartsWith(s, "Sum Amount: ") {
+            found = true
+        }
+    }
+    ReportOk(found, "stacked subtotal values")
+    def.SetLayout(ReportLayoutKind.Labels)
+    def.Groups().Clear()
+    def.SetLabelColumns(3)
+    const got2 = ReportRun(db, def) else fault { return .Err(fault) }
+    pages = got2.Clone()
+    var fills = 0
+    for p2 in pages.Items() {
+        for it in p2.Items().Items() {
+            if it.Kind() == ItemKind.Fill {
+                fills += 1
+            }
+        }
+    }
+    ReportOk(fills >= 120, "one card per label")
+    var firstX = -1.0
+    var secondX = -1.0
+    for it in pages.At(0).Items().Items() {
+        if it.Kind() != ItemKind.Fill continue
+        if firstX < 0.0 {
+            firstX = it.X()
+        } else {
+            if secondX < 0.0 {
+                secondX = it.X()
+                break
+            }
+        }
+    }
+    ReportOk(secondX > firstX, "labels flow across")
+    def.SetLandscape(true)
+    def.SetPaper("letter")
+    var w = 0.0
+    var h = 0.0
+    def.PaperSize(&w, &h)
+    ReportOk(w == 792.0 && h == 612.0, "letter landscape")
+    .Ok(true)
+}
+
+fn ReportTestJsonAndGenerate(db Database) Result<bool, values.Fault> {
+    const def = ReportBaseDef()
+    def.Groups().Add(NewReportGroup("Region"))
+    def.Groups().At(0).SetPageBreak(true)
+    def.SetLandscape(true)
+    def.SetLayout(ReportLayoutKind.Stacked)
+    def.State().Filters().Add(NewFilterSpec("Units", FilterOp.Greater, "2"))
+    def.Columns().At(0).SetAlign(ReportAlign.Center)
+    def.Columns().At(0).SetWidth(2.5)
+    const back = ReportDefFromJson("x", .Some(def.ToJson()))
+    ReportOk(back.Groups().Size() == 1 && back.Groups().At(0).PageBreak() && back.Landscape() && back.Layout() == ReportLayoutKind.Stacked, "report json")
+    ReportOk(back.Columns().At(1).Total() == ReportTotal.Sum && back.Columns().At(0).Align() == ReportAlign.Center && back.Columns().At(0).Width() == 2.5, "report json columns")
+    ReportOk(back.State().Filters().Size() == 1, "report json filters")
+    const got = ReportDefGenerate(db, "Sales") else fault { return .Err(fault) }
+    const gen = got.Clone()
+    ReportOk(gen.Columns().Size() == 5 && gen.Columns().At(2).Total() == ReportTotal.Sum, "generated report")
+    .Ok(true)
+}
+
+fn ReportTestPdf(db Database) Result<bool, values.Fault> {
+    const def = ReportBaseDef()
+    def.Groups().Add(NewReportGroup("Region"))
+    const renderer = NewReportRenderer()
+    const got = ReportEngineOpenSource(db, def) else fault { return .Err(fault) }
+    const src = got.Clone()
+    const pages = renderer.Layout(def, src)
+    ReportOk(pages.Size() >= 2, "real measure pages")
+    const path = ReportTmpPath("sales.pdf")
+    const done = ReportRendererExportPdf(pages, path, def.Title()) else fault { return .Err(fault) }
+    discard done
+    var data = values.NoOctets()
+    const got2 = values.ReadFile(path) else fault { return .Err(fault) }
+    data = got2.Clone()
+    ReportOk(data.Size() > 1000 && values.CompareBytes(data, 0, values.OctetsOfText("%PDF"), 0, 4) == 0, "pdf header")
+    var count = 0
+    var pos = 0
+    while true {
+        const i = ReportFind(data, "/Type /Page", pos)
+        if i < 0 break
+        if i + 11 < data.Size() && i32.From(data.At(i + 11)) != 115 {
+            count += 1
+        }
+        pos = i + 1
+    }
+    ReportOk(count == pages.Size(), "pdf page count " + format.I32(count) + " of " + format.I32(pages.Size()))
+    const img = drawing.NewPicture(300, 420)
+    const cr = img.Canvas()
+    ReportRendererDrawPage(cr, pages.At(0), 300.0 / pages.At(0).Width())
+    var dark = 0
+    for y in range(0, img.Height(), 1) {
+        for x in range(0, img.Width(), 1) {
+            const color = img.At(x, y)
+            if (color & 0xFF) < 180 && ((color >> 8) & 0xFF) < 180 && ((color >> 16) & 0xFF) < 180 { dark += 1 }
+        }
+    }
+    ReportOk(dark > 100, "preview draws ink")
+    .Ok(true)
+}
+
+fn ReportXmlOk(text String) bool {
+    const doc = xmldoc.Parse(text, xmldoc.NoNet())
+    return !doc.IsNull()
+}
+
+fn ReportTestExports(db Database) Result<bool, values.Fault> {
+    const def = ReportBaseDef()
+    def.Groups().Add(NewReportGroup("Region"))
+    const renderer = NewReportRenderer()
+    const got = ReportEngineOpenSource(db, def) else fault { return .Err(fault) }
+    const pages = renderer.Layout(def, got)
+    const doc = ReportDocumentBuild(pages, def.Title())
+    ReportOk(doc.Columns() == def.Columns().Size(), "export columns " + format.I32(doc.Columns()))
+    ReportOk(doc.Subtitle() == "January", "export subtitle")
+    var groups = 0
+    var grand = 0
+    var body = 0
+    for l in doc.Lines().Items() {
+        if l.Role() == TextRole.GroupHeader {
+            groups += 1
+        }
+        if l.Role() == TextRole.GrandTotal {
+            grand += 1
+        }
+        if l.Role() == TextRole.Body {
+            body += 1
+        }
+    }
+    ReportOk(groups == 3 && grand == 1 && body == 120, "export lines " + format.I32(groups) + " " + format.I32(grand) + " " + format.I32(body))
+    const html = doc.ToHtml()
+    ReportOk(strings.Contains(html, "<h1>Sales Report</h1>") && strings.Contains(html, "Region: East") && strings.Contains(html, "class=\"grand\""), "html export")
+    const docxPath = ReportTmpPath("sales.docx")
+    const done = doc.Save(docxPath) else fault { return .Err(fault) }
+    discard done
+    var raw = values.NoOctets()
+    const got2 = values.ReadFile(docxPath) else fault { return .Err(fault) }
+    raw = got2.Clone()
+    const got3 = NewZipReader(raw) else fault { return .Err(fault) }
+    const zr = got3.Clone()
+    const got4 = zr.ReadText("word/document.xml") else fault { return .Err(fault) }
+    const dx = cells.CopyOption(got4)
+    ReportOk(!dx.IsNone() && ReportXmlOk(cells.OrEmpty(dx)) && strings.Contains(cells.OrEmpty(dx), "Region: North") && strings.Contains(cells.OrEmpty(dx), "<w:tblHeader/>"), "docx export")
+    ReportOk(zr.Has("[Content_Types].xml") && zr.Has("_rels/.rels"), "docx package parts")
+    const odtPath = ReportTmpPath("sales.odt")
+    const done2 = doc.Save(odtPath) else fault { return .Err(fault) }
+    discard done2
+    const got5 = values.ReadFile(odtPath) else fault { return .Err(fault) }
+    raw = got5.Clone()
+    const got6 = NewZipReader(raw) else fault { return .Err(fault) }
+    const zo = got6.Clone()
+    const got7 = zo.ReadText("content.xml") else fault { return .Err(fault) }
+    const ox = cells.CopyOption(got7)
+    var holds = !ox.IsNone() && ReportXmlOk(cells.OrEmpty(ox)) && strings.Contains(cells.OrEmpty(ox), "Region: South")
+    if holds {
+        const got8 = zo.ReadText("mimetype") else fault { return .Err(fault) }
+        holds = cells.IsText(got8, "application/vnd.oasis.opendocument.text")
+    }
+    ReportOk(holds, "odt export")
+    const got9 = zo.ReadText("styles.xml") else fault { return .Err(fault) }
+    var holds2 = ReportXmlOk(cells.OrEmpty(got9))
+    if holds2 {
+        const got10 = zo.ReadText("META-INF/manifest.xml") else fault { return .Err(fault) }
+        holds2 = ReportXmlOk(cells.OrEmpty(got10))
+    }
+    ReportOk(holds2, "odt parts well formed")
+    const xlsxPath = ReportTmpPath("sales.xlsx")
+    const done3 = doc.Save(xlsxPath) else fault { return .Err(fault) }
+    discard done3
+    const got11 = XlsxLoad(xlsxPath, true) else fault { return .Err(fault) }
+    const sheets = got11.Clone()
+    ReportOk(sheets.Size() == 1 && sheets.At(0).Columns().At(1) == "Amount" && sheets.At(0).Rows().Size() == doc.Lines().Size() - 1, "xlsx export round trip")
+    const csvPath = ReportTmpPath("sales.csv")
+    const done4 = doc.Save(csvPath) else fault { return .Err(fault) }
+    discard done4
+    const got12 = CsvLoad(csvPath, 0, true) else fault { return .Err(fault) }
+    const back = got12.Clone()
+    ReportOk(back.Columns().At(0) == "Rep" && back.Rows().Size() == doc.Lines().Size() - 1, "csv export round trip")
+    var numericValue = false
+    for r in sheets.At(0).Rows().Items() {
+        if r.Get(1).IsNumber() {
+            numericValue = true
+        }
+    }
+    ReportOk(numericValue, "xlsx keeps numbers")
+    .Ok(true)
+}
+
+fn ReportEveryText(pages cells.List<LayoutPage>) cells.List<String> {
+    const list = cells.Texts()
+    for p in pages.Items() {
+        list.AddAll(p.Texts(.None))
+    }
+    return list
+}
+
+fn ReportTestBanded(db Database) Result<bool, values.Fault> {
+    const r = NewReportDef()
+    r.SetName("Banded")
+    r.SetSource("Sales")
+    r.SetTitle("Banded")
+    r.SetDesigned(true)
+    const g = NewReportGroup("Day")
+    g.SetInterval("month")
+    r.Groups().Add(g.Clone())
+    const g2 = NewReportGroup("Rep")
+    g2.SetInterval("prefix")
+    g2.SetIntervalSize(1)
+    r.Groups().Add(g2.Clone())
+    r.State().Sorts().Add(NewSortSpec("ID", false))
+    const rh = r.EnsureSection("report-header", 30)
+    const ph = r.EnsureSection("page-header", 16)
+    const gh = r.EnsureSection("group-header:0", 20)
+    const gh2 = r.EnsureSection("group-header:1", 18)
+    const det = r.EnsureSection("detail", 14)
+    const gf2 = r.EnsureSection("group-footer:1", 16)
+    const gf = r.EnsureSection("group-footer:0", 16)
+    const pf = r.EnsureSection("page-footer", 16)
+    const rf = r.EnsureSection("report-footer", 20)
+    ReportDesignOrderSections(r)
+    const r2 = r.Clone()
+    const ctl = New_LocalFunc0_(fn(section String, name String, kind String, source String, x f64, w f64) ReportControl capture($r2) {
+        const c = NewReportControl()
+        c.SetSection(strings.Copy(section))
+        c.SetName(strings.Copy(name))
+        c.SetKind(strings.Copy(kind))
+        if kind == "label" {
+            c.SetCaption(strings.Copy(source))
+        } else {
+            c.SetSource(strings.Copy(source))
+        }
+        c.SetX(x)
+        c.SetW(w)
+        c.SetH(12.0)
+        r2.Controls().Add(c.Clone())
+        return c
+    })
+    discard ctl.Call(rh.Kind(), "T", "label", "Sales by Month", 0.0, 300.0)
+    discard ctl.Call(ph.Kind(), "H1", "label", "Rep", 0.0, 100.0)
+    discard ctl.Call(gh.Kind(), "Month", "text", "=Format([Day], \"mmmm yyyy\")", 0.0, 300.0)
+    discard ctl.Call(gh2.Kind(), "Letter", "text", "=\"Reps \" & Left([Rep], 1)", 10.0, 200.0)
+    const rep = ctl.Call(det.Kind(), "RepName", "text", "Rep", 20.0, 80.0)
+    rep.SetHideDuplicates(true)
+    const amt = ctl.Call(det.Kind(), "Amt", "text", "Amount", 120.0, 80.0)
+    amt.SetFormat("0.00")
+    const run = ctl.Call(det.Kind(), "Run", "text", "Amount", 220.0, 80.0)
+    run.SetRunningSum("group")
+    run.SetFormat("0")
+    const cond = ctl.Call(det.Kind(), "Big", "text", "=IIf([Amount] > 125, \"big\", \"\")", 320.0, 60.0)
+    const rule = NewCondRule()
+    rule.SetKind("expression")
+    rule.SetExpression("[Amount] > 125")
+    rule.SetFore("#c01c28")
+    cond.Conditions().Add(rule.Clone())
+    discard ctl.Call(gf2.Kind(), "SubRep", "text", "=\"sum \" & Format(Sum([Amount]), \"0\")", 20.0, 200.0)
+    discard ctl.Call(gf.Kind(), "SubMonth", "text", "=\"month \" & Format(Sum([Amount]), \"0\") & \" n=\" & Count(*)", 0.0, 300.0)
+    discard ctl.Call(pf.Kind(), "Pg", "text", "=\"Page \" & [Page] & \" of \" & [Pages]", 0.0, 200.0)
+    discard ctl.Call(rf.Kind(), "Grand", "text", "=\"grand \" & Format(Sum([Amount]), \"0\") & \" avg \" & Format(Avg([Amount]), \"0.0\")", 0.0, 300.0)
+    const back = ReportDefFromJson("Banded", .Some(r.ToJson()))
+    ReportOk(back.Designed() && back.Sections().Size() == 9 && back.Controls().Size() == r.Controls().Size() && back.Groups().At(0).Interval() == "month", "banded json")
+    ReportOk(back.Controls().At(6).RunningSum() == "group" && back.Controls().At(5).Format() == "0.00" && back.Controls().At(4).HideDuplicates(), "banded control json")
+    const renderer = NewReportRenderer()
+    const got = ReportEngineOpenSource(db, r) else fault { return .Err(fault) }
+    const pages = renderer.Layout(r, got)
+    const textsValue = ReportEveryText(pages)
+    ReportOk(pages.Size() >= 2, "banded pages " + format.I32(pages.Size()))
+    ReportOk(textsValue.Contains("January 2025"), "month interval header")
+    ReportOk(textsValue.Contains("Reps A") && textsValue.Contains("Reps B"), "prefix interval header")
+    var total = 0.0
+    for t in cells.Texts().Items() {
+        total = total + 0.0
+    }
+    total = 0.0
+    for i in range(0, 120, 1) {
+        total = total + f64.From(10 + i)
+    }
+    ReportOk(textsValue.Contains(values.Replaced("grand " + values.Fixed(total, 0) + " avg " + values.Fixed(total / 120.0, 1), ",", ".")), "report footer aggregates")
+    ReportOk(textsValue.Contains("Page 1 of " + format.I32(pages.Size())) && textsValue.Contains("Page " + format.I32(pages.Size()) + " of " + format.I32(pages.Size())), "page of pages")
+    var monthFooters = 0
+    for t2 in textsValue.Items() {
+        if strings.StartsWith(t2, "month ") && strings.Contains(t2, " n=120") {
+            monthFooters += 1
+        }
+    }
+    var mf = ""
+    for t3 in textsValue.Items() {
+        if strings.StartsWith(t3, "month ") {
+            mf += t3 + "|"
+        }
+    }
+    ReportOk(monthFooters == 1, "all sales in january group once: " + mf)
+    ReportOk(textsValue.Contains("10") && textsValue.Contains("22"), "running sum restarts per group")
+    var ada = 0
+    for t4 in textsValue.Items() {
+        if t4 == "Ada" {
+            ada += 1
+        }
+    }
+    var aGroups = 0
+    for t5 in textsValue.Items() {
+        if t5 == "Reps A" {
+            aGroups += 1
+        }
+    }
+    ReportOk(ada == aGroups && ada < 60, "hide duplicates shows the rep once per group (" + format.I32(ada) + " of " + format.I32(aGroups) + ")")
+    var red = false
+    for p in pages.Items() {
+        for it in p.Items().Items() {
+            if it.Text() == "big" && it.Color() == "#c01c28" {
+                red = true
+            }
+        }
+    }
+    ReportOk(red, "conditional formatting in report")
+    const sub = NewReportDef()
+    sub.SetName("SubUnits")
+    sub.SetSource("Sales")
+    sub.SetDesigned(true)
+    const sd = sub.EnsureSection("detail", 12)
+    const su = NewReportControl()
+    su.SetSection(sd.Kind())
+    su.SetName("U")
+    su.SetSource("=\"unit \" & [Units]")
+    su.SetW(100.0)
+    sub.Controls().Add(su.Clone())
+    const done = db.SaveObjectMeta("x", "report:", "SubUnits", .Some(sub.ToJson()), .None) else fault { return .Err(fault) }
+    discard done
+    const mainValue = NewReportDef()
+    mainValue.SetName("Main")
+    mainValue.SetSource("SELECT DISTINCT Rep FROM Sales")
+    mainValue.SetDesigned(true)
+    const md = mainValue.EnsureSection("detail", 14)
+    const mr = NewReportControl()
+    mr.SetSection(md.Kind())
+    mr.SetName("R")
+    mr.SetSource("Rep")
+    mainValue.Controls().Add(mr.Clone())
+    const sr = NewReportControl()
+    sr.SetSection(md.Kind())
+    sr.SetKind("subreport")
+    sr.SetName("Child")
+    sr.SetSubreport("SubUnits")
+    sr.SetLinkMaster("Rep")
+    sr.SetLinkChild("Rep")
+    sr.SetX(40.0)
+    mainValue.Controls().Add(sr.Clone())
+    const got2 = ReportEngineOpenSource(db, mainValue) else fault { return .Err(fault) }
+    const mp = renderer.Layout(mainValue, got2)
+    const mt = ReportEveryText(mp)
+    var units = 0
+    for t6 in mt.Items() {
+        if strings.StartsWith(t6, "unit ") {
+            units += 1
+        }
+    }
+    ReportOk(mt.Contains("Ada") && mt.Contains("Bob") && units == 120, "subreport rows linked " + format.I32(units))
+    const got3 = db.LoadTable("Sales") else fault { return .Err(fault) }
+    const conv = ReportDesignConvert(ReportBaseDef(), got3)
+    ReportOk(conv.Designed() && !conv.Section("page-footer").IsNull() && !conv.FindControl("PageNumber").IsNull(), "convert generated layout to design")
+    const got4 = ReportEngineOpenSource(db, conv) else fault { return .Err(fault) }
+    const cp = renderer.Layout(conv, got4)
+    ReportOk(cp.Size() >= 1 && ReportEveryText(cp).Contains("Sales Report"), "converted report renders")
+    const pdf = ReportTmpPath("banded.pdf")
+    const done2 = ReportRendererExportPdf(pages, pdf, "Banded") else fault { return .Err(fault) }
+    discard done2
+    ReportOk(values.FileExists(pdf), "banded pdf")
+    ReportOk(strings.Contains(ReportDocumentBuild(pages, "Banded").ToHtml(), "January 2025"), "banded html export")
+    .Ok(true)
+}
+
+fn ReportFind(hay values.Octets, needle String, from i32) i32 {
+    const n = cells.Length(needle)
+    var i = from
+    while i + n <= hay.Size() {
+        var m = true
+        for k in range(0, n, 1) {
+            if i32.From(hay.At(i + k)) != i32.From(values.SmallOfU8(cells.ByteAt(needle, k))) {
+                m = false
+                break
+            }
+        }
+        if m return i
+        i += 1
+    }
+    return -1
+}
+
+fn ReportTestRichText() Result<bool, values.Fault> {
+    const got = DatabaseMemory() else fault { return .Err(fault) }
+    const db = got.Clone()
+    const t = NewTableDef("Notes")
+    const id = t.AddField("ID", FieldType.Autonumber)
+    id.SetPrimaryKey(true)
+    const body = t.AddField("Body", FieldType.LongText)
+    body.SetRichText(true)
+    const done = db.CreateTable(t) else fault { return .Err(fault) }
+    discard done
+    const items = cells.Handles<DbValue>()
+    items.Add(NewDbValueText("<div>Call <strong>Ada</strong> about <em>invoices</em></div>"))
+    const got2 = db.Run("INSERT INTO Notes (Body) VALUES (?)", items) else fault { return .Err(fault) }
+    const r = NewReportDef()
+    r.SetName("Notes")
+    r.SetSource("Notes")
+    r.SetTitle("Notes")
+    r.Columns().Add(NewReportColumn("Body", "Body"))
+    const got3 = ReportRun(db, r) else fault { return .Err(fault) }
+    const pages = got3.Clone()
+    var markupValue = ""
+    var text = ""
+    for p in pages.Items() {
+        for it in p.Items().Items() {
+            if it.Markup() != "" {
+                markupValue = it.Markup()
+                text = it.Text()
+            }
+        }
+    }
+    ReportOk(strings.Contains(markupValue, "<b>Ada</b>") && strings.Contains(markupValue, "<i>invoices</i>"), "rich text field keeps bold and italic in the report: " + markupValue)
+    ReportOk(text == "Call Ada about invoices", "rich text field plain text for export: " + text)
+    const renderer = NewReportRenderer()
+    const got4 = ReportEngineOpenSource(db, r) else fault { return .Err(fault) }
+    const real = renderer.Layout(r, got4)
+    const surface = drawing.NewPicture(600, 800)
+    const cr = surface.Canvas()
+    cr.SetSourceRgb(1.0, 1.0, 1.0)
+    cr.Paint()
+    ReportRendererDrawPage(cr, real.At(0), 1.0)
+    const shot = values.EnvironmentText("SDB_REPORT_SHOT")
+    if !shot.IsNone() {
+        discard drawing.StatusOf(surface.WritePng(cells.OrEmpty(shot)))
+    }
+    ReportOk(true, "rich text report page draws")
+    .Ok(true)
+}
+
+fn ReportTestFormPrint(db Database) Result<bool, values.Fault> {
+    const got = FormDefGenerate(db, "Sales", FormLayout.Columnar) else fault { return .Err(fault) }
+    const form = got.Clone()
+    form.SetTitle("Sales Entry")
+    const got2 = db.LoadTable("Sales") else fault { return .Err(fault) }
+    const r = ReportDesignFromForm(form, got2)
+    ReportOk(r.Designed() && !r.Section("detail").IsNull(), "form print becomes a designed report")
+    const got3 = ReportEngineOpenSource(db, r) else fault { return .Err(fault) }
+    const src = got3.Clone()
+    var timer = values.MonotonicMicros()
+    const pages = NewReportRenderer().Layout(r, src)
+    const secs = secondsSince(timer)
+    ReportOk(pages.Size() >= 10, "form print has a block per record: " + format.I32(pages.Size()) + " pages")
+    ReportOk(secs < 5.0, "form print lays out 120 records quickly: " + values.Fixed(secs, 2) + "s")
+    const textsValue = cells.Texts()
+    for it in pages.At(0).Items().Items() {
+        textsValue.Add(it.Text())
+    }
+    ReportOk(textsValue.Contains("Sales Entry"), "form title printed")
+    ReportOk(textsValue.Contains("Region") && textsValue.Contains("North"), "form labels and values printed")
+    var pageNo = false
+    for t in textsValue.Items() {
+        if strings.StartsWith(t, "Page 1 of") {
+            pageNo = true
+        }
+    }
+    ReportOk(pageNo, "form print page numbers")
+    const shot = values.EnvironmentText("SDB_FORM_SHOT")
+    if !shot.IsNone() {
+        const surface = drawing.NewPicture(values.IntOfF64(pages.At(0).Width()), values.IntOfF64(pages.At(0).Height()))
+        const cr = surface.Canvas()
+        cr.SetSourceRgb(1.0, 1.0, 1.0)
+        cr.Paint()
+        ReportRendererDrawPage(cr, pages.At(0), 1.0)
+        discard drawing.StatusOf(surface.WritePng(cells.OrEmpty(shot)))
+    }
+    .Ok(true)
+}
+
+fn ReportMain(args cells.List<String>) i32 {
+    LocaleSetDefault(LocaleNeutral())
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = ReportSample() else fault {
+            failure = .Some(fault)
+            break
+        }
+        const db = got.Clone()
+        const done = ReportTestTabular(db) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        const done2 = ReportTestNestedAndBreaks(db) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done2
+        const done3 = ReportTestFiltersAndEmpty(db) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done3
+        const done4 = ReportTestLayouts(db) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done4
+        const done5 = ReportTestJsonAndGenerate(db) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done5
+        const done6 = ReportTestPdf(db) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done6
+        const done7 = ReportTestExports(db) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done7
+        const done8 = ReportTestBanded(db) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done8
+        const done9 = ReportTestRichText() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done9
+        const done10 = ReportTestFormPrint(db) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done10
+        break
+    }
+    match failure {
+        Some(e): {
+            values.PrintError("FAIL: unexpected error: " + e.Message + "\n")
+            return 1
+        }
+        None: {}
+    }
+    values.Print("report: " + format.I32(ReportChecksKept()) + " checks passed\n")
+    return 0
+}
+
+test "report" {
+    expect(ReportMain(cells.Texts()) == 0)
+}

@@ -1,0 +1,1360 @@
+package main
+
+import reals
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.streams
+import sinty.values
+import sit
+import std.process
+import std.format
+import std.text as strings
+
+@threadlocal
+var mysqlChecksKeptKept i32 = 0
+
+fn MysqlChecksKept() i32 { mysqlChecksKeptKept.With(fn(value i32) i32 { value }) }
+
+fn SetMysqlChecksKept(fresh i32) void {
+    mysqlChecksKeptKept.Edit(fn(&value i32) void capture(fresh) { value = fresh })
+}
+
+@threadlocal
+var mysqlServerChecksKeptKept i32 = 0
+
+fn MysqlServerChecksKept() i32 { mysqlServerChecksKeptKept.With(fn(value i32) i32 { value }) }
+
+fn SetMysqlServerChecksKept(fresh i32) void {
+    mysqlServerChecksKeptKept.Edit(fn(&value i32) void capture(fresh) { value = fresh })
+}
+
+@threadlocal
+var mysqlInServerKeptKept bool = false
+
+fn MysqlInServerKept() bool { mysqlInServerKeptKept.With(fn(value bool) bool { value }) }
+
+fn SetMysqlInServerKept(fresh bool) void {
+    mysqlInServerKeptKept.Edit(fn(&value bool) void capture(fresh) { value = fresh })
+}
+
+@threadlocal
+var mysqlAuthPathsKeptKept Option<String> = .None
+
+fn MysqlAuthPathsKept() Option<String> { mysqlAuthPathsKeptKept.With(fn(value Option<String>) Option<String> { cells.CopyOption(value) }) }
+
+fn SetMysqlAuthPathsKept(fresh Option<String>) void {
+    mysqlAuthPathsKeptKept.Edit(fn(&value Option<String>) void capture(fresh) { value = cells.CopyOption(fresh) })
+}
+
+@threadlocal
+var mysqlMyHostKeptKept String = ""
+
+fn MysqlMyHostKept() String { mysqlMyHostKeptKept.With(fn(value String) String { strings.Copy(value) }) }
+
+fn SetMysqlMyHostKept(fresh String) void {
+    mysqlMyHostKeptKept.Edit(fn(&value String) void capture(fresh) { value = strings.Copy(fresh) })
+}
+
+@threadlocal
+var mysqlMyPortKeptKept i32 = 0
+
+fn MysqlMyPortKept() i32 { mysqlMyPortKeptKept.With(fn(value i32) i32 { value }) }
+
+fn SetMysqlMyPortKept(fresh i32) void {
+    mysqlMyPortKeptKept.Edit(fn(&value i32) void capture(fresh) { value = fresh })
+}
+
+@threadlocal
+var mysqlMySocketKeptKept String = ""
+
+fn MysqlMySocketKept() String { mysqlMySocketKeptKept.With(fn(value String) String { strings.Copy(value) }) }
+
+fn SetMysqlMySocketKept(fresh String) void {
+    mysqlMySocketKeptKept.Edit(fn(&value String) void capture(fresh) { value = strings.Copy(fresh) })
+}
+
+fn MysqlOk(cond bool, what String) void {
+    SetMysqlChecksKept(MysqlChecksKept() + 1)
+    if MysqlInServerKept() {
+        SetMysqlServerChecksKept(MysqlServerChecksKept() + 1)
+    }
+    if !cond {
+        values.PrintError("FAIL: " + what + "\n")
+        panic("a check failed")
+    }
+}
+
+fn MysqlEq(got String, want String, what String) void {
+    SetMysqlChecksKept(MysqlChecksKept() + 1)
+    if MysqlInServerKept() {
+        SetMysqlServerChecksKept(MysqlServerChecksKept() + 1)
+    }
+    if got != want {
+        values.PrintError("FAIL: " + what + "\n  got:  " + got + "\n  want: " + want + "\n")
+        panic("a check failed")
+    }
+}
+
+fn MysqlHex(b values.Octets) String {
+    const sb = cells.NewWriter()
+    for x in b.Items() {
+        sb.Append(values.Hex(u64.From(x), 2))
+    }
+    return sb.Text()
+}
+
+fn MysqlUnhex(s String) values.Octets {
+    const outB = values.NewOctets(cells.Length(s) / 2)
+    for i in range(0, outB.Size(), 1) {
+        outB.Set(i, values.ByteOfU64(values.ParseUlong("0x" + cells.Substring(s, i * 2, 2))))
+    }
+    return outB.Copy()
+}
+
+fn MysqlTestFraming() void {
+    var seq u8 = 0
+    const f = MyCodecFrame(values.OctetsOfInts([1, 2, 3]), &seq)
+    MysqlEq(MysqlHex(f), "03000000010203", "small frame")
+    MysqlOk(i32.From(seq) == 1, "seq advanced")
+    const big = values.NewOctets(MyCodecMaxPayload() + 10)
+    for i in range(0, big.Size(), 1) {
+        big.Set(i, values.ByteOfI32(i % 251))
+    }
+    seq = 5
+    const fb = MyCodecFrame(big, &seq)
+    MysqlOk(fb.Size() == big.Size() + 8, "split frame length")
+    MysqlOk(i32.From(fb.At(0)) == 0xff && i32.From(fb.At(1)) == 0xff && i32.From(fb.At(2)) == 0xff && i32.From(fb.At(3)) == 5, "first split header")
+    const second = 4 + MyCodecMaxPayload()
+    MysqlOk(i32.From(fb.At(second)) == 10 && i32.From(fb.At(second + 1)) == 0 && i32.From(fb.At(second + 3)) == 6, "second split header")
+    MysqlOk(i32.From(seq) == 7, "seq after split")
+    const exact = values.NewOctets(MyCodecMaxPayload())
+    seq = 0
+    const fe = MyCodecFrame(exact, &seq)
+    MysqlOk(fe.Size() == exact.Size() + 8, "exact max payload gets empty trailer")
+    MysqlOk(i32.From(fe.At(fe.Size() - 4)) == 0 && i32.From(fe.At(fe.Size() - 1)) == 1, "empty trailer header")
+    var failure Option<values.Fault> = .None
+    while true {
+        const ba = values.NewOctets(0)
+        ba.AddAll(fb)
+        ba.AddAll(f)
+        ba.AddAll(fe)
+        const partial = values.OctetsOfInts([9, 0, 0, 0, 1])
+        ba.AddAll(partial)
+        var consumed = 0
+        const got = MyCodecDeframe(ba, &consumed) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const packets = got.Clone()
+        MysqlOk(packets.Size() == 3, "deframe count")
+        MysqlOk(packets.At(0).Size() == big.Size(), "deframe joined split")
+        MysqlOk(i32.From(packets.At(0).At(MyCodecMaxPayload() + 3)) == i32.From(values.ByteOfI32((MyCodecMaxPayload() + 3) % 251)), "deframe content")
+        MysqlOk(packets.At(1).Size() == 3, "deframe small")
+        MysqlOk(packets.At(2).Size() == MyCodecMaxPayload(), "deframe exact")
+        MysqlOk(consumed == ba.Size() - 5, "deframe leaves partial")
+        break
+    }
+    match failure {
+        Some(e): {
+            MysqlOk(false, "deframe: " + e.Message)
+        }
+        None: {}
+    }
+}
+
+fn MysqlTestLenenc() void {
+    const items = cells.NewList<u64>(fn(value u64) u64 { value }, fn(left u64, right u64) bool { left == right })
+    items.Add(0)
+    items.Add(250)
+    items.Add(251)
+    items.Add(65535)
+    items.Add(65536)
+    items.Add(16777215)
+    items.Add(16777216)
+    items.Add(values.ShlU64(u64.From(1), 40))
+    items.Add(18446744073709551615)
+    const valuesValue = items.Clone()
+    const encodings = cells.TextsOf(["00", "fa", "fcfb00", "fcffff", "fd000001", "fdffffff", "fe0000000100000000", "fe0000000000010000", "feffffffffffffffff"])
+    for i in range(0, valuesValue.Size(), 1) {
+        const w = NewMyWriter()
+        w.LenencInt(valuesValue.At(i))
+        const b = w.Take()
+        MysqlEq(MysqlHex(b), encodings.At(i), "lenenc encode " + format.U64(valuesValue.At(i)))
+        var failure Option<values.Fault> = .None
+        while true {
+            const r = NewMyReader(b)
+            const got = r.LenencInt() else fault {
+                failure = .Some(fault)
+                break
+            }
+            MysqlOk(got == valuesValue.At(i) && r.AtEnd(), "lenenc decode " + format.U64(valuesValue.At(i)))
+            break
+        }
+        match failure {
+            Some(e): {
+                MysqlOk(false, e.Message)
+            }
+            None: {}
+        }
+    }
+    var failure Option<values.Fault> = .None
+    while true {
+        const r = NewMyReader(values.OctetsOfInts([0xfb, 3, 97, 98, 99]))
+        const got = r.LenencBytes() else fault {
+            failure = .Some(fault)
+            break
+        }
+        MysqlOk(got.IsNull(), "lenenc null")
+        const got2 = r.LenencStr() else fault {
+            failure = .Some(fault)
+            break
+        }
+        MysqlEq(got2, "abc", "lenenc string")
+        const t = NewMyReader(values.OctetsOfInts([0xfc, 1]))
+        var thrown = false
+        var failure2 Option<values.Fault> = .None
+        while true {
+            const got3 = t.LenencInt() else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            break
+        }
+        match failure2 {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Database.RemoteError") {
+                    const e = raised.Clone()
+                    thrown = true
+                } else {
+                    failure = .Some(raised.Clone())
+                    break
+                }
+            }
+            None: {}
+        }
+        MysqlOk(thrown, "truncated lenenc throws")
+        break
+    }
+    match failure {
+        Some(e): {
+            MysqlOk(false, e.Message)
+        }
+        None: {}
+    }
+}
+
+fn MysqlTestScrambles() void {
+    const nonce = values.NewOctets(20)
+    for i in range(0, 20, 1) {
+        nonce.Set(i, values.ByteOfI32(i + 1))
+    }
+    MysqlEq(MysqlHex(MyCodecNativeScramble("secret", nonce)), "b32bb3a583e1340c0a1108d58b1be49781ad8c2f", "native scramble vector")
+    MysqlEq(MysqlHex(MyCodecSha2Scramble("secret", nonce)), "746ebe205d56a0707acb3e796e834e0dd7b1d61743b26bd5202c7a623230c7c9", "sha2 scramble vector")
+    MysqlOk(MyCodecNativeScramble("", nonce).Size() == 0, "empty native")
+    MysqlOk(MyCodecSha2Scramble("", nonce).Size() == 0, "empty sha2")
+    const x = MyCodecXorPassword("ab", values.OctetsOfInts([1, 2]))
+    MysqlEq(MysqlHex(x), "606001", "xor password")
+}
+
+fn MysqlTestBignum() void {
+    const b = MyBigNumFromBytes(values.OctetsOfInts([4]), 3)
+    const e = MyBigNumFromBytes(values.OctetsOfInts([13]), 3)
+    const m = MyBigNumFromBytes(values.OctetsOfInts([0x01, 0xf1]), 3)
+    MysqlEq(MysqlHex(MyBigNumModpow(b, e, m).ToBytes(2)), "01bd", "4^13 mod 497")
+    const b2 = MyBigNumFromBytes(MysqlUnhex("0123456789abcdef0123"), 5)
+    const e2 = MyBigNumFromBytes(MysqlUnhex("010001"), 5)
+    const m2 = MyBigNumFromBytes(MysqlUnhex("fedcba9876543210fedcba98765431"), 5)
+    const r2 = MyBigNumModpow(b2, e2, m2).ToBytes(15)
+    MysqlEq(MysqlHex(r2), cells.Substring("00c6d0e060f87212d1216354076d9863", 2, -1), "multi limb modpow")
+}
+
+fn MysqlRun(argv cells.List<String>, &output String) Option<String> {
+    output = ""
+    var failure Option<values.Fault> = .None
+    while true {
+        const opened = process.Open(argv.At(0), process.Options { WorkingDirectory = .None InheritEnvironment = true OutputLimit = 1048576 }) else { return .Some("the program cannot start") }
+        var command = opened
+        for index in range(1, argv.Size(), 1) { command.AddArgument(argv.At(index)) else { return .Some("the argument is not valid") } }
+        const done = command.Capture() else { return .Some("the program cannot start") }
+        const shown = done.StdoutText() else { "" }
+        output = shown
+        const problem = done.StderrText() else { "" }
+        if done.ExitCode != 0 return .Some(problem)
+        return .None
+    }
+    match failure {
+        Some(e): {
+            return .Some(strings.Copy(e.Message))
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn MysqlTestRsa() void {
+    const dir = values.TemporaryDirectory()
+    const key = values.JoinPath([strings.Copy(dir), "sdb-rsa-key.pem"])
+    const pubValue = values.JoinPath([strings.Copy(dir), "sdb-rsa-pub.pem"])
+    const enc = values.JoinPath([strings.Copy(dir), "sdb-rsa-enc.bin"])
+    var outp Option<String> = .None
+    var result String = ""
+    const outcome = MysqlRun(cells.TextsOf(["timeout", "30", "openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", strings.Copy(key)]), &result)
+    outp = .Some(strings.Copy(result))
+    if !outcome.IsNone() {
+        values.PrintError("skip: openssl genpkey failed\n")
+        return
+    }
+    var result2 String = ""
+    const outcome2 = MysqlRun(cells.TextsOf(["timeout", "30", "openssl", "pkey", "-in", strings.Copy(key), "-pubout", "-out", strings.Copy(pubValue)]), &result2)
+    outp = .Some(strings.Copy(result2))
+    var failure Option<values.Fault> = .None
+    while true {
+        var pem Option<String> = .None
+        const got = values.ReadFile(pubValue) else fault {
+            failure = .Some(fault)
+            break
+        }
+        pem = .Some(got.Text())
+        var n = values.NoOctets()
+        var e = values.NoOctets()
+        const done = MyRsaParsePublicKey(cells.OrEmpty(pem), &n, &e) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        MysqlOk(n.Size() == 256, "modulus length")
+        MysqlEq(MysqlHex(e), "010001", "exponent")
+        const msg = MyCodecXorPassword("hunter2 secret", values.OctetsOfInts([7, 8, 9]))
+        const got2 = MyRsaEncryptOaep(cells.OrEmpty(pem), msg) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const c = got2.Clone()
+        MysqlOk(c.Size() == 256, "ciphertext length")
+        const done2 = values.WriteFile(enc, c) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done2
+        var plain Option<String> = .None
+        var result3 String = ""
+        const outcome3 = MysqlRun(cells.TextsOf(["timeout", "30", "openssl", "pkeyutl", "-decrypt", "-inkey", strings.Copy(key), "-in", strings.Copy(enc), "-pkeyopt", "rsa_padding_mode:oaep"]), &result3)
+        plain = .Some(strings.Copy(result3))
+        const err = cells.CopyOption(outcome3)
+        MysqlOk(err.IsNone(), "openssl oaep decrypt: " + cells.Or(err, ""))
+        const got3 = values.OctetsOfText(cells.OrEmpty(plain))
+        MysqlEq(MysqlHex(got3), MysqlHex(msg), "oaep round trip")
+        var result4 String = ""
+        const outcome4 = MysqlRun(cells.TextsOf(["timeout", "30", "openssl", "rsa", "-in", strings.Copy(key), "-RSAPublicKey_out", "-out", strings.Copy(pubValue)]), &result4)
+        outp = .Some(strings.Copy(result4))
+        const got4 = values.ReadFile(pubValue) else fault {
+            failure = .Some(fault)
+            break
+        }
+        pem = .Some(got4.Text())
+        var n2 = values.NoOctets()
+        var e2 = values.NoOctets()
+        const done3 = MyRsaParsePublicKey(cells.OrEmpty(pem), &n2, &e2) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done3
+        MysqlEq(MysqlHex(n2), MysqlHex(n), "pkcs1 public key parse")
+        const seed = values.NewOctets(20)
+        const got5 = MyRsaOaepPad(values.OctetsOfInts([1, 2, 3]), 128, seed) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const em = got5.Clone()
+        MysqlOk(em.Size() == 128 && i32.From(em.At(0)) == 0, "oaep padded block")
+        break
+    }
+    match failure {
+        Some(e): {
+            MysqlOk(false, "rsa: " + e.Message)
+        }
+        None: {}
+    }
+    discard values.RemoveFile(key)
+    discard values.RemoveFile(pubValue)
+    discard values.RemoveFile(enc)
+}
+
+fn MysqlCol(typeValue u8, flags u32, charset u32, length u32) MyColumnDef {
+    const c = NewMyColumnDef()
+    c.SetName("c")
+    c.SetTypeCode(typeValue)
+    c.SetFlags(flags)
+    c.SetCharset(charset)
+    c.SetLength(length)
+    return c
+}
+
+fn MysqlTestDecoding() void {
+    var v = MyCodecDecodeText(MysqlCol(3, 0, 45, 11), values.OctetsOfText("42"))
+    MysqlOk(v.Kind() == ValueKind.Integer && v.IntValue() == 42, "text int")
+    v = MyCodecDecodeText(MysqlCol(8, 32, 45, 11), values.OctetsOfText("18446744073709551615"))
+    MysqlOk(v.Kind() == ValueKind.Text && cells.IsText(v.TextValue(), "18446744073709551615"), "text unsigned bigint overflow")
+    v = MyCodecDecodeText(MysqlCol(8, 0, 45, 11), values.OctetsOfText("-9223372036854775808"))
+    MysqlOk(v.Kind() == ValueKind.Integer && v.IntValue() == values.LowestLong(), "text bigint min")
+    v = MyCodecDecodeText(MysqlCol(246, 0, 45, 11), values.OctetsOfText("12.50"))
+    MysqlOk(v.Kind() == ValueKind.Real && v.RealValue() == 12.5, "decimal real")
+    v = MyCodecDecodeText(MysqlCol(246, 0, 45, 11), values.OctetsOfText("12345678901234567.89"))
+    MysqlOk(v.Kind() == ValueKind.Text && cells.IsText(v.TextValue(), "12345678901234567.89"), "decimal precision kept as text")
+    v = MyCodecDecodeText(MysqlCol(5, 0, 45, 11), values.OctetsOfText("3.25"))
+    MysqlOk(v.Kind() == ValueKind.Real && v.RealValue() == 3.25, "double")
+    v = MyCodecDecodeText(MysqlCol(16, 0, 45, 11), values.OctetsOfInts([0x01, 0x02]))
+    MysqlOk(v.Kind() == ValueKind.Integer && v.IntValue() == 258, "bit")
+    v = MyCodecDecodeText(MysqlCol(1, 0, 45, 1), values.OctetsOfText("1"))
+    MysqlOk(v.Kind() == ValueKind.Integer && v.IntValue() == 1, "bool")
+    v = MyCodecDecodeText(MysqlCol(252, 128, 63, 11), values.OctetsOfInts([0, 1, 2]))
+    MysqlOk(v.Kind() == ValueKind.Blob && v.BlobValue().Size() == 3, "blob")
+    v = MyCodecDecodeText(MysqlCol(252, 0, 45, 11), values.OctetsOfText("hello"))
+    MysqlOk(v.Kind() == ValueKind.Text && cells.IsText(v.TextValue(), "hello"), "text blob type")
+    v = MyCodecDecodeText(MysqlCol(12, 0, 45, 11), values.OctetsOfText("0000-00-00 00:00:00"))
+    MysqlOk(v.Kind() == ValueKind.Text && cells.IsText(v.TextValue(), "0000-00-00 00:00:00"), "zero datetime")
+    v = MyCodecDecodeText(MysqlCol(3, 0, 45, 11), values.NoOctets())
+    MysqlOk(v.IsNullValue(), "null")
+    var failure Option<values.Fault> = .None
+    while true {
+        var r = NewMyReader(values.OctetsOfInts([0xfe]))
+        const got = MyCodecDecodeBinary(MysqlCol(1, 0, 45, 11), r) else fault {
+            failure = .Some(fault)
+            break
+        }
+        v = got.Clone()
+        MysqlOk(v.IntValue() == -2, "binary tiny signed")
+        r = NewMyReader(values.OctetsOfInts([0xfe]))
+        const got2 = MyCodecDecodeBinary(MysqlCol(1, 32, 45, 11), r) else fault {
+            failure = .Some(fault)
+            break
+        }
+        v = got2.Clone()
+        MysqlOk(v.IntValue() == 254, "binary tiny unsigned")
+        r = NewMyReader(values.OctetsOfInts([0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]))
+        const got3 = MyCodecDecodeBinary(MysqlCol(8, 32, 45, 11), r) else fault {
+            failure = .Some(fault)
+            break
+        }
+        v = got3.Clone()
+        MysqlOk(v.Kind() == ValueKind.Text && cells.IsText(v.TextValue(), "18446744073709551615"), "binary unsigned bigint")
+        r = NewMyReader(values.OctetsOfInts([11, 0xe8, 0x07, 2, 29, 13, 45, 7, 0x40, 0xe2, 0x01, 0]))
+        const got4 = MyCodecDecodeBinary(MysqlCol(12, 0, 45, 11), r) else fault {
+            failure = .Some(fault)
+            break
+        }
+        v = got4.Clone()
+        MysqlEq(cells.OrEmpty(v.TextValue()), "2024-02-29 13:45:07.123456", "binary datetime")
+        r = NewMyReader(values.OctetsOfInts([4, 0xe8, 0x07, 2, 29]))
+        const got5 = MyCodecDecodeBinary(MysqlCol(10, 0, 45, 11), r) else fault {
+            failure = .Some(fault)
+            break
+        }
+        MysqlEq(cells.OrEmpty(got5.TextValue()), "2024-02-29", "binary date")
+        r = NewMyReader(values.OctetsOfInts([0]))
+        const got6 = MyCodecDecodeBinary(MysqlCol(12, 0, 45, 11), r) else fault {
+            failure = .Some(fault)
+            break
+        }
+        MysqlEq(cells.OrEmpty(got6.TextValue()), "0000-00-00 00:00:00", "binary zero datetime")
+        r = NewMyReader(values.OctetsOfInts([8, 1, 1, 0, 0, 0, 2, 3, 4]))
+        const got7 = MyCodecDecodeBinary(MysqlCol(11, 0, 45, 11), r) else fault {
+            failure = .Some(fault)
+            break
+        }
+        MysqlEq(cells.OrEmpty(got7.TextValue()), "-26:03:04", "binary time")
+        const d = 2.5
+        var bits u64 = 0
+        bits = reals.Bits(d)
+        const w = NewMyWriter()
+        w.U64(bits)
+        r = NewMyReader(w.Take())
+        const got8 = MyCodecDecodeBinary(MysqlCol(5, 0, 45, 11), r) else fault {
+            failure = .Some(fault)
+            break
+        }
+        v = got8.Clone()
+        MysqlOk(v.RealValue() == 2.5, "binary double")
+        break
+    }
+    match failure {
+        Some(e): {
+            MysqlOk(false, "binary decode: " + e.Message)
+        }
+        None: {}
+    }
+    MysqlEq(MyCodecTypeName(8, 32, 63, 20), "BIGINT UNSIGNED", "type name unsigned")
+    MysqlEq(MyCodecTypeName(252, 144, 63, 65535), "BLOB", "type name blob")
+    MysqlEq(MyCodecTypeName(253, 0, 45, 400), "VARCHAR", "type name varchar")
+    const def = MysqlCol(3, 0, 45, 11)
+    def.SetOrgTable("t")
+    def.SetOrgName("orig")
+    const meta = def.ToMeta()
+    MysqlOk(meta.Table() == "t" && meta.Origin() == "orig" && meta.TypeName() == "INT", "column meta")
+}
+
+fn MysqlCi(name String, typeValue String, nullable bool, def String, pk bool) ColumnInfo {
+    const c = NewColumnInfo()
+    c.SetName(strings.Copy(name))
+    c.SetDataType(strings.Copy(typeValue))
+    c.SetNullable(nullable)
+    c.SetDefaultExpr(strings.Copy(def))
+    c.SetPrimaryKey(pk)
+    return c
+}
+
+fn MysqlTestSqlGeneration() void {
+    const cfg = NewConnectionConfig()
+    cfg.SetKind(EngineKind.Mysql)
+    const e = NewMysqlEngine(cfg)
+    MysqlEq(e.QuoteIdent("a`b"), "`a``b`", "quote ident")
+    MysqlEq(e.base.Qualified("s", "t"), "`s`.`t`", "qualified")
+    MysqlEq(e.Placeholder(3), "?", "placeholder")
+    MysqlEq(e.Literal(NewDbValueText("it's\\\n")), "'it''s\\\\\\n'", "literal escape")
+    MysqlEq(e.Literal(NewDbValueBlob(values.OctetsOfInts([0xab, 1]))), "X'AB01'", "blob literal")
+    MysqlEq(e.Literal(NewDbValueNull()), "NULL", "null literal")
+    MysqlEq(MyCodecEscapeString("a\\b'", true), "'a\\b'''", "no backslash escapes")
+    MysqlEq(e.LimitClause(10, 20), " LIMIT 10 OFFSET 20", "limit clause")
+    MysqlEq(e.TextCast("x"), "CAST(x AS CHAR)", "text cast")
+    MysqlEq(e.ExplainSql("SELECT 1;", false), "EXPLAIN SELECT 1", "explain")
+    MysqlOk(e.Keywords().Size() > 50 && e.TypeNames().Size() > 20, "keywords and types")
+    const before = NewTableInfo()
+    before.SetSchema("shop")
+    before.SetName("items")
+    before.Columns().Add(MysqlCi("id", "int(11)", false, "", true))
+    before.Columns().Add(MysqlCi("name", "varchar(50)", true, "", false))
+    before.Columns().Add(MysqlCi("old", "text", true, "", false))
+    const idx = NewIndexInfo()
+    idx.SetName("ix_name")
+    idx.SetColumns(cells.TextsOf(["name"]))
+    before.Indexes().Add(idx.Clone())
+    const fk = NewForeignKeyInfo()
+    fk.SetName("fk_cat")
+    fk.SetColumns(cells.TextsOf(["name"]))
+    fk.SetRefTable("cats")
+    fk.SetRefColumns(cells.TextsOf(["title"]))
+    fk.SetOnDelete("CASCADE")
+    before.ForeignKeys().Add(fk.Clone())
+    const after = before.Copy()
+    discard after.Columns().RemoveAt(2)
+    const renamed = after.Find("name")
+    renamed.SetName("title")
+    renamed.SetDataType("varchar(80)")
+    renamed.SetNullable(false)
+    const added = MysqlCi("price", "decimal(10,2)", true, "0.00", false)
+    added.SetComment("Unit's price")
+    after.Columns().Add(added.Clone())
+    after.Indexes().Clear()
+    const idx2 = NewIndexInfo()
+    idx2.SetName("ux_title")
+    idx2.SetUnique(true)
+    idx2.SetColumns(cells.TextsOf(["title"]))
+    after.Indexes().Add(idx2.Clone())
+    after.ForeignKeys().Clear()
+    after.SetComment("Stock")
+    after.SetName("products")
+    const changes = cells.Handles<ColumnChange>()
+    changes.Add(NewColumnChange(.Some("old"), NoColumnInfo()))
+    changes.Add(NewColumnChange(.Some("name"), renamed))
+    changes.Add(NewColumnChange(.None, added))
+    const stmts = e.AlterTableSql(before, after, changes)
+    MysqlOk(stmts.Size() == 2, "alter statement count")
+    MysqlEq(stmts.At(0), "ALTER TABLE `shop`.`items` DROP FOREIGN KEY `fk_cat`", "alter drop fk")
+    MysqlEq(stmts.At(1), "ALTER TABLE `shop`.`items` DROP COLUMN `old`, CHANGE COLUMN `name` `title` varchar(80) NOT NULL, ADD COLUMN `price` decimal(10,2) NULL DEFAULT 0.00 COMMENT 'Unit''s price' AFTER `title`, DROP INDEX `ix_name`, ADD UNIQUE INDEX `ux_title` (`title`), COMMENT = 'Stock', RENAME TO `shop`.`products`", "alter main")
+    const pkAfter = before.Copy()
+    pkAfter.Find("name").SetPrimaryKey(true)
+    pkAfter.Find("name").SetNullable(false)
+    const ch2 = cells.Handles<ColumnChange>()
+    ch2.Add(NewColumnChange(.Some("name"), pkAfter.Find("name")))
+    const s2 = e.AlterTableSql(before, pkAfter, ch2)
+    MysqlEq(s2.At(0), "ALTER TABLE `shop`.`items` MODIFY COLUMN `name` varchar(50) NOT NULL, DROP PRIMARY KEY, ADD PRIMARY KEY (`id`, `name`)", "alter primary key")
+    const fkAfter = before.Copy()
+    const fk2 = NewForeignKeyInfo()
+    fk2.SetName("fk_new")
+    fk2.SetColumns(cells.TextsOf(["id"]))
+    fk2.SetRefSchema("other")
+    fk2.SetRefTable("parents")
+    fk2.SetRefColumns(cells.TextsOf(["pid"]))
+    fk2.SetOnUpdate("SET NULL")
+    fkAfter.ForeignKeys().Add(fk2.Clone())
+    const s3 = e.AlterTableSql(before, fkAfter, cells.Handles<ColumnChange>())
+    MysqlEq(s3.At(0), "ALTER TABLE `shop`.`items` ADD CONSTRAINT `fk_new` FOREIGN KEY (`id`) REFERENCES `other`.`parents` (`pid`) ON UPDATE SET NULL", "alter add fk")
+    MysqlOk(e.AlterTableSql(before, before.Copy(), cells.Handles<ColumnChange>()).Size() == 0, "no-op alter")
+    const autoT = NewTableInfo()
+    autoT.SetSchema("")
+    autoT.SetName("t")
+    const idc = MysqlCi("id", "bigint unsigned", false, "", true)
+    idc.SetAutoIncrement(true)
+    autoT.Columns().Add(idc.Clone())
+    autoT.Columns().Add(MysqlCi("v", "varchar(10)", true, "'x'", false))
+    autoT.ForeignKeys().Add(fk.Clone())
+    autoT.SetChecks(cells.TextsOf(["`v` <> ''"]))
+    autoT.SetComment("T")
+    MysqlEq(e.CreateTableSql(autoT), "CREATE TABLE `t` (\n    `id` bigint unsigned NOT NULL AUTO_INCREMENT,\n    `v` varchar(10) NULL DEFAULT 'x',\n    PRIMARY KEY (`id`),\n    CONSTRAINT `fk_cat` FOREIGN KEY (`name`) REFERENCES `cats` (`title`) ON DELETE CASCADE,\n    CHECK (`v` <> '')\n) COMMENT = 'T'", "create table")
+    var u Option<String> = .None
+    var h Option<String> = .None
+    var result String = ""
+    var result2 String = ""
+    MysqlEngineSplitAccount("'bob'@'%'", &result, &result2)
+    u = .Some(strings.Copy(result))
+    h = .Some(strings.Copy(result2))
+    MysqlOk(cells.IsText(u, "bob") && cells.IsText(h, "%"), "split account quoted")
+    var result3 String = ""
+    var result4 String = ""
+    MysqlEngineSplitAccount("`a@b`@localhost", &result3, &result4)
+    u = .Some(strings.Copy(result3))
+    h = .Some(strings.Copy(result4))
+    MysqlOk(cells.IsText(u, "a@b") && cells.IsText(h, "localhost"), "split account at in name")
+    var result5 String = ""
+    var result6 String = ""
+    MysqlEngineSplitAccount("alice", &result5, &result6)
+    u = .Some(strings.Copy(result5))
+    h = .Some(strings.Copy(result6))
+    MysqlOk(cells.IsText(u, "alice") && cells.IsText(h, "%"), "split account bare")
+    var privs Option<String> = .None
+    var obj Option<String> = .None
+    var go = false
+    var result7 String = ""
+    var result8 String = ""
+    MysqlEngineParseGrant("GRANT SELECT, INSERT ON `shop`.* TO `bob`@`%` WITH GRANT OPTION", &result7, &result8, &go)
+    privs = .Some(strings.Copy(result7))
+    obj = .Some(strings.Copy(result8))
+    MysqlOk(cells.IsText(privs, "SELECT, INSERT") && cells.IsText(obj, "`shop`.*") && go, "parse grant")
+    var result9 String = ""
+    var result10 String = ""
+    MysqlEngineParseGrant("GRANT USAGE ON *.* TO `x`@`%`", &result9, &result10, &go)
+    privs = .Some(strings.Copy(result9))
+    obj = .Some(strings.Copy(result10))
+    MysqlOk(cells.IsText(privs, "USAGE") && cells.IsText(obj, "*.*") && !go, "parse usage grant")
+    MysqlOk(MysqlEngineServerErrorCode(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", "Unknown table 'x' (1051, 42S02)")) == 1051, "error code parse")
+}
+
+fn MysqlMk(user String, mode SslMode, useSocket bool, caFile String) ConnectionConfig {
+    const c = NewConnectionConfig()
+    c.SetKind(EngineKind.Mysql)
+    c.SetHost(MysqlMyHostKept())
+    c.SetPort(MysqlMyPortKept())
+    c.SetUser(strings.Copy(user))
+    c.SetSslMode(mode)
+    c.SetSslCaFile(strings.Copy(caFile))
+    if useSocket {
+        c.SetSocketPath(MysqlMySocketKept())
+    }
+    return c
+}
+
+fn MysqlFindObj(list cells.List<CatalogObject>, k ObjectKind, name String) CatalogObject {
+    for o in list.Items() {
+        if o.Kind() == k && o.Name() == name return o.Clone()
+    }
+    return NoCatalogObject()
+}
+
+fn MysqlRunServerTests() Result<bool, values.Fault> {
+    SetMysqlInServerKept(true)
+    SetMysqlMyHostKept(cells.Or(values.EnvironmentText("SDB_MY_HOST"), "127.0.0.1"))
+    SetMysqlMyPortKept(numeric.ParseInt(cells.OrEmpty(values.EnvironmentText("SDB_MY_PORT"))))
+    SetMysqlMySocketKept(cells.Or(values.EnvironmentText("SDB_MY_SOCKET"), ""))
+    const ca = cells.Or(values.EnvironmentText("SDB_MY_CA"), "")
+    const otherCa = cells.Or(values.EnvironmentText("SDB_MY_OTHER_CA"), "")
+    const nu = cells.Or(values.EnvironmentText("SDB_MY_NATIVE_USER"), "sdb_native")
+    const np = cells.Or(values.EnvironmentText("SDB_MY_NATIVE_PASS"), "")
+    const su = cells.Or(values.EnvironmentText("SDB_MY_SHA2_USER"), "sdb_sha2")
+    const sp = cells.Or(values.EnvironmentText("SDB_MY_SHA2_PASS"), "")
+    const admin = NewMysqlEngine(MysqlMk(nu, SslMode.Prefer, false, ""))
+    const done = admin.Open(.Some(strings.Copy(np)), streams.NoCancellable()) else fault { return .Err(fault) }
+    discard done
+    MysqlOk(admin.base.Connected() && admin.base.ServerVersion() != "", "admin connect")
+    MysqlOk(admin.TlsActive(), "prefer uses tls over tcp")
+    values.Print("server: " + admin.base.ServerVersion() + "\n")
+    const items = cells.NewList<SslMode>(fn(value SslMode) SslMode { value }, fn(left SslMode, right SslMode) bool { left == right })
+    items.Add(SslMode.Disable)
+    items.Add(SslMode.Prefer)
+    items.Add(SslMode.Require)
+    items.Add(SslMode.VerifyFull)
+    const modes = items.Clone()
+    for mode in modes.Items() {
+        for sock in values.FlagsOf([false, true]).Items() {
+            if sock && mode != SslMode.Disable && mode != SslMode.Prefer continue
+            const e = NewMysqlEngine(MysqlMk(nu, mode, sock, ca))
+            const done2 = e.Open(.Some(strings.Copy(np)), streams.NoCancellable()) else fault { return .Err(fault) }
+            discard done2
+            const got = e.Execute("SELECT 1 + 1", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+            const r = got.Clone()
+            MysqlOk(r.Rows().At(0).Get(0).IntValue() == 2, "native " + mode.Label() + " socket=" + format.Bool(sock))
+            MysqlOk(e.TlsActive() == (mode != SslMode.Disable && !sock), "tls state " + mode.Label() + " socket=" + format.Bool(sock))
+            e.CloseAsync()
+        }
+    }
+    const badCa = NewMysqlEngine(MysqlMk(nu, SslMode.VerifyFull, false, otherCa))
+    var tlsFailed = false
+    var failure Option<values.Fault> = .None
+    while true {
+        const done2 = badCa.Open(.Some(strings.Copy(np)), streams.NoCancellable()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done2
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.TLS") {
+                const err = raised.Clone()
+                tlsFailed = true
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    MysqlOk(tlsFailed, "verify-full rejects wrong ca")
+    const noCa = NewMysqlEngine(MysqlMk(nu, SslMode.VerifyFull, false, ""))
+    tlsFailed = false
+    var failure2 Option<values.Fault> = .None
+    while true {
+        const done2 = noCa.Open(.Some(strings.Copy(np)), streams.NoCancellable()) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        discard done2
+        break
+    }
+    match failure2 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.TLS") {
+                const err = raised.Clone()
+                tlsFailed = true
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    MysqlOk(tlsFailed, "verify-full rejects self-signed without ca")
+    const cfgHost = MysqlMk(nu, SslMode.VerifyFull, false, ca)
+    cfgHost.SetHost("localhost")
+    const byName = NewMysqlEngine(cfgHost)
+    const done2 = byName.Open(.Some(strings.Copy(np)), streams.NoCancellable()) else fault { return .Err(fault) }
+    discard done2
+    MysqlOk(byName.TlsActive(), "verify-full by host name")
+    byName.CloseAsync()
+    const bad = NewMysqlEngine(MysqlMk(nu, SslMode.Disable, false, ""))
+    var authFailed = false
+    var failure3 Option<values.Fault> = .None
+    while true {
+        const done3 = bad.Open(.Some("wrong"), streams.NoCancellable()) else fault {
+            failure3 = .Some(fault)
+            break
+        }
+        discard done3
+        break
+    }
+    match failure3 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.AUTH") {
+                const err = raised.Clone()
+                authFailed = strings.Contains(err.Message, "1045")
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    MysqlOk(authFailed, "wrong password gives auth error 1045")
+    const sha2Cases = cells.TextsOf(["plain", "tls", "socket", "plain-again"])
+    for sc in sha2Cases.Items() {
+        const got = admin.Execute("FLUSH PRIVILEGES", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+        const cfg = MysqlMk(su, SslMode.Require if sc == "tls" else SslMode.Disable, sc == "socket", "")
+        const e = NewMysqlEngine(cfg)
+        const done3 = e.Open(.Some(strings.Copy(sp)), streams.NoCancellable()) else fault { return .Err(fault) }
+        discard done3
+        const got2 = e.Execute("SELECT CURRENT_USER()", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+        const r = got2.Clone()
+        MysqlOk(strings.StartsWith(r.Rows().At(0).Get(0).ToString(), su), "sha2 login " + sc)
+        SetMysqlAuthPathsKept(.Some(cells.Or(MysqlAuthPathsKept(), "") + ("" if MysqlAuthPathsKept().IsNone() else ", ") + sc + "=" + e.AuthPath()))
+        e.CloseAsync()
+    }
+    const cached = NewMysqlEngine(MysqlMk(su, SslMode.Disable, false, ""))
+    const done3 = cached.Open(.Some(strings.Copy(sp)), streams.NoCancellable()) else fault { return .Err(fault) }
+    discard done3
+    SetMysqlAuthPathsKept(.Some(cells.OrEmpty(MysqlAuthPathsKept()) + ", cached=" + cached.AuthPath()))
+    cached.CloseAsync()
+    MysqlOk(strings.StartsWith(cells.OrEmpty(MysqlAuthPathsKept()), "plain=full-rsa, tls=full-tls, socket=full-socket, plain-again=full-rsa, cached="), "sha2 auth paths")
+    const sha2Bad = NewMysqlEngine(MysqlMk(su, SslMode.Disable, false, ""))
+    authFailed = false
+    var failure4 Option<values.Fault> = .None
+    while true {
+        const done4 = sha2Bad.Open(.Some("nope"), streams.NoCancellable()) else fault {
+            failure4 = .Some(fault)
+            break
+        }
+        discard done4
+        break
+    }
+    match failure4 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.AUTH") {
+                const err = raised.Clone()
+                authFailed = true
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    MysqlOk(authFailed, "sha2 wrong password")
+    const got = admin.Execute("DROP DATABASE IF EXISTS sdb_test", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got2 = admin.Execute("CREATE DATABASE sdb_test CHARACTER SET utf8mb4", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const done4 = admin.UseDatabase("sdb_test", streams.NoCancellable()) else fault { return .Err(fault) }
+    discard done4
+    MysqlEq(admin.base.CurrentDatabase(), "sdb_test", "use database")
+    const got3 = admin.Execute("CREATE TABLE cats (id INT PRIMARY KEY, title VARCHAR(40) NOT NULL UNIQUE)", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got4 = admin.Execute("CREATE TABLE items (\n        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,\n        name VARCHAR(50) NOT NULL DEFAULT 'none' COMMENT 'Item name',\n        price DECIMAL(10,2) DEFAULT 1.50,\n        big DECIMAL(30,4),\n        ratio DOUBLE,\n        flags BIT(8),\n        active BOOLEAN DEFAULT TRUE,\n        data BLOB,\n        day DATE,\n        at DATETIME(6),\n        dur TIME,\n        doc JSON,\n        cat INT,\n        huge BIGINT UNSIGNED,\n        created TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,\n        KEY ix_name (name),\n        CONSTRAINT fk_cat FOREIGN KEY (cat) REFERENCES cats (id) ON DELETE SET NULL ON UPDATE CASCADE,\n        CONSTRAINT chk_price CHECK (price >= 0)\n    ) COMMENT 'Stock items'", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got5 = admin.Execute("INSERT INTO cats VALUES (1, 'Tools'), (2, 'Food')", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const items2 = cells.Handles<DbValue>()
+    items2.Add(NewDbValueText("Hammer 🔨"))
+    items2.Add(NewDbValueReal(12.5))
+    items2.Add(NewDbValueText("12345678901234567890.1234"))
+    items2.Add(NewDbValueReal(0.1))
+    items2.Add(NewDbValueInt(5))
+    items2.Add(NewDbValueBool(true))
+    items2.Add(NewDbValueBlob(values.OctetsOfInts([0, 1, 2, 255])))
+    items2.Add(NewDbValueText("2024-02-29"))
+    items2.Add(NewDbValueText("2024-02-29 13:45:07.123456"))
+    items2.Add(NewDbValueText("-26:03:04"))
+    items2.Add(NewDbValueText("{\"a\": 1}"))
+    items2.Add(NewDbValueInt(1))
+    items2.Add(NewDbValueText("18446744073709551615"))
+    const got6 = admin.Execute("INSERT INTO items (name, price, big, ratio, flags, active, data, day, at, dur, doc, cat, huge) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", items2, streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const ins = got6.Clone()
+    MysqlOk(ins.Affected() == 1, "prepared insert affected")
+    const items3 = cells.Handles<DbValue>()
+    items3.Add(NewDbValueText("Nulls"))
+    items3.Add(NewDbValueNull())
+    items3.Add(NewDbValueNull())
+    items3.Add(NewDbValueNull())
+    items3.Add(NewDbValueNull())
+    items3.Add(NewDbValueNull())
+    items3.Add(NewDbValueNull())
+    items3.Add(NewDbValueNull())
+    items3.Add(NewDbValueNull())
+    items3.Add(NewDbValueNull())
+    items3.Add(NewDbValueNull())
+    items3.Add(NewDbValueNull())
+    items3.Add(NewDbValueNull())
+    const got7 = admin.Execute("INSERT INTO items (name, price, big, ratio, flags, active, data, day, at, dur, doc, cat, huge) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", items3, streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got8 = admin.Execute("INSERT INTO items (name) VALUES ('a'), ('b'), ('c')", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const multi = got8.Clone()
+    MysqlOk(multi.Affected() == 3, "text insert affected")
+    const sel = "SELECT id, name, price, big, ratio, flags, active, data, day, at, dur, doc, cat, huge, created FROM items WHERE id <= ? ORDER BY id"
+    for binary in values.FlagsOf([false, true]).Items() {
+        var r = NoQueryResult()
+        if binary {
+            const items4 = cells.Handles<DbValue>()
+            items4.Add(NewDbValueInt(2))
+            const got9 = admin.Execute(sel, items4, streams.NoCancellable(), -1) else fault { return .Err(fault) }
+            r = got9.Clone()
+        } else {
+            const got9 = admin.Execute(values.Replaced(sel, "?", "2"), cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+            r = got9.Clone()
+        }
+        const tag = "binary" if binary else "text"
+        MysqlOk(r.Rows().Size() == 2, tag + " row count")
+        const a = r.Rows().At(0)
+        MysqlOk(a.Get(0).Kind() == ValueKind.Integer && a.Get(0).IntValue() == 1, tag + " bigint unsigned id")
+        MysqlEq(a.Get(1).ToString(), "Hammer 🔨", tag + " utf8mb4")
+        MysqlOk(a.Get(2).Kind() == ValueKind.Real && a.Get(2).RealValue() == 12.5, tag + " decimal")
+        MysqlOk(a.Get(3).Kind() == ValueKind.Text && cells.IsText(a.Get(3).TextValue(), "12345678901234567890.1234"), tag + " wide decimal as text")
+        MysqlOk(a.Get(4).Kind() == ValueKind.Real && a.Get(4).RealValue() == 0.1, tag + " double")
+        MysqlOk(a.Get(5).Kind() == ValueKind.Integer && a.Get(5).IntValue() == 5, tag + " bit")
+        MysqlOk(a.Get(6).Kind() == ValueKind.Integer && a.Get(6).IntValue() == 1, tag + " bool")
+        MysqlOk(a.Get(7).Kind() == ValueKind.Blob && MysqlHex(a.Get(7).BlobValue()) == "000102ff", tag + " blob")
+        MysqlEq(a.Get(8).ToString(), "2024-02-29", tag + " date")
+        MysqlEq(a.Get(9).ToString(), "2024-02-29 13:45:07.123456", tag + " datetime")
+        MysqlEq(a.Get(10).ToString(), "-26:03:04", tag + " time")
+        MysqlOk(a.Get(11).Kind() == ValueKind.Text && strings.Contains(cells.OrEmpty(a.Get(11).TextValue()), "\"a\""), tag + " json")
+        MysqlOk(a.Get(12).IntValue() == 1, tag + " int")
+        MysqlOk(a.Get(13).Kind() == ValueKind.Text && cells.IsText(a.Get(13).TextValue(), "18446744073709551615"), tag + " bigint unsigned max")
+        MysqlOk(a.Get(14).Kind() == ValueKind.Text && cells.Length(cells.OrEmpty(a.Get(14).TextValue())) == 19, tag + " timestamp")
+        const b = r.Rows().At(1)
+        var allNull = true
+        for i in range(2, 14, 1) {
+            if !b.Get(i).IsNullValue() {
+                allNull = false
+            }
+        }
+        MysqlOk(allNull, tag + " nulls")
+        MysqlOk(r.Columns().At(5).TypeName() == "BIT" && r.Columns().At(0).TypeName() == "BIGINT UNSIGNED", tag + " column types")
+        MysqlOk(r.Columns().At(1).Table() == "items" && r.Columns().At(1).Origin() == "name", tag + " column origin")
+    }
+    const got9 = admin.Execute("SELECT CAST('0000-00-00' AS DATE) AS z, CAST(NULL AS CHAR) AS n", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const zero = got9.Clone()
+    MysqlOk(zero.Rows().At(0).Get(1).IsNullValue(), "null cast")
+    const got10 = admin.Execute("SELECT 1 AS x; UPDATE items SET cat = 2 WHERE id > 2; SELECT 'last' AS y", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const multiRes = got10.Clone()
+    MysqlOk(multiRes.Columns().Size() == 1 && multiRes.Columns().At(0).Name() == "y" && cells.IsText(multiRes.Rows().At(0).Get(0).TextValue(), "last"), "multi results last set")
+    MysqlOk(multiRes.Affected() == 3, "multi results affected")
+    const got11 = admin.Execute("SELECT CAST('abc' AS SIGNED)", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const warn = got11.Clone()
+    MysqlOk(warn.Notices().Size() >= 1 && strings.Contains(warn.Notices().At(0), "1292"), "warning notice")
+    var failure5 Option<values.Fault> = .None
+    while true {
+        const got12 = admin.Execute("SELECT * FROM missing_table", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault {
+            failure5 = .Some(fault)
+            break
+        }
+        MysqlOk(false, "missing table should fail")
+        break
+    }
+    match failure5 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.SERVER") {
+                const err = raised.Clone()
+                MysqlOk(MysqlEngineServerErrorCode(err) == 1146 && strings.Contains(err.Message, "42S02"), "error code and sqlstate")
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    var failure6 Option<values.Fault> = .None
+    while true {
+        const got12 = admin.Execute("INSERT INTO cats VALUES (1, 'dup')", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault {
+            failure6 = .Some(fault)
+            break
+        }
+        MysqlOk(false, "duplicate should fail")
+        break
+    }
+    match failure6 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.SERVER") {
+                const err = raised.Clone()
+                MysqlOk(MysqlEngineServerErrorCode(err) == 1062, "duplicate key 1062")
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    var failure7 Option<values.Fault> = .None
+    while true {
+        const items4 = cells.Handles<DbValue>()
+        items4.Add(NewDbValueInt(1))
+        items4.Add(NewDbValueInt(2))
+        const got12 = admin.Execute("SELECT ?", items4, streams.NoCancellable(), -1) else fault {
+            failure7 = .Some(fault)
+            break
+        }
+        MysqlOk(false, "param count should fail")
+        break
+    }
+    match failure7 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.SERVER") {
+                const err = raised.Clone()
+                MysqlOk(true, "param count mismatch")
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    const got12 = admin.Execute("SELECT COUNT(*) FROM items", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const still = got12.Clone()
+    MysqlOk(still.Rows().At(0).Get(0).IntValue() == 5, "connection usable after errors")
+    const got13 = admin.Execute("CREATE TABLE seq100k (n INT PRIMARY KEY)", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got14 = admin.Execute("INSERT INTO seq100k SELECT seq FROM seq_1_to_100000", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    var timer = values.MonotonicMicros()
+    const got15 = admin.OpenCursor("SELECT n, CONCAT('row ', n) FROM seq100k ORDER BY n", cells.NullList<DbValue>(), streams.NoCancellable()) else fault { return .Err(fault) }
+    const cursor = got15.Clone()
+    var total i64 = 0
+    var sum i64 = 0
+    while !cursor.Done() {
+        const got16 = cursor.Fetch(5000, streams.NoCancellable()) else fault { return .Err(fault) }
+        const batch = got16.Clone()
+        for row in batch.Items() {
+            sum += row.Get(0).IntValue()
+        }
+        total = total + i64.From(batch.Size())
+    }
+    MysqlOk(total == 100000 && sum == i64.From(values.MulI32(100000, 100001) / 2), "cursor streams 100000 rows")
+    values.Print("stream: 100000 rows in " + values.Fixed(secondsSince(timer), 2) + " s\n")
+    const got16 = admin.Execute("SELECT 7", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const afterStream = got16.Clone()
+    MysqlOk(afterStream.Rows().At(0).Get(0).IntValue() == 7, "query after stream")
+    const got17 = admin.OpenCursor("SELECT n FROM seq100k ORDER BY n", cells.NullList<DbValue>(), streams.NoCancellable()) else fault { return .Err(fault) }
+    const partial = got17.Clone()
+    const got18 = partial.Fetch(10, streams.NoCancellable()) else fault { return .Err(fault) }
+    const first = got18.Clone()
+    MysqlOk(first.Size() == 10 && first.At(9).Get(0).IntValue() == 10, "partial fetch")
+    timer = values.MonotonicMicros()
+    const done5 = partial.CloseAsync() else fault { return .Err(fault) }
+    discard done5
+    MysqlOk(secondsSince(timer) < 10.0, "close partial cursor")
+    const got19 = admin.Execute("SELECT 8", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const afterClose = got19.Clone()
+    MysqlOk(afterClose.Rows().At(0).Get(0).IntValue() == 8, "query after cursor close")
+    const items4 = cells.Handles<DbValue>()
+    items4.Add(NewDbValueInt(99990))
+    const got20 = admin.OpenCursor("SELECT n FROM seq100k WHERE n > ? ORDER BY n", items4, streams.NoCancellable()) else fault { return .Err(fault) }
+    const pcur = got20.Clone()
+    const got21 = pcur.Fetch(100, streams.NoCancellable()) else fault { return .Err(fault) }
+    const prows = got21.Clone()
+    MysqlOk(prows.Size() == 10 && pcur.Done(), "prepared cursor")
+    const got22 = admin.Execute("SELECT 9", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const afterPc = got22.Clone()
+    MysqlOk(afterPc.Rows().At(0).Get(0).IntValue() == 9, "query after prepared cursor")
+    const cancel = streams.NewCancellable()
+    const cancel2 = cancel.Clone()
+    discard sit.AddTimeout(0, 500, fn() bool capture($cancel2) {
+        cancel2.Cancel()
+        return false
+    })
+    timer = values.MonotonicMicros()
+    var cancelled = false
+    var failure8 Option<values.Fault> = .None
+    while true {
+        const got23 = admin.Execute("SELECT SLEEP(30)", cells.NullList<DbValue>(), cancel, -1) else fault {
+            failure8 = .Some(fault)
+            break
+        }
+        cancelled = true
+        break
+    }
+    match failure8 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.CANCELLED") {
+                const err = raised.Clone()
+                cancelled = true
+            } else {
+                if raised.Matches("GLib.IOError.CANCELLED") {
+                    const err = raised.Clone()
+                    cancelled = true
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+        }
+        None: {}
+    }
+    const took = secondsSince(timer)
+    MysqlOk(cancelled && took < 2.0, "cancel sleep within 2 s (" + values.Fixed(took, 2) + " s)")
+    const got23 = admin.Execute("SELECT 10", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const afterCancel = got23.Clone()
+    MysqlOk(afterCancel.Rows().At(0).Get(0).IntValue() == 10, "query after cancel")
+    const got24 = admin.ListDatabases(streams.NoCancellable()) else fault { return .Err(fault) }
+    const dbs = got24.Clone()
+    MysqlOk(dbs.Contains("sdb_test") && dbs.Contains("information_schema"), "list databases")
+    const got25 = admin.ListSchemas(streams.NoCancellable()) else fault { return .Err(fault) }
+    const schemas = got25.Clone()
+    MysqlOk(schemas.Size() == dbs.Size(), "schemas are databases")
+    const got26 = admin.Execute("CREATE VIEW v_items AS SELECT id, name FROM items", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got27 = admin.Execute("CREATE FUNCTION f_double (x INT) RETURNS INT DETERMINISTIC RETURN x * 2", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got28 = admin.Execute("CREATE PROCEDURE p_hello () SELECT 'hello'", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got29 = admin.Execute("CREATE TRIGGER t_items BEFORE INSERT ON items FOR EACH ROW SET NEW.name = TRIM(NEW.name)", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got30 = admin.Execute("CREATE EVENT e_noop ON SCHEDULE EVERY 1 DAY DISABLE DO SELECT 1", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got31 = admin.Execute("CREATE SEQUENCE s_ids", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got32 = admin.ListObjects("sdb_test", streams.NoCancellable()) else fault { return .Err(fault) }
+    const objs = got32.Clone()
+    MysqlOk(!MysqlFindObj(objs, ObjectKind.Table, "items").IsNull(), "catalog table")
+    MysqlOk(MysqlFindObj(objs, ObjectKind.Table, "items").Comment() == "Stock items", "catalog table comment")
+    MysqlOk(!MysqlFindObj(objs, ObjectKind.View, "v_items").IsNull(), "catalog view")
+    MysqlOk(!MysqlFindObj(objs, ObjectKind.Index, "ix_name").IsNull() && MysqlFindObj(objs, ObjectKind.Index, "ix_name").Parent() == "items", "catalog index")
+    MysqlOk(!MysqlFindObj(objs, ObjectKind.Function, "f_double").IsNull(), "catalog function")
+    MysqlOk(!MysqlFindObj(objs, ObjectKind.Procedure, "p_hello").IsNull(), "catalog procedure")
+    MysqlOk(!MysqlFindObj(objs, ObjectKind.Trigger, "t_items").IsNull(), "catalog trigger")
+    MysqlOk(!MysqlFindObj(objs, ObjectKind.Event, "e_noop").IsNull(), "catalog event")
+    MysqlOk(!MysqlFindObj(objs, ObjectKind.Sequence, "s_ids").IsNull(), "catalog sequence")
+    const got33 = admin.ObjectDefinition(MysqlFindObj(objs, ObjectKind.Table, "items"), streams.NoCancellable()) else fault { return .Err(fault) }
+    const defT = strings.Copy(got33)
+    MysqlOk(strings.StartsWith(defT, "CREATE TABLE `items`"), "table definition")
+    const got34 = admin.ObjectDefinition(MysqlFindObj(objs, ObjectKind.View, "v_items"), streams.NoCancellable()) else fault { return .Err(fault) }
+    const defV = strings.Copy(got34)
+    MysqlOk(strings.Contains(defV, "VIEW `v_items`"), "view definition")
+    const got35 = admin.ObjectDefinition(MysqlFindObj(objs, ObjectKind.Function, "f_double"), streams.NoCancellable()) else fault { return .Err(fault) }
+    const defF = strings.Copy(got35)
+    MysqlOk(strings.Contains(defF, "x * 2"), "function definition")
+    const got36 = admin.ObjectDefinition(MysqlFindObj(objs, ObjectKind.Procedure, "p_hello"), streams.NoCancellable()) else fault { return .Err(fault) }
+    const defP = strings.Copy(got36)
+    MysqlOk(strings.Contains(defP, "'hello'"), "procedure definition")
+    const got37 = admin.ObjectDefinition(MysqlFindObj(objs, ObjectKind.Trigger, "t_items"), streams.NoCancellable()) else fault { return .Err(fault) }
+    const defTr = strings.Copy(got37)
+    MysqlOk(strings.Contains(defTr, "TRIM"), "trigger definition")
+    const got38 = admin.ObjectDefinition(MysqlFindObj(objs, ObjectKind.Event, "e_noop"), streams.NoCancellable()) else fault { return .Err(fault) }
+    const defE = strings.Copy(got38)
+    MysqlOk(strings.Contains(defE, "EVENT `e_noop`"), "event definition")
+    const got39 = admin.ObjectDefinition(MysqlFindObj(objs, ObjectKind.Sequence, "s_ids"), streams.NoCancellable()) else fault { return .Err(fault) }
+    const defS = strings.Copy(got39)
+    MysqlOk(strings.Contains(defS, "SEQUENCE"), "sequence definition")
+    const got40 = admin.ObjectDefinition(MysqlFindObj(objs, ObjectKind.Index, "ix_name"), streams.NoCancellable()) else fault { return .Err(fault) }
+    const defI = strings.Copy(got40)
+    MysqlEq(defI, "CREATE INDEX `ix_name` ON `sdb_test`.`items` (`name`);", "index definition")
+    const got41 = admin.DescribeTable("sdb_test", "items", streams.NoCancellable()) else fault { return .Err(fault) }
+    const info = got41.Clone()
+    MysqlEq(info.Comment(), "Stock items", "describe comment")
+    MysqlOk(info.Columns().Size() == 15, "describe column count")
+    const cId = info.Find("id")
+    MysqlOk(cId.PrimaryKey() && cId.AutoIncrement() && !cId.Nullable() && cId.DataType() == "bigint(20) unsigned", "describe id")
+    const cName = info.Find("name")
+    MysqlEq(cName.DefaultExpr(), "'none'", "describe string default")
+    MysqlEq(cName.Comment(), "Item name", "describe column comment")
+    MysqlEq(info.Find("price").DefaultExpr(), "1.50", "describe numeric default")
+    MysqlEq(values.Down(info.Find("created").DefaultExpr()), "current_timestamp()", "describe timestamp default")
+    MysqlOk(info.Find("big").DefaultExpr() == "", "describe null default")
+    MysqlOk(info.Find("active").DataType() == "tinyint(1)", "describe bool type")
+    var hasIx = false
+    var hasPk = false
+    for i in info.Indexes().Items() {
+        if i.Name() == "ix_name" && !i.Unique() && i.Method() == "BTREE" && i.Columns().Size() == 1 {
+            hasIx = true
+        }
+        if i.Primary() && i.Columns().At(0) == "id" {
+            hasPk = true
+        }
+    }
+    MysqlOk(hasIx && hasPk, "describe indexes")
+    MysqlOk(info.ForeignKeys().Size() == 1 && info.ForeignKeys().At(0).Name() == "fk_cat" && info.ForeignKeys().At(0).OnDelete() == "SET NULL" && info.ForeignKeys().At(0).OnUpdate() == "CASCADE" && info.ForeignKeys().At(0).RefTable() == "cats" && info.ForeignKeys().At(0).RefColumns().At(0) == "id", "describe foreign key")
+    var priceCheck = false
+    for ck in info.Checks().Items() {
+        if strings.Contains(ck, "`price` >= 0") {
+            priceCheck = true
+        }
+    }
+    MysqlOk(priceCheck, "describe check")
+    const altered = info.Copy()
+    const nm = altered.Find("name")
+    nm.SetName("label")
+    nm.SetDataType("varchar(80)")
+    const extra = MysqlCi("stock", "int(11)", false, "0", false)
+    extra.SetComment("On hand")
+    altered.Columns().Insert(2, extra.Clone())
+    discard altered.Columns().Remove(altered.Find("doc"))
+    const nix = NewIndexInfo()
+    nix.SetName("ix_stock")
+    nix.SetColumns(cells.TextsOf(["stock", "label"]))
+    const keep = cells.Handles<IndexInfo>()
+    for i2 in altered.Indexes().Items() {
+        if i2.Name() != "ix_name" {
+            keep.Add(i2.Clone())
+        }
+    }
+    altered.Indexes().Clear()
+    altered.Indexes().AddAll(keep)
+    altered.Indexes().Add(nix.Clone())
+    altered.ForeignKeys().At(0).SetOnDelete("CASCADE")
+    altered.SetComment("Renamed items")
+    altered.SetName("products")
+    const chs = cells.Handles<ColumnChange>()
+    chs.Add(NewColumnChange(.Some("name"), nm))
+    chs.Add(NewColumnChange(.None, extra))
+    chs.Add(NewColumnChange(.Some("doc"), NoColumnInfo()))
+    const alter = admin.AlterTableSql(info, altered, chs)
+    for s in alter.Items() {
+        const got42 = admin.Execute(s, cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    }
+    const got42 = admin.DescribeTable("sdb_test", "products", streams.NoCancellable()) else fault { return .Err(fault) }
+    const re = got42.Clone()
+    MysqlEq(re.Comment(), "Renamed items", "alter comment applied")
+    MysqlOk(!re.Find("label").IsNull() && re.Find("label").DataType() == "varchar(80)" && re.Find("label").DefaultExpr() == "'none'", "alter rename applied")
+    MysqlOk(!re.Find("stock").IsNull() && re.Find("stock").Comment() == "On hand" && re.Find("stock").Position() == 3, "alter add applied")
+    MysqlOk(re.Find("doc").IsNull() && re.Find("name").IsNull(), "alter drop applied")
+    var ixStock = false
+    var ixOld = false
+    for i3 in re.Indexes().Items() {
+        if i3.Name() == "ix_stock" && i3.Columns().Size() == 2 && i3.Columns().At(1) == "label" {
+            ixStock = true
+        }
+        if i3.Name() == "ix_name" {
+            ixOld = true
+        }
+    }
+    MysqlOk(ixStock && !ixOld, "alter indexes applied")
+    MysqlOk(re.ForeignKeys().Size() == 1 && re.ForeignKeys().At(0).OnDelete() == "CASCADE", "alter foreign key applied")
+    MysqlOk(admin.AlterTableSql(re, re.Copy(), cells.Handles<ColumnChange>()).Size() == 0, "re-describe is stable")
+    const pkT = re.Copy()
+    pkT.SetName("products")
+    for c in pkT.Columns().Items() {
+        if c.Name() == "stock" {
+            c.SetPrimaryKey(true)
+        }
+    }
+    const pkChs = cells.Handles<ColumnChange>()
+    const pkSql = admin.AlterTableSql(re, pkT, pkChs)
+    for s2 in pkSql.Items() {
+        const got43 = admin.Execute(s2, cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    }
+    const got43 = admin.DescribeTable("sdb_test", "products", streams.NoCancellable()) else fault { return .Err(fault) }
+    const re2 = got43.Clone()
+    const pkCols = re2.PrimaryKey()
+    MysqlOk(pkCols.Size() == 2 && pkCols.At(1) == "stock", "alter primary key applied")
+    const copyT = re2.Copy()
+    copyT.SetName("products_copy")
+    copyT.ForeignKeys().Clear()
+    copyT.SetChecks(cells.Texts())
+    const got44 = admin.Execute(admin.CreateTableSql(copyT), cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got45 = admin.DescribeTable("sdb_test", "products_copy", streams.NoCancellable()) else fault { return .Err(fault) }
+    const re3 = got45.Clone()
+    MysqlOk(re3.Columns().Size() == re2.Columns().Size() && re3.PrimaryKey().Size() == 2, "create table round trip")
+    const got46 = admin.Execute(admin.ExplainSql("SELECT * FROM products WHERE id = 1", false), cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const ex = got46.Clone()
+    MysqlOk(ex.Rows().Size() >= 1, "explain")
+    const got47 = admin.Execute(admin.ExplainSql("SELECT * FROM products WHERE id = 1", true), cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const an = got47.Clone()
+    MysqlOk(an.Rows().Size() >= 1, "analyze")
+    const got48 = admin.ListUsers(streams.NoCancellable()) else fault { return .Err(fault) }
+    const users = got48.Clone()
+    var sawSha2 = false
+    for r in users.Rows().Items() {
+        if r.Get(0).ToString() == su && r.Get(2).ToString() == "caching_sha2_password" {
+            sawSha2 = true
+        }
+    }
+    MysqlOk(sawSha2, "list users")
+    const got49 = admin.ListPrivileges("'" + su + "'@'%'", streams.NoCancellable()) else fault { return .Err(fault) }
+    const privs = got49.Clone()
+    MysqlOk(privs.Rows().Size() >= 1 && privs.Rows().At(0).Get(0).ToString() == "ALL PRIVILEGES" && privs.Rows().At(0).Get(1).ToString() == "*.*", "list privileges")
+    const victim = NewMysqlEngine(MysqlMk(nu, SslMode.Disable, false, ""))
+    const done6 = victim.Open(.Some(strings.Copy(np)), streams.NoCancellable()) else fault { return .Err(fault) }
+    discard done6
+    const got50 = admin.ListActivity(streams.NoCancellable()) else fault { return .Err(fault) }
+    const act = got50.Clone()
+    var sawVictim = false
+    for r2 in act.Rows().Items() {
+        if r2.Get(0).IntValue() == i64.From(victim.ThreadId()) {
+            sawVictim = true
+        }
+    }
+    MysqlOk(sawVictim && act.Columns().Size() == 8, "list activity")
+    const done7 = admin.KillActivity(format.U32(victim.ThreadId()), true, streams.NoCancellable()) else fault { return .Err(fault) }
+    discard done7
+    var victimDead = false
+    var failure9 Option<values.Fault> = .None
+    while true {
+        const got51 = victim.Execute("SELECT 1", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault {
+            failure9 = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure9 {
+        Some(err): {
+            victimDead = true
+        }
+        None: {}
+    }
+    MysqlOk(victimDead, "kill connection")
+    const sq = NewMysqlEngine(MysqlMk(nu, SslMode.Disable, false, ""))
+    const done8 = sq.Open(.Some(strings.Copy(np)), streams.NoCancellable()) else fault { return .Err(fault) }
+    discard done8
+    const sqId = sq.ThreadId()
+    const sleepDone = values.NewFlagVar(false)
+    const sleepErr = values.NewVar<values.Fault>(values.NoFault(), fn(value values.Fault) values.Fault { value.Clone() })
+    const sq2 = sq.Clone()
+    const sleepErr2 = sleepErr.Clone()
+    const sleepDone2 = sleepDone.Clone()
+    fibers.Start(fn() void capture($sq2, $sleepErr2, $sleepDone2) {
+        var failure10 Option<values.Fault> = .None
+        while true {
+            const outcome = sq2.Execute("SELECT SLEEP(30)", cells.NullList<DbValue>(), streams.NoCancellable(), -1)
+            const got51 = outcome else fault {
+                failure10 = .Some(fault)
+                break
+            }
+            discard got51
+            break
+        }
+        match failure10 {
+            Some(err): {
+                sleepErr2.Set(err.Clone())
+            }
+            None: {}
+        }
+        sleepDone2.Set(true)
+    })
+    const waiting = fibers.Current()
+    const resume2 = NewSourceFunc(fn() bool capture($waiting) {
+        waiting.Resume()
+        false
+    })
+    const resume = resume2.Clone()
+    discard sit.AddTimeout(0, 400, fn() bool capture($resume) { resume.Call() })
+    fibers.Pause()
+    timer = values.MonotonicMicros()
+    const done9 = admin.KillActivity(format.U32(sqId), false, streams.NoCancellable()) else fault { return .Err(fault) }
+    discard done9
+    while !sleepDone.Get() {
+        const waiting2 = fibers.Current()
+        const resume4 = NewSourceFunc(fn() bool capture($waiting2) {
+            waiting2.Resume()
+            false
+        })
+        const resume3 = resume4.Clone()
+        discard sit.AddTimeout(0, 50, fn() bool capture($resume3) { resume3.Call() })
+        fibers.Pause()
+    }
+    MysqlOk(secondsSince(timer) < 2.0, "kill query")
+    const got51 = sq.Execute("SELECT 11", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const sqAfter = got51.Clone()
+    MysqlOk(sqAfter.Rows().At(0).Get(0).IntValue() == 11, "connection survives kill query")
+    sq.CloseAsync()
+    const got52 = admin.Execute("DROP DATABASE sdb_test", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    admin.CloseAsync()
+    MysqlOk(!admin.base.Connected(), "close")
+    SetMysqlInServerKept(false)
+    .Ok(true)
+}
+
+fn MysqlMain(args cells.List<String>) i32 {
+    discard i18n.SetLocaleCategory(.All, "C")
+    MysqlTestFraming()
+    MysqlTestLenenc()
+    MysqlTestScrambles()
+    MysqlTestBignum()
+    MysqlTestRsa()
+    MysqlTestDecoding()
+    MysqlTestSqlGeneration()
+    const unit = MysqlChecksKept()
+    if !values.EnvironmentText("SDB_MY_PORT").IsNone() {
+        const loop = fibers.NewMainLoop()
+        const failure = values.NewVar<values.Fault>(values.NoFault(), fn(value values.Fault) values.Fault { value.Clone() })
+        const failure3 = failure.Clone()
+        const loop2 = loop.Clone()
+        fibers.Start(fn() void capture($failure3, $loop2) {
+            var failure2 Option<values.Fault> = .None
+            while true {
+                const outcome = MysqlRunServerTests()
+                const done = outcome else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                discard done
+                break
+            }
+            match failure2 {
+                Some(e): {
+                    failure3.Set(e.Clone())
+                }
+                None: {}
+            }
+            loop2.Quit()
+        })
+        loop.Run()
+        if !failure.Get().IsNull() {
+            values.PrintError("FAIL: server tests: " + failure.Get().Message + "\n")
+            return 1
+        }
+        values.Print("sha2 auth paths: " + cells.OrEmpty(MysqlAuthPathsKept()) + "\n")
+        values.Print("mysql: " + format.I32(MysqlChecksKept()) + " checks passed (" + format.I32(unit) + " unit, " + format.I32(MysqlServerChecksKept()) + " server)\n")
+    } else {
+        values.Print("mysql: " + format.I32(MysqlChecksKept()) + " checks passed (unit only, set SDB_MY_PORT for server tests)\n")
+    }
+    return 0
+}
+
+test "mysql" {
+    expect(MysqlMain(cells.Texts()) == 0)
+}

@@ -1203,7 +1203,7 @@ fn DialogsAttachment(win DatabaseWindow, src RecordSource, rowid i64, field Fiel
             var failure2 Option<values.Fault> = .None
             while true {
                 const dir = values.JoinPath([values.UserCacheDirectory(), "dev.sinty.database", "open"])
-                discard values.MakeDirectories(dir)
+                discard gio.MkdirWithParents(dir, 448)
                 const p = values.JoinPath([strings.Copy(dir), values.Replaced(f32.Name(), "/", "_")])
                 const done = values.WriteFile(p, f32.Content()) else fault {
                     failure2 = .Some(fault)

@@ -1,0 +1,665 @@
+package main
+
+import sinty.cells
+import sinty.platform
+import sinty.sqlite
+import sinty.values
+import std.format
+import std.text as strings
+
+extern c fn forkProcess() i32 as fork
+extern c fn waitProcess(process i32, &status i32, options i32, usage u64) i32 as wait4
+extern c fn leaveProcess(code i32) void as _exit
+
+fn CryptMarker() String { "SECRETMARKER-7f3a" }
+
+@threadlocal
+var cryptChecksKeptKept i32 = 0
+
+fn CryptChecksKept() i32 { cryptChecksKeptKept.With(fn(value i32) i32 { value }) }
+
+fn SetCryptChecksKept(fresh i32) void {
+    cryptChecksKeptKept.Edit(fn(&value i32) void capture(fresh) { value = fresh })
+}
+
+@threadlocal
+var cryptDirKeptKept String = ""
+
+fn CryptDirKept() String { cryptDirKeptKept.With(fn(value String) String { strings.Copy(value) }) }
+
+fn SetCryptDirKept(fresh String) void {
+    cryptDirKeptKept.Edit(fn(&value String) void capture(fresh) { value = strings.Copy(fresh) })
+}
+
+fn CryptOk(cond bool, what String) void {
+    SetCryptChecksKept(CryptChecksKept() + 1)
+    if !cond {
+        values.PrintError("FAIL: " + what + "\n")
+        panic("a check failed")
+    }
+}
+
+fn CryptContains(data values.Octets, needle String) bool {
+    const n = values.OctetsOfText(needle)
+    if n.Size() == 0 || data.Size() < n.Size() return false
+    for i in range(0, data.Size() - n.Size() + 1, 1) {
+        if i32.From(data.At(i)) != i32.From(n.At(0)) continue
+        if values.CompareBytes(data, i, n, 0, n.Size()) == 0 return true
+    }
+    return false
+}
+
+fn CryptRaw(path String) values.Octets {
+    var bytes = values.NoOctets()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = values.ReadFile(path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        bytes = got.Clone()
+        break
+    }
+    match failure {
+        Some(e): {
+            bytes = values.NewOctets(0)
+        }
+        None: {}
+    }
+    return bytes.Copy()
+}
+
+fn CryptPatch(path String, offset i64, bytes values.Octets) void {
+    const whole = values.ReadFile(path) else fault { panic(fault.Message) }
+    const at = values.IntOfI64(offset)
+    for index in range(0, bytes.Size(), 1) { whole.Set(at + index, bytes.At(index)) }
+    const done = values.WriteFile(path, whole) else fault { panic(fault.Message) }
+    discard done
+}
+
+fn CryptFresh(name String) String {
+    const p = values.JoinPath([CryptDirKept(), strings.Copy(name)])
+    for s in cells.TextsOf(["", "-journal"]).Items() {
+        if values.FileExists(p + s) {
+            discard values.RemoveFile(p + s)
+        }
+    }
+    return p
+}
+
+fn CryptSample(path String, rows i32) Result<Database, values.Fault> {
+    const got = DatabaseCreate(path) else fault { return .Err(fault) }
+    const db = got.Clone()
+    const done = db.Exec("CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT, note TEXT)") else fault { return .Err(fault) }
+    discard done
+    const done2 = db.Exec("BEGIN") else fault { return .Err(fault) }
+    discard done2
+    for i in range(1, rows + 1, 1) {
+        const items = cells.Handles<DbValue>()
+        items.Add(NewDbValueText("Person " + format.I32(i)))
+        items.Add(NewDbValueText(CryptMarker() + " " + format.I32(i)))
+        const got2 = db.Run("INSERT INTO people (name, note) VALUES (?, ?)", items) else fault { return .Err(fault) }
+    }
+    const done3 = db.Exec("COMMIT") else fault { return .Err(fault) }
+    discard done3
+    return .Ok(db)
+}
+
+fn CryptTestEncryption() Result<bool, values.Fault> {
+    const path = CryptFresh("crypt.sdb")
+    const got = CryptSample(path, 300) else fault { return .Err(fault) }
+    const db = got.Clone()
+    const done = db.SetMeta("form:Main", .Some("{\"source\":\"people\"}")) else fault { return .Err(fault) }
+    discard done
+    CryptOk(CryptContains(CryptRaw(path), CryptMarker()), "plain file holds the marker")
+    CryptOk(!db.IsEncrypted(), "not encrypted at first")
+    const done2 = db.ApplyPassword(.Some("correct horse")) else fault { return .Err(fault) }
+    discard done2
+    CryptOk(db.IsEncrypted(), "encrypted after set_password")
+    var bytes = CryptRaw(path)
+    CryptOk(!CryptContains(bytes, "SQLite format 3"), "no sqlite header in encrypted file")
+    CryptOk(!CryptContains(bytes, CryptMarker()), "no plaintext marker in encrypted file")
+    CryptOk(!CryptContains(bytes, "people"), "no plaintext schema in encrypted file")
+    CryptOk(values.CompareBytes(bytes, 0, values.OctetsOfText("SDBENC"), 0, 6) == 0, "magic at start")
+    const got2 = db.QueryInt("SELECT count(*) FROM people", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    CryptOk(got2 == 300, "same handle reads after encryption")
+    CryptOk(!db.GetMeta("form:Main").IsNone(), "meta survives encryption")
+    db.Close()
+    CryptOk(DatabaseNeedsPassword(path), "needs_password")
+    var required = false
+    var failure Option<values.Fault> = .None
+    while true {
+        const got3 = DatabaseOpen(path, false) else fault {
+            failure = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.CryptError.PASSWORD_REQUIRED") {
+                const e = raised.Clone()
+                required = true
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    CryptOk(required, "open without password reports PASSWORD_REQUIRED")
+    var msg = ""
+    var failure2 Option<values.Fault> = .None
+    while true {
+        const got3 = DatabaseOpenWithPassword(path, "wrong") else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure2 {
+        Some(e): {
+            msg = strings.Copy(e.Message)
+        }
+        None: {}
+    }
+    CryptOk(msg == "The password is not correct.", "wrong password message: " + msg)
+    const got3 = DatabaseOpenWithPassword(path, "correct horse") else fault { return .Err(fault) }
+    var a = got3.Clone()
+    const got4 = a.QueryInt("SELECT count(*) FROM people", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    CryptOk(got4 == 300, "reopen reads data")
+    const got5 = a.Query("SELECT note FROM people WHERE id = 42", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    const rs = got5.Clone()
+    CryptOk(rs.Rows().At(0).Get(0).ToString() == CryptMarker() + " 42", "reopen reads exact value")
+    const got6 = DatabaseOpenWithPassword(path, "correct horse") else fault { return .Err(fault) }
+    const b = got6.Clone()
+    const got7 = a.Run("INSERT INTO people (name, note) VALUES ('Ann', 'from a')", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    const got8 = b.QueryInt("SELECT count(*) FROM people", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    CryptOk(got8 == 301, "second connection sees first one's commit")
+    const got9 = b.Run("UPDATE people SET name = 'Bea' WHERE id = 1", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    const got10 = a.Query("SELECT name FROM people WHERE id = 1", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    CryptOk(got10.Rows().At(0).Get(0).ToString() == "Bea", "first connection sees second one's commit")
+    b.Close()
+    const done3 = a.Exec("BEGIN") else fault { return .Err(fault) }
+    discard done3
+    const done4 = a.Exec("UPDATE people SET note = 'changed'") else fault { return .Err(fault) }
+    discard done4
+    const done5 = a.Exec("DELETE FROM people WHERE id > 100") else fault { return .Err(fault) }
+    discard done5
+    const got11 = a.QueryInt("SELECT count(*) FROM people", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    CryptOk(got11 == 100, "changes visible inside transaction")
+    const done6 = a.Exec("ROLLBACK") else fault { return .Err(fault) }
+    discard done6
+    const got12 = a.QueryInt("SELECT count(*) FROM people", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    CryptOk(got12 == 301, "rollback restores rows")
+    const got13 = a.QueryInt("SELECT count(*) FROM people WHERE note = 'changed'", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    CryptOk(got13 == 0, "rollback restores values")
+    const copy = CryptFresh("crypt-copy.sdb")
+    const done7 = a.VacuumInto(copy) else fault { return .Err(fault) }
+    discard done7
+    CryptOk(DatabaseNeedsPassword(copy) && !CryptContains(CryptRaw(copy), CryptMarker()), "save a copy stays encrypted")
+    const got14 = DatabaseOpenWithPassword(copy, "correct horse") else fault { return .Err(fault) }
+    const c = got14.Clone()
+    const got15 = c.QueryInt("SELECT count(*) FROM people", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    CryptOk(got15 == 301, "encrypted copy readable")
+    c.Close()
+    const done8 = a.Compact() else fault { return .Err(fault) }
+    discard done8
+    const got16 = a.QueryInt("SELECT count(*) FROM people", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    CryptOk(got16 == 301 && DatabaseNeedsPassword(path) && !CryptContains(CryptRaw(path), CryptMarker()), "compact keeps encryption")
+    const done9 = a.ApplyPassword(.Some("battery staple")) else fault { return .Err(fault) }
+    discard done9
+    a.Close()
+    msg = ""
+    var failure3 Option<values.Fault> = .None
+    while true {
+        const got17 = DatabaseOpenWithPassword(path, "correct horse") else fault {
+            failure3 = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure3 {
+        Some(e): {
+            msg = strings.Copy(e.Message)
+        }
+        None: {}
+    }
+    CryptOk(msg == "The password is not correct.", "old password rejected after change")
+    const got17 = DatabaseOpenWithPassword(path, "battery staple") else fault { return .Err(fault) }
+    a = got17.Clone()
+    const got18 = a.QueryInt("SELECT count(*) FROM people", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    CryptOk(got18 == 301, "new password works")
+    const done10 = a.ApplyPassword(.None) else fault { return .Err(fault) }
+    discard done10
+    CryptOk(!a.IsEncrypted(), "decrypted flag")
+    const got19 = a.QueryInt("SELECT count(*) FROM people", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    CryptOk(got19 == 301, "handle works after decrypt")
+    a.Close()
+    bytes = CryptRaw(path)
+    CryptOk(values.CompareBytes(bytes, 0, values.OctetsOfText("SQLite format 3\0"), 0, 16) == 0, "plain sqlite header after removing the password")
+    CryptOk(!DatabaseNeedsPassword(path), "no password needed after removal")
+    var plain = sqlite.NilDatabase()
+    var made = sqlite.NilDatabase()
+    const code = sqlite.OpenV2(path, &made, sqlite.OpenReadOnly(), "")
+    plain = made.Clone()
+    CryptOk(code == sqlite.Ok(), "plain sqlite open")
+    var st = sqlite.NilStatement()
+    var made2 = sqlite.NilStatement()
+    const code2 = plain.PrepareV2("SELECT count(*) FROM people", &made2)
+    st = made2.Clone()
+    CryptOk(st.Step() == sqlite.Row() && st.ColumnInt(0) == 301, "plain sqlite reads the decrypted file")
+    st = sqlite.NilStatement()
+    plain = sqlite.NilDatabase()
+    const got20 = DatabaseOpen(path, false) else fault { return .Err(fault) }
+    const d = got20.Clone()
+    CryptOk(!d.GetMeta("form:Main").IsNone(), "meta survives decryption")
+    d.Close()
+    values.Print("encryption: ok\n")
+    .Ok(true)
+}
+
+fn CryptTestTamper() Result<bool, values.Fault> {
+    const path = CryptFresh("tamper.sdb")
+    const got = CryptSample(path, 400) else fault { return .Err(fault) }
+    const db = got.Clone()
+    const done = db.ApplyPassword(.Some("pw")) else fault { return .Err(fault) }
+    discard done
+    db.Close()
+    const ps i64 = 4096
+    const bytes = CryptRaw(path)
+    CryptOk(i64.From(bytes.Size()) > ps * 3, "tamper file has several pages")
+    const at = i64.From(bytes.Size()) - ps + 200
+    const old = bytes.At(values.IntOfI64(at))
+    CryptPatch(path, at, values.OctetsOfInts([i32.From(values.ByteOfI32(i32.From(old) ^ 0x01))]))
+    const got2 = DatabaseOpenWithPassword(path, "pw") else fault { return .Err(fault) }
+    var t = got2.Clone()
+    var failed = false
+    var failure Option<values.Fault> = .None
+    while true {
+        const got3 = t.Query("SELECT note FROM people", cells.NullList<DbValue>(), -1) else fault {
+            failure = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            failed = true
+        }
+        None: {}
+    }
+    CryptOk(failed, "flipped byte in a page is detected")
+    t.Close()
+    CryptPatch(path, at, values.OctetsOfInts([i32.From(old)]))
+    const got3 = DatabaseOpenWithPassword(path, "pw") else fault { return .Err(fault) }
+    t = got3.Clone()
+    const got4 = t.QueryInt("SELECT count(*) FROM people", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    CryptOk(got4 == 400, "restored byte reads again")
+    t.Close()
+    CryptPatch(path, 40, values.OctetsOfInts([i32.From(values.ByteOfI32(i32.From(CryptRaw(path).At(40)) ^ 0x80))]))
+    var msg = ""
+    var failure2 Option<values.Fault> = .None
+    while true {
+        const got5 = DatabaseOpenWithPassword(path, "pw") else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure2 {
+        Some(e): {
+            msg = strings.Copy(e.Message)
+        }
+        None: {}
+    }
+    CryptOk(msg != "", "damaged first page refuses to open")
+    values.Print("tamper: ok\n")
+    .Ok(true)
+}
+
+fn CryptCrashChild(path String) i32 {
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = DatabaseOpenWithPassword(path, "pw") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const db = got.Clone()
+        const done = db.Exec("PRAGMA cache_size = 2") else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        const done2 = db.Exec("BEGIN") else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done2
+        const done3 = db.Exec("UPDATE people SET note = 'overwritten', name = 'X'") else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done3
+        const done4 = db.Exec("DELETE FROM people WHERE id % 2 = 0") else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done4
+        leaveProcess(0)
+        break
+    }
+    match failure {
+        Some(e): {
+            values.PrintError("child: " + e.Message + "\n")
+            leaveProcess(2)
+        }
+        None: {}
+    }
+    return 0
+}
+
+fn CryptTestCrash() Result<bool, values.Fault> {
+    const path = CryptFresh("crash.sdb")
+    const got = CryptSample(path, 2000) else fault { return .Err(fault) }
+    const db = got.Clone()
+    const done = db.ApplyPassword(.Some("pw")) else fault { return .Err(fault) }
+    discard done
+    db.Close()
+    var status = 0
+    const errText Option<String> = .None
+    const child = forkProcess()
+    if child == 0 { discard CryptCrashChild(path) }
+    discard waitProcess(child, &status, 0, 0)
+    CryptOk(status == 0, "crash child ran: " + cells.OrEmpty(errText))
+    const journal = path + "-journal"
+    CryptOk(values.FileExists(journal), "hot journal left behind")
+    const jb = CryptRaw(journal)
+    CryptOk(jb.Size() > 4096, "journal holds pages")
+    CryptOk(!CryptContains(jb, CryptMarker()) && !CryptContains(jb, "Person 1"), "journal has no plaintext")
+    CryptOk(!CryptContains(CryptRaw(path), CryptMarker()), "db file has no plaintext after crash")
+    const got2 = DatabaseOpenWithPassword(path, "pw") else fault { return .Err(fault) }
+    const r = got2.Clone()
+    const got3 = r.QueryInt("SELECT count(*) FROM people", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    CryptOk(got3 == 2000, "hot journal rolled back all deletes")
+    const got4 = r.QueryInt("SELECT count(*) FROM people WHERE note = 'overwritten'", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    CryptOk(got4 == 0, "hot journal rolled back updates")
+    const got5 = r.Query("PRAGMA integrity_check", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    CryptOk(got5.Rows().At(0).Get(0).ToString() == "ok", "integrity after crash recovery")
+    r.Close()
+    values.Print("crash: ok\n")
+    .Ok(true)
+}
+
+fn CryptTestLocks() Result<bool, values.Fault> {
+    const path = CryptFresh("locks.sdb")
+    const got = CryptSample(path, 10) else fault { return .Err(fault) }
+    const db = got.Clone()
+    db.Close()
+    const got2 = DatabaseOpen(path, false) else fault { return .Err(fault) }
+    const a = got2.Clone()
+    const got3 = DatabaseOpen(path, false) else fault { return .Err(fault) }
+    const b = got3.Clone()
+    const la = NewRecordLocks(a, .Some("owner-a"))
+    const lb = NewRecordLocks(b, .Some("owner-b"))
+    const done = la.Acquire("people", 3) else fault { return .Err(fault) }
+    discard done
+    const done2 = la.Acquire("people", 3) else fault { return .Err(fault) }
+    discard done2
+    var msg = ""
+    var failure Option<values.Fault> = .None
+    while true {
+        const done3 = lb.Acquire("people", 3) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done3
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.SchemaError.CONSTRAINT") {
+                const e = raised.Clone()
+                msg = strings.Copy(e.Message)
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    CryptOk(msg == "This record is being edited by " + values.UserName() + " on " + hostName() + ".", "friendly lock message: " + msg)
+    CryptOk(!lb.Holder("people", 3).IsNone() && la.Holder("people", 3).IsNone(), "holder reports other owner only")
+    const done3 = lb.Acquire("people", 4) else fault { return .Err(fault) }
+    discard done3
+    const done4 = la.Release("people", 3) else fault { return .Err(fault) }
+    discard done4
+    const done5 = lb.Acquire("people", 3) else fault { return .Err(fault) }
+    discard done5
+    const got4 = b.QueryInt("SELECT count(*) FROM _sdb_locks WHERE owner = 'owner-b'", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    CryptOk(got4 == 2, "b holds two locks")
+    msg = ""
+    var failure2 Option<values.Fault> = .None
+    while true {
+        const done6 = la.Acquire("people", 4) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        discard done6
+        break
+    }
+    match failure2 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.SchemaError.CONSTRAINT") {
+                const e = raised.Clone()
+                msg = strings.Copy(e.Message)
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    CryptOk(msg != "", "a blocked on 4")
+    const done6 = b.Exec("UPDATE _sdb_locks SET beat = beat - 30 WHERE owner = 'owner-b'") else fault { return .Err(fault) }
+    discard done6
+    la.SetStaleSeconds(10)
+    const done7 = la.Acquire("people", 4) else fault { return .Err(fault) }
+    discard done7
+    const got5 = a.Query("SELECT owner FROM _sdb_locks WHERE rid = 4", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    CryptOk(got5.Rows().At(0).Get(0).ToString() == "owner-a", "stale lock taken over")
+    const done8 = lb.Heartbeat() else fault { return .Err(fault) }
+    discard done8
+    const done9 = lb.ReleaseAll() else fault { return .Err(fault) }
+    discard done9
+    const got6 = a.QueryInt("SELECT count(*) FROM _sdb_locks WHERE owner = 'owner-b'", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    CryptOk(got6 == 0, "release_all")
+    const items = cells.Handles<DbValue>()
+    items.Add(NewDbValueText(hostName()))
+    const got7 = b.Run("INSERT INTO _sdb_locks (tbl, rid, owner, usr, host, pid, since, beat) VALUES ('people', 9, 'ghost', 'u', ?, 999999999, strftime('%s','now'), strftime('%s','now'))", items) else fault { return .Err(fault) }
+    la.SetStaleSeconds(120)
+    const done10 = la.Acquire("people", 9) else fault { return .Err(fault) }
+    discard done10
+    const got8 = a.Query("SELECT owner FROM _sdb_locks WHERE rid = 9", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    CryptOk(got8.Rows().At(0).Get(0).ToString() == "owner-a", "lock of a dead process on this host taken over")
+    const viaprop = a.RecordLocks()
+    CryptOk(viaprop.Owner() == RecordLocksSession(), "default owner is the process session")
+    const signals = values.NewIntVar(0)
+    const signals2 = signals.Clone()
+    discard a.OnExternalChange(fn() void capture($signals2) {
+        signals2.Set(signals2.Get() + 1)
+    })
+    CryptOk(!a.PollExternalChange(), "baseline poll")
+    const got9 = a.Run("UPDATE people SET name = 'self' WHERE id = 1", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    CryptOk(!a.PollExternalChange(), "own write does not count as external")
+    const got10 = b.Run("UPDATE people SET name = 'other' WHERE id = 2", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    CryptOk(a.PollExternalChange(), "other connection's write detected")
+    CryptOk(!a.PollExternalChange(), "no change after that")
+    CryptOk(signals.Get() == 1, "external_change emitted once")
+    a.Close()
+    b.Close()
+    values.Print("locks: ok\n")
+    .Ok(true)
+}
+
+fn CryptPageOf(db Database, name String, leaf bool) Result<i64, values.Fault> {
+    const items = cells.Handles<DbValue>()
+    items.Add(NewDbValueText(name))
+    items.Add(NewDbValueText("leaf" if leaf else "internal"))
+    const got = db.Query("SELECT pageno FROM dbstat WHERE name = ? AND pagetype = ? ORDER BY pageno", items, -1) else fault { return .Err(fault) }
+    const rs = got.Clone()
+    CryptOk(rs.Rows().Size() > 2, "dbstat pages for " + name)
+    return .Ok(rs.Rows().At(rs.Rows().Size() / 2).Get(0).AsInt())
+}
+
+fn CryptTestRepair(encrypted bool) Result<bool, values.Fault> {
+    const path = CryptFresh("repair-enc.sdb" if encrypted else "repair.sdb")
+    const got = CryptSample(path, 5000) else fault { return .Err(fault) }
+    const db = got.Clone()
+    const done = db.Exec("CREATE INDEX idx_people_name ON people (name)") else fault { return .Err(fault) }
+    discard done
+    const done2 = db.Exec("CREATE VIEW v_people AS SELECT name FROM people") else fault { return .Err(fault) }
+    discard done2
+    const done3 = db.SetMeta("report:Summary", .Some("{\"source\":\"people\"}")) else fault { return .Err(fault) }
+    discard done3
+    const got2 = CryptPageOf(db, "people", true) else fault { return .Err(fault) }
+    const dataPage = got2
+    const got3 = CryptPageOf(db, "idx_people_name", true) else fault { return .Err(fault) }
+    const indexPage = got3
+    const got4 = db.QueryInt("PRAGMA page_size", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    const ps = got4
+    if encrypted {
+        const done4 = db.ApplyPassword(.Some("pw")) else fault { return .Err(fault) }
+        discard done4
+    }
+    db.Close()
+    if encrypted {
+        CryptPatch(path, (dataPage - 1) * ps + 300, values.OctetsOfInts([0x55]))
+        CryptPatch(path, (indexPage - 1) * ps + 300, values.OctetsOfInts([0x55]))
+    } else {
+        const junk = values.NewOctets(64)
+        for i in range(0, junk.Size(), 1) {
+            junk.Set(i, values.ByteOfI32(0xA5 ^ i))
+        }
+        CryptPatch(path, (dataPage - 1) * ps, junk)
+        CryptPatch(path, (indexPage - 1) * ps, junk)
+    }
+    var chosen Database = NoDatabase()
+    if encrypted {
+        const got5 = DatabaseOpenWithPassword(path, "pw") else fault { return .Err(fault) }
+        chosen = got5.Clone()
+    } else {
+        const got6 = DatabaseOpen(path, false) else fault { return .Err(fault) }
+        chosen = got6.Clone()
+    }
+    const d = chosen.Clone()
+    const got7 = d.CompactAndRepair() else fault { return .Err(fault) }
+    const notes = got7.Clone()
+    const all = cells.Join("\n", notes)
+    CryptOk(strings.Contains(all, "could not be read"), "repair notes mention losses: " + all)
+    CryptOk(strings.Contains(all, "damaged original"), "repair notes mention the backup")
+    const got8 = d.QueryInt("SELECT count(*) FROM people", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    const n = got8
+    CryptOk(n > 4500 && n < 5000, "good rows survive (" + format.I64(n) + ")")
+    const got9 = d.Query("PRAGMA integrity_check", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    CryptOk(got9.Rows().At(0).Get(0).ToString() == "ok", "integrity ok after repair")
+    CryptOk(!d.GetMeta("report:Summary").IsNone(), "meta preserved by repair")
+    const got10 = d.QueryInt("SELECT count(*) FROM sqlite_master WHERE name IN ('idx_people_name', 'v_people')", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    CryptOk(got10 == 2, "index and view recreated")
+    const got11 = d.QueryInt("SELECT count(*) FROM people WHERE name = 'Person 4999'", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    CryptOk(got11 <= 1, "index usable")
+    CryptOk(d.IsEncrypted() == encrypted, "encryption state kept by repair")
+    if encrypted {
+        CryptOk(!CryptContains(CryptRaw(path), CryptMarker()), "repaired encrypted file has no plaintext")
+    }
+    const got12 = d.CompactAndRepair() else fault { return .Err(fault) }
+    const clean = got12.Clone()
+    CryptOk(clean.Size() == 1 && strings.Contains(clean.At(0), "No problems"), "healthy database is only compacted")
+    d.Close()
+    var backup = false
+    var failure Option<values.Fault> = .None
+    while true {
+        const got13 = values.OpenFolder(CryptDirKept()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const dh = got13.Clone()
+        var e Option<String> = .None
+        while true {
+            e = dh.ReadName()
+            if !(!e.IsNone()) break
+            if strings.StartsWith(cells.OrEmpty(e), "repair-enc.damaged-" if encrypted else "repair.damaged-") && strings.EndsWith(cells.OrEmpty(e), ".sdb") {
+                backup = true
+            }
+        }
+        break
+    }
+    CryptOk(backup, "damaged original kept")
+    values.Print("repair" + (" (encrypted)" if encrypted else "") + ": ok\n")
+    .Ok(true)
+}
+
+fn CryptMain(args cells.List<String>) i32 {
+    if args.Size() == 3 && args.At(1) == "crash-child" return CryptCrashChild(args.At(2))
+    const baseDir = values.TemporaryDirectory()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.MakeTemporaryFolder("sdb-crypt-XXXXXX") else fault {
+            failure = .Some(fault)
+            break
+        }
+        SetCryptDirKept(strings.Copy(got))
+        break
+    }
+    match failure {
+        Some(e): {
+            SetCryptDirKept(values.JoinPath([strings.Copy(baseDir), "sdb-crypt"]))
+            discard values.MakeDirectories(CryptDirKept())
+        }
+        None: {}
+    }
+    var failure2 Option<values.Fault> = .None
+    while true {
+        const done = CryptTestEncryption() else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        discard done
+        const done2 = CryptTestTamper() else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        discard done2
+        const done3 = CryptTestCrash() else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        discard done3
+        const done4 = CryptTestLocks() else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        discard done4
+        const done5 = CryptTestRepair(false) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        discard done5
+        const done6 = CryptTestRepair(true) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        discard done6
+        break
+    }
+    match failure2 {
+        Some(e): {
+            values.PrintError("FAIL: " + e.Message + "\n")
+            return 1
+        }
+        None: {}
+    }
+    values.Print("crypt: " + format.I32(CryptChecksKept()) + " checks passed\n")
+    return 0
+}
+
+test "crypt" {
+    expect(CryptMain(cells.Texts()) == 0)
+}

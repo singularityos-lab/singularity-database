@@ -110,9 +110,10 @@ struct WelcomeView implements cells.Handle<WelcomeView> {
         self.SetConnList(sit.NewBox(sit.Orientation.Vertical, 0))
         wrap.Append(self.ConnList())
         const owner = self.Clone()
-        discard ConnectionStoreGetDefault().OnChanged(fn() void capture($owner) {
+        const followed = ConnectionStoreGetDefault().OnChanged(fn() void capture($owner) {
             owner.RefreshConnections()
         })
+        discard self.base().OnDestroy(fn() void capture(followed) { ConnectionStoreGetDefault().ForgetChanged(followed) })
         const rTitle = sit.NewLabel(i18n.TrIn("singularity-database", "Recent"))
         rTitle.AddCssClass("title-2")
         rTitle.SetHalign(sit.Align.Start)
@@ -168,6 +169,7 @@ struct WelcomeView implements cells.Handle<WelcomeView> {
             child = self.ConnList().GetFirstChild()
             if !(!child.IsNone()) break
             self.ConnList().Remove(values.Must(child))
+            sit.ReleaseWidget(values.Must(child))
         }
         const store = ConnectionStoreGetDefault()
         for c in store.Items().Items() {
@@ -300,6 +302,7 @@ struct WelcomeView implements cells.Handle<WelcomeView> {
             child = self.RecentList().GetFirstChild()
             if !(!child.IsNone()) break
             self.RecentList().Remove(values.Must(child))
+            sit.ReleaseWidget(values.Must(child))
         }
         const items = newRecentPlaces()
         const each = recentPlaces()

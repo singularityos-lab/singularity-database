@@ -576,6 +576,7 @@ struct ReportPreview implements cells.Handle<ReportPreview> {
             c = self.PagesBox().GetFirstChild()
             if !(!c.IsNone()) break
             self.PagesBox().Remove(values.Must(c))
+            sit.ReleaseWidget(values.Must(c))
         }
         for p in self.Pages().Items() {
             const area = sit.NewDrawingArea()

@@ -1,0 +1,360 @@
+package main
+
+import sinty.cells
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+fn AccesstextForm() String { "Version =20\nVersionRequired =20\nBegin Form\n    RecordSelectors = NotDefault\n    DefaultView =0\n    Width =7200\n    Caption =\"Customer Orders\"\n    RecordSource =\"SELECT Customers.* FROM Customers \"\n        \"WHERE Customers.Active = True;\"\n    OnLoad =\"[Event Procedure]\"\n    BeforeUpdate =\"=CheckRecord()\"\n    RecSrcDt = Begin\n        0xef22ea99ebc8e540\n    End\n    Begin\n        Begin Label\n            FontSize =11\n        End\n        Begin TextBox\n            SpecialEffect =2\n        End\n        Begin FormHeader\n            Height =720\n            Name =\"FormHeader\"\n            Begin\n                Begin Label\n                    Left =360\n                    Top =120\n                    Width =3000\n                    Height =420\n                    Name =\"lblTitle\"\n                    Caption =\"Orders for \\\"VIP\\\" clients\\015\\012and partners\"\n                End\n            End\n        End\n        Begin Section\n            Height =4320\n            Name =\"Detail\"\n            Begin\n                Begin TextBox\n                    Left =1800\n                    Top =240\n                    Width =2880\n                    Height =315\n                    Name =\"CompanyName\"\n                    ControlSource =\"CompanyName\"\n                    AfterUpdate =\"[Event Procedure]\"\n                    Begin\n                        Begin Label\n                            Left =240\n                            Top =240\n                            Width =1440\n                            Height =315\n                            Name =\"CompanyName_Label\"\n                            Caption =\"Company\"\n                        End\n                    End\n                End\n                Begin TextBox\n                    Left =1800\n                    Top =720\n                    Width =1440\n                    Height =315\n                    Name =\"txtTotal\"\n                    ControlSource =\"=[Quantity]*[UnitPrice]\"\n                    Format =\"Currency\"\n                End\n                Begin CommandButton\n                    Left =5040\n                    Top =240\n                    Width =1440\n                    Height =420\n                    Name =\"cmdSave\"\n                    Caption =\"Save\"\n                    OnClick =\"[Event Procedure]\"\n                End\n                Begin Tab\n                    Left =240\n                    Top =1440\n                    Width =6480\n                    Height =2520\n                    Name =\"tabMain\"\n                    Begin\n                        Begin Page\n                            Name =\"pgNotes\"\n                            Caption =\"Notes\"\n                            Begin\n                                Begin TextBox\n                                    Left =480\n                                    Top =1920\n                                    Width =5760\n                                    Height =1440\n                                    Name =\"Notes\"\n                                    ControlSource =\"Notes\"\n                                End\n                            End\n                        End\n                        Begin Page\n                            Name =\"pgOrders\"\n                            Caption =\"Orders\"\n                            Begin\n                                Begin Subform\n                                    Left =480\n                                    Top =1920\n                                    Width =5760\n                                    Height =1440\n                                    Name =\"subOrders\"\n                                    SourceObject =\"Form.Order Lines\"\n                                    LinkChildFields =\"CustomerID\"\n                                    LinkMasterFields =\"CustomerID\"\n                                End\n                            End\n                        End\n                    End\n                End\n            End\n        End\n        Begin FormFooter\n            Height =360\n            Name =\"FormFooter\"\n        End\n    End\nEnd\nCodeBehindForm\nAttribute VB_GlobalNameSpace = False\nAttribute VB_Creatable = True\nOption Compare Database\nOption Explicit\n\nPrivate Sub cmdSave_Click()\n    If Me.Dirty Then Me.Dirty = False\nEnd Sub\n" }
+
+fn AccesstextReport() String { "Version =20\nVersionRequired =20\nBegin Report\n    Width =9360\n    RecordSource =\"Orders\"\n    Caption =\"Sales\"\n    Begin\n        Begin BreakLevel\n            ControlSource =\"OrderDate\"\n            GroupOn =3\n        End\n        Begin PageHeader\n            Height =480\n            Name =\"PageHeaderSection\"\n        End\n        Begin BreakHeader\n            KeepTogether =1\n            Height =480\n            Name =\"GroupHeader0\"\n            Begin\n                Begin TextBox\n                    Left =120\n                    Top =60\n                    Width =2400\n                    Height =300\n                    Name =\"txtMonth\"\n                    ControlSource =\"=Format([OrderDate],\\\"mmmm yyyy\\\")\"\n                End\n            End\n        End\n        Begin Section\n            Height =360\n            Name =\"Detail\"\n            Begin\n                Begin TextBox\n                    RunningSum =2\n                    Left =120\n                    Top =30\n                    Width =1440\n                    Height =300\n                    Name =\"txtRunning\"\n                    ControlSource =\"Freight\"\n                End\n            End\n        End\n        Begin BreakFooter\n            Height =360\n            Name =\"GroupFooter1\"\n        End\n        Begin PageFooter\n            Height =360\n            Name =\"PageFooterSection\"\n            Begin\n                Begin TextBox\n                    Left =6000\n                    Top =30\n                    Width =3000\n                    Height =300\n                    Name =\"txtPage\"\n                    ControlSource =\"=\\\"Page \\\" & [Page] & \\\" of \\\" & [Pages]\"\n                End\n            End\n        End\n    End\nEnd\n" }
+
+fn AccesstextLegacyMacro() String { "Version =196611\nColumnsShown =10\nBegin\n    MacroName =\"OpenCustomers\"\nEnd\nBegin\n    Condition =\"[Forms]![Main]![chkAll]=True\"\n    Action =\"OpenForm\"\n    Argument =\"Customers\"\n    Argument =\"0\"\n    Argument =\"\"\n    Argument =\"[Active]=True\"\n    Argument =\"-1\"\n    Argument =\"0\"\nEnd\nBegin\n    Condition =\"...\"\n    Action =\"MsgBox\"\n    Argument =\"All customers shown\"\n    Argument =\"-1\"\n    Argument =\"0\"\n    Argument =\"Info\"\nEnd\nBegin\n    Action =\"RunSQL\"\n    Argument =\"UPDATE Customers SET Seen = True;\"\n    Argument =\"-1\"\nEnd\nBegin\n    Comment =\"Refresh the list\"\nEnd\n" }
+
+fn AccesstextXmlMacro() String { "<?xml version=\"1.0\" encoding=\"UTF-16\" standalone=\"no\"?>\n<UserInterfaceMacro For=\"cmdGo\" Event=\"OnClick\" xmlns=\"http://schemas.microsoft.com/office/accessservices/2009/11/application\">\n<Statements>\n<Comment>Validate before opening</Comment>\n<ConditionalBlock>\n<If><Condition>IsNull([Forms]![Main]![txtCity])</Condition><Statements>\n<Action Name=\"MessageBox\"><Argument Name=\"Message\">Enter a city first</Argument><Argument Name=\"Type\">Warning?</Argument></Action>\n<Action Name=\"StopMacro\"/>\n</Statements></If>\n<Else><Statements>\n<Action Name=\"OpenReport\"><Argument Name=\"ReportName\">Customers by City</Argument><Argument Name=\"View\">Print Preview</Argument><Argument Name=\"WhereCondition\">[City]=[Forms]![Main]![txtCity]</Argument></Action>\n</Statements></Else>\n</ConditionalBlock>\n<Action Name=\"SetTempVar\"><Argument Name=\"Name\">LastCity</Argument><Argument Name=\"Expression\">[Forms]![Main]![txtCity]</Argument></Action>\n</Statements>\n<Sub Name=\"Cleanup\"><Statements><Action Name=\"CloseWindow\"/></Statements></Sub>\n</UserInterfaceMacro>\n" }
+
+fn AccesstextModule() String { "Attribute VB_Name = \"basOrders\"\nOption Compare Database\nOption Explicit\n\nPublic Function OrderTotal(ByVal id As Long) As Currency\n    OrderTotal = Nz(DSum(\"[Quantity]*[UnitPrice]\", \"Order Details\", \"OrderID=\" & id), 0)\nEnd Function\n" }
+
+fn AccesstextClassModule() String { "VERSION 1.0 CLASS\r\nBEGIN\r\n  MultiUse = -1  'True\r\nEND\r\nAttribute VB_Name = \"clsPerson\"\r\nAttribute VB_GlobalNameSpace = False\r\nAttribute VB_Exposed = False\r\nOption Explicit\r\n\r\nPublic FirstName As String\r\n" }
+
+fn AccesstextQuery() String { "Operation =1\nOption =0\nWhere =\"(((Customers.City)=\\\"Rome\\\"))\"\nBegin InputTables\n    Name =\"Customers\"\nEnd\nBegin OutputColumns\n    Expression =\"Customers.CompanyName\"\nEnd\ndbMemo \"SQL\" =\"SELECT Customers.CompanyName\\015\\012FROM Customers\\015\\012WHERE (((Customers.City)=\\\"Rome\\\"));\\015\\012\"\n" }
+
+@threadlocal
+var accesstextChecksKeptKept i32 = 0
+
+fn AccesstextChecksKept() i32 { accesstextChecksKeptKept.With(fn(value i32) i32 { value }) }
+
+fn SetAccesstextChecksKept(fresh i32) void {
+    accesstextChecksKeptKept.Edit(fn(&value i32) void capture(fresh) { value = fresh })
+}
+
+fn AccesstextOk(cond bool, what String) void {
+    SetAccesstextChecksKept(AccesstextChecksKept() + 1)
+    if !cond {
+        values.PrintError("FAIL: " + what + "\n")
+        panic("a check failed")
+    }
+}
+
+fn AccesstextEq(got String, want String, what String) void {
+    SetAccesstextChecksKept(AccesstextChecksKept() + 1)
+    if got != want {
+        values.PrintError("FAIL: " + what + "\n  got:  " + got + "\n  want: " + want + "\n")
+        panic("a check failed")
+    }
+}
+
+fn AccesstextTestForm() Result<bool, values.Fault> {
+    const got = AccessTextParseObject(AccesstextForm()) else fault { return .Err(fault) }
+    const obj = got.Clone()
+    AccesstextEq(obj.Kind(), "form", "form kind")
+    AccesstextOk(obj.Version() == 20, "form version")
+    AccesstextEq(obj.Root().Text("Caption", ""), "Customer Orders", "form caption")
+    AccesstextEq(obj.Root().Text("RecordSource", ""), "SELECT Customers.* FROM Customers WHERE Customers.Active = True;", "continued record source")
+    AccesstextEq(obj.Root().Text("RecSrcDt", ""), "ef22ea99ebc8e540", "hex blob property")
+    AccesstextOk(obj.Root().GetBool("RecordSelectors", false), "NotDefault is true")
+    AccesstextEq(obj.Root().Text("OnLoad", ""), "[Event Procedure]", "form event")
+    AccesstextOk(obj.Root().Events().Contains("BeforeUpdate") && obj.Root().Events().Contains("OnLoad"), "form events listed")
+    const sections = obj.Root().Sections()
+    AccesstextOk(sections.Size() == 3, "three sections")
+    AccesstextEq(sections.At(0).SectionKind(), "FormHeader", "header section")
+    AccesstextEq(sections.At(1).SectionKind(), "Detail", "detail section")
+    AccesstextOk(sections.At(1).GetInt("Height", 0) == 4320, "detail height")
+    AccesstextOk(obj.Root().Defaults().Size() == 2, "default control styles")
+    const title = obj.Root().Find("lblTitle")
+    AccesstextOk(!title.IsNull() && title.Kind() == "Label", "title label")
+    AccesstextEq(title.Text("Caption", ""), "Orders for \"VIP\" clients\r\nand partners", "escaped caption")
+    const company = obj.Root().Find("CompanyName")
+    AccesstextOk(company.Kind() == "TextBox" && company.Text("ControlSource", "") == "CompanyName", "bound text box")
+    AccesstextOk(company.GetInt("Left", 0) == 1800 && company.GetInt("Top", 0) == 240 && company.GetInt("Width", 0) == 2880, "twips geometry")
+    AccesstextOk(AccessTextTwipsToPixels(company.GetInt("Width", 0), 96.0) == 192, "twips to pixels")
+    AccesstextOk(AccessTextTwipsToPoints(1440) == 72.0, "twips to points")
+    const attached = obj.Root().Find("CompanyName_Label")
+    AccesstextOk(!attached.IsNull() && attached.Container().Same(company), "attached label belongs to its text box")
+    AccesstextEq(obj.Root().Find("txtTotal").Text("ControlSource", ""), "=[Quantity]*[UnitPrice]", "calculated control")
+    AccesstextEq(obj.Root().Find("cmdSave").Text("OnClick", ""), "[Event Procedure]", "button event")
+    const notes = obj.Root().Find("Notes")
+    AccesstextOk(notes.Container().Kind() == "Page" && notes.Container().Name() == "pgNotes", "control on tab page")
+    AccesstextOk(notes.Container().Container().Name() == "tabMain", "page inside tab control")
+    const sub = obj.Root().Find("subOrders")
+    AccesstextOk(sub.Kind() == "Subform" && sub.Text("SourceObject", "") == "Form.Order Lines" && sub.Text("LinkMasterFields", "") == "CustomerID", "subform control")
+    var names = 0
+    for c in sections.At(1).Controls().Items() {
+        names += 1
+    }
+    AccesstextOk(names == 9, "detail control count " + format.I32(names))
+    AccesstextOk(strings.StartsWith(obj.Code(), "Option Compare Database"), "code behind form")
+    AccesstextOk(strings.Contains(obj.Code(), "Private Sub cmdSave_Click()") && !strings.Contains(obj.Code(), "Attribute VB_"), "code without attributes")
+    values.Print("form: ok\n")
+    .Ok(true)
+}
+
+fn AccesstextTestReport() Result<bool, values.Fault> {
+    const got = AccessTextParseObject(AccesstextReport()) else fault { return .Err(fault) }
+    const obj = got.Clone()
+    AccesstextEq(obj.Kind(), "report", "report kind")
+    AccesstextEq(obj.Root().Text("RecordSource", ""), "Orders", "report source")
+    const sections = obj.Root().Sections()
+    AccesstextOk(sections.Size() == 5, "report sections")
+    AccesstextEq(sections.At(1).SectionKind(), "GroupHeader", "group header")
+    AccesstextEq(sections.At(3).SectionKind(), "GroupFooter", "group footer")
+    var level = NoAccessTextNode()
+    for c in obj.Root().Children().At(0).Children().Items() {
+        if c.Kind() == "BreakLevel" {
+            level = c.Clone()
+        }
+    }
+    AccesstextOk(!level.IsNull() && level.Text("ControlSource", "") == "OrderDate" && level.GetInt("GroupOn", 0) == 3, "grouping level")
+    AccesstextEq(obj.Root().Find("txtMonth").Text("ControlSource", ""), "=Format([OrderDate],\"mmmm yyyy\")", "quoted escapes in expression")
+    AccesstextOk(obj.Root().Find("txtRunning").GetInt("RunningSum", 0) == 2, "running sum")
+    AccesstextEq(obj.Root().Find("txtPage").Text("ControlSource", ""), "=\"Page \" & [Page] & \" of \" & [Pages]", "page expression")
+    values.Print("report: ok\n")
+    .Ok(true)
+}
+
+fn AccesstextTestMacros() Result<bool, values.Fault> {
+    const got = AccessTextParseMacro(AccesstextLegacyMacro()) else fault { return .Err(fault) }
+    const steps = got.Clone()
+    AccesstextOk(steps.Size() == 1 && steps.At(0).Kind() == "submacro" && steps.At(0).Name() == "OpenCustomers", "legacy submacro")
+    const body = steps.At(0).Children()
+    AccesstextOk(body.Size() == 3, "legacy body size " + format.I32(body.Size()))
+    AccesstextEq(body.At(0).Kind(), "if", "legacy condition")
+    AccesstextEq(body.At(0).Condition(), "[Forms]![Main]![chkAll]=True", "legacy condition text")
+    AccesstextOk(body.At(0).Children().Size() == 2, "continuation joins the condition")
+    AccesstextEq(body.At(0).Children().At(0).Name(), "OpenForm", "legacy action")
+    AccesstextEq(body.At(0).Children().At(0).Argument("FormName", ""), "Customers", "named legacy argument")
+    AccesstextEq(body.At(0).Children().At(0).Argument("WhereCondition", ""), "[Active]=True", "legacy where")
+    AccesstextEq(body.At(0).Children().At(1).Argument("Title", ""), "Info", "msgbox title")
+    AccesstextEq(body.At(1).Argument("SQLStatement", ""), "UPDATE Customers SET Seen = True;", "runsql")
+    AccesstextOk(body.At(2).Kind() == "comment" && body.At(2).Comment() == "Refresh the list", "legacy comment")
+    const got2 = AccessTextParseMacro(AccesstextXmlMacro()) else fault { return .Err(fault) }
+    const xs = got2.Clone()
+    AccesstextOk(xs.Size() == 5, "xml steps " + format.I32(xs.Size()))
+    AccesstextOk(xs.At(0).Kind() == "comment" && xs.At(0).Comment() == "Validate before opening", "xml comment")
+    AccesstextEq(xs.At(1).Kind(), "if", "xml if")
+    AccesstextEq(xs.At(1).Condition(), "IsNull([Forms]![Main]![txtCity])", "xml condition")
+    AccesstextOk(xs.At(1).Children().Size() == 2 && xs.At(1).Children().At(0).Argument("Message", "") == "Enter a city first", "xml if body")
+    AccesstextEq(xs.At(1).Children().At(1).Name(), "StopMacro", "empty action")
+    AccesstextOk(xs.At(2).Kind() == "else" && xs.At(2).Children().At(0).Argument("ReportName", "") == "Customers by City", "xml else")
+    AccesstextEq(xs.At(3).Argument("Name", ""), "LastCity", "settempvar")
+    AccesstextOk(xs.At(4).Kind() == "submacro" && xs.At(4).Name() == "Cleanup" && xs.At(4).Children().At(0).Name() == "CloseWindow", "xml submacro")
+    values.Print("macros: ok\n")
+    .Ok(true)
+}
+
+fn AccesstextTestModules() Result<bool, values.Fault> {
+    const got = AccessTextParseObject(AccesstextModule()) else fault { return .Err(fault) }
+    const m = got.Clone()
+    AccesstextEq(m.Kind(), "module", "module kind")
+    AccesstextEq(m.Name(), "basOrders", "module name")
+    AccesstextOk(strings.StartsWith(m.Code(), "Option Compare Database") && strings.Contains(m.Code(), "Public Function OrderTotal"), "module code")
+    const got2 = AccessTextParseObject(AccesstextClassModule()) else fault { return .Err(fault) }
+    const c = got2.Clone()
+    AccesstextEq(c.Kind(), "class", "class kind")
+    AccesstextEq(c.Name(), "clsPerson", "class name")
+    AccesstextEq(c.Code(), "Option Explicit\n\nPublic FirstName As String", "class code")
+    const got3 = AccessTextParseObject(AccesstextQuery()) else fault { return .Err(fault) }
+    const q = got3.Clone()
+    AccesstextEq(q.Kind(), "query", "query kind")
+    AccesstextEq(q.Root().Text("SQL", ""), "SELECT Customers.CompanyName\r\nFROM Customers\r\nWHERE (((Customers.City)=\"Rome\"));\r\n", "query sql")
+    AccesstextEq(q.Root().Children().At(0).Text("Name", ""), "Customers", "query input table")
+    values.Print("modules: ok\n")
+    .Ok(true)
+}
+
+fn AccesstextTestDecode() void {
+    const utf16 = values.OctetsOfInts([0xFF, 0xFE, 86, 0, 101, 0, 0xE8, 0, 0x3D, 0xD8, 0x00, 0xDE])
+    AccesstextEq(AccessTextDecode(utf16), "Veè😀", "utf-16 decode")
+    const utf8 = values.OctetsOfInts([0xEF, 0xBB, 0xBF, 79, 107, 0xC3, 0xA0])
+    AccesstextEq(AccessTextDecode(utf8), "Okà", "utf-8 bom")
+    const cp = values.OctetsOfInts([67, 97, 102, 0xE9])
+    AccesstextEq(AccessTextDecode(cp), "Café", "windows-1252 fallback")
+    const mod = values.OctetsOfInts([0xFF, 0xFE])
+    for ch in values.OctetsOfText("Attribute VB_Name = \"M\"\r\nSub X()\r\nEnd Sub\r\n").Items() {
+        mod.Add(ch)
+        mod.Add(0)
+    }
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = AccessTextParseObject(AccessTextDecode(mod)) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const obj = got.Clone()
+        AccesstextOk(obj.Kind() == "module" && obj.Name() == "M" && obj.Code() == "Sub X()\nEnd Sub", "utf-16 module")
+        break
+    }
+    match failure {
+        Some(e): {
+            AccesstextOk(false, e.Message)
+        }
+        None: {}
+    }
+    values.Print("decode: ok\n")
+}
+
+fn AccesstextFixtureDir() Option<String> {
+    for env in cells.TextsOf(["ACCESS_TEXT_FIXTURES", "MDB_FIXTURES"]).Items() {
+        const dir = values.EnvironmentText(env)
+        if dir.IsNone() continue
+        for p in cells.TextsOf([cells.OrEmpty(dir), values.JoinPath([cells.OrEmpty(dir), "savetext"])]).Items() {
+            if values.FileExists(values.JoinPath([strings.Copy(p), "frmTestMenu.form"])) return .Some(strings.Copy(p))
+        }
+    }
+    return .None
+}
+
+fn AccesstextLoad(dir String, name String) Result<String, values.Fault> {
+    var data = values.NoOctets()
+    const got = values.ReadFile(values.JoinPath([strings.Copy(dir), strings.Copy(name)])) else fault { return .Err(fault) }
+    data = got.Clone()
+    return .Ok(AccessTextDecode(data))
+}
+
+fn AccesstextTestFixtures(dir String) Result<bool, values.Fault> {
+    const got = AccesstextLoad(dir, "frmTestMenu.form") else fault { return .Err(fault) }
+    const got2 = AccessTextParseObject(got) else fault { return .Err(fault) }
+    const menu = got2.Clone()
+    AccesstextEq(menu.Kind(), "form", "fixture form kind")
+    const btn = menu.Root().Find("cmdShowMenu")
+    AccesstextOk(!btn.IsNull() && btn.Kind() == "CommandButton", "fixture button")
+    AccesstextEq(btn.Text("Caption", ""), " Show Menu...", "fixture caption")
+    AccesstextEq(btn.Text("OnClick", ""), "[Event Procedure]", "fixture event")
+    AccesstextOk(btn.GetInt("Left", 0) == 720 && btn.GetInt("Top", 0) == 1620, "fixture geometry")
+    AccesstextOk(cells.Length(btn.Text("ImageData", "")) > 100, "fixture image blob")
+    AccesstextEq(menu.Root().Find("Label1").Text("Caption", ""), "Click this button to show \r\nthe custom Popup Menu.", "fixture escaped newline")
+    const sections = menu.Root().Sections().Size()
+    const got3 = AccesstextLoad(dir, "Form1.form") else fault { return .Err(fault) }
+    const got4 = AccessTextParseObject(got3) else fault { return .Err(fault) }
+    const form1 = got4.Clone()
+    AccesstextEq(form1.Root().Text("RecordSource", ""), "SELECT tblAttachment.ImageObject FROM tblAttachment; ", "fixture record source")
+    const got5 = AccesstextLoad(dir, "rptDefaultPrinter.report") else fault { return .Err(fault) }
+    const got6 = AccessTextParseObject(got5) else fault { return .Err(fault) }
+    const report = got6.Clone()
+    AccesstextEq(report.Kind(), "report", "fixture report")
+    AccesstextEq(report.Root().Find("Label0").Text("Caption", ""), "This report does not have any saved print settings.", "fixture report label")
+    const got7 = AccesstextLoad(dir, "AutoExec.macro") else fault { return .Err(fault) }
+    const got8 = AccessTextParseMacro(got7) else fault { return .Err(fault) }
+    const macro = got8.Clone()
+    AccesstextOk(macro.Size() == 2, "fixture macro steps")
+    AccesstextEq(macro.At(0).Name(), "OpenForm", "fixture macro action")
+    AccesstextEq(macro.At(0).Argument("FormName", ""), "frmMain", "fixture macro argument from xml")
+    AccesstextEq(macro.At(1).Argument("FunctionName", ""), "RunTests()", "fixture runcode")
+    const got9 = AccesstextLoad(dir, "Module1.bas") else fault { return .Err(fault) }
+    const got10 = AccessTextParseObject(got9) else fault { return .Err(fault) }
+    const moduleValue = got10.Clone()
+    AccesstextEq(moduleValue.Name(), "Module1", "fixture module name")
+    AccesstextOk(strings.Contains(moduleValue.Code(), "Option Explicit"), "fixture module code")
+    const got11 = AccesstextLoad(dir, "frmTestMenu.cls") else fault { return .Err(fault) }
+    const got12 = AccessTextParseObject(got11) else fault { return .Err(fault) }
+    const cls = got12.Clone()
+    AccesstextOk(cls.Kind() == "class" || cls.Kind() == "module", "fixture code behind file")
+    values.Print("savetext fixtures: ok (" + format.I32(sections) + " sections in frmTestMenu)\n")
+    .Ok(true)
+}
+
+fn AccesstextTestImportObjects() Result<bool, values.Fault> {
+    const dir = values.EnvironmentText("ACCESS_TEXT_FIXTURES")
+    const got = DatabaseMemory() else fault { return .Err(fault) }
+    const db = got.Clone()
+    const done = db.Exec("CREATE TABLE Orders (ID INTEGER PRIMARY KEY, OrderDate DATE, Total REAL)") else fault { return .Err(fault) }
+    discard done
+    const got2 = platform.MakeTemporaryFolder("sdbatxXXXXXX") else fault { return .Err(fault) }
+    const tmp = strings.Copy(got2)
+    const rp = values.JoinPath([strings.Copy(tmp), "rptSales.report"])
+    const done2 = values.WriteFile(rp, values.OctetsOfText(AccesstextReport())) else fault { return .Err(fault) }
+    discard done2
+    const got3 = AccessObjectImportImportFile(db, rp) else fault { return .Err(fault) }
+    const rr = got3.Clone()
+    const rd = ReportDefFromJson(rr.Table(), db.GetMeta("report:" + rr.Table()))
+    AccesstextOk(!rd.IsNull() && rd.Designed() && rd.Groups().Size() == 1 && rd.Groups().At(0).Interval() == "quarter", "report imported with grouping")
+    AccesstextOk(!rd.FindControl("txtPage").IsNull() && rd.FindControl("txtRunning").RunningSum() == "all", "report controls imported")
+    const done3 = db.Exec("INSERT INTO Orders VALUES (1, '2024-01-10', 10), (2, '2024-05-02', 20)") else fault { return .Err(fault) }
+    discard done3
+    const got4 = ReportEngineOpenSource(db, rd) else fault { return .Err(fault) }
+    const pages = NewReportRenderer().Layout(rd, got4)
+    AccesstextOk(pages.Size() >= 1, "imported report renders")
+    if !dir.IsNone() && values.FileExists(values.JoinPath([cells.OrEmpty(dir), "Form1.form"])) {
+        for f in cells.TextsOf(["Form1.form", "frmTestMenu.form", "frmTestMenu.cls", "rptDefaultPrinter.report", "AutoExec.macro", "Module1.bas"]).Items() {
+            const got5 = AccessObjectImportImportFile(db, values.JoinPath([cells.OrEmpty(dir), strings.Copy(f)])) else fault { return .Err(fault) }
+            const r = got5.Clone()
+            AccesstextOk(r.Table() != "", "imported " + f)
+        }
+        const menu = FormDefFromJson("frmTestMenu", db.GetMeta("form:frmTestMenu"))
+        AccesstextOk(!menu.IsNull() && menu.Controls().Size() > 0 && cells.Strip(menu.Code()) != "", "form with controls and code behind")
+        const auto = MacroDefFromJson("AutoExec", db.GetMeta("macro:AutoExec"))
+        AccesstextOk(!auto.IsNull() && auto.Items().Size() > 0, "macro imported")
+        AccesstextOk(!db.GetMeta("module:Module1").IsNone(), "module imported")
+        values.Print("savetext import: ok\n")
+    } else {
+        values.Print("savetext import: fixtures skipped\n")
+    }
+    .Ok(true)
+}
+
+fn AccesstextMain() void {
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = AccesstextTestImportObjects() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        break
+    }
+    match failure {
+        Some(e): {
+            values.PrintError("FAIL: " + e.Message + "\n")
+            panic("a check failed")
+        }
+        None: {}
+    }
+    var failure2 Option<values.Fault> = .None
+    while true {
+        AccesstextTestDecode()
+        const done = AccesstextTestForm() else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        discard done
+        const done2 = AccesstextTestReport() else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        discard done2
+        const done3 = AccesstextTestMacros() else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        discard done3
+        const done4 = AccesstextTestModules() else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        discard done4
+        const dir = AccesstextFixtureDir()
+        if !dir.IsNone() {
+            const done5 = AccesstextTestFixtures(cells.OrEmpty(dir)) else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            discard done5
+        } else {
+            values.Print("savetext fixtures: skipped, set ACCESS_TEXT_FIXTURES\n")
+        }
+        break
+    }
+    match failure2 {
+        Some(e): {
+            values.PrintError("FAIL: " + e.Message + "\n")
+            panic("a check failed")
+        }
+        None: {}
+    }
+    values.Print("accesstext: " + format.I32(AccesstextChecksKept()) + " checks passed\n")
+}
+
+test "accesstext" {
+    AccesstextMain()
+}

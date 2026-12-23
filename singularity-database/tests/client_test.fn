@@ -1,0 +1,2048 @@
+package main
+
+import sinty.cells
+import sinty.fibers
+import sinty.jsondoc
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.streams
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct sourceFuncData {
+    run fn() bool
+}
+
+struct SourceFunc implements cells.Handle<SourceFunc> {
+    cell cells.Cell<sourceFuncData>
+
+    fn Clone(self) SourceFunc { SourceFunc { cell = self.cell.Clone() } }
+
+    fn Same(self, other SourceFunc) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) bool { cells.Read(self.cell, fn(data sourceFuncData) bool { runSourceFunc(data.run) }) }
+}
+
+fn NoSourceFunc() SourceFunc { SourceFunc { cell = cells.NullCell<sourceFuncData>() } }
+
+fn NewSourceFunc($run fn() bool) SourceFunc { SourceFunc { cell = cells.NewCell<sourceFuncData>(sourceFuncData { run = run }) } }
+
+fn runSourceFunc(call fn() bool) bool { call() }
+
+struct clientCancellerData {
+    e SqliteEngine
+}
+
+struct ClientCanceller implements cells.Handle<ClientCanceller> {
+    cell cells.Cell<clientCancellerData>
+
+    fn Clone(self) ClientCanceller { ClientCanceller { cell = self.cell.Clone() } }
+
+    fn Same(self, other ClientCanceller) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn E(self) SqliteEngine { cells.Read(self.cell, fn(data clientCancellerData) SqliteEngine { data.e.Clone() }) }
+
+    fn SetE(self, value SqliteEngine) void { self.cell.Edit(fn(&data clientCancellerData) void capture(value) { data.e = value.Clone() }) }
+
+    fn Run(self) void {
+        fibers.Sleep(300)
+        self.E().CancelRunning()
+    }
+}
+
+fn NoClientCanceller() ClientCanceller { ClientCanceller { cell = cells.NullCell<clientCancellerData>() } }
+
+fn clientCancellerFields() clientCancellerData {
+
+    clientCancellerData {
+        e = NoSqliteEngine()
+    }
+}
+
+fn freshClientCanceller() ClientCanceller {
+
+    ClientCanceller { cell = cells.NewCell(clientCancellerFields()) }
+}
+
+fn NewClientCanceller(e SqliteEngine) ClientCanceller {
+    const made = freshClientCanceller()
+    made.SetE(e.Clone())
+    made
+}
+
+struct clientTransferRunData {
+    made bool
+}
+
+struct ClientTransferRun implements cells.Handle<ClientTransferRun> {
+    cell cells.Cell<clientTransferRunData>
+
+    fn Clone(self) ClientTransferRun { ClientTransferRun { cell = self.cell.Clone() } }
+
+    fn Same(self, other ClientTransferRun) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoClientTransferRun() ClientTransferRun { ClientTransferRun { cell = cells.NullCell<clientTransferRunData>() } }
+
+fn clientTransferRunFields() clientTransferRunData {
+
+    clientTransferRunData {
+        made = true
+    }
+}
+
+fn freshClientTransferRun() ClientTransferRun {
+
+    ClientTransferRun { cell = cells.NewCell(clientTransferRunFields()) }
+}
+
+fn NewClientTransferRun() ClientTransferRun {
+    const made = freshClientTransferRun()
+    made
+}
+
+fn ClientTransferRunScript(e Engine, sql String) Result<bool, values.Fault> {
+    const got = RemoteTransferRunScript(e, sql, streams.NoCancellable()) else fault { return .Err(fault) }
+    .Ok(true)
+}
+
+fn ClientTransferRunApply(e Engine, sql cells.List<String>) Result<bool, values.Fault> {
+    for s in sql.Items() {
+        const got = e.Execute(s, cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    }
+    .Ok(true)
+}
+
+struct clientTargetData {
+    e Engine
+    label String
+    schema String
+    textType String
+    intType String
+}
+
+struct ClientTarget implements cells.Handle<ClientTarget> {
+    cell cells.Cell<clientTargetData>
+
+    fn Clone(self) ClientTarget { ClientTarget { cell = self.cell.Clone() } }
+
+    fn Same(self, other ClientTarget) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn E(self) Engine { cells.Read(self.cell, fn(data clientTargetData) Engine { data.e.Clone() }) }
+
+    fn SetE(self, value Engine) void { self.cell.Edit(fn(&data clientTargetData) void capture(value) { data.e = value.Clone() }) }
+
+    fn Label(self) String { cells.Read(self.cell, fn(data clientTargetData) String { strings.Copy(data.label) }) }
+
+    fn SetLabel(self, value String) void { self.cell.Edit(fn(&data clientTargetData) void capture(value) { data.label = strings.Copy(value) }) }
+
+    fn Schema(self) String { cells.Read(self.cell, fn(data clientTargetData) String { strings.Copy(data.schema) }) }
+
+    fn SetSchema(self, value String) void { self.cell.Edit(fn(&data clientTargetData) void capture(value) { data.schema = strings.Copy(value) }) }
+
+    fn TextType(self) String { cells.Read(self.cell, fn(data clientTargetData) String { strings.Copy(data.textType) }) }
+
+    fn SetTextType(self, value String) void { self.cell.Edit(fn(&data clientTargetData) void capture(value) { data.textType = strings.Copy(value) }) }
+
+    fn IntType(self) String { cells.Read(self.cell, fn(data clientTargetData) String { strings.Copy(data.intType) }) }
+
+    fn SetIntType(self, value String) void { self.cell.Edit(fn(&data clientTargetData) void capture(value) { data.intType = strings.Copy(value) }) }
+
+    fn T(self, name String) String {
+        return self.E().Qualified(self.Schema(), name)
+    }
+}
+
+fn NoClientTarget() ClientTarget { ClientTarget { cell = cells.NullCell<clientTargetData>() } }
+
+fn clientTargetFields() clientTargetData {
+
+    clientTargetData {
+        e = NoEngine()
+        label = ""
+        schema = ""
+        textType = ""
+        intType = ""
+    }
+}
+
+fn freshClientTarget() ClientTarget {
+
+    ClientTarget { cell = cells.NewCell(clientTargetFields()) }
+}
+
+fn NewClientTarget(e Engine, label String, schema String) ClientTarget {
+    const made = freshClientTarget()
+    made.SetE(e.Clone())
+    made.SetLabel(strings.Copy(label))
+    made.SetSchema(strings.Copy(schema))
+    made.SetTextType("VARCHAR(100)" if e.Kind() == EngineKind.Mysql else "TEXT")
+    made.SetIntType("INTEGER")
+    made
+}
+
+@threadlocal
+var clientChecksKeptKept i32 = 0
+
+fn ClientChecksKept() i32 { clientChecksKeptKept.With(fn(value i32) i32 { value }) }
+
+fn SetClientChecksKept(fresh i32) void {
+    clientChecksKeptKept.Edit(fn(&value i32) void capture(fresh) { value = fresh })
+}
+
+@threadlocal
+var clientFailedKeptKept bool = false
+
+fn ClientFailedKept() bool { clientFailedKeptKept.With(fn(value bool) bool { value }) }
+
+fn SetClientFailedKept(fresh bool) void {
+    clientFailedKeptKept.Edit(fn(&value bool) void capture(fresh) { value = fresh })
+}
+
+@threadlocal
+var clientScratchKeptKept String = ""
+
+fn ClientScratchKept() String { clientScratchKeptKept.With(fn(value String) String { strings.Copy(value) }) }
+
+fn SetClientScratchKept(fresh String) void {
+    clientScratchKeptKept.Edit(fn(&value String) void capture(fresh) { value = strings.Copy(fresh) })
+}
+
+@threadlocal
+var clientServersRunKeptKept String = ""
+
+fn ClientServersRunKept() String { clientServersRunKeptKept.With(fn(value String) String { strings.Copy(value) }) }
+
+fn SetClientServersRunKept(fresh String) void {
+    clientServersRunKeptKept.Edit(fn(&value String) void capture(fresh) { value = strings.Copy(fresh) })
+}
+
+@threadlocal
+var clientSshStatusKeptKept String = ""
+
+fn ClientSshStatusKept() String { clientSshStatusKeptKept.With(fn(value String) String { strings.Copy(value) }) }
+
+fn SetClientSshStatusKept(fresh String) void {
+    clientSshStatusKeptKept.Edit(fn(&value String) void capture(fresh) { value = strings.Copy(fresh) })
+}
+
+fn ClientOk(cond bool, what String) void {
+    SetClientChecksKept(ClientChecksKept() + 1)
+    if !values.EnvironmentText("SDB_TRACE").IsNone() {
+        values.Print("ok " + format.I32(ClientChecksKept()) + " " + what + "\n")
+    }
+    if !cond {
+        values.PrintError("FAIL: " + what + "\n")
+        panic("a check failed")
+    }
+}
+
+fn ClientEq(got String, want String, what String) void {
+    if got != want {
+        values.PrintError("  got:  [" + got + "]\n  want: [" + want + "]\n")
+    }
+    ClientOk(got == want, what)
+}
+
+fn ClientEnv(name String, fallback String) String {
+    return cells.Or(values.EnvironmentText(name), fallback)
+}
+
+fn ClientScratchFile(name String) String {
+    const p = values.JoinPath([ClientScratchKept(), strings.Copy(name)])
+    for suffix in cells.TextsOf(["", "-journal", "-wal", "-shm"]).Items() {
+        discard values.RemoveFile(p + suffix)
+    }
+    return p
+}
+
+fn ClientSleepMs(ms u32) void {
+    const waiting = fibers.Current()
+    const resume = NewSourceFunc(fn() bool capture($waiting) {
+        waiting.Resume()
+        false
+    })
+    const resume2 = resume.Clone()
+    discard sit.AddTimeout(0, ms, fn() bool capture($resume2) {
+        discard resume2.Call()
+        return false
+    })
+    fibers.Pause()
+}
+
+fn ClientTexts(list cells.List<ScriptStatement>) cells.List<String> {
+    var outList = cells.Texts()
+    for s in list.Items() {
+        outList.Add(s.Text())
+    }
+    return outList.Copy()
+}
+
+fn ClientTestScript() void {
+    var l = SqlScriptSplit("SELECT 1; SELECT 'a;b'; SELECT 'it''s;'", EngineKind.Postgresql)
+    ClientOk(l.Size() == 3, "split three statements")
+    ClientEq(l.At(1).Text(), "SELECT 'a;b'", "quoted semicolon")
+    ClientEq(l.At(2).Text(), "SELECT 'it''s;'", "doubled quote")
+    l = SqlScriptSplit("-- c;\nSELECT 1; /* x; y */ SELECT 2;;\n;  \n", EngineKind.Postgresql)
+    ClientOk(l.Size() == 2, "comments and empty statements")
+    ClientEq(l.At(0).Text(), "-- c;\nSELECT 1", "leading comment kept with statement")
+    ClientEq(l.At(1).Text(), "/* x; y */ SELECT 2", "block comment kept")
+    const fnValue = "CREATE FUNCTION f() RETURNS int AS $$ BEGIN RETURN 1; END; $$ LANGUAGE plpgsql; SELECT f()"
+    l = SqlScriptSplit(fnValue, EngineKind.Postgresql)
+    ClientOk(l.Size() == 2, "dollar quote body")
+    ClientOk(strings.EndsWith(l.At(0).Text(), "LANGUAGE plpgsql"), "dollar quote whole")
+    l = SqlScriptSplit("DO $body$ BEGIN PERFORM 1; END $body$; SELECT $1", EngineKind.Postgresql)
+    ClientOk(l.Size() == 2, "tagged dollar quote")
+    ClientEq(l.At(1).Text(), "SELECT $1", "parameter not a dollar quote")
+    l = SqlScriptSplit("SELECT \"a;b\" FROM t; SELECT 2", EngineKind.Postgresql)
+    ClientOk(l.Size() == 2, "quoted identifier")
+    l = SqlScriptSplit("SELECT 'a\\';b'; # note;\nSELECT `x;y` FROM t", EngineKind.Mysql)
+    ClientOk(l.Size() == 2, "mysql backslash, hash comment, backtick")
+    ClientEq(l.At(0).Text(), "SELECT 'a\\';b'", "mysql backslash escape")
+    ClientOk(strings.EndsWith(l.At(1).Text(), "SELECT `x;y` FROM t"), "backtick identifier")
+    const trig = "CREATE TRIGGER t BEFORE INSERT ON x FOR EACH ROW BEGIN SET NEW.a = 1; IF NEW.b > 0 THEN SET NEW.c = 2; END IF; SET NEW.d = CASE WHEN 1 THEN 2 ELSE 3 END; END; SELECT 1"
+    l = SqlScriptSplit(trig, EngineKind.Mysql)
+    ClientOk(l.Size() == 2, "mysql trigger body with IF and CASE")
+    ClientOk(strings.EndsWith(l.At(0).Text(), "END"), "trigger ends at END")
+    const proc = "CREATE PROCEDURE p() BEGIN DECLARE i INT DEFAULT 0; WHILE i < 3 DO SET i = i + 1; END WHILE; CASE i WHEN 3 THEN SELECT 1; ELSE SELECT 2; END CASE; BEGIN SELECT 3; END; END; CALL p()"
+    l = SqlScriptSplit(proc, EngineKind.Mysql)
+    ClientOk(l.Size() == 2, "mysql procedure nested blocks")
+    ClientEq(l.At(1).Text(), "CALL p()", "statement after procedure")
+    l = SqlScriptSplit("CREATE TRIGGER tr AFTER INSERT ON a BEGIN INSERT INTO b VALUES (1); UPDATE c SET x = 1; END; BEGIN; COMMIT;", EngineKind.Sqlite)
+    ClientOk(l.Size() == 3, "sqlite trigger and plain BEGIN")
+    ClientEq(l.At(1).Text(), "BEGIN", "plain begin is a statement")
+    const src = "SELECT 1;\nSELECT 2;\n\nSELECT 3"
+    var st = SqlScriptStatementAt(src, cells.IndexOf(src, "2", 0), EngineKind.Postgresql)
+    ClientEq(st.Text(), "SELECT 2", "statement at cursor")
+    ClientOk(st.Start() == 10 && st.End() == 18, "statement offsets")
+    st = SqlScriptStatementAt(src, cells.Length(src), EngineKind.Postgresql)
+    ClientEq(st.Text(), "SELECT 3", "statement at end")
+    st = SqlScriptStatementAt(src, 9, EngineKind.Postgresql)
+    ClientEq(st.Text(), "SELECT 1", "cursor right after semicolon")
+    st = SqlScriptStatementAt(src, 20, EngineKind.Postgresql)
+    ClientEq(st.Text(), "SELECT 2", "blank line belongs to previous")
+    ClientOk(SqlScriptStatementAt("  ", 0, EngineKind.Postgresql).IsNull(), "no statement in blank text")
+    ClientOk(SqlScriptReturnsRows("  -- x\nselect 1"), "returns rows select")
+    ClientOk(SqlScriptReturnsRows("WITH a AS (SELECT 1) SELECT * FROM a"), "returns rows with")
+    ClientOk(SqlScriptReturnsRows("SHOW TABLES"), "returns rows show")
+    ClientOk(!SqlScriptReturnsRows("UPDATE t SET a = 1"), "update returns no rows")
+    ClientOk(SqlScriptIsDestructive("drop table x"), "drop destructive")
+    ClientOk(SqlScriptIsDestructive("DELETE FROM t"), "delete without where")
+    ClientOk(!SqlScriptIsDestructive("DELETE FROM t WHERE id = 1"), "delete with where")
+    ClientOk(SqlScriptIsDestructive("UPDATE t SET a = 1"), "update without where")
+    ClientOk(SqlScriptIsDestructive("TRUNCATE t"), "truncate")
+    ClientOk(!SqlScriptIsDestructive("SELECT 1"), "select not destructive")
+}
+
+fn ClientTestSshCommand() Result<bool, values.Fault> {
+    const c = NewConnectionConfig()
+    c.SetKind(EngineKind.Postgresql)
+    c.SetHost("db.internal")
+    c.SetSshHost("gw.example")
+    c.SetSshUser("ann")
+    c.SetSshPort(2200)
+    c.SetSshKeyFile("/k/id")
+    const t = NewSshTunnel()
+    var joined = cells.Join(" ", t.Command(c, 40000))
+    ClientOk(strings.StartsWith(joined, "ssh -N -T"), "ssh argv head")
+    ClientOk(strings.Contains(joined, "-p 2200"), "ssh port")
+    ClientOk(strings.Contains(joined, "-i /k/id -o IdentitiesOnly=yes"), "ssh key")
+    ClientOk(strings.Contains(joined, "BatchMode=yes"), "key mode batch")
+    ClientOk(strings.Contains(joined, "ExitOnForwardFailure=yes"), "exit on forward failure")
+    ClientOk(strings.EndsWith(joined, "-L 127.0.0.1:40000:db.internal:5432 ann@gw.example"), "ssh forward and destination")
+    c.SetSshUsePassword(true)
+    c.SetSshKeyFile("")
+    joined = cells.Join(" ", t.Command(c, 40001))
+    ClientOk(strings.Contains(joined, "BatchMode=no") && strings.Contains(joined, "PubkeyAuthentication=no") && strings.Contains(joined, "NumberOfPasswordPrompts=1"), "password mode options")
+    ClientOk(!strings.Contains(joined, "-i "), "password mode has no key")
+    c.SetSocketPath("/run/postgresql")
+    joined = cells.Join(" ", t.Command(c, 40002))
+    ClientOk(strings.Contains(joined, "-L 127.0.0.1:40002:/run/postgresql/.s.PGSQL.5432 "), "pg socket forward")
+    c.SetKind(EngineKind.Mysql)
+    c.SetSocketPath("/run/mysqld/mysqld.sock")
+    c.SetPort(0)
+    t.SetExtraOptions(cells.TextsOf(["-F", "/dev/null"]))
+    joined = cells.Join(" ", t.Command(c, 40003))
+    ClientOk(strings.Contains(joined, "-F /dev/null -L 127.0.0.1:40003:/run/mysqld/mysqld.sock "), "mysql socket forward with extra options")
+    const got = SshTunnelFreePort() else fault { return .Err(fault) }
+    ClientOk(got > 1024, "free port")
+    .Ok(true)
+}
+
+fn ClientTestStores() Result<bool, values.Fault> {
+    const store = NewConnectionStore()
+    store.Load()
+    ClientOk(store.Items().Size() == 0, "empty connection store")
+    const c = NewConnectionConfig()
+    c.SetName("Prod")
+    c.SetKind(EngineKind.Mysql)
+    c.SetHost("h")
+    c.SetPort(3307)
+    c.SetUser("u")
+    c.SetDatabase("d")
+    c.SetSocketPath("/s")
+    c.SetFilePath("/f")
+    c.SetSslMode(SslMode.VerifyFull)
+    c.SetSslCaFile("/ca")
+    c.SetSshEnabled(true)
+    c.SetSshHost("sh")
+    c.SetSshPort(2222)
+    c.SetSshUser("su")
+    c.SetSshKeyFile("/key")
+    c.SetSshUsePassword(true)
+    c.SetColor("red")
+    c.SetReadOnly(true)
+    c.SetConnectTimeout(7)
+    const done = store.Put(c) else fault { return .Err(fault) }
+    discard done
+    ClientOk(c.IdValue() != "", "put assigns id")
+    const second = NewConnectionConfig()
+    second.SetName("Local")
+    const done2 = store.Put(second) else fault { return .Err(fault) }
+    discard done2
+    const again = NewConnectionStore()
+    again.Load()
+    ClientOk(again.Items().Size() == 2, "store persisted")
+    const r = again.Find(c.IdValue())
+    ClientOk(!r.IsNull(), "find by id")
+    ClientOk(r.Name() == "Prod" && r.Kind() == EngineKind.Mysql && r.Host() == "h" && r.Port() == 3307 && r.User() == "u" && r.Database() == "d", "basic fields round trip")
+    ClientOk(r.SocketPath() == "/s" && r.FilePath() == "/f" && r.SslMode() == SslMode.VerifyFull && r.SslCaFile() == "/ca", "tls fields round trip")
+    ClientOk(r.SshEnabled() && r.SshHost() == "sh" && r.SshPort() == 2222 && r.SshUser() == "su" && r.SshKeyFile() == "/key" && r.SshUsePassword(), "ssh fields round trip")
+    ClientOk(r.Color() == "red" && r.ReadOnly() && r.ConnectTimeout() == 7, "misc fields round trip")
+    var data Option<String> = .None
+    const got = values.ReadFile(ClientStorePath("connections.json")) else fault { return .Err(fault) }
+    data = .Some(got.Text())
+    ClientOk(!strings.Contains(cells.OrEmpty(data), "password\":\"") && !strings.Contains(cells.OrEmpty(data), "secret"), "no password stored in file")
+    const got2 = platform.QueryInfo(platform.FileForPath(ClientStorePath("connections.json")), true) else fault { return .Err(fault) }
+    const finfo = got2.Clone()
+    ClientOk((finfo.GetAttributeUint32("unix::mode") & 63) == 0, "connections file private")
+    r.SetName("Prod 2")
+    const done3 = again.Put(r) else fault { return .Err(fault) }
+    discard done3
+    ClientOk(again.Items().Size() == 2, "put existing replaces")
+    const done4 = again.Remove(second.IdValue()) else fault { return .Err(fault) }
+    discard done4
+    const third = NewConnectionStore()
+    third.Load()
+    ClientOk(third.Items().Size() == 1 && third.Items().At(0).Name() == "Prod 2", "remove persisted")
+    const done5 = third.Remove(c.IdValue()) else fault { return .Err(fault) }
+    discard done5
+    const h = NewQueryHistory("conn/../x")
+    h.Clear()
+    h.Add("SELECT 1", 1.5, true, "db")
+    h.Add("SELECT 2", 2.0, false, "db")
+    h.Add("  SELECT 2  ", 3.0, true, "db")
+    h.Add("   ", 1.0, true, "db")
+    ClientOk(h.Entries().Size() == 2, "history dedupe and skip blank")
+    ClientEq(h.Entries().At(0).Sql(), "SELECT 2", "history newest first")
+    ClientOk(h.Entries().At(0).Ok() && h.Entries().At(0).ElapsedMs() == 3.0, "history keeps latest run")
+    ClientOk(!values.FileExists(values.JoinPath([ClientScratchKept(), "x.json"])), "history id sanitized")
+    for i in range(0, 510, 1) {
+        h.Add("SELECT " + format.I32(i + 100), 1.0, true, "db")
+    }
+    ClientOk(h.Entries().Size() == QueryHistoryLimit(), "history limit")
+    const h2 = NewQueryHistory("conn/../x")
+    ClientOk(h2.Entries().Size() == QueryHistoryLimit(), "history persisted")
+    ClientEq(h2.Entries().At(0).Sql(), "SELECT 609", "history order persisted")
+    ClientOk(h2.Entries().At(0).Database() == "db" && h2.Entries().At(0).Time() > 0, "history fields persisted")
+    h2.Clear()
+    ClientOk(NewQueryHistory("conn/../x").Entries().Size() == 0, "history cleared")
+    const sn = NewSnippetStore()
+    for s in sn.Items().Copy().Items() {
+        const done6 = sn.Remove(s.Name()) else fault { return .Err(fault) }
+        discard done6
+    }
+    const done6 = sn.Put("zeta", "SELECT 1") else fault { return .Err(fault) }
+    discard done6
+    const done7 = sn.Put("alpha", "SELECT 2") else fault { return .Err(fault) }
+    discard done7
+    const done8 = sn.Put("zeta", "SELECT 3") else fault { return .Err(fault) }
+    discard done8
+    ClientOk(sn.Items().Size() == 2, "snippet update in place")
+    const sn2 = NewSnippetStore()
+    ClientOk(sn2.Items().Size() == 2 && sn2.Items().At(0).Name() == "alpha", "snippets persisted sorted")
+    ClientOk(sn2.Items().At(1).Sql() == "SELECT 3", "snippet updated sql persisted")
+    const done9 = sn2.Remove("alpha") else fault { return .Err(fault) }
+    discard done9
+    ClientOk(NewSnippetStore().Items().Size() == 1, "snippet removed")
+    const done10 = sn2.Remove("zeta") else fault { return .Err(fault) }
+    discard done10
+    .Ok(true)
+}
+
+fn ClientOpenSqlite(path String, ro bool) Result<SqliteEngine, values.Fault> {
+    const c = NewConnectionConfig()
+    c.SetKind(EngineKind.Sqlite)
+    c.SetFilePath(strings.Copy(path))
+    c.SetReadOnly(ro)
+    const e = NewSqliteEngine(c)
+    const done = e.Open(.None, streams.NoCancellable()) else fault { return .Err(fault) }
+    discard done
+    return .Ok(e)
+}
+
+fn ClientCol(t TableInfo, name String) ColumnInfo {
+    return t.Find(name)
+}
+
+fn ClientCount(e Engine, table String) Result<i64, values.Fault> {
+    const got = e.Execute("SELECT COUNT(*) FROM " + table, cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const r = got.Clone()
+    return .Ok(r.Rows().At(0).Get(0).AsInt())
+}
+
+fn ClientTestSqlite() Result<bool, values.Fault> {
+    const bad = NewConnectionConfig()
+    bad.SetKind(EngineKind.Sqlite)
+    bad.SetFilePath(values.JoinPath([ClientScratchKept(), "missing-dir", "x.db"]))
+    var failedOpen = false
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = NewSqliteEngine(bad).Open(.None, streams.NoCancellable()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.CONNECT") {
+                const err = raised.Clone()
+                failedOpen = strings.Contains(err.Message, "does not exist")
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    ClientOk(failedOpen, "missing folder error")
+    const junk = ClientScratchFile("junk.db")
+    const done = values.WriteFile(junk, values.OctetsOfText("this is certainly not a database file, just some text that is long enough to be a header.......")) else fault { return .Err(fault) }
+    discard done
+    bad.SetFilePath(strings.Copy(junk))
+    failedOpen = false
+    var failure2 Option<values.Fault> = .None
+    while true {
+        const done2 = NewSqliteEngine(bad).Open(.None, streams.NoCancellable()) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        discard done2
+        break
+    }
+    match failure2 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.CONNECT") {
+                const err = raised.Clone()
+                failedOpen = strings.Contains(err.Message, "not a SQLite database")
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    ClientOk(failedOpen, "non sqlite file error")
+    bad.SetFilePath("")
+    failedOpen = false
+    var failure3 Option<values.Fault> = .None
+    while true {
+        const done2 = NewSqliteEngine(bad).Open(.None, streams.NoCancellable()) else fault {
+            failure3 = .Some(fault)
+            break
+        }
+        discard done2
+        break
+    }
+    match failure3 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.CONNECT") {
+                const err = raised.Clone()
+                failedOpen = true
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    ClientOk(failedOpen, "empty path error")
+    const path = ClientScratchFile("engine.db")
+    const got = ClientOpenSqlite(path, false) else fault { return .Err(fault) }
+    const e = got.Clone()
+    ClientOk(e.base.Connected() && strings.StartsWith(e.base.ServerVersion(), "SQLite 3"), "sqlite opened")
+    const got2 = e.Execute("CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT); INSERT INTO t (name) VALUES ('a'); INSERT INTO t (name) VALUES ('b');", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    var r = got2.Clone()
+    ClientOk(r.Affected() == 1 && r.Command() == "INSERT", "multi statement execute")
+    const items = cells.Handles<DbValue>()
+    items.Add(NewDbValueText("c"))
+    items.Add(NewDbValueNull())
+    const got3 = e.Execute("INSERT INTO t (name) VALUES (?), (?)", items, streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    r = got3.Clone()
+    ClientOk(r.Affected() == 2, "params insert affected")
+    const items2 = cells.Handles<DbValue>()
+    items2.Add(NewDbValueText("c"))
+    const got4 = e.Execute("SELECT id, name FROM t WHERE name = ? OR name IS NULL ORDER BY id", items2, streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    r = got4.Clone()
+    ClientOk(r.Rows().Size() == 2 && r.Rows().At(0).Get(1).ToString() == "c" && r.Rows().At(1).Get(1).IsNullValue(), "params select")
+    ClientOk(r.Columns().Size() == 2 && r.Columns().At(0).TypeName() == "INTEGER" && r.Columns().At(0).Table() == "t" && r.Columns().At(1).Origin() == "name", "column meta")
+    const got5 = e.Execute("SELECT * FROM t", cells.NullList<DbValue>(), streams.NoCancellable(), 2) else fault { return .Err(fault) }
+    r = got5.Clone()
+    ClientOk(r.Rows().Size() == 2 && r.Truncated(), "max rows truncation")
+    const got6 = e.Execute("SELECT * FROM t", cells.NullList<DbValue>(), streams.NoCancellable(), 4) else fault { return .Err(fault) }
+    r = got6.Clone()
+    ClientOk(r.Rows().Size() == 4 && !r.Truncated(), "max rows exact not truncated")
+    const got7 = e.Execute("UPDATE t SET name = 'z' WHERE id > 100", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    r = got7.Clone()
+    ClientOk(r.Affected() == 0 && !r.HasRows(), "update no match")
+    var threw = false
+    var failure4 Option<values.Fault> = .None
+    while true {
+        const got8 = e.Execute("SELECT * FROM nope", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault {
+            failure4 = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure4 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.SERVER") {
+                const err = raised.Clone()
+                threw = strings.Contains(err.Message, "no such table")
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    ClientOk(threw, "server error message")
+    const got8 = e.Execute("-- only a comment", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    r = got8.Clone()
+    ClientOk(!r.HasRows(), "comment only script")
+    const got9 = e.OpenCursor("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 50000) SELECT x, 'row ' || x FROM c", cells.NullList<DbValue>(), streams.NoCancellable()) else fault { return .Err(fault) }
+    var cur = got9.Clone()
+    ClientOk(cur.Columns().Size() == 2, "cursor columns")
+    var total i64 = 0
+    var batches = 0
+    var last i64 = 0
+    while !cur.Done() {
+        const got10 = cur.Fetch(7000, streams.NoCancellable()) else fault { return .Err(fault) }
+        const rows = got10.Clone()
+        total = total + i64.From(rows.Size())
+        if rows.Size() > 0 {
+            last = rows.At(rows.Size() - 1).Get(0).AsInt()
+        }
+        batches += 1
+    }
+    ClientOk(total == 50000 && last == 50000 && batches == 8, "cursor streams 50000 rows")
+    const got10 = cur.Fetch(10, streams.NoCancellable()) else fault { return .Err(fault) }
+    const empty = got10.Clone()
+    ClientOk(empty.Size() == 0, "fetch after done")
+    const got11 = e.OpenCursor("SELECT * FROM t", cells.NullList<DbValue>(), streams.NoCancellable()) else fault { return .Err(fault) }
+    cur = got11.Clone()
+    const got12 = cur.Fetch(1, streams.NoCancellable()) else fault { return .Err(fault) }
+    const part = got12.Clone()
+    const done2 = cur.CloseAsync() else fault { return .Err(fault) }
+    discard done2
+    ClientOk(part.Size() == 1 && cur.Done(), "cursor close early")
+    const canceller = NewClientCanceller(e)
+    const cancelling = canceller.Clone()
+    fibers.Start(fn() void capture($cancelling) { cancelling.Run() })
+    var timer = values.MonotonicMicros()
+    var cancelled = false
+    var failure5 Option<values.Fault> = .None
+    while true {
+        const got13 = e.Execute("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT count(*) FROM c", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault {
+            failure5 = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure5 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.CANCELLED") {
+                const err = raised.Clone()
+                cancelled = true
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    ClientOk(cancelled && secondsSince(timer) < 5.0, "cancel running query")
+    const got13 = e.Execute("SELECT 1", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    r = got13.Clone()
+    ClientOk(r.Rows().Size() == 1, "usable after cancel")
+    const got14 = e.Execute("CREATE TABLE parent (\n        id INTEGER PRIMARY KEY AUTOINCREMENT,\n        code TEXT NOT NULL UNIQUE,\n        qty INTEGER NOT NULL DEFAULT 5,\n        price REAL DEFAULT 1.5,\n        created TEXT DEFAULT CURRENT_TIMESTAMP,\n        checked_at TEXT,\n        CHECK (qty >= 0)\n    )", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got15 = e.Execute("CREATE TABLE child (a INTEGER, b TEXT, parent_id INTEGER REFERENCES parent (id) ON DELETE CASCADE, note TEXT DEFAULT 'n/a', PRIMARY KEY (a, b))", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got16 = e.Execute("CREATE INDEX child_note_idx ON child (note, parent_id)", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got17 = e.Execute("CREATE VIEW parent_view AS SELECT id, code FROM parent", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got18 = e.Execute("CREATE TRIGGER parent_trg AFTER INSERT ON parent BEGIN UPDATE parent SET qty = qty WHERE id = NEW.id; END", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got19 = e.Execute("INSERT INTO parent (code) VALUES ('p1'), ('p2')", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got20 = e.Execute("INSERT INTO child VALUES (1, 'x', 1, 'hello'), (1, 'y', 2, NULL)", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got21 = e.ListDatabases(streams.NoCancellable()) else fault { return .Err(fault) }
+    const dbs = got21.Clone()
+    ClientOk(dbs.Size() == 1 && dbs.At(0) == "main", "list databases")
+    const got22 = e.ListObjects("main", streams.NoCancellable()) else fault { return .Err(fault) }
+    const objs = got22.Clone()
+    var tbl = NoCatalogObject()
+    var viewValue = NoCatalogObject()
+    var idx = NoCatalogObject()
+    var trg = NoCatalogObject()
+    for o in objs.Items() {
+        if o.Kind() == ObjectKind.Table && o.Name() == "parent" {
+            tbl = o.Clone()
+        }
+        if o.Kind() == ObjectKind.View && o.Name() == "parent_view" {
+            viewValue = o.Clone()
+        }
+        if o.Kind() == ObjectKind.Index && o.Name() == "child_note_idx" {
+            idx = o.Clone()
+        }
+        if o.Kind() == ObjectKind.Trigger && o.Name() == "parent_trg" {
+            trg = o.Clone()
+        }
+        ClientOk(!strings.StartsWith(o.Name(), "sqlite_"), "internal object hidden " + o.Name())
+    }
+    ClientOk(!tbl.IsNull() && tbl.RowEstimate() == 2, "table with row count")
+    ClientOk(!viewValue.IsNull(), "view listed")
+    ClientOk(!idx.IsNull() && idx.Parent() == "child", "index with parent")
+    ClientOk(!trg.IsNull() && trg.Parent() == "parent", "trigger with parent")
+    const got23 = e.DescribeTable("main", "parent", streams.NoCancellable()) else fault { return .Err(fault) }
+    const p = got23.Clone()
+    ClientOk(p.Columns().Size() == 6, "describe columns")
+    const id = ClientCol(p, "id")
+    ClientOk(id.PrimaryKey() && id.AutoIncrement() && !id.Nullable() && id.DataType() == "INTEGER", "autoincrement pk")
+    ClientOk(!ClientCol(p, "code").Nullable() && ClientCol(p, "qty").DefaultExpr() == "5" && ClientCol(p, "price").DefaultExpr() == "1.5", "not null and defaults")
+    ClientEq(ClientCol(p, "created").DefaultExpr(), "CURRENT_TIMESTAMP", "keyword default")
+    ClientOk(p.Checks().Size() == 1 && p.Checks().At(0) == "qty >= 0", "check extracted, checked_at column ignored")
+    var uniqueFound = false
+    for ix in p.Indexes().Items() {
+        if ix.Unique() && ix.Columns().Size() == 1 && ix.Columns().At(0) == "code" {
+            uniqueFound = true
+        }
+    }
+    ClientOk(uniqueFound, "unique constraint index")
+    const got24 = e.DescribeTable("main", "child", streams.NoCancellable()) else fault { return .Err(fault) }
+    const ch = got24.Clone()
+    const pk = ch.PrimaryKey()
+    ClientOk(pk.Size() == 2 && pk.At(0) == "a" && pk.At(1) == "b", "composite pk")
+    ClientOk(!ClientCol(ch, "a").AutoIncrement(), "composite pk not autoincrement")
+    ClientOk(ch.ForeignKeys().Size() == 1 && ch.ForeignKeys().At(0).RefTable() == "parent" && ch.ForeignKeys().At(0).Columns().At(0) == "parent_id" && ch.ForeignKeys().At(0).RefColumns().At(0) == "id" && ch.ForeignKeys().At(0).OnDelete() == "CASCADE", "foreign key")
+    var noteIx = NoIndexInfo()
+    for ix2 in ch.Indexes().Items() {
+        if ix2.Name() == "child_note_idx" {
+            noteIx = ix2.Clone()
+        }
+    }
+    ClientOk(!noteIx.IsNull() && cells.Join(",", noteIx.Columns()) == "note,parent_id" && !noteIx.Unique(), "index columns")
+    ClientEq(ClientCol(ch, "note").DefaultExpr(), "'n/a'", "text default")
+    var missing = false
+    var failure6 Option<values.Fault> = .None
+    while true {
+        const got25 = e.DescribeTable("main", "ghost", streams.NoCancellable()) else fault {
+            failure6 = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure6 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.SERVER") {
+                const err = raised.Clone()
+                missing = true
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    ClientOk(missing, "describe missing table")
+    const got25 = e.ObjectDefinition(viewValue, streams.NoCancellable()) else fault { return .Err(fault) }
+    const vdef = strings.Copy(got25)
+    ClientOk(strings.StartsWith(vdef, "CREATE VIEW parent_view") && strings.EndsWith(vdef, ";"), "view definition")
+    const got26 = e.ObjectDefinition(trg, streams.NoCancellable()) else fault { return .Err(fault) }
+    const tdef = strings.Copy(got26)
+    ClientOk(strings.Contains(tdef, "BEGIN UPDATE parent") && strings.EndsWith(tdef, "END;"), "trigger definition")
+    const copy = ch.Copy()
+    copy.SetName("child_copy")
+    for ix3 in copy.Indexes().Items() {
+        ix3.SetName(ix3.Name() + "_copy")
+    }
+    const ddl = e.CreateTableSql(copy)
+    ClientOk(strings.Contains(ddl, "PRIMARY KEY (\"a\", \"b\")") && strings.Contains(ddl, "REFERENCES \"parent\" (\"id\") ON DELETE CASCADE"), "create table sql content")
+    const done3 = ClientTransferRunScript(e.base, ddl) else fault { return .Err(fault) }
+    discard done3
+    const got27 = e.DescribeTable("main", "child_copy", streams.NoCancellable()) else fault { return .Err(fault) }
+    const ch2 = got27.Clone()
+    ClientOk(ClientSameTable(ch, ch2), "create table round trip composite")
+    const pcopy = p.Copy()
+    pcopy.SetName("parent_copy")
+    const keep = cells.Handles<IndexInfo>()
+    for ix4 in pcopy.Indexes().Items() {
+        if !strings.StartsWith(ix4.Name(), "sqlite_autoindex") {
+            keep.Add(ix4.Clone())
+        }
+    }
+    pcopy.SetIndexes(keep.Clone())
+    const pddl = e.CreateTableSql(pcopy)
+    ClientOk(strings.Contains(pddl, "\"id\" INTEGER PRIMARY KEY AUTOINCREMENT") && strings.Contains(pddl, "CHECK (qty >= 0)"), "create table sql autoincrement and check")
+    const done4 = ClientTransferRunScript(e.base, pddl) else fault { return .Err(fault) }
+    discard done4
+    const got28 = e.DescribeTable("main", "parent_copy", streams.NoCancellable()) else fault { return .Err(fault) }
+    const p2 = got28.Clone()
+    ClientOk(ClientSameColumns(p, p2) && p2.Checks().Size() == 1, "create table round trip parent")
+    const done5 = ClientTestSqliteAlter(e) else fault { return .Err(fault) }
+    discard done5
+    e.CloseAsync()
+    ClientOk(!e.base.Connected(), "closed")
+    const got29 = ClientOpenSqlite(path, true) else fault { return .Err(fault) }
+    const ro = got29.Clone()
+    var roFailed = false
+    var failure7 Option<values.Fault> = .None
+    while true {
+        const got30 = ro.Execute("INSERT INTO t (name) VALUES ('x')", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault {
+            failure7 = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure7 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.SERVER") {
+                const err = raised.Clone()
+                roFailed = strings.Contains(err.Message, "readonly")
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    ClientOk(roFailed, "read only connection refuses writes")
+    ro.CloseAsync()
+    const noFile = ClientScratchFile("absent.db")
+    bad.SetFilePath(strings.Copy(noFile))
+    bad.SetReadOnly(true)
+    failedOpen = false
+    var failure8 Option<values.Fault> = .None
+    while true {
+        const done6 = NewSqliteEngine(bad).Open(.None, streams.NoCancellable()) else fault {
+            failure8 = .Some(fault)
+            break
+        }
+        discard done6
+        break
+    }
+    match failure8 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.CONNECT") {
+                const err = raised.Clone()
+                failedOpen = true
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    ClientOk(failedOpen && !values.FileExists(noFile), "read only does not create files")
+    var unsupported = false
+    var failure9 Option<values.Fault> = .None
+    while true {
+        const got30 = ro.ListUsers(streams.NoCancellable()) else fault {
+            failure9 = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure9 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.UNSUPPORTED") {
+                const err = raised.Clone()
+                unsupported = true
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    ClientOk(unsupported, "users unsupported on sqlite")
+    ClientEq(ro.ExplainSql("SELECT 1", false), "EXPLAIN QUERY PLAN SELECT 1", "explain sql")
+    ClientEq(ro.Qualified("main", "a\"b"), "\"a\"\"b\"", "qualified main")
+    ClientEq(ro.Qualified("aux", "t"), "\"aux\".\"t\"", "qualified attached")
+    .Ok(true)
+}
+
+fn ClientSameColumns(a TableInfo, b TableInfo) bool {
+    if a.Columns().Size() != b.Columns().Size() return false
+    for i in range(0, a.Columns().Size(), 1) {
+        const x = a.Columns().At(i)
+        const y = b.Columns().At(i)
+        if x.Name() != y.Name() || x.DataType() != y.DataType() || x.Nullable() != y.Nullable() || x.DefaultExpr() != y.DefaultExpr() || x.PrimaryKey() != y.PrimaryKey() || x.AutoIncrement() != y.AutoIncrement() {
+            values.PrintError("  column " + x.Name() + " differs: " + x.DataType() + "/" + y.DataType() + " " + format.Bool(x.Nullable()) + "/" + format.Bool(y.Nullable()) + " [" + x.DefaultExpr() + "]/[" + y.DefaultExpr() + "]\n")
+            return false
+        }
+    }
+    return true
+}
+
+fn ClientSameTable(a TableInfo, b TableInfo) bool {
+    if !ClientSameColumns(a, b) return false
+    if a.ForeignKeys().Size() != b.ForeignKeys().Size() return false
+    var ia = 0
+    var ib = 0
+    for ix in a.Indexes().Items() {
+        if !ix.Primary() {
+            ia += 1
+        }
+    }
+    for ix2 in b.Indexes().Items() {
+        if !ix2.Primary() {
+            ib += 1
+        }
+    }
+    return ia == ib && cells.Join(",", a.Checks()) == cells.Join(",", b.Checks())
+}
+
+fn ClientChanges() cells.List<ColumnChange> {
+    return cells.Handles<ColumnChange>()
+}
+
+fn ClientTestSqliteAlter(e SqliteEngine) Result<bool, values.Fault> {
+    const got = e.Execute("CREATE TABLE al (id INTEGER PRIMARY KEY, name TEXT, qty TEXT, extra TEXT)", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got2 = e.Execute("CREATE INDEX al_name_idx ON al (name)", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got3 = e.Execute("INSERT INTO al VALUES (1, 'one', '10', 'x'), (2, 'two', '20', 'y')", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got4 = e.DescribeTable("main", "al", streams.NoCancellable()) else fault { return .Err(fault) }
+    var before = got4.Clone()
+    var after = before.Copy()
+    after.SetName("al2")
+    var sql = e.AlterTableSql(before, after, ClientChanges())
+    ClientOk(sql.Size() == 1 && sql.At(0) == "ALTER TABLE \"al\" RENAME TO \"al2\";", "rename table sql")
+    const done = ClientTransferRunApply(e.base, sql) else fault { return .Err(fault) }
+    discard done
+    const got5 = ClientCount(e.base, "al2") else fault { return .Err(fault) }
+    ClientOk(got5 == 2, "rename table applied")
+    const got6 = e.DescribeTable("main", "al2", streams.NoCancellable()) else fault { return .Err(fault) }
+    before = got6.Clone()
+    after = before.Copy()
+    const ren = after.Find("name")
+    ren.SetName("title")
+    var chs = ClientChanges()
+    chs.Add(NewColumnChange(.Some("name"), ren))
+    sql = e.AlterTableSql(before, after, chs)
+    ClientOk(strings.Contains(cells.Join("\n", sql), "RENAME COLUMN \"name\" TO \"title\"") && !strings.Contains(cells.Join("\n", sql), "_sdb_new_"), "rename column without rebuild")
+    const done2 = ClientTransferRunApply(e.base, sql) else fault { return .Err(fault) }
+    discard done2
+    const got7 = e.DescribeTable("main", "al2", streams.NoCancellable()) else fault { return .Err(fault) }
+    var d = got7.Clone()
+    ClientOk(!d.Find("title").IsNull() && d.Find("name").IsNull(), "rename column applied")
+    before = d.Clone()
+    after = before.Copy()
+    const added = NewColumnInfo()
+    added.SetName("added")
+    added.SetDataType("INTEGER")
+    added.SetDefaultExpr("7")
+    after.Columns().Add(added.Clone())
+    chs = ClientChanges()
+    chs.Add(NewColumnChange(.None, added))
+    sql = e.AlterTableSql(before, after, chs)
+    ClientOk(sql.Size() == 1 && strings.Contains(sql.At(0), "ADD COLUMN \"added\" INTEGER DEFAULT 7"), "add column sql")
+    const done3 = ClientTransferRunApply(e.base, sql) else fault { return .Err(fault) }
+    discard done3
+    const got8 = e.Execute("SELECT added FROM al2 WHERE id = 1", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    var r = got8.Clone()
+    ClientOk(r.Rows().At(0).Get(0).AsInt() == 7, "add column default applied")
+    const got9 = e.DescribeTable("main", "al2", streams.NoCancellable()) else fault { return .Err(fault) }
+    before = got9.Clone()
+    after = before.Copy()
+    discard after.Columns().Remove(after.Find("extra"))
+    chs = ClientChanges()
+    chs.Add(NewColumnChange(.Some("extra"), NoColumnInfo()))
+    sql = e.AlterTableSql(before, after, chs)
+    ClientOk(sql.Size() == 1 && strings.Contains(sql.At(0), "DROP COLUMN \"extra\""), "drop column sql")
+    const done4 = ClientTransferRunApply(e.base, sql) else fault { return .Err(fault) }
+    discard done4
+    const got10 = e.DescribeTable("main", "al2", streams.NoCancellable()) else fault { return .Err(fault) }
+    ClientOk(got10.Find("extra").IsNull(), "drop column applied")
+    const got11 = e.DescribeTable("main", "al2", streams.NoCancellable()) else fault { return .Err(fault) }
+    before = got11.Clone()
+    after = before.Copy()
+    const q = after.Find("qty")
+    q.SetDataType("INTEGER")
+    q.SetNullable(false)
+    q.SetDefaultExpr("0")
+    chs = ClientChanges()
+    chs.Add(NewColumnChange(.Some("qty"), q))
+    sql = e.AlterTableSql(before, after, chs)
+    const joined = cells.Join("\n", sql)
+    ClientOk(strings.Contains(joined, "_sdb_new_al2") && strings.Contains(joined, "INSERT INTO") && strings.Contains(joined, "DROP TABLE \"al2\""), "type change rebuild")
+    ClientOk(strings.Contains(joined, "CREATE INDEX \"al_name_idx\""), "rebuild recreates index")
+    const done5 = ClientTransferRunApply(e.base, sql) else fault { return .Err(fault) }
+    discard done5
+    const got12 = e.DescribeTable("main", "al2", streams.NoCancellable()) else fault { return .Err(fault) }
+    d = got12.Clone()
+    ClientOk(d.Find("qty").DataType() == "INTEGER" && !d.Find("qty").Nullable(), "type change applied")
+    const got13 = e.Execute("SELECT typeof(qty), qty, title FROM al2 ORDER BY id", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    r = got13.Clone()
+    ClientOk(r.Rows().Size() == 2 && r.Rows().At(1).Get(0).ToString() == "integer" && r.Rows().At(1).Get(1).AsInt() == 20 && r.Rows().At(1).Get(2).ToString() == "two", "rebuild keeps data")
+    var hasIndex = false
+    for ix in d.Indexes().Items() {
+        if ix.Name() == "al_name_idx" {
+            hasIndex = true
+        }
+    }
+    ClientOk(hasIndex, "index survives rebuild")
+    const got14 = e.Execute("PRAGMA foreign_keys", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    r = got14.Clone()
+    ClientOk(r.Rows().At(0).Get(0).AsInt() == 1, "foreign keys back on after rebuild")
+    before = d.Clone()
+    after = before.Copy()
+    after.Find("id").SetPrimaryKey(false)
+    after.Find("id").SetAutoIncrement(false)
+    after.Find("title").SetPrimaryKey(true)
+    after.Find("title").SetNullable(false)
+    after.Find("id").SetPrimaryKey(true)
+    chs = ClientChanges()
+    sql = e.AlterTableSql(before, after, chs)
+    ClientOk(strings.Contains(cells.Join("\n", sql), "PRIMARY KEY (\"id\", \"title\")"), "pk change rebuild sql")
+    const done6 = ClientTransferRunApply(e.base, sql) else fault { return .Err(fault) }
+    discard done6
+    const got15 = e.DescribeTable("main", "al2", streams.NoCancellable()) else fault { return .Err(fault) }
+    d = got15.Clone()
+    ClientOk(d.PrimaryKey().Size() == 2, "pk change applied")
+    const got16 = ClientCount(e.base, "al2") else fault { return .Err(fault) }
+    ClientOk(got16 == 2, "pk change keeps rows")
+    before = d.Clone()
+    after = before.Copy()
+    const nix = NewIndexInfo()
+    nix.SetName("al_qty_idx")
+    nix.SetColumns(cells.TextsOf(["qty"]))
+    nix.SetUnique(true)
+    after.Indexes().Add(nix.Clone())
+    var oldIx = NoIndexInfo()
+    for ix2 in after.Indexes().Items() {
+        if ix2.Name() == "al_name_idx" {
+            oldIx = ix2.Clone()
+        }
+    }
+    discard after.Indexes().Remove(oldIx)
+    sql = e.AlterTableSql(before, after, ClientChanges())
+    ClientOk(sql.Size() == 2 && strings.StartsWith(sql.At(0), "DROP INDEX") && strings.StartsWith(sql.At(1), "CREATE UNIQUE INDEX"), "index add and drop sql")
+    const done7 = ClientTransferRunApply(e.base, sql) else fault { return .Err(fault) }
+    discard done7
+    const got17 = e.DescribeTable("main", "al2", streams.NoCancellable()) else fault { return .Err(fault) }
+    d = got17.Clone()
+    var hasNew = false
+    var hasOld = false
+    for ix3 in d.Indexes().Items() {
+        if ix3.Name() == "al_qty_idx" && ix3.Unique() {
+            hasNew = true
+        }
+        if ix3.Name() == "al_name_idx" {
+            hasOld = true
+        }
+    }
+    ClientOk(hasNew && !hasOld, "index change applied")
+    before = d.Clone()
+    after = before.Copy()
+    discard after.Columns().Remove(after.Find("qty"))
+    for ix4 in after.Indexes().Copy().Items() {
+        if ix4.Name() == "al_qty_idx" {
+            discard after.Indexes().Remove(ix4)
+        }
+    }
+    chs = ClientChanges()
+    chs.Add(NewColumnChange(.Some("qty"), NoColumnInfo()))
+    sql = e.AlterTableSql(before, after, chs)
+    ClientOk(strings.StartsWith(sql.At(0), "DROP INDEX"), "index dropped before its column")
+    const done8 = ClientTransferRunApply(e.base, sql) else fault { return .Err(fault) }
+    discard done8
+    const got18 = e.DescribeTable("main", "al2", streams.NoCancellable()) else fault { return .Err(fault) }
+    ClientOk(got18.Find("qty").IsNull(), "drop indexed column applied")
+    ClientOk(e.AlterTableSql(d, d.Copy(), ClientChanges()).Size() == 0, "no change no sql")
+    .Ok(true)
+}
+
+fn ClientLoad(g ClientTarget, sql String) Result<cells.List<Row>, values.Fault> {
+    const got = g.E().Execute(sql, cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const r = got.Clone()
+    return .Ok(r.Rows())
+}
+
+fn ClientTestPending(g ClientTarget) Result<bool, values.Fault> {
+    const e = g.E()
+    const l = g.Label() + " "
+    const got = e.Execute("DROP TABLE IF EXISTS " + g.T("cl_people"), cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got2 = e.Execute("DROP TABLE IF EXISTS " + g.T("cl_pairs"), cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got3 = e.Execute("DROP TABLE IF EXISTS " + g.T("cl_nopk"), cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got4 = e.Execute("CREATE TABLE " + g.T("cl_people") + " (id " + g.IntType() + " PRIMARY KEY, name " + g.TextType() + ", qty " + g.IntType() + " DEFAULT 5, note " + g.TextType() + ")", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got5 = e.Execute("CREATE TABLE " + g.T("cl_pairs") + " (a " + g.IntType() + " NOT NULL, b " + g.IntType() + " NOT NULL, v " + g.TextType() + ", PRIMARY KEY (a, b))", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got6 = e.Execute("CREATE TABLE " + g.T("cl_nopk") + " (x " + g.IntType() + ")", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got7 = e.Execute("INSERT INTO " + g.T("cl_people") + " (id, name, qty, note) VALUES (1, 'Ann', 1, 'n1'), (2, 'Bob', 2, 'n2'), (3, 'Cy', 3, 'n3'), (4, 'Di''s', 4, NULL)", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got8 = e.Execute("INSERT INTO " + g.T("cl_pairs") + " VALUES (1, 1, 'a'), (1, 2, 'b'), (2, 1, 'c')", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const sel = "SELECT id, name, qty, note FROM " + g.T("cl_people") + " ORDER BY id"
+    const got9 = ClientLoad(g, sel) else fault { return .Err(fault) }
+    var rows = got9.Clone()
+    ClientOk(rows.Size() == 4, l + "loaded rows")
+    const pc = NewPendingChanges(g.Schema(), "cl_people", cells.TextsOf(["id", "name", "qty", "note"]), cells.TextsOf(["id"]))
+    const signals = values.NewIntVar(0)
+    const signals2 = signals.Clone()
+    discard pc.OnChanged(fn() void capture($signals2) {
+        signals2.Set(signals2.Get() + 1)
+    })
+    ClientOk(pc.Editable() && pc.IsEmpty(), l + "pending empty")
+    pc.SetValue(0, 1, rows.At(0).Get(1), NewDbValueText("Zed"))
+    pc.SetValue(1, 3, rows.At(1).Get(3), NewDbValueNull())
+    ClientOk(pc.Count() == 2 && pc.RowEdited(0) && pc.Edited(0, 1).ToString() == "Zed", l + "edits recorded")
+    pc.SetValue(0, 2, rows.At(0).Get(2), NewDbValueInt(99))
+    pc.SetValue(0, 2, rows.At(0).Get(2), rows.At(0).Get(2).Copy())
+    ClientOk(pc.Count() == 2 && pc.Edited(0, 2).IsNull(), l + "revert to original clears edit")
+    pc.MarkDeleted(2)
+    const ins = pc.AddInsert()
+    pc.SetInsertValue(ins, 0, NewDbValueInt(10))
+    pc.SetInsertValue(ins, 1, NewDbValueText("New"))
+    ClientOk(pc.Count() == 4 && pc.IsDeleted(2), l + "delete and insert counted")
+    ClientOk(signals.Get() >= 6, l + "changed signal")
+    const got10 = pc.Statements(e, rows) else fault { return .Err(fault) }
+    const stmts = got10.Clone()
+    ClientOk(stmts.Size() == 4, l + "statement count")
+    ClientOk(strings.StartsWith(stmts.At(0).Sql(), "DELETE FROM") && strings.StartsWith(stmts.At(3).Sql(), "INSERT INTO"), l + "statement order")
+    const ph1 = e.Placeholder(1)
+    const ph2 = e.Placeholder(2)
+    ClientEq(stmts.At(1).Sql(), "UPDATE " + g.T("cl_people") + " SET " + e.QuoteIdent("name") + " = " + ph1 + " WHERE " + e.QuoteIdent("id") + " = " + ph2, l + "update sql by pk")
+    ClientOk(!strings.Contains(stmts.At(3).Sql(), e.QuoteIdent("qty")), l + "insert omits null columns")
+    const pv = stmts.At(1).Preview(e)
+    ClientOk(strings.Contains(pv, "'Zed'") && strings.EndsWith(pv, " = 1"), l + "preview literal " + pv)
+    ClientOk(strings.Contains(stmts.At(2).Preview(e), "NULL"), l + "preview null")
+    const got11 = pc.Apply(e, rows, streams.NoCancellable()) else fault { return .Err(fault) }
+    const n = got11
+    ClientOk(n == 4 && pc.IsEmpty(), l + "apply returns count and clears")
+    const got12 = ClientLoad(g, sel) else fault { return .Err(fault) }
+    rows = got12.Clone()
+    ClientOk(rows.Size() == 4, l + "row count after apply")
+    ClientOk(rows.At(0).Get(1).ToString() == "Zed" && rows.At(1).Get(3).IsNullValue(), l + "updates applied")
+    ClientOk(rows.At(2).Get(0).AsInt() == 4 && rows.At(3).Get(0).AsInt() == 10, l + "delete and insert applied")
+    ClientOk(rows.At(3).Get(2).AsInt() == 5 && rows.At(3).Get(3).IsNullValue(), l + "insert default applied")
+    const pp = NewPendingChanges(g.Schema(), "cl_pairs", cells.TextsOf(["a", "b", "v"]), cells.TextsOf(["a", "b"]))
+    const got13 = ClientLoad(g, "SELECT a, b, v FROM " + g.T("cl_pairs") + " ORDER BY a, b") else fault { return .Err(fault) }
+    var prow = got13.Clone()
+    pp.SetValue(1, 2, prow.At(1).Get(2), NewDbValueText("B!"))
+    pp.SetValue(2, 1, prow.At(2).Get(1), NewDbValueInt(5))
+    const got14 = pp.Statements(e, prow) else fault { return .Err(fault) }
+    const ps = got14.Clone()
+    ClientOk(strings.Contains(ps.At(0).Sql(), " AND ") && ps.At(0).Params().Size() == 3, l + "composite where")
+    const got15 = pp.Apply(e, prow, streams.NoCancellable()) else fault { return .Err(fault) }
+    const got16 = ClientLoad(g, "SELECT a, b, v FROM " + g.T("cl_pairs") + " ORDER BY a, b") else fault { return .Err(fault) }
+    prow = got16.Clone()
+    ClientOk(prow.At(1).Get(2).ToString() == "B!" && prow.At(2).Get(1).AsInt() == 5 && prow.At(0).Get(2).ToString() == "a", l + "composite update applied")
+    const np = NewPendingChanges(g.Schema(), "cl_nopk", cells.TextsOf(["x"]), cells.Texts())
+    ClientOk(!np.Editable(), l + "no pk not editable")
+    discard np.AddInsert()
+    var refused = false
+    var failure Option<values.Fault> = .None
+    while true {
+        const got17 = np.Statements(e, cells.Handles<Row>()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.UNSUPPORTED") {
+                const err = raised.Clone()
+                refused = strings.Contains(err.Message, "primary key")
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    ClientOk(refused, l + "no pk refused")
+    const got17 = ClientLoad(g, sel) else fault { return .Err(fault) }
+    rows = got17.Clone()
+    pc.SetValue(1, 1, rows.At(1).Get(1), NewDbValueText("Keep?"))
+    pc.SetValue(0, 1, rows.At(0).Get(1), NewDbValueText("Lost"))
+    const got18 = e.Execute("DELETE FROM " + g.T("cl_people") + " WHERE id = 1", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    var conflict = false
+    var failure2 Option<values.Fault> = .None
+    while true {
+        const got19 = pc.Apply(e, rows, streams.NoCancellable()) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure2 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.CONFLICT") {
+                const err = raised.Clone()
+                conflict = strings.Contains(err.Message, "was deleted on the server") && strings.Contains(err.Message, "id 1")
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    ClientOk(conflict, l + "deleted row conflict detected")
+    ClientOk(!pc.IsEmpty(), l + "pending kept after failure")
+    const got19 = ClientLoad(g, sel) else fault { return .Err(fault) }
+    var after = got19.Clone()
+    ClientOk(after.At(0).Get(1).ToString() == "Bob", l + "rollback leaves other rows unchanged")
+    pc.Discard()
+    ClientOk(pc.IsEmpty(), l + "discard")
+    const got20 = ClientLoad(g, sel) else fault { return .Err(fault) }
+    rows = got20.Clone()
+    const got21 = e.Execute("UPDATE " + g.T("cl_people") + " SET id = 11 WHERE id = 10", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    pc.SetValue(rows.Size() - 1, 1, rows.At(rows.Size() - 1).Get(1), NewDbValueText("Moved"))
+    conflict = false
+    var failure3 Option<values.Fault> = .None
+    while true {
+        const got22 = pc.Apply(e, rows, streams.NoCancellable()) else fault {
+            failure3 = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure3 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.CONFLICT") {
+                const err = raised.Clone()
+                conflict = true
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    ClientOk(conflict, l + "pk changed underneath detected")
+    pc.Discard()
+    const got22 = ClientLoad(g, sel) else fault { return .Err(fault) }
+    rows = got22.Clone()
+    pc.SetValue(0, 1, rows.At(0).Get(1), NewDbValueText("Mine"))
+    const got23 = e.Execute("UPDATE " + g.T("cl_people") + " SET note = 'theirs' WHERE id = 2", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    conflict = false
+    var cmsg = ""
+    var failure4 Option<values.Fault> = .None
+    while true {
+        const got24 = pc.Apply(e, rows, streams.NoCancellable()) else fault {
+            failure4 = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure4 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.CONFLICT") {
+                const err = raised.Clone()
+                conflict = true
+                cmsg = strings.Copy(err.Message)
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    ClientOk(conflict, l + "other column changed underneath detected")
+    ClientOk(strings.Contains(cmsg, "note is now 'theirs'") && strings.Contains(cmsg, "id 2") && strings.Contains(cmsg, "Nothing was saved"), l + "conflict message names column and values: " + cmsg)
+    const got24 = ClientLoad(g, sel) else fault { return .Err(fault) }
+    after = got24.Clone()
+    ClientOk(after.At(0).Get(1).ToString() == "Bob" && after.At(0).Get(3).ToString() == "theirs", l + "concurrent change kept, mine not written")
+    ClientOk(!pc.IsEmpty(), l + "pending kept after conflict")
+    pc.Discard()
+    const got25 = ClientLoad(g, sel) else fault { return .Err(fault) }
+    rows = got25.Clone()
+    pc.SetValue(0, 1, rows.At(0).Get(1), NewDbValueText("Bob2"))
+    pc.SetValue(1, 2, rows.At(1).Get(2), NewDbValueInt(44))
+    const got26 = pc.Apply(e, rows, streams.NoCancellable()) else fault { return .Err(fault) }
+    const applied = got26
+    ClientOk(applied == 2, l + "apply after reload succeeds")
+    const got27 = ClientLoad(g, sel) else fault { return .Err(fault) }
+    after = got27.Clone()
+    ClientOk(after.At(0).Get(1).ToString() == "Bob2", l + "reloaded edit written")
+    const got28 = ClientLoad(g, sel) else fault { return .Err(fault) }
+    rows = got28.Clone()
+    const ins2 = pc.AddInsert()
+    pc.SetInsertValue(ins2, 0, NewDbValueInt(2))
+    pc.SetInsertValue(ins2, 1, NewDbValueText("dup"))
+    pc.SetValue(0, 1, rows.At(0).Get(1), NewDbValueText("Rolled"))
+    var dup = false
+    var failure5 Option<values.Fault> = .None
+    while true {
+        const got29 = pc.Apply(e, rows, streams.NoCancellable()) else fault {
+            failure5 = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure5 {
+        Some(err): {
+            dup = true
+        }
+        None: {}
+    }
+    ClientOk(dup, l + "duplicate key fails")
+    const got29 = ClientLoad(g, sel) else fault { return .Err(fault) }
+    after = got29.Clone()
+    ClientOk(after.At(0).Get(1).ToString() == "Bob2", l + "transaction rolled back on insert failure")
+    pc.RemoveInsert(0)
+    pc.Discard()
+    .Ok(true)
+}
+
+fn ClientPeopleData() DataTable {
+    const dt = NewDataTable("in")
+    dt.SetColumns(cells.TextsOf(["id", "name", "qty", "note"]))
+    const items = cells.Handles<DbValue>()
+    items.Add(NewDbValueInt(100))
+    items.Add(NewDbValueText("I1"))
+    items.Add(NewDbValueText(""))
+    items.Add(NewDbValueText("x"))
+    dt.AddRow(items)
+    const items2 = cells.Handles<DbValue>()
+    items2.Add(NewDbValueInt(101))
+    items2.Add(NewDbValueText("I2"))
+    items2.Add(NewDbValueInt(3))
+    items2.Add(NewDbValueText(""))
+    dt.AddRow(items2)
+    return dt
+}
+
+fn ClientTestTransfer(g ClientTarget) Result<bool, values.Fault> {
+    const e = g.E()
+    const l = g.Label() + " "
+    const got = ClientCount(e, g.T("cl_people")) else fault { return .Err(fault) }
+    const baseCount = got
+    const dt = ClientPeopleData()
+    const progressSeen = values.NewVar<i64>(-1, fn(value i64) i64 { value })
+    const progressSeen2 = progressSeen.Clone()
+    const got2 = RemoteTransferImportRows(e, g.Schema(), "cl_people", dt, cells.TextsOf(["id", "name", "qty", "note"]), streams.NoCancellable(), NewProgress(fn(v i64) void capture($progressSeen2) {
+        progressSeen2.Set(v)
+    })) else fault { return .Err(fault) }
+    var n = got2
+    ClientOk(n == 2 && progressSeen.Get() == 2, l + "import rows")
+    const got3 = e.Execute("SELECT qty, note FROM " + g.T("cl_people") + " WHERE id = 100", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    var r = got3.Clone()
+    ClientOk(r.Rows().At(0).Get(0).IsNullValue() && r.Rows().At(0).Get(1).ToString() == "x", l + "empty imported as null")
+    const got4 = e.Execute("SELECT note FROM " + g.T("cl_people") + " WHERE id = 101", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    r = got4.Clone()
+    ClientOk(r.Rows().At(0).Get(0).IsNullValue(), l + "empty text imported as null")
+    const bad = NewDataTable("bad")
+    bad.SetColumns(cells.TextsOf(["id", "name"]))
+    const items = cells.Handles<DbValue>()
+    items.Add(NewDbValueInt(200))
+    items.Add(NewDbValueText("ok"))
+    bad.AddRow(items)
+    const items2 = cells.Handles<DbValue>()
+    items2.Add(NewDbValueInt(100))
+    items2.Add(NewDbValueText("dup"))
+    bad.AddRow(items2)
+    var failedImport = false
+    var failure Option<values.Fault> = .None
+    while true {
+        const got5 = RemoteTransferImportRows(e, g.Schema(), "cl_people", bad, cells.TextsOf(["id", "name"]), streams.NoCancellable(), NoProgress()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.SERVER") {
+                const err = raised.Clone()
+                failedImport = strings.StartsWith(err.Message, "Row 2 could not be imported")
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    ClientOk(failedImport, l + "failing import row reported")
+    const got5 = e.Execute("DROP TABLE IF EXISTS " + g.T("cl_defaults"), cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got6 = e.Execute("CREATE TABLE " + g.T("cl_defaults") + " (id " + g.IntType() + " PRIMARY KEY, stock " + g.IntType() + " NOT NULL DEFAULT 7, label " + g.TextType() + ")", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const dd = NewDataTable("dd")
+    dd.SetColumns(cells.TextsOf(["id", "stock", "label"]))
+    const items3 = cells.Handles<DbValue>()
+    items3.Add(NewDbValueInt(1))
+    items3.Add(NewDbValueText(""))
+    items3.Add(NewDbValueText(""))
+    dd.AddRow(items3)
+    const items4 = cells.Handles<DbValue>()
+    items4.Add(NewDbValueInt(2))
+    items4.Add(NewDbValueInt(3))
+    items4.Add(NewDbValueText("x"))
+    dd.AddRow(items4)
+    const got7 = RemoteTransferImportRows(e, g.Schema(), "cl_defaults", dd, cells.TextsOf(["id", "stock", "label"]), streams.NoCancellable(), NoProgress()) else fault { return .Err(fault) }
+    const dn = got7
+    const got8 = e.Execute("SELECT stock, label FROM " + g.T("cl_defaults") + " ORDER BY id", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    r = got8.Clone()
+    ClientOk(dn == 2 && r.Rows().At(0).Get(0).AsInt() == 7 && r.Rows().At(0).Get(1).IsNullValue() && r.Rows().At(1).Get(0).AsInt() == 3, l + "empty value in not null column takes its default")
+    const got9 = e.Execute("DROP TABLE " + g.T("cl_defaults"), cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got10 = ClientCount(e, g.T("cl_people")) else fault { return .Err(fault) }
+    ClientOk(got10 == baseCount + 2, l + "failed import rolled back")
+    var none = false
+    var failure2 Option<values.Fault> = .None
+    while true {
+        const got11 = RemoteTransferImportRows(e, g.Schema(), "cl_people", bad, cells.TextsOf(["", ""]), streams.NoCancellable(), NoProgress()) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure2 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.UNSUPPORTED") {
+                const err = raised.Clone()
+                none = true
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    ClientOk(none, l + "import needs a column")
+    const skip = NewDataTable("skip")
+    skip.SetColumns(cells.TextsOf(["ignored", "id", "name"]))
+    const items5 = cells.Handles<DbValue>()
+    items5.Add(NewDbValueText("zzz"))
+    items5.Add(NewDbValueInt(300))
+    items5.Add(NewDbValueText("mapped"))
+    skip.AddRow(items5)
+    const got11 = RemoteTransferImportRows(e, g.Schema(), "cl_people", skip, cells.TextsOf(["", "id", "name"]), streams.NoCancellable(), NoProgress()) else fault { return .Err(fault) }
+    const got12 = e.Execute("SELECT name FROM " + g.T("cl_people") + " WHERE id = 300", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    r = got12.Clone()
+    ClientOk(r.Rows().Size() == 1 && r.Rows().At(0).Get(0).ToString() == "mapped", l + "import column mapping")
+    const got13 = ClientCount(e, g.T("cl_people")) else fault { return .Err(fault) }
+    const total = got13
+    const csv = ClientScratchFile(g.Label() + "-people.csv")
+    const got14 = RemoteTransferExportTable(e, g.Schema(), "cl_people", platform.FileForPath(csv), ExportFormat.Csv, streams.NoCancellable(), NoProgress()) else fault { return .Err(fault) }
+    n = got14
+    ClientOk(n == total, l + "csv export count")
+    const got15 = CsvLoad(csv, 0, true) else fault { return .Err(fault) }
+    const back = got15.Clone()
+    ClientOk(back.Columns().Size() == 4 && back.Columns().At(0) == "id" && i64.From(back.Rows().Size()) == total, l + "csv parses back")
+    const jsonValue = ClientScratchFile(g.Label() + "-people.json")
+    const got16 = RemoteTransferExportTable(e, g.Schema(), "cl_people", platform.FileForPath(jsonValue), ExportFormat.Json, streams.NoCancellable(), NoProgress()) else fault { return .Err(fault) }
+    var jtext Option<String> = .None
+    const got17 = values.ReadFile(jsonValue) else fault { return .Err(fault) }
+    jtext = .Some(got17.Text())
+    const got18 = JsonIOParse(cells.OrEmpty(jtext), "people") else fault { return .Err(fault) }
+    const jl = got18.Clone()
+    ClientOk(jl.Size() == 1 && i64.From(jl.At(0).Rows().Size()) == total, l + "json parses back")
+    const jparser = jsondoc.NewParser()
+    const got19 = jparser.LoadFromData(cells.OrEmpty(jtext)) else fault { return .Err(fault) }
+    const first = jparser.GetRoot().GetArray().GetObjectElement(0)
+    ClientOk(first.HasMember("note") && first.GetIntMember("id") > 0, l + "json typed values")
+    const sqlf = ClientScratchFile(g.Label() + "-people.sql")
+    const got20 = RemoteTransferExportTable(e, g.Schema(), "cl_people", platform.FileForPath(sqlf), ExportFormat.Sql, streams.NoCancellable(), NoProgress()) else fault { return .Err(fault) }
+    ClientOk(!values.FileExists(sqlf + ".part"), l + "sql part file removed")
+    var stext Option<String> = .None
+    const got21 = values.ReadFile(sqlf) else fault { return .Err(fault) }
+    stext = .Some(got21.Text())
+    ClientOk(strings.StartsWith(cells.OrEmpty(stext), "CREATE TABLE") && strings.Contains(cells.OrEmpty(stext), "INSERT INTO"), l + "sql export content")
+    const got22 = e.Execute("DROP TABLE " + g.T("cl_people"), cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got23 = RemoteTransferRunScript(e, cells.OrEmpty(stext), streams.NoCancellable()) else fault { return .Err(fault) }
+    const got24 = ClientCount(e, g.T("cl_people")) else fault { return .Err(fault) }
+    ClientOk(got24 == total, l + "sql export replays")
+    const got25 = e.Execute("SELECT name FROM " + g.T("cl_people") + " WHERE id = 4", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    r = got25.Clone()
+    ClientOk(r.Rows().At(0).Get(0).ToString() == "Di's", l + "quote survives sql round trip")
+    const q = ClientScratchFile(g.Label() + "-query.csv")
+    const got26 = RemoteTransferExportQuery(e, "SELECT id, name FROM " + g.T("cl_people") + " WHERE id > 100", platform.FileForPath(q), ExportFormat.Csv, "x", streams.NoCancellable(), NoProgress()) else fault { return .Err(fault) }
+    n = got26
+    const got27 = CsvLoad(q, 0, true) else fault { return .Err(fault) }
+    const qb = got27.Clone()
+    ClientOk(n == i64.From(qb.Rows().Size()) && n >= 2 && qb.Columns().Size() == 2, l + "export query")
+    .Ok(true)
+}
+
+fn ClientTestSqliteDump() Result<bool, values.Fault> {
+    const src = ClientScratchFile("dump-src.db")
+    const got = ClientOpenSqlite(src, false) else fault { return .Err(fault) }
+    const e = got.Clone()
+    const got2 = e.Execute("CREATE TABLE z_parent (id INTEGER PRIMARY KEY, name TEXT)", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got3 = e.Execute("CREATE TABLE a_child (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL REFERENCES z_parent (id), v BLOB, r REAL)", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got4 = e.Execute("CREATE INDEX a_child_parent ON a_child (parent_id)", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got5 = e.Execute("CREATE VIEW v_all AS SELECT c.id, p.name FROM a_child c JOIN z_parent p ON p.id = c.parent_id", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got6 = e.Execute("CREATE TRIGGER a_child_trg AFTER INSERT ON a_child BEGIN UPDATE z_parent SET name = name WHERE id = NEW.parent_id; END", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got7 = e.Execute("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 3000) INSERT INTO z_parent SELECT x, 'p;' || x FROM c", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got8 = e.Execute("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 4500) INSERT INTO a_child SELECT x, (x % 3000) + 1, X'00FF', x / 3.0 FROM c", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const infos = cells.Handles<TableInfo>()
+    const got9 = e.DescribeTable("main", "a_child", streams.NoCancellable()) else fault { return .Err(fault) }
+    infos.Add(got9.Clone())
+    const got10 = e.DescribeTable("main", "z_parent", streams.NoCancellable()) else fault { return .Err(fault) }
+    infos.Add(got10.Clone())
+    const sorted = RemoteTransferDependencyOrder(infos)
+    ClientOk(sorted.At(0).Name() == "z_parent", "dependency order parent first")
+    const dump = ClientScratchFile("dump.sql")
+    const last = values.NewVar<i64>(0, fn(value i64) i64 { value })
+    const last2 = last.Clone()
+    const got11 = RemoteTransferDumpSchema(e.base, "main", platform.FileForPath(dump), true, streams.NoCancellable(), NewProgress(fn(v i64) void capture($last2) {
+        last2.Set(v)
+    })) else fault { return .Err(fault) }
+    var n = got11
+    ClientOk(n == 7500 && last.Get() == 7500, "dump row count")
+    var text Option<String> = .None
+    const got12 = values.ReadFile(dump) else fault { return .Err(fault) }
+    text = .Some(got12.Text())
+    ClientOk(cells.IndexOf(cells.OrEmpty(text), "CREATE TABLE \"z_parent\"", 0) < cells.IndexOf(cells.OrEmpty(text), "CREATE TABLE \"a_child\"", 0), "dump orders parent first")
+    ClientOk(strings.Contains(cells.OrEmpty(text), "CREATE INDEX") && strings.Contains(cells.OrEmpty(text), "CREATE VIEW v_all") && strings.Contains(cells.OrEmpty(text), "CREATE TRIGGER a_child_trg"), "dump has index view trigger")
+    const got13 = ClientOpenSqlite(ClientScratchFile("dump-dst.db"), false) else fault { return .Err(fault) }
+    const fresh = got13.Clone()
+    const got14 = RemoteTransferRunScript(fresh.base, cells.OrEmpty(text), streams.NoCancellable()) else fault { return .Err(fault) }
+    const got15 = ClientCount(fresh.base, "z_parent") else fault { return .Err(fault) }
+    var holds = got15 == 3000
+    if holds {
+        const got16 = ClientCount(fresh.base, "a_child") else fault { return .Err(fault) }
+        holds = got16 == 4500
+    }
+    ClientOk(holds, "dump replays counts")
+    const got17 = ClientCount(fresh.base, "v_all") else fault { return .Err(fault) }
+    ClientOk(got17 == 4500, "dump replays view")
+    const got18 = fresh.Execute("SELECT hex(v), r, (SELECT name FROM z_parent WHERE id = 7) FROM a_child WHERE id = 10", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const r = got18.Clone()
+    ClientOk(r.Rows().At(0).Get(0).ToString() == "00FF" && numeric.Abs(r.Rows().At(0).Get(1).AsDouble() - 10.0 / 3.0) < 1e-9 && r.Rows().At(0).Get(2).ToString() == "p;7", "dump preserves values")
+    const got19 = fresh.ListObjects("main", streams.NoCancellable()) else fault { return .Err(fault) }
+    const objs = got19.Clone()
+    var trig = false
+    for o in objs.Items() {
+        if o.Kind() == ObjectKind.Trigger {
+            trig = true
+        }
+    }
+    ClientOk(trig, "dump replays trigger")
+    const schemaOnly = ClientScratchFile("schema.sql")
+    const got20 = RemoteTransferDumpSchema(e.base, "main", platform.FileForPath(schemaOnly), false, streams.NoCancellable(), NoProgress()) else fault { return .Err(fault) }
+    n = got20
+    const got21 = values.ReadFile(schemaOnly) else fault { return .Err(fault) }
+    text = .Some(got21.Text())
+    ClientOk(n == 0 && !strings.Contains(cells.OrEmpty(text), "INSERT INTO"), "schema only dump")
+    e.CloseAsync()
+    fresh.CloseAsync()
+    .Ok(true)
+}
+
+fn ClientTestServerDump(g ClientTarget, dumpSchema String, recreateSql String, dropSql String) Result<bool, values.Fault> {
+    const e = g.E()
+    const l = g.Label() + " "
+    const got = e.Execute(dropSql, cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got2 = e.Execute(recreateSql, cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got3 = e.Execute("CREATE TABLE " + e.Qualified(dumpSchema, "z_parent") + " (id INTEGER PRIMARY KEY, name " + g.TextType() + ")", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got4 = e.Execute("CREATE TABLE " + e.Qualified(dumpSchema, "a_child") + " (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL, note " + g.TextType() + ", FOREIGN KEY (parent_id) REFERENCES " + e.Qualified(dumpSchema, "z_parent") + " (id))", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got5 = e.Execute("CREATE VIEW " + e.Qualified(dumpSchema, "v_parent") + " AS SELECT id FROM " + e.Qualified(dumpSchema, "z_parent"), cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    for i in range(1, 300 + 1, 1) {
+        const got6 = e.Execute("INSERT INTO " + e.Qualified(dumpSchema, "z_parent") + " VALUES (" + format.I32(i) + ", 'p" + format.I32(i) + "')", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    }
+    const got6 = e.Execute("INSERT INTO " + e.Qualified(dumpSchema, "a_child") + " SELECT id, id, 'it''s' FROM " + e.Qualified(dumpSchema, "z_parent"), cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const dump = ClientScratchFile(g.Label() + "-dump.sql")
+    const got7 = RemoteTransferDumpSchema(e, dumpSchema, platform.FileForPath(dump), true, streams.NoCancellable(), NoProgress()) else fault { return .Err(fault) }
+    const n = got7
+    ClientOk(n == 600, l + "dump row count")
+    var text Option<String> = .None
+    const got8 = values.ReadFile(dump) else fault { return .Err(fault) }
+    text = .Some(got8.Text())
+    ClientOk(cells.IndexOf(cells.OrEmpty(text), "z_parent", 0) < cells.IndexOf(cells.OrEmpty(text), "a_child", 0), l + "dump dependency order")
+    const got9 = e.Execute(dropSql, cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got10 = e.Execute(recreateSql, cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got11 = RemoteTransferRunScript(e, cells.OrEmpty(text), streams.NoCancellable()) else fault { return .Err(fault) }
+    const got12 = ClientCount(e, e.Qualified(dumpSchema, "a_child")) else fault { return .Err(fault) }
+    var holds = got12 == 300
+    if holds {
+        const got13 = ClientCount(e, e.Qualified(dumpSchema, "z_parent")) else fault { return .Err(fault) }
+        holds = got13 == 300
+    }
+    ClientOk(holds, l + "dump replays counts")
+    const got14 = ClientCount(e, e.Qualified(dumpSchema, "v_parent")) else fault { return .Err(fault) }
+    ClientOk(got14 == 300, l + "dump replays view")
+    const got15 = e.DescribeTable(dumpSchema, "a_child", streams.NoCancellable()) else fault { return .Err(fault) }
+    const info = got15.Clone()
+    ClientOk(info.ForeignKeys().Size() == 1, l + "dump replays foreign key")
+    const got16 = e.Execute(dropSql, cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    .Ok(true)
+}
+
+fn ClientCleanup(g ClientTarget) Result<bool, values.Fault> {
+    for t in cells.TextsOf(["cl_people", "cl_pairs", "cl_nopk"]).Items() {
+        const got = g.E().Execute("DROP TABLE IF EXISTS " + g.T(t), cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    }
+    .Ok(true)
+}
+
+fn ClientPgConfig() ConnectionConfig {
+    const c = NewConnectionConfig()
+    c.SetKind(EngineKind.Postgresql)
+    c.SetHost(ClientEnv("SDB_PG_HOST", "127.0.0.1"))
+    c.SetPort(numeric.ParseInt(ClientEnv("SDB_PG_PORT", "")))
+    c.SetUser("sdb_scram")
+    c.SetDatabase(ClientEnv("SDB_PG_DB", "sdb_test"))
+    c.SetSslMode(SslMode.Disable)
+    c.SetConnectTimeout(5)
+    c.SetIdValue("pg-test")
+    return c
+}
+
+fn ClientMyConfig() ConnectionConfig {
+    const c = NewConnectionConfig()
+    c.SetKind(EngineKind.Mysql)
+    c.SetHost(ClientEnv("SDB_MY_HOST", "127.0.0.1"))
+    c.SetPort(numeric.ParseInt(ClientEnv("SDB_MY_PORT", "")))
+    c.SetUser(ClientEnv("SDB_MY_NATIVE_USER", "sdb_native"))
+    c.SetSslMode(SslMode.Disable)
+    c.SetConnectTimeout(5)
+    c.SetIdValue("my-test")
+    return c
+}
+
+fn ClientTestServers() Result<bool, values.Fault> {
+    if ClientEnv("SDB_PG_PORT", "") != "" {
+        const s = NewClientSession(ClientPgConfig())
+        const done = s.Connect(.Some("scrampass"), .None, streams.NoCancellable()) else fault { return .Err(fault) }
+        discard done
+        const ns = "cl_" + format.I32(values.IntOfU32(values.RandomUint() % 1000000))
+        const got = s.Engine().Execute("DROP SCHEMA IF EXISTS " + ns + " CASCADE", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+        const got2 = s.Engine().Execute("CREATE SCHEMA " + ns, cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+        const g = NewClientTarget(s.Engine(), "pg", ns)
+        const done2 = ClientTestPending(g) else fault { return .Err(fault) }
+        discard done2
+        const done3 = ClientTestTransfer(g) else fault { return .Err(fault) }
+        discard done3
+        const done4 = ClientCleanup(g) else fault { return .Err(fault) }
+        discard done4
+        const done5 = ClientTestServerLinks(s.Engine(), ns, "pg") else fault { return .Err(fault) }
+        discard done5
+        const got3 = s.Engine().Execute("DROP SCHEMA IF EXISTS " + ns + " CASCADE", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+        const dn = ns + "_dump"
+        const done6 = ClientTestServerDump(g, dn, "CREATE SCHEMA " + dn, "DROP SCHEMA IF EXISTS " + dn + " CASCADE") else fault { return .Err(fault) }
+        discard done6
+        const got4 = ClientSessionTest(ClientPgConfig(), .Some("scrampass"), .None, streams.NoCancellable()) else fault { return .Err(fault) }
+        const info = strings.Copy(got4)
+        ClientOk(strings.Contains(info, "PostgreSQL") || strings.Contains(info, "database sdb_test"), "pg test connection summary " + info)
+        var bad = false
+        var failure Option<values.Fault> = .None
+        while true {
+            const got5 = ClientSessionTest(ClientPgConfig(), .Some("wrong"), .None, streams.NoCancellable()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Database.RemoteError.AUTH") {
+                    const err = raised.Clone()
+                    bad = true
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        ClientOk(bad, "pg test connection wrong password")
+        s.Disconnect()
+        ClientOk(s.Engine().IsNull(), "pg session disconnected")
+        SetClientServersRunKept(ClientServersRunKept() + " pg")
+    }
+    if ClientEnv("SDB_MY_PORT", "") != "" {
+        const s = NewClientSession(ClientMyConfig())
+        const done = s.Connect(.Some(ClientEnv("SDB_MY_NATIVE_PASS", "")), .None, streams.NoCancellable()) else fault { return .Err(fault) }
+        discard done
+        const mdb = "sdb_client_" + format.I32(values.IntOfU32(values.RandomUint() % 1000000))
+        const got = s.Engine().Execute("DROP DATABASE IF EXISTS " + mdb, cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+        const got2 = s.Engine().Execute("CREATE DATABASE " + mdb + " CHARACTER SET utf8mb4", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+        const done2 = s.Engine().UseDatabase(mdb, streams.NoCancellable()) else fault { return .Err(fault) }
+        discard done2
+        const g = NewClientTarget(s.Engine(), "mysql", mdb)
+        const done3 = ClientTestPending(g) else fault { return .Err(fault) }
+        discard done3
+        const done4 = ClientTestTransfer(g) else fault { return .Err(fault) }
+        discard done4
+        const done5 = ClientCleanup(g) else fault { return .Err(fault) }
+        discard done5
+        const done6 = ClientTestServerLinks(s.Engine(), mdb, "mysql") else fault { return .Err(fault) }
+        discard done6
+        const mdump = mdb + "_dump"
+        const done7 = ClientTestServerDump(g, mdump, "CREATE DATABASE " + mdump, "DROP DATABASE IF EXISTS " + mdump) else fault { return .Err(fault) }
+        discard done7
+        const got3 = s.Engine().Execute("DROP DATABASE IF EXISTS " + mdb, cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+        const got4 = ClientSessionTest(ClientMyConfig(), .Some(ClientEnv("SDB_MY_NATIVE_PASS", "")), .None, streams.NoCancellable()) else fault { return .Err(fault) }
+        const info = strings.Copy(got4)
+        ClientOk(strings.Contains(info, "not encrypted"), "mysql test connection summary " + info)
+        s.Disconnect()
+        SetClientServersRunKept(ClientServersRunKept() + " mysql")
+    }
+    .Ok(true)
+}
+
+fn ClientPidAlive(pid String) bool {
+    if pid == "" return false
+    var stat Option<String> = .None
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = values.ReadFile("/proc/" + pid + "/stat") else fault {
+            failure = .Some(fault)
+            break
+        }
+        stat = .Some(got.Text())
+        if !true return false
+        break
+    }
+    match failure {
+        Some(e): {
+            return false
+        }
+        None: {}
+    }
+    const closeParen = values.LastIndexOf(cells.OrEmpty(stat), ")", 0)
+    return closeParen > 0 && cells.Length(cells.OrEmpty(stat)) > closeParen + 2 && cells.ByteAt(cells.OrEmpty(stat), closeParen + 2) != 90
+}
+
+fn ClientTestSsh() Result<bool, values.Fault> {
+    if ClientEnv("SDB_SSH_PORT", "") == "" return .Ok(true)
+    const opts = cells.TextsOf(["-F", "/dev/null", "-o", "UserKnownHostsFile=" + ClientEnv("SDB_SSH_KNOWN", ""), "-o", "GlobalKnownHostsFile=/dev/null"])
+    var tunneled = ""
+    if ClientEnv("SDB_PG_PORT", "") != "" {
+        const c = ClientPgConfig()
+        c.SetSshEnabled(true)
+        c.SetSshHost("127.0.0.1")
+        c.SetSshPort(numeric.ParseInt(ClientEnv("SDB_SSH_PORT", "")))
+        c.SetSshUser(ClientEnv("SDB_SSH_USER", ""))
+        c.SetSshKeyFile(ClientEnv("SDB_SSH_KEY", ""))
+        const s = NewClientSession(c)
+        s.SetSshExtraOptions(opts.Copy())
+        const done = s.Connect(.Some("scrampass"), .None, streams.NoCancellable()) else fault { return .Err(fault) }
+        discard done
+        ClientOk(!s.Tunnel().IsNull() && s.Tunnel().Running() && s.Tunnel().LocalPort() != c.Port(), "pg tunnel running on its own port")
+        ClientOk(s.Engine().Config().Port() == s.Tunnel().LocalPort() && s.Engine().Config().Host() == "127.0.0.1", "pg engine goes through tunnel")
+        const got = s.Engine().Execute("SELECT inet_server_port(), current_user", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+        const r = got.Clone()
+        ClientOk(r.Rows().At(0).Get(0).AsInt() == i64.From(c.Port()) && r.Rows().At(0).Get(1).ToString() == "sdb_scram", "pg query through tunnel")
+        const pid = s.Tunnel().LastPid()
+        ClientOk(ClientPidAlive(pid), "ssh child alive")
+        const t = s.Tunnel()
+        s.Disconnect()
+        var i = 0
+        while i < 40 && ClientPidAlive(pid) {
+            ClientSleepMs(50)
+            i += 1
+        }
+        ClientOk(!ClientPidAlive(pid) && !t.Running(), "ssh child exited after disconnect")
+        tunneled += " pg"
+    }
+    if ClientEnv("SDB_MY_PORT", "") != "" {
+        const c = ClientMyConfig()
+        c.SetSshEnabled(true)
+        c.SetSshHost("127.0.0.1")
+        c.SetSshPort(numeric.ParseInt(ClientEnv("SDB_SSH_PORT", "")))
+        c.SetSshUser(ClientEnv("SDB_SSH_USER", ""))
+        c.SetSshKeyFile(ClientEnv("SDB_SSH_KEY", ""))
+        var s = NewClientSession(c)
+        s.SetSshExtraOptions(opts.Copy())
+        const done = s.Connect(.Some(ClientEnv("SDB_MY_NATIVE_PASS", "")), .None, streams.NoCancellable()) else fault { return .Err(fault) }
+        discard done
+        const got = s.Engine().Execute("SELECT @@port, 1 + 1", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+        var r = got.Clone()
+        ClientOk(r.Rows().At(0).Get(0).AsInt() == i64.From(c.Port()) && r.Rows().At(0).Get(1).AsInt() == 2, "mysql query through tunnel")
+        const pid = s.Tunnel().LastPid()
+        s.Disconnect()
+        var i = 0
+        while i < 40 && ClientPidAlive(pid) {
+            ClientSleepMs(50)
+            i += 1
+        }
+        ClientOk(!ClientPidAlive(pid), "mysql ssh child exited")
+        c.SetSocketPath(ClientEnv("SDB_MY_SOCKET", ""))
+        s = NewClientSession(c)
+        s.SetSshExtraOptions(opts.Copy())
+        const done2 = s.Connect(.Some(ClientEnv("SDB_MY_NATIVE_PASS", "")), .None, streams.NoCancellable()) else fault { return .Err(fault) }
+        discard done2
+        const got2 = s.Engine().Execute("SELECT 42", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+        r = got2.Clone()
+        ClientOk(r.Rows().At(0).Get(0).AsInt() == 42, "mysql unix socket through tunnel")
+        s.Disconnect()
+        tunneled += " mysql"
+    }
+    const w = ClientPgConfig()
+    w.SetKind(EngineKind.Postgresql if ClientEnv("SDB_PG_PORT", "") != "" else EngineKind.Mysql)
+    w.SetSshEnabled(true)
+    w.SetSshHost("127.0.0.1")
+    w.SetSshPort(numeric.ParseInt(ClientEnv("SDB_SSH_PORT", "")))
+    w.SetSshUser(ClientEnv("SDB_SSH_USER", ""))
+    w.SetSshKeyFile(ClientEnv("SDB_SSH_WRONG_KEY", ""))
+    var ws = NewClientSession(w)
+    ws.SetSshExtraOptions(opts.Copy())
+    var msg = ""
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = ws.Connect(.Some("scrampass"), .None, streams.NoCancellable()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.CONNECT") {
+                const err = raised.Clone()
+                msg = strings.Copy(err.Message)
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    ClientOk(strings.StartsWith(msg, "The SSH tunnel could not be opened") && strings.Contains(msg, "Permission denied"), "wrong key error: " + msg)
+    ClientOk(ws.Tunnel().IsNull() && ws.Engine().IsNull(), "wrong key leaves no tunnel")
+    w.SetSshKeyFile(ClientEnv("SDB_SSH_KEY", ""))
+    const got = SshTunnelFreePort() else fault { return .Err(fault) }
+    w.SetSshPort(got)
+    ws = NewClientSession(w)
+    ws.SetSshExtraOptions(opts.Copy())
+    msg = ""
+    var failure2 Option<values.Fault> = .None
+    while true {
+        const done = ws.Connect(.Some("scrampass"), .None, streams.NoCancellable()) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        discard done
+        break
+    }
+    match failure2 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.CONNECT") {
+                const err = raised.Clone()
+                msg = strings.Copy(err.Message)
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    ClientOk(strings.Contains(msg, "Connection refused"), "unreachable ssh port error: " + msg)
+    w.SetSshPort(numeric.ParseInt(ClientEnv("SDB_SSH_PORT", "")))
+    const got2 = SshTunnelFreePort() else fault { return .Err(fault) }
+    w.SetPort(got2)
+    ws = NewClientSession(w)
+    ws.SetSshExtraOptions(opts.Copy())
+    var failedDb = false
+    var failure3 Option<values.Fault> = .None
+    while true {
+        const done = ws.Connect(.Some("scrampass"), .None, streams.NoCancellable()) else fault {
+            failure3 = .Some(fault)
+            break
+        }
+        discard done
+        break
+    }
+    match failure3 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.RemoteError.CONNECT") {
+                const err = raised.Clone()
+                failedDb = true
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    ClientOk(failedDb && ws.Tunnel().IsNull(), "database behind tunnel down closes tunnel")
+    SetClientSshStatusKept("PROVEN:" + tunneled)
+    .Ok(true)
+}
+
+fn ClientFlushLinks(e Engine, db Database) Result<bool, values.Fault> {
+    const changes = cells.Handles<LinkChange>()
+    changes.AddAll(db.LinkChanges())
+    db.LinkChanges().Clear()
+    for c in changes.Items() {
+        const l = values.ValueOr<LinkDef>(db.Linked().Get(platform.CaseFold(c.Link())), NoLinkDef())
+        var args = cells.NullList<DbValue>()
+        const sql = ServerLinksStatement(e, l, values.ValueOr<ServerSnapshot>(db.ServerData().Get(platform.CaseFold(c.Link())), NoServerSnapshot()), c, &args)
+        if !values.EnvironmentText("SDB_TRACE").IsNone() {
+            var a = cells.Texts()
+            for v in args.Items() {
+                a.Add(v.ToString())
+            }
+            values.Print(sql + " | " + cells.Join(",", a) + "\n")
+        }
+        const got = e.Execute(sql, args, streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    }
+    .Ok(true)
+}
+
+fn ClientTestServerLinks(e Engine, schema String, label String) Result<bool, values.Fault> {
+    const t = e.Qualified(schema, "sl_items")
+    const got = e.Execute("DROP TABLE IF EXISTS " + t, cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got2 = e.Execute("CREATE TABLE " + t + " (id INTEGER PRIMARY KEY, name VARCHAR(50), price NUMERIC(10,2), active BOOLEAN, added DATE)", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got3 = e.Execute("INSERT INTO " + t + " (id, name, price, active, added) VALUES (1, 'Screw', 1.25, TRUE, '2026-01-05')", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got4 = e.Execute("INSERT INTO " + t + " (id, name, price, active, added) VALUES (2, 'Washer', 0.10, FALSE, NULL)", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got5 = DatabaseCreate(ClientScratchFile("links-" + label + ".sdb")) else fault { return .Err(fault) }
+    const db = got5.Clone()
+    const got6 = ServerLinksTables(e, schema, streams.NoCancellable()) else fault { return .Err(fault) }
+    const tables = got6.Clone()
+    ClientOk(tables.Contains("sl_items"), label + " link lists server tables")
+    const got7 = ServerLinksSchemas(e, streams.NoCancellable()) else fault { return .Err(fault) }
+    const schemas = got7.Clone()
+    ClientOk(schemas.Contains(schema), label + " link lists schema " + schema)
+    const got8 = ServerLinksFetch(e, schema, "sl_items", streams.NoCancellable()) else fault { return .Err(fault) }
+    const snap = got8.Clone()
+    ClientOk(snap.Key().Size() == 1 && snap.Key().At(0) == "id", label + " link reads the primary key")
+    const done = LinksAddServer(db, "conn-" + label, schema, "sl_items", "Items", snap) else fault { return .Err(fault) }
+    discard done
+    ClientOk(db.TableNames().Contains("Items") && db.IsLinked("Items"), label + " linked server table listed")
+    ClientOk(db.CountRows("Items") == 2, label + " linked server rows loaded")
+    const got9 = db.LoadTable("Items") else fault { return .Err(fault) }
+    const def = got9.Clone()
+    ClientOk(def.Find("active").FieldType() == FieldType.Boolean, label + " boolean column type")
+    ClientOk(def.Find("added").FieldType() == FieldType.Date, label + " date column type")
+    ClientOk(def.Find("price").FieldType() == FieldType.Number, label + " numeric column type")
+    const got10 = db.Query("SELECT name FROM Items WHERE active = 1", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    ClientEq(got10.Rows().At(0).Get(0).ToString(), "Screw", label + " boolean values usable in queries")
+    const got11 = db.Query("SELECT added FROM Items WHERE id = 1", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    ClientEq(got11.Rows().At(0).Get(0).ToString(), "2026-01-05", label + " date values kept")
+    const done2 = db.Exec("UPDATE Items SET name = 'Bolt', price = 2.5 WHERE id = 1") else fault { return .Err(fault) }
+    discard done2
+    const done3 = db.Exec("INSERT INTO Items (id, name, price, active) VALUES (3, 'Nut', 0.5, 1)") else fault { return .Err(fault) }
+    discard done3
+    const done4 = db.Exec("DELETE FROM Items WHERE id = 2") else fault { return .Err(fault) }
+    discard done4
+    ClientOk(db.LinkChanges().Size() == 3, label + " edits queued for the server")
+    const done5 = ClientFlushLinks(e, db) else fault { return .Err(fault) }
+    discard done5
+    const got12 = e.Execute("SELECT id, name, price FROM " + t + " ORDER BY id", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const r = got12.Clone()
+    ClientOk(r.Rows().Size() == 2, label + " server has two rows after the edits")
+    ClientEq(r.Rows().At(0).Get(1).ToString(), "Bolt", label + " update written to the server")
+    ClientOk(r.Rows().At(0).Get(2).AsDouble() == 2.5, label + " number written to the server")
+    ClientEq(r.Rows().At(1).Get(1).ToString(), "Nut", label + " insert written to the server")
+    const got13 = e.Execute("UPDATE " + t + " SET name = 'Hex Nut' WHERE id = 3", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    const got14 = ServerLinksFetch(e, schema, "sl_items", streams.NoCancellable()) else fault { return .Err(fault) }
+    db.ServerData().Set("items", got14.Clone())
+    LinksAttachAll(db)
+    db.Invalidate()
+    const got15 = db.Query("SELECT name FROM Items WHERE id = 3", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    ClientEq(got15.Rows().At(0).Get(0).ToString(), "Hex Nut", label + " refresh reads server changes")
+    ClientOk(db.LinkChanges().Size() == 0, label + " refresh does not queue edits")
+    const got16 = db.Query("SELECT count(*) FROM Items WHERE price > 1", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    const q = got16.Clone()
+    ClientOk(q.Rows().At(0).Get(0).AsInt() == 1, label + " linked server table joins local queries")
+    const done6 = LinksRemove(db, "Items") else fault { return .Err(fault) }
+    discard done6
+    ClientOk(!db.TableNames().Contains("Items"), label + " server link removed")
+    db.Close()
+    const got17 = e.Execute("DROP TABLE " + t, cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
+    .Ok(true)
+}
+
+fn ClientRunAll() Result<bool, values.Fault> {
+    const done = ClientTestSqlite() else fault { return .Err(fault) }
+    discard done
+    const done2 = ClientTestSqliteDump() else fault { return .Err(fault) }
+    discard done2
+    const s = NewClientSession(NewConnectionConfig())
+    s.Config().SetKind(EngineKind.Sqlite)
+    s.Config().SetFilePath(ClientScratchFile("pending.db"))
+    const done3 = s.Connect(.None, .None, streams.NoCancellable()) else fault { return .Err(fault) }
+    discard done3
+    const g = NewClientTarget(s.Engine(), "sqlite", "main")
+    const done4 = ClientTestPending(g) else fault { return .Err(fault) }
+    discard done4
+    const done5 = ClientTestTransfer(g) else fault { return .Err(fault) }
+    discard done5
+    const done6 = ClientCleanup(g) else fault { return .Err(fault) }
+    discard done6
+    const done7 = ClientTestServerLinks(s.Engine(), "main", "sqlite") else fault { return .Err(fault) }
+    discard done7
+    const got = ClientSessionTest(s.Config(), .None, .None, streams.NoCancellable()) else fault { return .Err(fault) }
+    const info = strings.Copy(got)
+    ClientOk(strings.StartsWith(info, "SQLite 3") && strings.Contains(info, "database main"), "sqlite test connection summary")
+    s.Disconnect()
+    ClientOk(EnginesCreate(ClientPgConfig()).IsPgEngine() && EnginesCreate(ClientMyConfig()).IsMysqlEngine() && EnginesCreate(NewConnectionConfig()).IsPgEngine(), "engine factory")
+    ClientOk(EnginesIsCancelled(values.NewFault("GLib.IOError.CANCELLED", "x")) && EnginesIsCancelled(values.NewFault("Singularity.Apps.Database.RemoteError.CANCELLED", "x")) && !EnginesIsCancelled(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", "x")), "cancel detection")
+    const done8 = ClientTestServers() else fault { return .Err(fault) }
+    discard done8
+    const done9 = ClientTestSsh() else fault { return .Err(fault) }
+    discard done9
+    .Ok(true)
+}
+
+fn ClientMain(args cells.List<String>) i32 {
+    if SshTunnelHandleAskpass() return 0
+    discard i18n.SetLocaleCategory(.All, "C")
+    SetClientServersRunKept("")
+    SetClientSshStatusKept("skipped: SDB_SSH_PORT not set")
+    SetClientScratchKept(ClientEnv("SDB_CLIENT_SCRATCH", values.JoinPath([values.TemporaryDirectory(), "sdb-client-test"])))
+    discard values.MakeDirectories(ClientScratchKept())
+    discard platform.SetEnvironment("SDB_CONFIG_DIR", values.JoinPath([ClientScratchKept(), "config"]), true)
+    discard values.RemoveFile(ClientStorePath("connections.json"))
+    var failure Option<values.Fault> = .None
+    while true {
+        ClientTestScript()
+        const done = ClientTestSshCommand() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        const done2 = ClientTestStores() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done2
+        break
+    }
+    match failure {
+        Some(e): {
+            values.PrintError("FAIL: " + e.Message + "\n")
+            return 1
+        }
+        None: {}
+    }
+    const loop = fibers.NewMainLoop()
+    const loop2 = loop.Clone()
+    fibers.Start(fn() void capture($loop2) {
+        var failure2 Option<values.Fault> = .None
+        while true {
+            const outcome = ClientRunAll()
+            const done = outcome else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure2 {
+            Some(e): {
+                values.PrintError("FAIL after " + format.I32(ClientChecksKept()) + " checks: " + e.Message + " (" + e.Code + ")\n")
+                SetClientFailedKept(true)
+            }
+            None: {}
+        }
+        loop2.Quit()
+    })
+    loop.Run()
+    if ClientFailedKept() return 1
+    values.Print("client: " + format.I32(ClientChecksKept()) + " checks passed (servers:" + (" none" if ClientServersRunKept() == "" else ClientServersRunKept()) + ", ssh " + ClientSshStatusKept() + ")\n")
+    return 0
+}
+
+test "client" {
+    expect(ClientMain(cells.Texts()) == 0)
+}

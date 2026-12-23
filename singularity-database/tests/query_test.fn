@@ -1,0 +1,531 @@
+package main
+
+import sinty.cells
+import sinty.numeric
+import sinty.values
+import std.format
+import std.text as strings
+
+@threadlocal
+var queryChecksKeptKept i32 = 0
+
+fn QueryChecksKept() i32 { queryChecksKeptKept.With(fn(value i32) i32 { value }) }
+
+fn SetQueryChecksKept(fresh i32) void {
+    queryChecksKeptKept.Edit(fn(&value i32) void capture(fresh) { value = fresh })
+}
+
+fn QueryOk(cond bool, what String) void {
+    SetQueryChecksKept(QueryChecksKept() + 1)
+    if !cond {
+        values.PrintError("FAIL: " + what + "\n")
+        panic("a check failed")
+    }
+}
+
+fn QueryEq(got String, want String, what String) void {
+    SetQueryChecksKept(QueryChecksKept() + 1)
+    if got != want {
+        values.PrintError("FAIL: " + what + "\n  got:  " + got + "\n  want: " + want + "\n")
+        panic("a check failed")
+    }
+}
+
+fn QuerySample() Result<Database, values.Fault> {
+    const got = DatabaseMemory() else fault { return .Err(fault) }
+    const db = got.Clone()
+    const done = db.Exec("\n        CREATE TABLE Customers (ID INTEGER PRIMARY KEY, Name TEXT, City TEXT, Joined DATE);\n        CREATE TABLE Orders (ID INTEGER PRIMARY KEY, Customer INTEGER REFERENCES Customers(ID), Placed DATE, Total REAL, Status TEXT);\n        CREATE TABLE Lines (ID INTEGER PRIMARY KEY, \"Order\" INTEGER REFERENCES Orders(ID), Item TEXT, Qty INTEGER, Price REAL);\n        INSERT INTO Customers VALUES (1, 'Ada', 'Rome', '2023-01-10'), (2, 'Bob', 'Milan', '2024-02-01'), (3, 'Cy', 'Rome', '2024-07-15'), (4, 'Di', NULL, NULL);\n        INSERT INTO Orders VALUES (1, 1, '2024-01-05', 100, 'Paid'), (2, 1, '2024-03-10', 50.5, 'Open'), (3, 2, '2024-03-11', 20, 'Paid'), (4, 3, '2024-04-01', 75, 'Open'), (5, NULL, '2024-04-02', 5, 'Paid');\n        INSERT INTO Lines VALUES (1, 1, 'Pen', 10, 2), (2, 1, 'Ink', 2, 40), (3, 2, 'Pen', 5, 2), (4, 3, 'Paper', 4, 5), (5, 4, 'Pen%', 1, 75);\n    ") else fault { return .Err(fault) }
+    discard done
+    return .Ok(db)
+}
+
+fn QueryTestCriteria() void {
+    const e = "\"x\""
+    QueryEq(CriteriaToSql(e, "5"), "\"x\" = 5", "number")
+    QueryEq(CriteriaToSql(e, ">= 10"), "\"x\" >= 10", "ge")
+    QueryEq(CriteriaToSql(e, "<>'a'"), "\"x\" <> 'a'", "ne quoted")
+    QueryEq(CriteriaToSql(e, "!= 3"), "\"x\" <> 3", "bang equals")
+    QueryEq(CriteriaToSql(e, "Rome"), "\"x\" = 'Rome'", "bare text")
+    QueryEq(CriteriaToSql(e, "\"it's\""), "\"x\" = 'it''s'", "double quoted text")
+    QueryEq(CriteriaToSql(e, "Is Null"), "\"x\" IS NULL", "is null")
+    QueryEq(CriteriaToSql(e, "is not null"), "\"x\" IS NOT NULL", "is not null")
+    QueryEq(CriteriaToSql(e, "= Null"), "\"x\" IS NULL", "equals null")
+    QueryEq(CriteriaToSql(e, "Between 1 And 5"), "\"x\" BETWEEN 1 AND 5", "between")
+    QueryEq(CriteriaToSql(e, "between #2024-01-01# and #2024-12-31#"), "\"x\" BETWEEN '2024-01-01' AND '2024-12-31'", "between dates")
+    QueryEq(CriteriaToSql(e, "Like \"A*\""), "\"x\" LIKE 'A%'", "like star")
+    QueryEq(CriteriaToSql(e, "Like 'B?b'"), "\"x\" LIKE 'B_b'", "like question")
+    QueryEq(CriteriaToSql(e, "Like '*50%*'"), "\"x\" LIKE '%50\\%%' ESCAPE '\\'", "like escape")
+    QueryEq(CriteriaToSql(e, "A*"), "\"x\" LIKE 'A%'", "implicit like")
+    QueryEq(CriteriaToSql(e, "Not \"x\""), "NOT (\"x\" = 'x')", "not")
+    QueryEq(CriteriaToSql(e, "In (1, 2, 3)"), "\"x\" IN (1, 2, 3)", "in numbers")
+    QueryEq(CriteriaToSql(e, "In ('a', \"b\")"), "\"x\" IN ('a', 'b')", "in strings")
+    QueryEq(CriteriaToSql(e, "1 Or 2"), "(\"x\" = 1) OR (\"x\" = 2)", "or")
+    QueryEq(CriteriaToSql(e, ">1 And <9"), "(\"x\" > 1) AND (\"x\" < 9)", "and")
+    QueryEq(CriteriaToSql(e, "'Oregon' or 'Ohio'"), "(\"x\" = 'Oregon') OR (\"x\" = 'Ohio')", "or with quoted")
+    QueryEq(CriteriaToSql(e, "'a or b'"), "\"x\" = 'a or b'", "or inside quotes")
+    QueryEq(CriteriaToSql(e, "> Date()"), "\"x\" > date('now','localtime')", "date function")
+    QueryEq(CriteriaToSql(e, "#2024-02-03#"), "\"x\" = '2024-02-03'", "date literal")
+    QueryEq(CriteriaToSql(e, "> [Other]"), "\"x\" > \"Other\"", "field reference")
+    QueryEq(CriteriaToSql(e, "yes"), "\"x\" = 1", "yes")
+    QueryEq(CriteriaToSql(e, "=[T].[F] * 2"), "\"x\" = \"T\".\"F\" * 2", "expression")
+    QueryEq(CriteriaLiteral("3,5"), "3.5", "comma decimal")
+    QueryEq(QueryDesignBracketRefs("[Qty] * [Lines].[Price] + '[no]'"), "\"Qty\" * \"Lines\".\"Price\" + '[no]'", "bracket refs")
+}
+
+fn QueryTestSelect(db Database) Result<bool, values.Fault> {
+    const d = NewQueryDesign()
+    discard d.AddTable("Customers")
+    discard d.AddColumn("Customers", "Name")
+    discard d.AddColumn("Customers", "City")
+    const got = d.ToSql() else fault { return .Err(fault) }
+    QueryEq(got, "SELECT \"Customers\".\"Name\", \"Customers\".\"City\"\nFROM \"Customers\"", "simple select")
+    const got2 = d.ToSql() else fault { return .Err(fault) }
+    const got3 = db.Query(got2, cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    var rs = got3.Clone()
+    QueryOk(rs.Rows().Size() == 4, "simple rows")
+    d.Columns().At(1).SetCriterion(0, "Rome")
+    d.Columns().At(0).SetSort(SortOrder.Descending)
+    const got4 = d.ToSql() else fault { return .Err(fault) }
+    QueryEq(got4, "SELECT \"Customers\".\"Name\", \"Customers\".\"City\"\nFROM \"Customers\"\nWHERE \"Customers\".\"City\" = 'Rome'\nORDER BY \"Customers\".\"Name\" DESC", "criteria and sort")
+    const got5 = d.ToSql() else fault { return .Err(fault) }
+    const got6 = db.Query(got5, cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    rs = got6.Clone()
+    QueryOk(rs.Rows().Size() == 2 && rs.Rows().At(0).Get(0).ToString() == "Cy", "criteria rows")
+    d.Columns().At(1).SetCriterion(1, "Milan")
+    const got7 = d.ToSql() else fault { return .Err(fault) }
+    const got8 = db.Query(got7, cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    rs = got8.Clone()
+    QueryOk(rs.Rows().Size() == 3, "or row")
+    const got9 = d.ToSql() else fault { return .Err(fault) }
+    QueryOk(strings.Contains(got9, "WHERE (\"Customers\".\"City\" = 'Rome') OR (\"Customers\".\"City\" = 'Milan')"), "or rows sql")
+    d.Columns().At(1).SetShow(false)
+    const got10 = d.ToSql() else fault { return .Err(fault) }
+    const got11 = db.Query(got10, cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    rs = got11.Clone()
+    QueryOk(rs.Columns().Size() == 1, "hidden column")
+    const e = d.AddColumn("", "")
+    e.SetExpression("upper([Name]) || '!'")
+    e.SetAlias("Shout")
+    const got12 = d.ToSql() else fault { return .Err(fault) }
+    const got13 = db.Query(got12, cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    rs = got13.Clone()
+    QueryOk(rs.Columns().At(1) == "Shout" && rs.Rows().At(0).Get(1).ToString() == "CY!", "expression column")
+    const noalias = NewQueryColumnExpr("1 + 1", "")
+    d.Columns().Add(noalias.Clone())
+    const got14 = d.ToSql() else fault { return .Err(fault) }
+    QueryOk(strings.Contains(got14, "1 + 1 AS \"Expr4\""), "default expr alias")
+    discard d.Columns().Remove(noalias)
+    d.SetDistinct(true)
+    d.SetLimit(1)
+    const got15 = d.ToSql() else fault { return .Err(fault) }
+    var holds = strings.StartsWith(got15, "SELECT DISTINCT")
+    if holds {
+        const got16 = d.ToSql() else fault { return .Err(fault) }
+        holds = strings.EndsWith(got16, "LIMIT 1")
+    }
+    QueryOk(holds, "distinct and limit")
+    const got17 = d.ToSql() else fault { return .Err(fault) }
+    const got18 = db.Query(got17, cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    QueryOk(got18.Rows().Size() == 1, "limit rows")
+    const star = NewQueryDesign()
+    discard star.AddTable("Orders")
+    const got19 = star.ToSql() else fault { return .Err(fault) }
+    QueryOk(got19 == "SELECT *\nFROM \"Orders\"", "star when no columns")
+    discard star.AddColumn("Orders", "*")
+    const got20 = star.ToSql() else fault { return .Err(fault) }
+    QueryOk(got20 == "SELECT \"Orders\".*\nFROM \"Orders\"", "table star")
+    .Ok(true)
+}
+
+fn QueryTestJoins(db Database) Result<bool, values.Fault> {
+    const d = NewQueryDesign()
+    discard d.AddTable("Customers")
+    discard d.AddTable("Orders")
+    d.AutoJoin(db)
+    QueryOk(d.Joins().Size() == 1 && d.Joins().At(0).Left() == "Customers" && d.Joins().At(0).Right() == "Orders", "auto join")
+    discard d.AddColumn("Customers", "Name")
+    discard d.AddColumn("Orders", "Total")
+    const got = d.ToSql() else fault { return .Err(fault) }
+    const sql = strings.Copy(got)
+    QueryOk(strings.Contains(sql, "FROM \"Customers\"\nINNER JOIN \"Orders\" ON \"Customers\".\"ID\" = \"Orders\".\"Customer\""), "inner join sql: " + sql)
+    const got2 = db.Query(sql, cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    QueryOk(got2.Rows().Size() == 4, "inner join rows")
+    d.Joins().At(0).SetKind(JoinKind.Left)
+    const got3 = d.ToSql() else fault { return .Err(fault) }
+    const got4 = db.Query(got3, cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    QueryOk(got4.Rows().Size() == 5, "left join rows (Di has none)")
+    d.Joins().At(0).SetKind(JoinKind.Right)
+    const got5 = d.ToSql() else fault { return .Err(fault) }
+    const got6 = db.Query(got5, cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    QueryOk(got6.Rows().Size() == 5, "right join rows (order 5 has no customer)")
+    d.Joins().At(0).SetKind(JoinKind.Full)
+    const got7 = d.ToSql() else fault { return .Err(fault) }
+    const got8 = db.Query(got7, cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    QueryOk(got8.Rows().Size() == 6, "full join rows")
+    const rev = NewQueryDesign()
+    discard rev.AddTable("Orders")
+    discard rev.AddTable("Customers")
+    rev.Joins().Add(NewQueryJoin("Customers", "ID", "Orders", "Customer", JoinKind.Left))
+    discard rev.AddColumn("Customers", "Name")
+    const got9 = rev.ToSql() else fault { return .Err(fault) }
+    const got10 = rev.ToSql() else fault { return .Err(fault) }
+    QueryOk(strings.Contains(got9, "RIGHT JOIN \"Customers\""), "join direction flipped: " + got10)
+    const got11 = rev.ToSql() else fault { return .Err(fault) }
+    const got12 = db.Query(got11, cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    QueryOk(got12.Rows().Size() == 5, "flipped join rows")
+    const three = NewQueryDesign()
+    discard three.AddTable("Customers")
+    discard three.AddTable("Orders")
+    discard three.AddTable("Lines")
+    three.AutoJoin(db)
+    QueryOk(three.Joins().Size() == 2, "chain join")
+    discard three.AddColumn("Customers", "Name")
+    discard three.AddColumn("Lines", "Item")
+    three.Columns().At(1).SetCriterion(0, "Like 'Pen*'")
+    const got13 = three.ToSql() else fault { return .Err(fault) }
+    const got14 = db.Query(got13, cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    var rs = got14.Clone()
+    QueryOk(rs.Rows().Size() == 3, "three table join rows " + format.I32(rs.Rows().Size()))
+    const selfJoin = NewQueryDesign()
+    const a = selfJoin.AddTable("Customers")
+    const b = selfJoin.AddTable("Customers")
+    QueryOk(a.Alias() == "Customers" && b.Alias() == "Customers_1", "alias for second copy")
+    selfJoin.Joins().Add(NewQueryJoin(a.Alias(), "City", b.Alias(), "City", JoinKind.Inner))
+    discard selfJoin.AddColumn(a.Alias(), "Name")
+    const other = selfJoin.AddColumn(b.Alias(), "Name")
+    other.SetAlias("Neighbor")
+    other.SetCriterion(0, "<> [Customers].[Name]")
+    const got15 = selfJoin.ToSql() else fault { return .Err(fault) }
+    const got16 = db.Query(got15, cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    rs = got16.Clone()
+    var holds = rs.Rows().Size() == 2
+    if holds {
+        const got17 = selfJoin.ToSql() else fault { return .Err(fault) }
+        holds = strings.Contains(got17, "\"Customers\" AS \"Customers_1\"")
+    }
+    QueryOk(holds, "self join")
+    const cross = NewQueryDesign()
+    discard cross.AddTable("Customers")
+    discard cross.AddTable("Lines")
+    const got18 = cross.ToSql() else fault { return .Err(fault) }
+    var holds2 = strings.Contains(got18, "CROSS JOIN \"Lines\"")
+    if holds2 {
+        const got19 = cross.ToSql() else fault { return .Err(fault) }
+        const got20 = db.Query(got19, cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+        holds2 = got20.Rows().Size() == 20
+    }
+    QueryOk(holds2, "cross join")
+    const cyc = NewQueryDesign()
+    discard cyc.AddTable("Customers")
+    discard cyc.AddTable("Orders")
+    cyc.Joins().Add(NewQueryJoin("Customers", "ID", "Orders", "Customer", JoinKind.Inner))
+    cyc.Joins().Add(NewQueryJoin("Orders", "ID", "Customers", "ID", JoinKind.Inner))
+    const got21 = cyc.ToSql() else fault { return .Err(fault) }
+    QueryOk(strings.Contains(got21, "ON \"Customers\".\"ID\" = \"Orders\".\"Customer\" AND \"Orders\".\"ID\" = \"Customers\".\"ID\""), "two conditions one join")
+    const got22 = cyc.ToSql() else fault { return .Err(fault) }
+    const got23 = db.Query(got22, cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    cyc.RemoveTable("Orders")
+    QueryOk(cyc.Joins().Size() == 0 && cyc.Tables().Size() == 1, "remove table drops joins")
+    .Ok(true)
+}
+
+fn QueryTestTotals(db Database) Result<bool, values.Fault> {
+    const d = NewQueryDesign()
+    d.SetTotals(true)
+    discard d.AddTable("Customers")
+    discard d.AddTable("Orders")
+    d.AutoJoin(db)
+    const name = d.AddColumn("Customers", "City")
+    name.SetTotal(Aggregate.GroupBy)
+    name.SetSort(SortOrder.Ascending)
+    const sum = d.AddColumn("Orders", "Total")
+    sum.SetTotal(Aggregate.Sum)
+    const cnt = d.AddColumn("Orders", "*")
+    cnt.SetTotal(Aggregate.Count)
+    const avg = d.AddColumn("Orders", "Total")
+    avg.SetTotal(Aggregate.Avg)
+    avg.SetAlias("Average")
+    const got = d.ToSql() else fault { return .Err(fault) }
+    var sql = strings.Copy(got)
+    QueryOk(strings.Contains(sql, "SUM(\"Orders\".\"Total\") AS \"SumOfTotal\"") && strings.Contains(sql, "COUNT(*) AS \"CountOfRecords\"") && strings.Contains(sql, "GROUP BY \"Customers\".\"City\""), "totals sql: " + sql)
+    const got2 = db.Query(sql, cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    var rs = got2.Clone()
+    QueryOk(rs.Rows().Size() == 2, "groups")
+    QueryOk(rs.Rows().At(0).Get(0).ToString() == "Milan" && rs.Rows().At(0).Get(1).AsDouble() == 20.0, "milan sum")
+    QueryOk(rs.Rows().At(1).Get(1).AsDouble() == 225.5 && rs.Rows().At(1).Get(2).AsInt() == 3, "rome sum and count")
+    sum.SetCriterion(0, "> 100")
+    const got3 = d.ToSql() else fault { return .Err(fault) }
+    sql = strings.Copy(got3)
+    QueryOk(strings.Contains(sql, "HAVING SUM(\"Orders\".\"Total\") > 100"), "having")
+    const got4 = db.Query(sql, cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    rs = got4.Clone()
+    QueryOk(rs.Rows().Size() == 1 && rs.Rows().At(0).Get(0).ToString() == "Rome", "having rows")
+    const w = d.AddColumn("Orders", "Status")
+    w.SetTotal(Aggregate.Where)
+    w.SetCriterion(0, "Paid")
+    const got5 = d.ToSql() else fault { return .Err(fault) }
+    sql = strings.Copy(got5)
+    QueryOk(strings.Contains(sql, "WHERE \"Orders\".\"Status\" = 'Paid'") && !strings.Contains(sql, "\"Status\" AS"), "where total")
+    const got6 = db.Query(sql, cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    rs = got6.Clone()
+    QueryOk(rs.Rows().Size() == 0, "where then having leaves nothing")
+    sum.SetCriterion(0, "")
+    const got7 = d.ToSql() else fault { return .Err(fault) }
+    const got8 = db.Query(got7, cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    rs = got8.Clone()
+    QueryOk(rs.Rows().Size() == 2 && rs.Rows().At(1).Get(1).AsDouble() == 100.0, "paid only per city")
+    for agg in AggregateAll().Items() {
+        if !agg.IsAggregate() continue
+        const q = NewQueryDesign()
+        q.SetTotals(true)
+        discard q.AddTable("Lines")
+        const c = q.AddColumn("Lines", "Qty")
+        c.SetTotal(agg)
+        const got9 = q.ToSql() else fault { return .Err(fault) }
+        const got10 = db.Query(got9, cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+        const r = got10.Clone()
+        QueryOk(r.Rows().Size() == 1 && !r.Rows().At(0).Get(0).IsNullValue(), "aggregate " + agg.IdValue())
+    }
+    const sd = NewQueryDesign()
+    sd.SetTotals(true)
+    discard sd.AddTable("Lines")
+    const sc = sd.AddColumn("Lines", "Qty")
+    sc.SetTotal(Aggregate.Stdev)
+    const got9 = sd.ToSql() else fault { return .Err(fault) }
+    const got10 = db.Query(got9, cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    const v = got10.Rows().At(0).Get(0).AsDouble()
+    QueryOk(numeric.Abs(v - numeric.Sqrt((f64.From(100 + 4 + 25 + 16 + 1) - f64.From(22 * 22) / 5.0) / 4.0)) < 1e-9, "sample stdev as in Access")
+    sc.SetTotal(Aggregate.First)
+    const fl = sd.AddColumn("Lines", "Qty")
+    fl.SetTotal(Aggregate.Last)
+    const got11 = sd.ToSql() else fault { return .Err(fault) }
+    const got12 = db.Query(got11, cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    const frs = got12.Clone()
+    QueryOk(frs.Rows().At(0).Get(0).AsInt() == 10 && frs.Rows().At(0).Get(1).AsInt() == 1, "first and last are record values, not min and max")
+    const bad = NewQueryDesign()
+    bad.SetTotals(true)
+    discard bad.AddTable("Lines")
+    const hidden = bad.AddColumn("Lines", "Qty")
+    hidden.SetShow(false)
+    var threw = false
+    var failure Option<values.Fault> = .None
+    while true {
+        const got13 = bad.ToSql() else fault {
+            failure = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            threw = true
+        }
+        None: {}
+    }
+    QueryOk(threw, "totals need a shown column")
+    threw = false
+    var failure2 Option<values.Fault> = .None
+    while true {
+        const got13 = NewQueryDesign().ToSql() else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure2 {
+        Some(e): {
+            threw = true
+        }
+        None: {}
+    }
+    QueryOk(threw, "empty design rejected")
+    .Ok(true)
+}
+
+fn QueryTestActionQueries(db Database) Result<bool, values.Fault> {
+    const mk = NewQueryDesign()
+    mk.SetQueryType(QueryType.MakeTable)
+    mk.SetTarget("Rome Customers")
+    discard mk.AddTable("Customers")
+    discard mk.AddColumn("Customers", "Name")
+    mk.AddColumn("Customers", "City").SetCriterion(0, "Rome")
+    const got = mk.ToSql() else fault { return .Err(fault) }
+    var sql = strings.Copy(got)
+    QueryOk(strings.StartsWith(sql, "CREATE TABLE \"Rome Customers\" AS\nSELECT"), "make table sql")
+    const got2 = db.Run(sql, cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    QueryOk(db.CountRows("Rome Customers") == 2, "make table rows")
+    const ap = NewQueryDesign()
+    ap.SetQueryType(QueryType.Append)
+    ap.SetTarget("Rome Customers")
+    discard ap.AddTable("Customers")
+    const n = ap.AddColumn("Customers", "Name")
+    n.SetAppendTo("Name")
+    const c = ap.AddColumn("Customers", "City")
+    c.SetAppendTo("City")
+    c.SetCriterion(0, "Milan")
+    const got3 = ap.ToSql() else fault { return .Err(fault) }
+    sql = strings.Copy(got3)
+    QueryOk(strings.StartsWith(sql, "INSERT INTO \"Rome Customers\" (\"Name\", \"City\")\nSELECT \"Customers\".\"Name\", \"Customers\".\"City\""), "append sql: " + sql)
+    const got4 = db.Run(sql, cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    QueryOk(db.CountRows("Rome Customers") == 3, "append rows")
+    const up = NewQueryDesign()
+    up.SetQueryType(QueryType.Update)
+    discard up.AddTable("Orders")
+    const tot = up.AddColumn("Orders", "Total")
+    tot.SetUpdateTo("=[Total] * 2")
+    up.AddColumn("Orders", "Status").SetCriterion(0, "Open")
+    const got5 = up.ToSql() else fault { return .Err(fault) }
+    sql = strings.Copy(got5)
+    QueryEq(sql, "UPDATE \"Orders\" SET \"Total\" = \"Total\" * 2\nWHERE \"Status\" = 'Open'", "update sql")
+    const got6 = db.Run(sql, cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    const got7 = db.QueryInt("SELECT sum(Total) FROM Orders WHERE Status = 'Open'", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    QueryOk(got7 == 251, "update applied")
+    const lit = NewQueryDesign()
+    lit.SetQueryType(QueryType.Update)
+    discard lit.AddTable("Orders")
+    lit.AddColumn("Orders", "Status").SetUpdateTo("Archived")
+    const got8 = lit.ToSql() else fault { return .Err(fault) }
+    QueryEq(got8, "UPDATE \"Orders\" SET \"Status\" = 'Archived'", "update literal")
+    const cross = NewQueryDesign()
+    cross.SetQueryType(QueryType.Delete)
+    discard cross.AddTable("Orders")
+    discard cross.AddTable("Customers")
+    cross.AutoJoin(db)
+    cross.AddColumn("Customers", "City").SetCriterion(0, "Milan")
+    const got9 = cross.ToSql() else fault { return .Err(fault) }
+    sql = strings.Copy(got9)
+    QueryOk(strings.StartsWith(sql, "DELETE FROM \"Orders\"\nWHERE EXISTS (SELECT 1 FROM \"Customers\" WHERE \"Customers\".\"ID\" = \"Orders\".\"Customer\""), "delete with related criteria: " + sql)
+    const before = values.IntOfI64(db.CountRows("Orders"))
+    const done = db.Exec("PRAGMA foreign_keys = OFF") else fault { return .Err(fault) }
+    discard done
+    const got10 = db.Run(sql, cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    const done2 = db.Exec("PRAGMA foreign_keys = ON") else fault { return .Err(fault) }
+    discard done2
+    QueryOk(db.CountRows("Orders") == i64.From(before - 1), "delete applied")
+    const need = NewQueryDesign()
+    need.SetQueryType(QueryType.Update)
+    discard need.AddTable("Orders")
+    discard need.AddColumn("Orders", "Total")
+    var threw = false
+    var failure Option<values.Fault> = .None
+    while true {
+        const got11 = need.ToSql() else fault {
+            failure = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            threw = true
+        }
+        None: {}
+    }
+    QueryOk(threw, "update needs values")
+    .Ok(true)
+}
+
+fn QueryTestJson(db Database) Result<bool, values.Fault> {
+    const d = NewQueryDesign()
+    d.SetQueryType(QueryType.Select)
+    d.SetTotals(true)
+    d.SetDistinct(true)
+    d.SetLimit(7)
+    const t = d.AddTable("Customers")
+    t.SetX(120.0)
+    t.SetY(40.0)
+    discard d.AddTable("Orders")
+    d.AutoJoin(db)
+    d.Joins().At(0).SetKind(JoinKind.Left)
+    const c = d.AddColumn("Customers", "City")
+    c.SetCriterion(0, "Rome")
+    c.SetCriterion(2, "Milan")
+    c.SetSort(SortOrder.Descending)
+    const s = d.AddColumn("Orders", "Total")
+    s.SetTotal(Aggregate.Max)
+    s.SetAlias("Top")
+    const back = QueryDesignFromJson(d.ToJson())
+    QueryOk(!back.IsNull(), "parse json")
+    const got = back.ToSql() else fault { return .Err(fault) }
+    const got2 = d.ToSql() else fault { return .Err(fault) }
+    QueryEq(got, got2, "json roundtrip sql")
+    QueryOk(back.Tables().At(0).X() == 120.0 && back.Joins().At(0).Kind() == JoinKind.Left && back.Columns().At(0).Criteria().Size() == 3, "json details")
+    QueryOk(QueryDesignFromJson("not json").IsNull(), "bad json")
+    .Ok(true)
+}
+
+fn QueryTestSavedDesign(db Database) Result<bool, values.Fault> {
+    const d = NewQueryDesign()
+    discard d.AddTable("Orders")
+    discard d.AddColumn("Orders", "Status")
+    const got = d.ToSql() else fault { return .Err(fault) }
+    const q = NewQueryDef("Statuses", got)
+    q.SetDesign(d.ToJson())
+    const done = db.SaveQuery(q, .None) else fault { return .Err(fault) }
+    discard done
+    const back = db.LoadQuery("Statuses")
+    const nd = QueryDesignFromJson(back.Design())
+    const got2 = nd.ToSql() else fault { return .Err(fault) }
+    QueryEq(got2, back.Sql(), "saved design matches view body")
+    const got3 = NewRecordSource(db, "Statuses", NoViewState()) else fault { return .Err(fault) }
+    const rs = got3.Clone()
+    QueryOk(rs.Count() == 4 && rs.Def().Fields().Size() == 1, "query as record source")
+    .Ok(true)
+}
+
+fn QueryMain(args cells.List<String>) i32 {
+    LocaleSetDefault(LocaleNeutral())
+    var failure Option<values.Fault> = .None
+    while true {
+        QueryTestCriteria()
+        const got = QuerySample() else fault {
+            failure = .Some(fault)
+            break
+        }
+        const db = got.Clone()
+        const done = QueryTestSelect(db) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        const done2 = QueryTestJoins(db) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done2
+        const done3 = QueryTestTotals(db) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done3
+        const done4 = QueryTestJson(db) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done4
+        const done5 = QueryTestActionQueries(db) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done5
+        const done6 = QueryTestSavedDesign(db) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done6
+        break
+    }
+    match failure {
+        Some(e): {
+            values.PrintError("FAIL: unexpected error: " + e.Message + "\n")
+            return 1
+        }
+        None: {}
+    }
+    values.Print("query: " + format.I32(QueryChecksKept()) + " checks passed\n")
+    return 0
+}
+
+test "query" {
+    expect(QueryMain(cells.Texts()) == 0)
+}

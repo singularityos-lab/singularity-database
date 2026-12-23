@@ -159,6 +159,7 @@ struct PropertySheet implements cells.Handle<PropertySheet> {
             c = self.Grid().GetFirstChild()
             if !(!c.IsNone()) break
             self.Grid().Remove(values.Must(c))
+            sit.ReleaseWidget(values.Must(c))
         }
         self.SetRow(0)
     }

@@ -197,6 +197,17 @@ elif foundation_binary == ''
     install: true,
     install_dir: get_option('bindir')
   )
+  test('engine', foundationc,
+    args: ['test', meson.current_source_dir() / 'singularity-database', '--backend', 'llvm'],
+    timeout: 1500,
+    is_parallel: false,
+  )
+  test('servers', find_program('singularity-database/tests/run-server-tests.sh'),
+    args: [foundationc, 'test', meson.current_source_dir() / 'singularity-database', '--backend', 'llvm'],
+    timeout: 1500,
+    suite: 'servers',
+    is_parallel: false,
+  )
 else
   install_data(foundation_binary,
     rename: 'singularity-database',
