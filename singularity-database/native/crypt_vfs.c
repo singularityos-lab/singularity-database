@@ -556,6 +556,7 @@ static sqlite3_io_methods sdb_plain_methods;
 static int
 sdb_open_paged (SdbFile *p, SdbKey *k, int flags)
 {
+    (void) flags;
     sqlite3_int64 size = 0;
     unsigned char head[SDB_PREFIX];
     int rc = p->real->pMethods->xFileSize (p->real, &size);
@@ -623,6 +624,7 @@ sdb_find_owner (const char *name)
 static int
 sdb_open (sqlite3_vfs *vfs, sqlite3_filename name, sqlite3_file *f, int flags, int *out_flags)
 {
+    (void) vfs;
     SdbFile *p = (SdbFile *) f;
     sqlite3_mutex *m = sdb_mutex ();
     int rc;
@@ -667,71 +669,83 @@ sdb_open (sqlite3_vfs *vfs, sqlite3_filename name, sqlite3_file *f, int flags, i
 static int
 sdb_delete (sqlite3_vfs *vfs, const char *name, int sync)
 {
+    (void) vfs;
     return sdb_base->xDelete (sdb_base, name, sync);
 }
 
 static int
 sdb_access (sqlite3_vfs *vfs, const char *name, int flags, int *out)
 {
+    (void) vfs;
     return sdb_base->xAccess (sdb_base, name, flags, out);
 }
 
 static int
 sdb_full_path (sqlite3_vfs *vfs, const char *name, int n, char *out)
 {
+    (void) vfs;
     return sdb_base->xFullPathname (sdb_base, name, n, out);
 }
 
 static void *
 sdb_dl_open (sqlite3_vfs *vfs, const char *name)
 {
+    (void) vfs;
     return sdb_base->xDlOpen (sdb_base, name);
 }
 
 static void
 sdb_dl_error (sqlite3_vfs *vfs, int n, char *msg)
 {
+    (void) vfs;
     sdb_base->xDlError (sdb_base, n, msg);
 }
 
 static void (*sdb_dl_sym (sqlite3_vfs *vfs, void *h, const char *sym)) (void)
 {
+    (void) vfs;
     return sdb_base->xDlSym (sdb_base, h, sym);
 }
 
 static void
 sdb_dl_close (sqlite3_vfs *vfs, void *h)
 {
+    (void) vfs;
     sdb_base->xDlClose (sdb_base, h);
 }
 
 static int
 sdb_randomness (sqlite3_vfs *vfs, int n, char *out)
 {
+    (void) vfs;
     return sdb_base->xRandomness (sdb_base, n, out);
 }
 
 static int
 sdb_sleep (sqlite3_vfs *vfs, int us)
 {
+    (void) vfs;
     return sdb_base->xSleep (sdb_base, us);
 }
 
 static int
 sdb_current_time (sqlite3_vfs *vfs, double *out)
 {
+    (void) vfs;
     return sdb_base->xCurrentTime (sdb_base, out);
 }
 
 static int
 sdb_last_error (sqlite3_vfs *vfs, int n, char *out)
 {
+    (void) vfs;
     return sdb_base->xGetLastError ? sdb_base->xGetLastError (sdb_base, n, out) : 0;
 }
 
 static int
 sdb_current_time64 (sqlite3_vfs *vfs, sqlite3_int64 *out)
 {
+    (void) vfs;
     return sdb_base->xCurrentTimeInt64 (sdb_base, out);
 }
 
