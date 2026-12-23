@@ -1,0 +1,2873 @@
+package main
+
+import sinty.cells
+import sinty.drawing
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct datasheetViewCellMenu {
+    x f64
+    y f64
+}
+
+struct datasheetViewHeaderMenu {
+    colValue i32
+    x f64
+    y f64
+}
+
+struct datasheetViewAttachmentRequested {
+    rowid i64
+    field Field
+}
+
+struct recordLockerData {
+    run fn(String, i64) bool
+}
+
+struct RecordLocker implements cells.Handle<RecordLocker> {
+    cell cells.Cell<recordLockerData>
+
+    fn Clone(self) RecordLocker { RecordLocker { cell = self.cell.Clone() } }
+
+    fn Same(self, other RecordLocker) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, table String, rowid i64) bool { cells.Read(self.cell, fn(data recordLockerData) bool capture(table, rowid) { runRecordLocker(data.run, table, rowid) }) }
+}
+
+fn NoRecordLocker() RecordLocker { RecordLocker { cell = cells.NullCell<recordLockerData>() } }
+
+fn NewRecordLocker($run fn(String, i64) bool) RecordLocker { RecordLocker { cell = cells.NewCell<recordLockerData>(recordLockerData { run = run }) } }
+
+fn runRecordLocker(call fn(String, i64) bool, table String, rowid i64) bool { call(table, rowid) }
+
+struct recordUnlockerData {
+    run fn(String, i64) void
+}
+
+struct RecordUnlocker implements cells.Handle<RecordUnlocker> {
+    cell cells.Cell<recordUnlockerData>
+
+    fn Clone(self) RecordUnlocker { RecordUnlocker { cell = self.cell.Clone() } }
+
+    fn Same(self, other RecordUnlocker) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, table String, rowid i64) void { self.cell.With(fn(data recordUnlockerData) void capture(table, rowid) { runRecordUnlocker(data.run, table, rowid) }) }
+}
+
+fn NoRecordUnlocker() RecordUnlocker { RecordUnlocker { cell = cells.NullCell<recordUnlockerData>() } }
+
+fn NewRecordUnlocker($run fn(String, i64) void) RecordUnlocker { RecordUnlocker { cell = cells.NewCell<recordUnlockerData>(recordUnlockerData { run = run }) } }
+
+fn runRecordUnlocker(call fn(String, i64) void, table String, rowid i64) void { call(table, rowid) }
+
+enum Drag {
+    None
+    Select
+    Resize
+    Rows
+}
+
+methods Drag {
+    fn Value(self) i32 {
+        match self {
+            None: 0
+            Select: 1
+            Resize: 2
+            Rows: 3
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn DragOf(value i32) Drag {
+    if value == 1 return Drag.Select
+    if value == 2 return Drag.Resize
+    if value == 3 return Drag.Rows
+    Drag.None
+}
+
+struct datasheetViewData {
+    wires Wires
+    lockedTable String
+    lockedId i64
+    selW i32
+    defaults cells.Map<String, DbValue>
+    cols cells.List<Field>
+    widths cells.List<i32>
+    baseWidths cells.List<i32>
+    rowH i32
+    headH i32
+    anchorRow i32
+    anchorCol i32
+    selectedRecords cells.Set<i64>
+    selAnchor i64
+    groupDisplay cells.List<i32>
+    groups cells.List<GroupInfo>
+    grouped bool
+    pending cells.Map<String, DbValue>
+    hadj Option<sit.Adjustment>
+    vadj Option<sit.Adjustment>
+    editor Option<sit.Entry>
+    editing bool
+    editRow i32
+    editCol i32
+    committing bool
+    fg sit.Rgba
+    accent sit.Rgba
+    dark bool
+    layout drawing.TextLayout
+    gridlines bool
+    zebra bool
+    drag Drag
+    resizeCol i32
+    resizeStartW i32
+    dragX0 f64
+    dragY0 f64
+    updatingAdj bool
+    formatRt ScriptRuntime
+    barMin cells.Map<String, f64>
+    barMax cells.Map<String, f64>
+    src RecordSource
+    curRow i32
+    curCol i32
+    readOnly bool
+    allowNew bool
+    hscrollPolicy sit.ScrollablePolicy
+    vscrollPolicy sit.ScrollablePolicy
+    selectionChangedEvent cells.Signal<bool>
+    cellMenuEvent cells.Signal<datasheetViewCellMenu>
+    headerMenuEvent cells.Signal<datasheetViewHeaderMenu>
+    attachmentRequestedEvent cells.Signal<datasheetViewAttachmentRequested>
+    errorEvent cells.Signal<String>
+    layoutChangedEvent cells.Signal<bool>
+    recordAddedEvent cells.Signal<i64>
+}
+
+struct DatasheetView implements cells.Handle<DatasheetView> {
+    base sit.WidgetRef
+    cell cells.Cell<datasheetViewData>
+
+    fn Wires(self) Wires { cells.Read(self.cell, fn(data datasheetViewData) Wires { data.wires.Clone() }) }
+
+    fn Clone(self) DatasheetView { DatasheetView { base = self.base cell = self.cell.Clone() } }
+
+    fn Same(self, other DatasheetView) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn LockedTable(self) String { cells.Read(self.cell, fn(data datasheetViewData) String { strings.Copy(data.lockedTable) }) }
+
+    fn SetLockedTable(self, value String) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.lockedTable = strings.Copy(value) }) }
+
+    fn LockedId(self) i64 { cells.Read(self.cell, fn(data datasheetViewData) i64 { data.lockedId }) }
+
+    fn SetLockedId(self, value i64) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.lockedId = value }) }
+
+    fn SelW(self) i32 { cells.Read(self.cell, fn(data datasheetViewData) i32 { data.selW }) }
+
+    fn SetSelW(self, value i32) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.selW = value }) }
+
+    fn Defaults(self) cells.Map<String, DbValue> { cells.Read(self.cell, fn(data datasheetViewData) cells.Map<String, DbValue> { data.defaults.Clone() }) }
+
+    fn SetDefaults(self, value cells.Map<String, DbValue>) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.defaults = value.Clone() }) }
+
+    fn Cols(self) cells.List<Field> { cells.Read(self.cell, fn(data datasheetViewData) cells.List<Field> { data.cols.Clone() }) }
+
+    fn SetCols(self, value cells.List<Field>) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.cols = value.Clone() }) }
+
+    fn Widths(self) cells.List<i32> { cells.Read(self.cell, fn(data datasheetViewData) cells.List<i32> { data.widths.Clone() }) }
+
+    fn SetWidths(self, value cells.List<i32>) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.widths = value.Clone() }) }
+
+    fn BaseWidths(self) cells.List<i32> { cells.Read(self.cell, fn(data datasheetViewData) cells.List<i32> { data.baseWidths.Clone() }) }
+
+    fn SetBaseWidths(self, value cells.List<i32>) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.baseWidths = value.Clone() }) }
+
+    fn RowH(self) i32 { cells.Read(self.cell, fn(data datasheetViewData) i32 { data.rowH }) }
+
+    fn SetRowH(self, value i32) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.rowH = value }) }
+
+    fn HeadH(self) i32 { cells.Read(self.cell, fn(data datasheetViewData) i32 { data.headH }) }
+
+    fn SetHeadH(self, value i32) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.headH = value }) }
+
+    fn AnchorRow(self) i32 { cells.Read(self.cell, fn(data datasheetViewData) i32 { data.anchorRow }) }
+
+    fn SetAnchorRow(self, value i32) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.anchorRow = value }) }
+
+    fn AnchorCol(self) i32 { cells.Read(self.cell, fn(data datasheetViewData) i32 { data.anchorCol }) }
+
+    fn SetAnchorCol(self, value i32) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.anchorCol = value }) }
+
+    fn SelectedRecords(self) cells.Set<i64> { cells.Read(self.cell, fn(data datasheetViewData) cells.Set<i64> { data.selectedRecords.Clone() }) }
+
+    fn SetSelectedRecords(self, value cells.Set<i64>) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.selectedRecords = value.Clone() }) }
+
+    fn SelAnchor(self) i64 { cells.Read(self.cell, fn(data datasheetViewData) i64 { data.selAnchor }) }
+
+    fn SetSelAnchor(self, value i64) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.selAnchor = value }) }
+
+    fn GroupDisplay(self) cells.List<i32> { cells.Read(self.cell, fn(data datasheetViewData) cells.List<i32> { data.groupDisplay.Clone() }) }
+
+    fn SetGroupDisplay(self, value cells.List<i32>) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.groupDisplay = value.Clone() }) }
+
+    fn Groups(self) cells.List<GroupInfo> { cells.Read(self.cell, fn(data datasheetViewData) cells.List<GroupInfo> { data.groups.Clone() }) }
+
+    fn SetGroups(self, value cells.List<GroupInfo>) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.groups = value.Clone() }) }
+
+    fn Grouped(self) bool { cells.Read(self.cell, fn(data datasheetViewData) bool { data.grouped }) }
+
+    fn SetGrouped(self, value bool) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.grouped = value }) }
+
+    fn Pending(self) cells.Map<String, DbValue> { cells.Read(self.cell, fn(data datasheetViewData) cells.Map<String, DbValue> { data.pending.Clone() }) }
+
+    fn SetPending(self, value cells.Map<String, DbValue>) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.pending = value.Clone() }) }
+
+    fn Hadj(self) Option<sit.Adjustment> { cells.Read(self.cell, fn(data datasheetViewData) Option<sit.Adjustment> { data.hadj }) }
+
+    fn SetHadj(self, value Option<sit.Adjustment>) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.hadj = value }) }
+
+    fn Vadj(self) Option<sit.Adjustment> { cells.Read(self.cell, fn(data datasheetViewData) Option<sit.Adjustment> { data.vadj }) }
+
+    fn SetVadj(self, value Option<sit.Adjustment>) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.vadj = value }) }
+
+    fn Editor(self) sit.Entry { cells.Read(self.cell, fn(data datasheetViewData) sit.Entry { values.Must(data.editor) }) }
+
+    fn SetEditor(self, value sit.Entry) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.editor = .Some(value) }) }
+
+    fn Editing(self) bool { cells.Read(self.cell, fn(data datasheetViewData) bool { data.editing }) }
+
+    fn SetEditing(self, value bool) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.editing = value }) }
+
+    fn EditRow(self) i32 { cells.Read(self.cell, fn(data datasheetViewData) i32 { data.editRow }) }
+
+    fn SetEditRow(self, value i32) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.editRow = value }) }
+
+    fn EditCol(self) i32 { cells.Read(self.cell, fn(data datasheetViewData) i32 { data.editCol }) }
+
+    fn SetEditCol(self, value i32) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.editCol = value }) }
+
+    fn Committing(self) bool { cells.Read(self.cell, fn(data datasheetViewData) bool { data.committing }) }
+
+    fn SetCommitting(self, value bool) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.committing = value }) }
+
+    fn Fg(self) sit.Rgba { cells.Read(self.cell, fn(data datasheetViewData) sit.Rgba { data.fg }) }
+
+    fn SetFg(self, value sit.Rgba) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.fg = value }) }
+
+    fn Accent(self) sit.Rgba { cells.Read(self.cell, fn(data datasheetViewData) sit.Rgba { data.accent }) }
+
+    fn SetAccent(self, value sit.Rgba) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.accent = value }) }
+
+    fn Dark(self) bool { cells.Read(self.cell, fn(data datasheetViewData) bool { data.dark }) }
+
+    fn SetDark(self, value bool) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.dark = value }) }
+
+    fn Layout(self) drawing.TextLayout { cells.Read(self.cell, fn(data datasheetViewData) drawing.TextLayout { data.layout.Clone() }) }
+
+    fn SetLayout(self, value drawing.TextLayout) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.layout = value.Clone() }) }
+
+    fn Gridlines(self) bool { cells.Read(self.cell, fn(data datasheetViewData) bool { data.gridlines }) }
+
+    fn SetGridlines(self, value bool) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.gridlines = value }) }
+
+    fn Zebra(self) bool { cells.Read(self.cell, fn(data datasheetViewData) bool { data.zebra }) }
+
+    fn SetZebra(self, value bool) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.zebra = value }) }
+
+    fn Drag(self) Drag { cells.Read(self.cell, fn(data datasheetViewData) Drag { data.drag }) }
+
+    fn SetDrag(self, value Drag) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.drag = value }) }
+
+    fn ResizeCol(self) i32 { cells.Read(self.cell, fn(data datasheetViewData) i32 { data.resizeCol }) }
+
+    fn SetResizeCol(self, value i32) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.resizeCol = value }) }
+
+    fn ResizeStartW(self) i32 { cells.Read(self.cell, fn(data datasheetViewData) i32 { data.resizeStartW }) }
+
+    fn SetResizeStartW(self, value i32) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.resizeStartW = value }) }
+
+    fn DragX0(self) f64 { cells.Read(self.cell, fn(data datasheetViewData) f64 { data.dragX0 }) }
+
+    fn SetDragX0(self, value f64) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.dragX0 = value }) }
+
+    fn DragY0(self) f64 { cells.Read(self.cell, fn(data datasheetViewData) f64 { data.dragY0 }) }
+
+    fn SetDragY0(self, value f64) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.dragY0 = value }) }
+
+    fn UpdatingAdj(self) bool { cells.Read(self.cell, fn(data datasheetViewData) bool { data.updatingAdj }) }
+
+    fn SetUpdatingAdj(self, value bool) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.updatingAdj = value }) }
+
+    fn FormatRt(self) ScriptRuntime { cells.Read(self.cell, fn(data datasheetViewData) ScriptRuntime { data.formatRt.Clone() }) }
+
+    fn SetFormatRt(self, value ScriptRuntime) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.formatRt = value.Clone() }) }
+
+    fn BarMin(self) cells.Map<String, f64> { cells.Read(self.cell, fn(data datasheetViewData) cells.Map<String, f64> { data.barMin.Clone() }) }
+
+    fn SetBarMin(self, value cells.Map<String, f64>) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.barMin = value.Clone() }) }
+
+    fn BarMax(self) cells.Map<String, f64> { cells.Read(self.cell, fn(data datasheetViewData) cells.Map<String, f64> { data.barMax.Clone() }) }
+
+    fn SetBarMax(self, value cells.Map<String, f64>) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.barMax = value.Clone() }) }
+
+    fn Src(self) RecordSource { cells.Read(self.cell, fn(data datasheetViewData) RecordSource { data.src.Clone() }) }
+
+    fn SetSrc(self, value RecordSource) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.src = value.Clone() }) }
+
+    fn CurRow(self) i32 { cells.Read(self.cell, fn(data datasheetViewData) i32 { data.curRow }) }
+
+    fn SetCurRow(self, value i32) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.curRow = value }) }
+
+    fn CurCol(self) i32 { cells.Read(self.cell, fn(data datasheetViewData) i32 { data.curCol }) }
+
+    fn SetCurCol(self, value i32) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.curCol = value }) }
+
+    fn ReadOnly(self) bool { cells.Read(self.cell, fn(data datasheetViewData) bool { data.readOnly }) }
+
+    fn SetReadOnly(self, value bool) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.readOnly = value }) }
+
+    fn AllowNew(self) bool { cells.Read(self.cell, fn(data datasheetViewData) bool { data.allowNew }) }
+
+    fn SetAllowNew(self, value bool) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.allowNew = value }) }
+
+    fn HscrollPolicy(self) sit.ScrollablePolicy { cells.Read(self.cell, fn(data datasheetViewData) sit.ScrollablePolicy { data.hscrollPolicy }) }
+
+    fn SetHscrollPolicy(self, value sit.ScrollablePolicy) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.hscrollPolicy = value }) }
+
+    fn VscrollPolicy(self) sit.ScrollablePolicy { cells.Read(self.cell, fn(data datasheetViewData) sit.ScrollablePolicy { data.vscrollPolicy }) }
+
+    fn SetVscrollPolicy(self, value sit.ScrollablePolicy) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.vscrollPolicy = value }) }
+
+    fn OnSelectionChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data datasheetViewData) cells.Signal<bool> { data.selectionChangedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitSelectionChanged(self) void { cells.Read(self.cell, fn(data datasheetViewData) cells.Signal<bool> { data.selectionChangedEvent.Clone() }).Emit(true) }
+
+    fn ForgetSelectionChanged(self, id u64) void { cells.Read(self.cell, fn(data datasheetViewData) cells.Signal<bool> { data.selectionChangedEvent.Clone() }).Disconnect(id) }
+
+    fn OnCellMenu(self, $handler fn(f64, f64) void) u64 { cells.Read(self.cell, fn(data datasheetViewData) cells.Signal<datasheetViewCellMenu> { data.cellMenuEvent.Clone() }).Connect(fn(value datasheetViewCellMenu) void capture($handler) { handler(value.x, value.y) }) }
+
+    fn EmitCellMenu(self, x f64, y f64) void { cells.Read(self.cell, fn(data datasheetViewData) cells.Signal<datasheetViewCellMenu> { data.cellMenuEvent.Clone() }).Emit(datasheetViewCellMenu { x = x y = y }) }
+
+    fn ForgetCellMenu(self, id u64) void { cells.Read(self.cell, fn(data datasheetViewData) cells.Signal<datasheetViewCellMenu> { data.cellMenuEvent.Clone() }).Disconnect(id) }
+
+    fn OnHeaderMenu(self, $handler fn(i32, f64, f64) void) u64 { cells.Read(self.cell, fn(data datasheetViewData) cells.Signal<datasheetViewHeaderMenu> { data.headerMenuEvent.Clone() }).Connect(fn(value datasheetViewHeaderMenu) void capture($handler) { handler(value.colValue, value.x, value.y) }) }
+
+    fn EmitHeaderMenu(self, colValue i32, x f64, y f64) void { cells.Read(self.cell, fn(data datasheetViewData) cells.Signal<datasheetViewHeaderMenu> { data.headerMenuEvent.Clone() }).Emit(datasheetViewHeaderMenu { colValue = colValue x = x y = y }) }
+
+    fn ForgetHeaderMenu(self, id u64) void { cells.Read(self.cell, fn(data datasheetViewData) cells.Signal<datasheetViewHeaderMenu> { data.headerMenuEvent.Clone() }).Disconnect(id) }
+
+    fn OnAttachmentRequested(self, $handler fn(i64, Field) void) u64 { cells.Read(self.cell, fn(data datasheetViewData) cells.Signal<datasheetViewAttachmentRequested> { data.attachmentRequestedEvent.Clone() }).Connect(fn(value datasheetViewAttachmentRequested) void capture($handler) { handler(value.rowid, value.field) }) }
+
+    fn EmitAttachmentRequested(self, rowid i64, field Field) void { cells.Read(self.cell, fn(data datasheetViewData) cells.Signal<datasheetViewAttachmentRequested> { data.attachmentRequestedEvent.Clone() }).Emit(datasheetViewAttachmentRequested { rowid = rowid field = field.Clone() }) }
+
+    fn ForgetAttachmentRequested(self, id u64) void { cells.Read(self.cell, fn(data datasheetViewData) cells.Signal<datasheetViewAttachmentRequested> { data.attachmentRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn OnError(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data datasheetViewData) cells.Signal<String> { data.errorEvent.Clone() }).Connect($handler) }
+
+    fn EmitError(self, message String) void { cells.Read(self.cell, fn(data datasheetViewData) cells.Signal<String> { data.errorEvent.Clone() }).Emit(message) }
+
+    fn ForgetError(self, id u64) void { cells.Read(self.cell, fn(data datasheetViewData) cells.Signal<String> { data.errorEvent.Clone() }).Disconnect(id) }
+
+    fn OnLayoutChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data datasheetViewData) cells.Signal<bool> { data.layoutChangedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitLayoutChanged(self) void { cells.Read(self.cell, fn(data datasheetViewData) cells.Signal<bool> { data.layoutChangedEvent.Clone() }).Emit(true) }
+
+    fn ForgetLayoutChanged(self, id u64) void { cells.Read(self.cell, fn(data datasheetViewData) cells.Signal<bool> { data.layoutChangedEvent.Clone() }).Disconnect(id) }
+
+    fn OnRecordAdded(self, $handler fn(i64) void) u64 { cells.Read(self.cell, fn(data datasheetViewData) cells.Signal<i64> { data.recordAddedEvent.Clone() }).Connect($handler) }
+
+    fn EmitRecordAdded(self, rowid i64) void { cells.Read(self.cell, fn(data datasheetViewData) cells.Signal<i64> { data.recordAddedEvent.Clone() }).Emit(rowid) }
+
+    fn ForgetRecordAdded(self, id u64) void { cells.Read(self.cell, fn(data datasheetViewData) cells.Signal<i64> { data.recordAddedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data datasheetViewData) cells.Signal<bool> { data.selectionChangedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data datasheetViewData) cells.Signal<datasheetViewCellMenu> { data.cellMenuEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data datasheetViewData) cells.Signal<datasheetViewHeaderMenu> { data.headerMenuEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data datasheetViewData) cells.Signal<datasheetViewAttachmentRequested> { data.attachmentRequestedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data datasheetViewData) cells.Signal<String> { data.errorEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data datasheetViewData) cells.Signal<bool> { data.layoutChangedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data datasheetViewData) cells.Signal<i64> { data.recordAddedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Hadjustment(self) sit.Adjustment {
+        return values.Must(self.Hadj())
+    }
+
+    fn SetHadjustment(self, valueValue sit.Adjustment) void {
+        if !self.Hadj().IsNone() {
+            self.Wires().Cut("hadjustment")
+        }
+        self.SetHadj(.Some(valueValue))
+        if !self.Hadj().IsNone() {
+            const owner = self.Clone()
+            const followed = values.Must(self.Hadj()).OnValueChanged(fn() void capture($owner) { discard owner.OnScrolled() })
+            self.Wires().Set("hadjustment", fn() void capture(followed) { followed.Cancel() })
+        }
+        self.UpdateAdjustments()
+    }
+
+    fn Vadjustment(self) sit.Adjustment {
+        return values.Must(self.Vadj())
+    }
+
+    fn SetVadjustment(self, valueValue sit.Adjustment) void {
+        if !self.Vadj().IsNone() {
+            self.Wires().Cut("vadjustment")
+        }
+        self.SetVadj(.Some(valueValue))
+        if !self.Vadj().IsNone() {
+            const owner = self.Clone()
+            const followed = values.Must(self.Vadj()).OnValueChanged(fn() void capture($owner) { discard owner.OnScrolled() })
+            self.Wires().Set("vadjustment", fn() void capture(followed) { followed.Cancel() })
+        }
+        self.UpdateAdjustments()
+    }
+
+    fn ReleaseLock(self) void {
+        if self.LockedTable() != "" && !DatasheetViewUnlocker().IsNull() {
+            DatasheetViewUnlocker().Call(self.LockedTable(), self.LockedId())
+        }
+        self.SetLockedTable("")
+        self.SetLockedId(-1)
+    }
+
+    fn Dispose(self) void {
+        if !self.Editor().IsNull() {
+            self.Editor().Unparent()
+            self.SetEditor(.None)
+        }
+    }
+
+    fn SetDensity(self, density String) void {
+        self.SetRowH(26 if density == "compact" else (40 if density == "comfortable" else 32))
+        self.UpdateAdjustments()
+        self.base.QueueDraw()
+    }
+
+    fn SetStyle(self, grid bool, alternate bool) void {
+        self.SetGridlines(grid)
+        self.SetZebra(alternate)
+        self.base.QueueDraw()
+    }
+
+    fn GetBorder(self, &border sit.Border) bool {
+        border = sit.Border { Left = 0 Right = 0 Top = 0 Bottom = 0 }
+        return false
+    }
+
+    fn SetSource(self, s RecordSource) void {
+        if self.Editing() {
+            self.CancelEdit()
+        }
+        if !self.Src().IsNull() {
+            self.Wires().Cut("source")
+        }
+        self.SetSrc(s.Clone())
+        if !self.Src().IsNull() {
+            const owner = self.Clone()
+            discard self.Src().OnReset(fn() void capture($owner) { discard owner.OnReset() })
+        }
+        self.Pending().Clear()
+        self.SelectedRecords().Clear()
+        self.RebuildColumns()
+        self.SetCurRow(0)
+        self.SetCurCol(0)
+        self.SetAnchorRow(0)
+        self.SetAnchorCol(0)
+        if !self.Vadj().IsNone() {
+            values.Must(self.Vadj()).SetValue(0.0)
+        }
+        if !self.Hadj().IsNone() {
+            values.Must(self.Hadj()).SetValue(0.0)
+        }
+        self.Refresh()
+    }
+
+    fn OnReset(self) void {
+        self.RebuildGroups()
+        self.UpdateAdjustments()
+        self.base.QueueDraw()
+    }
+
+    fn RebuildColumns(self) void {
+        self.Cols().Clear()
+        if self.Src().IsNull() {
+            self.SetWidths(cells.Ints())
+            return
+        }
+        const order = cells.Handles<Field>()
+        for n in self.Src().State().Order().Items() {
+            const f = self.Src().Def().Find(n)
+            if !f.IsNull() && !order.Contains(f) {
+                order.Add(f.Clone())
+            }
+        }
+        for f in self.Src().Def().Fields().Items() {
+            if !order.Contains(f) {
+                order.Add(f.Clone())
+            }
+        }
+        for f2 in order.Items() {
+            if !self.Src().State().Hidden().Has(f2.Name()) {
+                self.Cols().Add(f2.Clone())
+            }
+        }
+        self.SetWidths(values.IntsFilled(self.Cols().Size(), 0))
+        var i = 0
+        while i < self.Cols().Size() {
+            const f3 = self.Cols().At(i)
+            if self.Src().State().Widths().Has(f3.Name()) {
+                self.Widths().Set(i, values.ValueOr<i32>(self.Src().State().Widths().Get(f3.Name()), 0))
+            } else {
+                self.Widths().Set(i, self.DefaultWidth(f3))
+            }
+            i += 1
+        }
+        self.SetBaseWidths(self.Widths().Copy())
+        self.FillWidth()
+        self.SetCurCol(numeric.ClampInt(self.CurCol(), 0, numeric.MaxInt(0, self.Cols().Size() - 1)))
+    }
+
+    fn DefaultWidth(self, f Field) i32 {
+        return numeric.MaxInt(self.TypeWidth(f), numeric.MinInt(260, cells.CharCount(f.Name()) * 9 + 36))
+    }
+
+    fn TypeWidth(self, f Field) i32 {
+        const subject = f.FieldType()
+        if subject == FieldType.Autonumber return 80
+        if subject == FieldType.Boolean return 90
+        if subject == FieldType.Integer || subject == FieldType.Percent return 110
+        if subject == FieldType.Number || subject == FieldType.Currency || subject == FieldType.Date || subject == FieldType.Time {
+            return 130
+        }
+        if subject == FieldType.Datetime return 170
+        if subject == FieldType.LongText return 280
+        if subject == FieldType.Email || subject == FieldType.Url return 220
+        return numeric.MaxInt(140, numeric.MinInt(240, cells.CharCount(f.Name()) * 9 + 40))
+    }
+
+    fn Columns(self) cells.List<Field> {
+        return self.Cols()
+    }
+
+    fn CurrentField(self) Field {
+        return self.Cols().At(self.CurCol()) if self.CurCol() >= 0 && self.CurCol() < self.Cols().Size() else NoField()
+    }
+
+    fn Refresh(self) void {
+        self.BarMin().Clear()
+        self.BarMax().Clear()
+        const digits = cells.Length(format.I32(self.RecordCount()))
+        self.SetSelW(numeric.MaxInt(48, 24 + digits * 9))
+        self.RebuildGroups()
+        self.UpdateAdjustments()
+        self.base.QueueAllocate()
+        self.base.QueueDraw()
+        self.EmitSelectionChanged()
+    }
+
+    fn RebuildGroups(self) void {
+        self.Groups().Clear()
+        self.SetGrouped(!self.Src().IsNull() && self.Src().State().GroupBy() != "" && !self.Src().Def().Find(self.Src().State().GroupBy()).IsNull())
+        self.SetGroupDisplay(cells.Ints())
+        if !self.Grouped() return
+        self.Groups().AddAll(self.Src().Groups())
+        const starts = values.IntsFilled(self.Groups().Size() + 1, 0)
+        var pos = 0
+        for g in range(0, self.Groups().Size(), 1) {
+            starts.Set(g, pos)
+            pos += 1 + (0 if self.Src().State().Collapsed().Has(self.Groups().At(g).Label()) else values.IntOfI64(self.Groups().At(g).Count()))
+        }
+        starts.Set(self.Groups().Size(), pos)
+        self.SetGroupDisplay(starts.Copy())
+    }
+
+    fn CanAdd(self) bool {
+        return !self.Src().IsNull() && self.Src().Editable() && self.AllowNew() && !self.ReadOnly() && !self.Grouped()
+    }
+
+    fn RecordCount(self) i32 {
+        return 0 if self.Src().IsNull() else values.IntOfI64(self.Src().Count())
+    }
+
+    fn DisplayRows(self) i32 {
+        if self.Src().IsNull() return 0
+        if self.Grouped() {
+            return self.GroupDisplay().At(self.GroupDisplay().Size() - 1) if self.GroupDisplay().Size() > 0 else 0
+        }
+        return self.RecordCount() + (1 if self.CanAdd() else 0)
+    }
+
+    fn IsNewRow(self, di i32) bool {
+        return self.CanAdd() && di == self.RecordCount()
+    }
+
+    fn GroupAt(self, di i32) i32 {
+        var lo = 0
+        var hi = self.Groups().Size() - 1
+        while lo < hi {
+            const mid = (lo + hi + 1) / 2
+            if self.GroupDisplay().At(mid) <= di {
+                lo = mid
+            } else {
+                hi = mid - 1
+            }
+        }
+        return lo
+    }
+
+    fn RecordAt(self, di i32, &groupHeader i32) i64 {
+        groupHeader = -1
+        if !self.Grouped() {
+            return i64.From(di) if di < self.RecordCount() else -1
+        }
+        if self.Groups().Size() == 0 return -1
+        const g = self.GroupAt(di)
+        const off = di - self.GroupDisplay().At(g)
+        if off == 0 {
+            groupHeader = g
+            return -1
+        }
+        return self.Groups().At(g).Start() + i64.From(off) - 1
+    }
+
+    fn DisplayOfRecord(self, rec i64) i32 {
+        if !self.Grouped() return values.IntOfI64(rec)
+        for g in range(0, self.Groups().Size(), 1) {
+            if rec >= self.Groups().At(g).Start() && rec < self.Groups().At(g).Start() + self.Groups().At(g).Count() {
+                if self.Src().State().Collapsed().Has(self.Groups().At(g).Label()) return self.GroupDisplay().At(g)
+                return self.GroupDisplay().At(g) + 1 + values.IntOfI64(rec - self.Groups().At(g).Start())
+            }
+        }
+        return 0
+    }
+
+    fn CurrentRow(self) Row {
+        var gh = 0
+        const rec = self.RecordAt(self.CurRow(), &gh)
+        return self.Src().Row(rec) if rec >= 0 else NoRow()
+    }
+
+    fn CurrentRecordIndex(self) i64 {
+        var gh = 0
+        return self.RecordAt(self.CurRow(), &gh)
+    }
+
+    fn SelectedRowids(self) cells.List<i64> {
+        var ids = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        if self.SelectedRecords().Size() > 0 {
+            for r in self.SelectedRecords().Keys().Items() {
+                const row = self.Src().Row(r)
+                if !row.IsNull() {
+                    ids.Add(row.Rowid())
+                }
+            }
+            return ids.Copy()
+        }
+        const r1 = numeric.MinInt(self.AnchorRow(), self.CurRow())
+        const r2 = numeric.MaxInt(self.AnchorRow(), self.CurRow())
+        for di in range(r1, r2 + 1, 1) {
+            var gh = 0
+            const rec = self.RecordAt(di, &gh)
+            if rec < 0 continue
+            const row = self.Src().Row(rec)
+            if !row.IsNull() {
+                ids.Add(row.Rowid())
+            }
+        }
+        return ids.Copy()
+    }
+
+    fn ContentTop(self) f64 {
+        return f64.From(self.HeadH())
+    }
+
+    fn FooterH(self) f64 {
+        return f64.From(self.RowH()) if !self.Src().IsNull() && self.Src().State().Totals().Size() > 0 else 0.0
+    }
+
+    fn Hscroll(self) f64 {
+        return values.Must(self.Hadj()).GetValue() if !self.Hadj().IsNone() else 0.0
+    }
+
+    fn Vscroll(self) f64 {
+        return values.Must(self.Vadj()).GetValue() if !self.Vadj().IsNone() else 0.0
+    }
+
+    fn ColX(self, c i32) f64 {
+        var x = f64.From(self.SelW()) - self.Hscroll()
+        var i = 0
+        while i < c && i < self.Widths().Size() {
+            x = x + f64.From(self.Widths().At(i))
+            i += 1
+        }
+        return x
+    }
+
+    fn RowY(self, di i32) f64 {
+        return self.ContentTop() + f64.From(di * self.RowH()) - self.Vscroll()
+    }
+
+    fn UpdateAdjustments(self) void {
+        if self.UpdatingAdj() return
+        self.SetUpdatingAdj(true)
+        const w = f64.From(self.base.GetWidth())
+        const h = f64.From(self.base.GetHeight())
+        if !self.Hadj().IsNone() {
+            var total = f64.From(self.SelW())
+            for x in self.Widths().Items() {
+                total = total + f64.From(x)
+            }
+            total = total + 60.0
+            values.Must(self.Hadj()).Configure(numeric.Clamp(values.Must(self.Hadj()).GetValue(), 0.0, numeric.Max(0.0, total - w)), 0.0, numeric.Max(total, w), 20.0, w * 0.9, w)
+        }
+        if !self.Vadj().IsNone() {
+            const page = numeric.Max(0.0, h - self.ContentTop() - self.FooterH())
+            const total = f64.From(self.DisplayRows()) * f64.From(self.RowH()) + f64.From(self.RowH())
+            values.Must(self.Vadj()).Configure(numeric.Clamp(values.Must(self.Vadj()).GetValue(), 0.0, numeric.Max(0.0, total - page)), 0.0, numeric.Max(total, page), f64.From(self.RowH() * 3), page * 0.9, page)
+        }
+        self.SetUpdatingAdj(false)
+    }
+
+    fn OnScrolled(self) void {
+        if self.Editing() {
+            self.PositionEditor()
+        }
+        self.base.QueueDraw()
+    }
+
+    fn Measure(self, o sit.Orientation, forSize i32, &minimum i32, &natural i32, &mb i32, &nb i32) void {
+        natural = 120
+        minimum = (natural + 0)
+        nb = -1
+        mb = (nb + 0)
+    }
+
+    fn IsFillColumn(self, f Field) bool {
+        const subject = f.FieldType()
+        if subject == FieldType.Text || subject == FieldType.LongText || subject == FieldType.Email || subject == FieldType.Url || subject == FieldType.Lookup {
+            return true
+        }
+        return false
+    }
+
+    fn FillWidth(self) void {
+        if self.Src().IsNull() || self.BaseWidths().Size() != self.Cols().Size() return
+        const avail = self.base.GetWidth() - self.SelW() - 2
+        var total = 0
+        const growable = cells.Ints()
+        var i = 0
+        while i < self.Cols().Size() {
+            const fixedW = self.Src().State().Widths().Has(self.Cols().At(i).Name())
+            if !fixedW {
+                self.Widths().Set(i, self.BaseWidths().At(i))
+            }
+            total += self.Widths().At(i)
+            if !fixedW && self.IsFillColumn(self.Cols().At(i)) {
+                growable.Add(i)
+            }
+            i += 1
+        }
+        const extra = avail - total
+        if extra <= 0 || growable.Size() == 0 return
+        const each = numeric.MinInt(320, extra / growable.Size())
+        for i2 in growable.Items() {
+            self.Widths().Set(i2, self.Widths().At(i2) + each)
+        }
+    }
+
+    fn SizeAllocate(self, width i32, height i32, baseline i32) void {
+        self.FillWidth()
+        self.UpdateAdjustments()
+        if self.Editing() {
+            self.PositionEditor()
+        }
+    }
+
+    fn LoadColors(self) void {
+        self.SetFg(self.base.GetColor())
+        self.SetDark((self.Fg().Red + self.Fg().Green + self.Fg().Blue) / 3.0 > 0.5)
+        const accent = self.base.LookupColor("accent_bg_color")
+        if !accent.IsNone() {
+            self.SetAccent(values.Must(accent))
+        } else {
+            self.SetAccent(sit.Rgba { Red = 0.20999999344348907 Green = 0.5199999809265137 Blue = 0.8899999856948853 Alpha = 1.0 })
+        }
+    }
+
+    fn DrawText(self, cr sit.Canvas, text String, x f64, y f64, w f64, h f64, right bool, bold bool, alpha f64, color Option<sit.Rgba>, underline bool) void {
+        if text == "" || w < 8.0 return
+        self.Layout().SetText(values.Replaced(text, "\n", " "))
+        self.Layout().SetWidth(values.IntOfF64((w - 12.0) * f64.From(1024)))
+        self.Layout().SetEllipsize(sit.EllipsizeMode.End)
+        self.Layout().SetAlignment(sit.LayoutAlignment.Right if right else sit.LayoutAlignment.Left)
+        const attrs = drawing.NewTextAttributes()
+        if bold {
+            attrs.Insert(drawing.WeightAttribute(sit.FontWeight.Bold))
+        }
+        if underline {
+            attrs.Insert(drawing.UnderlineAttribute("single"))
+        }
+        if right {
+            attrs.Insert(drawing.FeaturesAttribute("tnum"))
+        }
+        self.Layout().SetAttributes(attrs)
+        var lw = 0
+        var lh = 0
+        const size = self.Layout().PixelSize()
+        lw = size.Width
+        lh = size.Height
+        const found = color
+        DatasheetViewRgba(cr, values.Must(found if !found.IsNone() else .Some(self.Fg())), alpha)
+        cr.MoveTo(x + 6.0, y + (h - f64.From(lh)) / 2.0)
+        self.Layout().Show(cr)
+    }
+
+    fn Snapshot(self, snapshot sit.Snapshot) void {
+        self.LoadColors()
+        if self.Layout().IsNull() {
+            self.SetLayout(self.base.CreatePangoLayout(""))
+        }
+        const w = f64.From(self.base.GetWidth())
+        const h = f64.From(self.base.GetHeight())
+        const owner = self.Clone()
+        snapshot.AppendCairo(0.0, 0.0, w, h, fn(cr sit.Canvas) void capture(owner, w, h) { owner.Paint(cr, w, h) })
+        if self.Editing() {
+            snapshot.AppendChild(self.Editor())
+        }
+    }
+
+    fn Paint(self, cr sit.Canvas, w f64, h f64) void {
+        cr.SetSourceRgb(0.118 if self.Dark() else 1.0, 0.122 if self.Dark() else 1.0, 0.133 if self.Dark() else 1.0)
+        cr.Paint()
+        if self.Src().IsNull() return
+        const rows = self.DisplayRows()
+        const first = numeric.MaxInt(0, values.IntOfF64(self.Vscroll() / f64.From(self.RowH())))
+        const bodyBottom = h - self.FooterH()
+        const last = numeric.MinInt(rows - 1, first + values.IntOfF64((bodyBottom - self.ContentTop()) / f64.From(self.RowH())) + 1)
+        var firstC = 0
+        while firstC < self.Cols().Size() - 1 && self.ColX(firstC + 1) < f64.From(self.SelW()) {
+            firstC += 1
+        }
+        cr.Save()
+        cr.Rectangle(0.0, self.ContentTop(), w, bodyBottom - self.ContentTop())
+        cr.Clip()
+        for di in range(first, last + 1, 1) {
+            self.DrawRow(cr, di, firstC, w)
+        }
+        self.DrawSelection(cr, first, last)
+        cr.Restore()
+        self.DrawHeader(cr, firstC, w)
+        if self.FooterH() > 0.0 {
+            self.DrawFooter(cr, firstC, w, h)
+        }
+    }
+
+    fn DrawRow(self, cr sit.Canvas, di i32, firstC i32, w f64) void {
+        const y = self.RowY(di)
+        var gh = 0
+        const rec = self.RecordAt(di, &gh)
+        if gh >= 0 {
+            const g = self.Groups().At(gh)
+            DatasheetViewRgba(cr, self.Accent(), 0.16 if self.Dark() else 0.1)
+            cr.Rectangle(0.0, y, w, f64.From(self.RowH()))
+            cr.Fill()
+            const collapsed = self.Src().State().Collapsed().Has(g.Label())
+            DatasheetViewRgba(cr, self.Fg(), 0.7)
+            const cx = 18.0
+            const cy = y + f64.From(self.RowH()) / 2.0
+            if collapsed {
+                cr.MoveTo(cx - 3.0, cy - 5.0)
+                cr.LineTo(cx + 3.0, cy)
+                cr.LineTo(cx - 3.0, cy + 5.0)
+            } else {
+                cr.MoveTo(cx - 5.0, cy - 3.0)
+                cr.LineTo(cx + 5.0, cy - 3.0)
+                cr.LineTo(cx, cy + 3.0)
+            }
+            cr.ClosePath()
+            cr.Fill()
+            const gf = self.Src().Def().Find(self.Src().State().GroupBy())
+            const text = (gf.Name() if !gf.IsNull() else "") + ": " + g.Label()
+            self.DrawText(cr, text, 30.0, y, w * 0.6, f64.From(self.RowH()), false, true, 1.0, .None, false)
+            self.DrawText(cr, i18n.Fill1(i18n.TrNIn("singularity-database", "%lld record", "%lld records", values.IntOfU64(values.UlongOfI64(g.Count()))), format.I64(g.Count())), w * 0.6, y, w * 0.4 - 12.0, f64.From(self.RowH()), true, false, 0.6, .None, false)
+            return
+        }
+        const newrow = self.IsNewRow(di)
+        const row = self.Src().Row(rec) if rec >= 0 else NoRow()
+        if self.Zebra() && !newrow && di % 2 == 1 {
+            DatasheetViewRgba(cr, self.Fg(), 0.035 if self.Dark() else 0.025)
+            cr.Rectangle(f64.From(self.SelW()), y, w - f64.From(self.SelW()), f64.From(self.RowH()))
+            cr.Fill()
+        }
+        const rowSelected = rec >= 0 && self.SelectedRecords().Has(rec)
+        if rowSelected {
+            DatasheetViewRgba(cr, self.Accent(), 0.18)
+            cr.Rectangle(0.0, y, w, f64.From(self.RowH()))
+            cr.Fill()
+        }
+        var c = firstC
+        while c < self.Cols().Size() {
+            const x = self.ColX(c)
+            if x > w break
+            const cw = f64.From(self.Widths().At(c))
+            if x + cw < f64.From(self.SelW()) {
+                c += 1
+                continue
+            }
+            cr.Save()
+            cr.Rectangle(numeric.Max(x, f64.From(self.SelW())), y, cw, f64.From(self.RowH()))
+            cr.Clip()
+            const f = self.Cols().At(c)
+            var v = NoDbValue()
+            if newrow {
+                v = values.ValueOr<DbValue>(self.Pending().Get(f.Name()), NoDbValue()) if self.Pending().Has(f.Name()) else NewDbValueNull()
+            } else {
+                v = row.Get(self.Src().Def().IndexOf(f.Name())) if !row.IsNull() else NewDbValueNull()
+            }
+            var hit = NoCondRule()
+            if !newrow && !row.IsNull() && self.Src().State().Formats().Size() > 0 {
+                hit = self.ApplyFormat(cr, f, v, row, x, y, cw)
+            }
+            self.DrawValue(cr, f, v, x, y, cw, newrow, hit)
+            cr.Restore()
+            if self.Gridlines() {
+                DatasheetViewRgba(cr, self.Fg(), 0.1 if self.Dark() else 0.08)
+                cr.SetLineWidth(1.0)
+                cr.MoveTo(numeric.Round(x + cw) - 0.5, y)
+                cr.LineTo(numeric.Round(x + cw) - 0.5, y + f64.From(self.RowH()))
+                cr.Stroke()
+            }
+            c += 1
+        }
+        if self.Gridlines() {
+            DatasheetViewRgba(cr, self.Fg(), 0.1 if self.Dark() else 0.08)
+            cr.MoveTo(f64.From(self.SelW()), numeric.Round(y + f64.From(self.RowH())) - 0.5)
+            cr.LineTo(self.ColX(self.Cols().Size()), numeric.Round(y + f64.From(self.RowH())) - 0.5)
+            cr.Stroke()
+        }
+        DatasheetViewRgba(cr, self.Fg(), 0.05 if self.Dark() else 0.04)
+        cr.Rectangle(0.0, y, f64.From(self.SelW()), f64.From(self.RowH()))
+        cr.Fill()
+        if di == self.CurRow() {
+            DatasheetViewRgba(cr, self.Accent(), 1.0)
+            cr.Rectangle(0.0, y + 4.0, 3.0, f64.From(self.RowH() - 8))
+            cr.Fill()
+        }
+        if newrow {
+            DatasheetViewRgba(cr, self.Fg(), 0.55)
+            const cx = f64.From(self.SelW()) / 2.0
+            const cy = y + f64.From(self.RowH()) / 2.0
+            cr.SetLineWidth(1.6)
+            cr.MoveTo(cx - 5.0, cy)
+            cr.LineTo(cx + 5.0, cy)
+            cr.MoveTo(cx, cy - 5.0)
+            cr.LineTo(cx, cy + 5.0)
+            cr.Stroke()
+        } else {
+            if rec >= 0 {
+                self.DrawText(cr, format.I64(rec + 1), 0.0, y, f64.From(self.SelW() - 4), f64.From(self.RowH()), true, false, 0.45, .None, false)
+            }
+        }
+    }
+
+    fn ApplyFormat(self, cr sit.Canvas, f Field, v DbValue, row Row, x f64, y f64, cw f64) CondRule {
+        var set = NoCondRuleSet()
+        for fs in self.Src().State().Formats().Items() {
+            if fs.Column() == f.Name() {
+                set = fs.Clone()
+            }
+        }
+        if set.IsNull() return NoCondRule()
+        if set.DataBar() && v.IsNumber() {
+            if !self.BarMin().Has(f.Name()) {
+                self.BarMin().Set(f.Name(), self.Src().Aggregate(f.Name(), Aggregate.Min).AsDouble())
+                self.BarMax().Set(f.Name(), self.Src().Aggregate(f.Name(), Aggregate.Max).AsDouble())
+            }
+            const lo = numeric.Min(0.0, values.ValueOr<f64>(self.BarMin().Get(f.Name()), values.Gap()))
+            const hi = values.ValueOr<f64>(self.BarMax().Get(f.Name()), values.Gap())
+            const frac = (v.AsDouble() - lo) / (hi - lo) if hi > lo else 0.0
+            var c = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+            const parsed = sit.ParseRgba(set.BarColor())
+            match parsed {
+                Some(color): { c = color }
+                None: {}
+            }
+            if !parsed.IsSome() {
+                c = self.Accent()
+            }
+            DatasheetViewRgba(cr, c, 0.35)
+            DatasheetViewRounded(cr, x + 3.0, y + 4.0, numeric.Max(0.0, (cw - 6.0) * numeric.Clamp(frac, 0.0, 1.0)), f64.From(self.RowH() - 8), 3.0)
+            cr.Fill()
+        }
+        if set.Rules().Size() == 0 return NoCondRule()
+        if self.FormatRt().IsNull() {
+            const found = ReportRendererRuntime()
+            self.SetFormatRt(found.Clone() if !found.IsNull() else NewScriptRuntime(self.Src().Db(), NoScriptHost()))
+        }
+        const hit = NewCondEval().FirstMatch(set.Rules(), f.Name(), f, v, self.FormatRt(), NewRowScope(self.Src(), row).base)
+        if !hit.IsNull() && hit.Back() != "" {
+            const c = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+            const parsed = sit.ParseRgba(hit.Back())
+            match parsed {
+                Some(color): { c = color }
+                None: {}
+            }
+            if parsed.IsSome() {
+                DatasheetViewRgba(cr, c, 0.85)
+                cr.Rectangle(x, y, cw, f64.From(self.RowH()))
+                cr.Fill()
+            }
+        }
+        return hit
+    }
+
+    fn DrawValue(self, cr sit.Canvas, f Field, v DbValue, x f64, y f64, cw f64, dim bool, hit CondRule) void {
+        const alpha = 0.55 if dim else 1.0
+        if f.FieldType() == FieldType.Boolean {
+            const bx = x + cw / 2.0 - 8.0
+            const by = y + f64.From(self.RowH()) / 2.0 - 8.0
+            const on = v.AsBool()
+            if dim && v.IsNullValue() return
+            if on {
+                DatasheetViewRgba(cr, self.Accent(), alpha)
+                DatasheetViewRounded(cr, bx, by, 16.0, 16.0, 4.0)
+                cr.Fill()
+                cr.SetSourceRgba(1.0, 1.0, 1.0, alpha)
+                cr.SetLineWidth(2.0)
+                cr.MoveTo(bx + 4.0, by + 8.5)
+                cr.LineTo(bx + 7.0, by + 11.5)
+                cr.LineTo(bx + 12.0, by + 5.0)
+                cr.Stroke()
+            } else {
+                DatasheetViewRgba(cr, self.Fg(), 0.35 * alpha)
+                cr.SetLineWidth(1.5)
+                DatasheetViewRounded(cr, bx + 0.75, by + 0.75, 14.5, 14.5, 4.0)
+                cr.Stroke()
+            }
+            return
+        }
+        if v.IsNullValue() {
+            if dim && f.DefaultValue() != "" {
+                var shown = f.DefaultValue()
+                var failure Option<values.Fault> = .None
+                while true {
+                    if shown == "Date()" {
+                        shown = i18n.TrIn("singularity-database", "Today")
+                    } else {
+                        if shown == "Now()" || shown == "Time()" {
+                            shown = i18n.TrIn("singularity-database", "Now")
+                        } else {
+                            const got = CodecParse(f, shown) else fault {
+                                failure = .Some(fault)
+                                break
+                            }
+                            shown = CodecDisplay(f, got)
+                        }
+                    }
+                    break
+                }
+                self.DrawText(cr, shown, x, y, cw, f64.From(self.RowH()), f.FieldType().IsNumeric(), false, 0.35, .None, false)
+            }
+            return
+        }
+        const text = self.Src().Display(f, v)
+        if f.FieldType() == FieldType.Choice && text != "" {
+            self.Layout().SetText(text)
+            self.Layout().SetWidth(-1)
+            self.Layout().SetAttributes(drawing.NoTextAttributes())
+            var lw = 0
+            var lh = 0
+            const size = self.Layout().PixelSize()
+            lw = size.Width
+            lh = size.Height
+            const pw = numeric.Min(f64.From(lw + 16), cw - 10.0)
+            var r = 0.0
+            var g = 0.0
+            var b = 0.0
+            DatasheetViewChoiceColor(text, &r, &g, &b)
+            cr.SetSourceRgba(r, g, b, (0.32 if self.Dark() else 0.18) * alpha)
+            DatasheetViewRounded(cr, x + 5.0, y + f64.From(self.RowH() - 22) / 2.0, pw, 22.0, 11.0)
+            cr.Fill()
+            const c = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+            c.Red = values.Single(numeric.Min(1.0, r + 0.35) if self.Dark() else r * 0.7)
+            c.Green = values.Single(numeric.Min(1.0, g + 0.35) if self.Dark() else g * 0.7)
+            c.Blue = values.Single(numeric.Min(1.0, b + 0.35) if self.Dark() else b * 0.7)
+            c.Alpha = 1.0
+            self.DrawText(cr, text, x + 3.0, y, pw + 8.0, f64.From(self.RowH()), false, false, alpha, .Some(c), false)
+            return
+        }
+        if f.FieldType() == FieldType.Lookup {
+            self.Layout().SetText(text)
+            self.Layout().SetWidth(-1)
+            self.Layout().SetAttributes(drawing.NoTextAttributes())
+            var lw = 0
+            var lh = 0
+            const size = self.Layout().PixelSize()
+            lw = size.Width
+            lh = size.Height
+            const pw = numeric.Min(f64.From(lw + 16), cw - 10.0)
+            DatasheetViewRgba(cr, self.Fg(), 0.1 if self.Dark() else 0.07)
+            DatasheetViewRounded(cr, x + 5.0, y + f64.From(self.RowH() - 22) / 2.0, pw, 22.0, 6.0)
+            cr.Fill()
+            self.DrawText(cr, text, x + 3.0, y, pw + 8.0, f64.From(self.RowH()), false, false, alpha, .None, false)
+            return
+        }
+        const right = f.FieldType().IsNumeric() && f.FieldType() != FieldType.Autonumber
+        const link = f.FieldType() == FieldType.Url || f.FieldType() == FieldType.Email
+        var color Option<sit.Rgba> = .None
+        if link {
+            color = .Some(self.Accent())
+        }
+        if !hit.IsNull() && hit.Fore() != "" {
+            const hc = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+            const parsed = sit.ParseRgba(hit.Fore())
+            match parsed {
+                Some(color2): { hc = color2 }
+                None: {}
+            }
+            if parsed.IsSome() {
+                color = .Some(hc)
+            }
+        }
+        self.DrawText(cr, text, x, y, cw, f64.From(self.RowH()), right, !hit.IsNull() && hit.Bold(), alpha * (0.7 if f.FieldType() == FieldType.Autonumber else 1.0), color, link)
+    }
+
+    fn DrawSelection(self, cr sit.Canvas, first i32, last i32) void {
+        if self.Cols().Size() == 0 || self.DisplayRows() == 0 return
+        const r1 = numeric.MinInt(self.AnchorRow(), self.CurRow())
+        const r2 = numeric.MaxInt(self.AnchorRow(), self.CurRow())
+        const c1 = numeric.MinInt(self.AnchorCol(), self.CurCol())
+        const c2 = numeric.MaxInt(self.AnchorCol(), self.CurCol())
+        if r1 != r2 || c1 != c2 {
+            const x1 = numeric.Max(f64.From(self.SelW()), self.ColX(c1))
+            const x2 = self.ColX(c2 + 1)
+            const y1 = self.RowY(r1)
+            const y2 = self.RowY(r2 + 1)
+            DatasheetViewRgba(cr, self.Accent(), 0.14)
+            cr.Rectangle(x1, y1, x2 - x1, y2 - y1)
+            cr.Fill()
+        }
+        var gh = 0
+        discard self.RecordAt(self.CurRow(), &gh)
+        if gh >= 0 return
+        const x = self.ColX(self.CurCol())
+        const y = self.RowY(self.CurRow())
+        if x + f64.From(self.Widths().At(self.CurCol())) < f64.From(self.SelW()) return
+        DatasheetViewRgba(cr, self.Accent(), 1.0)
+        cr.SetLineWidth(2.0)
+        cr.Rectangle(numeric.Max(x, f64.From(self.SelW())) + 1.0, y + 1.0, f64.From(self.Widths().At(self.CurCol()) - 2) - (f64.From(self.SelW()) - x if x < f64.From(self.SelW()) else 0.0), f64.From(self.RowH() - 2))
+        cr.Stroke()
+    }
+
+    fn DrawHeader(self, cr sit.Canvas, firstC i32, w f64) void {
+        cr.SetSourceRgb(0.16 if self.Dark() else 0.965, 0.165 if self.Dark() else 0.97, 0.18 if self.Dark() else 0.975)
+        cr.Rectangle(0.0, 0.0, w, f64.From(self.HeadH()))
+        cr.Fill()
+        var c = firstC
+        while c < self.Cols().Size() {
+            const x = self.ColX(c)
+            if x > w break
+            cr.Save()
+            cr.Rectangle(numeric.Max(x, f64.From(self.SelW())), 0.0, f64.From(self.Widths().At(c)), f64.From(self.HeadH()))
+            cr.Clip()
+            const f = self.Cols().At(c)
+            var sort = 0
+            for i in range(0, self.Src().State().Sorts().Size(), 1) {
+                if self.Src().State().Sorts().At(i).Column() == f.Name() {
+                    sort = -1 if self.Src().State().Sorts().At(i).Descending() else 1
+                }
+            }
+            var filtered = false
+            for ff in self.Src().State().Filters().Items() {
+                if ff.Column() == f.Name() {
+                    filtered = true
+                }
+            }
+            const reserve = f64.From((16 if sort != 0 else 0) + (14 if filtered else 0) + (14 if f.PrimaryKey() else 0))
+            var tx = x
+            if f.PrimaryKey() {
+                DatasheetViewRgba(cr, self.Accent(), 0.9)
+                cr.Arc(x + 12.0, f64.From(self.HeadH()) / 2.0, 3.5, 0.0, 2.0 * numeric.Pi())
+                cr.Fill()
+                tx = tx + 10.0
+            }
+            const right = f.FieldType().IsNumeric() && f.FieldType() != FieldType.Autonumber
+            self.DrawText(cr, f.Name(), tx, 0.0, f64.From(self.Widths().At(c)) - reserve, f64.From(self.HeadH()), right, true, 0.85, .None, false)
+            var ix = x + f64.From(self.Widths().At(c)) - 14.0
+            if sort != 0 {
+                DatasheetViewRgba(cr, self.Accent(), 1.0)
+                const cy = f64.From(self.HeadH()) / 2.0
+                if sort > 0 {
+                    cr.MoveTo(ix - 4.0, cy + 3.0)
+                    cr.LineTo(ix + 4.0, cy + 3.0)
+                    cr.LineTo(ix, cy - 3.0)
+                } else {
+                    cr.MoveTo(ix - 4.0, cy - 3.0)
+                    cr.LineTo(ix + 4.0, cy - 3.0)
+                    cr.LineTo(ix, cy + 3.0)
+                }
+                cr.ClosePath()
+                cr.Fill()
+                ix = ix - 14.0
+            }
+            if filtered {
+                DatasheetViewRgba(cr, self.Accent(), 1.0)
+                const cy = f64.From(self.HeadH()) / 2.0
+                cr.MoveTo(ix - 5.0, cy - 4.0)
+                cr.LineTo(ix + 5.0, cy - 4.0)
+                cr.LineTo(ix + 1.0, cy + 1.0)
+                cr.LineTo(ix + 1.0, cy + 5.0)
+                cr.LineTo(ix - 1.0, cy + 4.0)
+                cr.LineTo(ix - 1.0, cy + 1.0)
+                cr.ClosePath()
+                cr.Fill()
+            }
+            cr.Restore()
+            DatasheetViewRgba(cr, self.Fg(), 0.14 if self.Dark() else 0.12)
+            cr.SetLineWidth(1.0)
+            cr.MoveTo(numeric.Round(x + f64.From(self.Widths().At(c))) - 0.5, 6.0)
+            cr.LineTo(numeric.Round(x + f64.From(self.Widths().At(c))) - 0.5, f64.From(self.HeadH() - 6))
+            cr.Stroke()
+            c += 1
+        }
+        cr.SetSourceRgb(0.16 if self.Dark() else 0.965, 0.165 if self.Dark() else 0.97, 0.18 if self.Dark() else 0.975)
+        cr.Rectangle(0.0, 0.0, f64.From(self.SelW()), f64.From(self.HeadH()))
+        cr.Fill()
+        DatasheetViewRgba(cr, self.Fg(), 0.16 if self.Dark() else 0.14)
+        cr.MoveTo(0.0, f64.From(self.HeadH()) - 0.5)
+        cr.LineTo(w, f64.From(self.HeadH()) - 0.5)
+        cr.Stroke()
+    }
+
+    fn DrawFooter(self, cr sit.Canvas, firstC i32, w f64, h f64) void {
+        const y = h - self.FooterH()
+        cr.SetSourceRgb(0.16 if self.Dark() else 0.965, 0.165 if self.Dark() else 0.97, 0.18 if self.Dark() else 0.975)
+        cr.Rectangle(0.0, y, w, self.FooterH())
+        cr.Fill()
+        DatasheetViewRgba(cr, self.Fg(), 0.16 if self.Dark() else 0.14)
+        cr.SetLineWidth(1.0)
+        cr.MoveTo(0.0, y + 0.5)
+        cr.LineTo(w, y + 0.5)
+        cr.Stroke()
+        self.DrawText(cr, i18n.TrIn("singularity-database", "Total"), 0.0, y, f64.From(self.SelW() + 4), f64.From(self.RowH()), false, true, 0.7, .None, false)
+        var c = firstC
+        while c < self.Cols().Size() {
+            const x = self.ColX(c)
+            if x > w break
+            const f = self.Cols().At(c)
+            if !self.Src().State().Totals().Has(f.Name()) {
+                c += 1
+                continue
+            }
+            const agg = AggregateFromId(cells.OrEmpty(self.Src().State().Totals().Get(f.Name())))
+            const v = self.Src().Aggregate(f.Name(), agg)
+            var text Option<String> = .None
+            if agg == Aggregate.Count {
+                text = .Some(CodecFormatNumber(v.AsDouble(), 0, true))
+            } else {
+                if v.IsNullValue() {
+                    text = .Some("")
+                } else {
+                    if f.FieldType().IsNumeric() && agg != Aggregate.Count {
+                        var shown = f.Clone()
+                        if agg == Aggregate.Avg && f.FieldType() == FieldType.Integer {
+                            shown = NewField(f.Name(), FieldType.Number)
+                            shown.SetDecimals(2)
+                        }
+                        text = .Some(CodecDisplay(shown, v))
+                    } else {
+                        text = .Some(CodecDisplay(f, v))
+                    }
+                }
+            }
+            cr.Save()
+            cr.Rectangle(numeric.Max(x, f64.From(self.SelW())), y, f64.From(self.Widths().At(c)), f64.From(self.RowH()))
+            cr.Clip()
+            self.DrawText(cr, agg.Label() + " " + cells.OrEmpty(text), x, y, f64.From(self.Widths().At(c)), f64.From(self.RowH()), f.FieldType().IsNumeric(), true, 0.9, .None, false)
+            cr.Restore()
+            c += 1
+        }
+    }
+
+    fn ColumnAt(self, x f64) i32 {
+        if x < f64.From(self.SelW()) return -1
+        var c = 0
+        while c < self.Cols().Size() {
+            const cx = self.ColX(c)
+            if x >= cx && x < cx + f64.From(self.Widths().At(c)) return c
+            c += 1
+        }
+        return -2
+    }
+
+    fn ColumnEdge(self, x f64) i32 {
+        var c = 0
+        while c < self.Cols().Size() {
+            const e = self.ColX(c) + f64.From(self.Widths().At(c))
+            if numeric.Abs(x - e) <= 4.0 && e > f64.From(self.SelW()) return c
+            c += 1
+        }
+        return -1
+    }
+
+    fn RowAt(self, y f64) i32 {
+        if y < self.ContentTop() return -1
+        const di = values.IntOfF64((y - self.ContentTop() + self.Vscroll()) / f64.From(self.RowH()))
+        return di if di < self.DisplayRows() else -2
+    }
+
+    fn OnDragBegin(self, x f64, y f64) void {
+        self.SetDragX0(x)
+        self.SetDragY0(y)
+        self.SetDrag(Drag.None)
+        if y < f64.From(self.HeadH()) {
+            const e = self.ColumnEdge(x)
+            if e >= 0 {
+                self.SetDrag(Drag.Resize)
+                self.SetResizeCol(e)
+                self.SetResizeStartW(self.Widths().At(e))
+            }
+            return
+        }
+        if x < f64.From(self.SelW()) {
+            self.SetDrag(Drag.Rows)
+            return
+        }
+        self.SetDrag(Drag.Select)
+    }
+
+    fn OnDragUpdate(self, dx f64, dy f64) void {
+        if self.Drag() == Drag.Resize {
+            self.Widths().Set(self.ResizeCol(), numeric.MaxInt(40, self.ResizeStartW() + values.IntOfF64(dx)))
+            self.Src().State().Widths().Set(self.Cols().At(self.ResizeCol()).Name(), self.Widths().At(self.ResizeCol()))
+            self.BaseWidths().Set(self.ResizeCol(), self.Widths().At(self.ResizeCol()))
+            self.UpdateAdjustments()
+            if self.Editing() {
+                self.PositionEditor()
+            }
+            self.base.QueueDraw()
+            return
+        }
+        if self.Drag() == Drag.Select && !self.Editing() {
+            const r = self.RowAt(self.DragY0() + dy)
+            const c = self.ColumnAt(self.DragX0() + dx)
+            if r >= 0 && c >= 0 && (r != self.CurRow() || c != self.CurCol()) {
+                self.SetCurRow(r)
+                self.SetCurCol(c)
+                self.base.QueueDraw()
+                self.EmitSelectionChanged()
+            }
+            return
+        }
+        if self.Drag() == Drag.Rows {
+            const r = self.RowAt(self.DragY0() + dy)
+            if r < 0 return
+            const r1 = numeric.MinInt(self.RowAt(self.DragY0()), r)
+            const r2 = numeric.MaxInt(self.RowAt(self.DragY0()), r)
+            self.SelectedRecords().Clear()
+            for di in range(r1, r2 + 1, 1) {
+                var gh = 0
+                const rec = self.RecordAt(di, &gh)
+                if rec >= 0 {
+                    discard self.SelectedRecords().Add(rec)
+                }
+            }
+            self.base.QueueDraw()
+            self.EmitSelectionChanged()
+        }
+    }
+
+    fn OnClick(self, g sit.GestureClick, n i32, x f64, y f64) void {
+        discard self.base.GrabFocus()
+        const button = g.GetCurrentButton()
+        const stateValue = g.GetCurrentEventState()
+        const shift = (stateValue & sit.ModifierTypeShiftMask()) != 0
+        const ctrl = (stateValue & sit.ModifierTypeControlMask()) != 0
+        if y < f64.From(self.HeadH()) {
+            const c = self.ColumnAt(x)
+            if c < 0 || self.ColumnEdge(x) >= 0 return
+            if button == 3 || n == 2 {
+                self.EmitHeaderMenu(c, x, y)
+                return
+            }
+            if self.Editing() && !self.CommitEdit() return
+            self.SetCurCol(c)
+            self.SetAnchorCol(c)
+            self.SetAnchorRow(0)
+            self.SetCurRow(numeric.MaxInt(0, self.DisplayRows() - 1 - (1 if self.CanAdd() else 0)))
+            self.base.QueueDraw()
+            self.EmitSelectionChanged()
+            return
+        }
+        if y > f64.From(self.base.GetHeight()) - self.FooterH() {
+            const c = self.ColumnAt(x)
+            if c >= 0 {
+                self.EmitHeaderMenu(c, x, y)
+            }
+            return
+        }
+        const r = self.RowAt(y)
+        if r < 0 return
+        var gh = 0
+        const rec = self.RecordAt(r, &gh)
+        if gh >= 0 {
+            const label = self.Groups().At(gh).Label()
+            if self.Src().State().Collapsed().Has(label) {
+                discard self.Src().State().Collapsed().Remove(label)
+            } else {
+                discard self.Src().State().Collapsed().Add(strings.Copy(label))
+            }
+            if self.Editing() {
+                self.CancelEdit()
+            }
+            self.RebuildGroups()
+            self.UpdateAdjustments()
+            self.SetCurRow(r)
+            self.base.QueueDraw()
+            self.EmitLayoutChanged()
+            return
+        }
+        if x < f64.From(self.SelW()) {
+            if self.Editing() && !self.CommitEdit() return
+            if rec < 0 return
+            if ctrl {
+                if self.SelectedRecords().Has(rec) {
+                    discard self.SelectedRecords().Remove(rec)
+                } else {
+                    discard self.SelectedRecords().Add(rec)
+                }
+            } else {
+                if shift && self.SelAnchor() >= 0 {
+                    self.SelectedRecords().Clear()
+                    var i = values.MinLong(self.SelAnchor(), rec)
+                    while i <= values.MaxLong(self.SelAnchor(), rec) {
+                        discard self.SelectedRecords().Add(i)
+                        i = i + 1
+                    }
+                } else {
+                    self.SelectedRecords().Clear()
+                    discard self.SelectedRecords().Add(rec)
+                    self.SetSelAnchor(rec)
+                }
+            }
+            self.LeaveRowTo(r)
+            self.SetCurRow(r)
+            self.SetAnchorRow(r)
+            self.base.QueueDraw()
+            self.EmitSelectionChanged()
+            if button == 3 {
+                self.EmitCellMenu(x, y)
+            }
+            return
+        }
+        const c = self.ColumnAt(x)
+        if c < 0 return
+        if button == 3 {
+            const inside = self.InRange(r, c)
+            if !inside {
+                if self.Editing() && !self.CommitEdit() return
+                self.SelectCell(r, c, false)
+            }
+            self.EmitCellMenu(x, y)
+            return
+        }
+        if self.Editing() {
+            if r == self.EditRow() && c == self.EditCol() return
+            if !self.CommitEdit() return
+        }
+        const wasCurrent = r == self.CurRow() && c == self.CurCol()
+        self.SelectedRecords().Clear()
+        self.SelectCell(r, c, shift)
+        const f = self.Cols().At(c)
+        if n == 1 && wasCurrent && f.FieldType() == FieldType.Boolean {
+            self.ToggleBoolean()
+            return
+        }
+        if n == 1 && ctrl && (f.FieldType() == FieldType.Url || f.FieldType() == FieldType.Email) {
+            self.OpenLink()
+            return
+        }
+        if n == 2 {
+            if f.FieldType() == FieldType.Attachment {
+                const row = self.CurrentRow()
+                if !row.IsNull() {
+                    self.EmitAttachmentRequested(row.Rowid(), f)
+                }
+                return
+            }
+            if f.FieldType() != FieldType.Boolean {
+                self.BeginEdit(.None)
+            }
+        }
+    }
+
+    fn InRange(self, r i32, c i32) bool {
+        const r1 = numeric.MinInt(self.AnchorRow(), self.CurRow())
+        const r2 = numeric.MaxInt(self.AnchorRow(), self.CurRow())
+        const c1 = numeric.MinInt(self.AnchorCol(), self.CurCol())
+        const c2 = numeric.MaxInt(self.AnchorCol(), self.CurCol())
+        return r >= r1 && r <= r2 && c >= c1 && c <= c2
+    }
+
+    fn SelectCell(self, r i32, c i32, extend bool) void {
+        var r2 = r
+        var c2 = c
+        if self.DisplayRows() == 0 || self.Cols().Size() == 0 return
+        r2 = numeric.ClampInt(r2, 0, self.DisplayRows() - 1)
+        c2 = numeric.ClampInt(c2, 0, self.Cols().Size() - 1)
+        self.LeaveRowTo(r2)
+        self.SetCurRow(r2)
+        self.SetCurCol(c2)
+        if !extend {
+            self.SetAnchorRow(r2)
+            self.SetAnchorCol(c2)
+        }
+        self.ScrollTo(r2, c2)
+        self.base.QueueDraw()
+        self.EmitSelectionChanged()
+    }
+
+    fn SelectRecord(self, rec i64) void {
+        self.SelectCell(self.DisplayOfRecord(rec), self.CurCol(), false)
+    }
+
+    fn LeaveRowTo(self, r i32) void {
+        if r != self.CurRow() && self.IsNewRow(self.CurRow()) && self.Pending().Size() > 0 {
+            discard self.CommitNewRow()
+        }
+    }
+
+    fn ScrollTo(self, r i32, c i32) void {
+        if !self.Vadj().IsNone() {
+            const top = f64.From(r * self.RowH())
+            const bottom = top + f64.From(self.RowH())
+            if top < values.Must(self.Vadj()).GetValue() {
+                values.Must(self.Vadj()).SetValue(top)
+            } else {
+                if bottom > values.Must(self.Vadj()).GetValue() + values.Must(self.Vadj()).GetPageSize() {
+                    values.Must(self.Vadj()).SetValue(bottom - values.Must(self.Vadj()).GetPageSize())
+                }
+            }
+        }
+        if !self.Hadj().IsNone() && c < self.Widths().Size() {
+            const left = self.ColX(c) + self.Hscroll() - f64.From(self.SelW())
+            const right = left + f64.From(self.Widths().At(c))
+            const viewValue = f64.From(self.base.GetWidth() - self.SelW())
+            if left < values.Must(self.Hadj()).GetValue() {
+                values.Must(self.Hadj()).SetValue(left)
+            } else {
+                if right > values.Must(self.Hadj()).GetValue() + viewValue {
+                    values.Must(self.Hadj()).SetValue(right - viewValue)
+                }
+            }
+        }
+    }
+
+    fn Move(self, dr i32, dc i32, extend bool) void {
+        if self.DisplayRows() == 0 return
+        var r = self.CurRow() + dr
+        var c = self.CurCol() + dc
+        if dc != 0 && !extend {
+            if c >= self.Cols().Size() {
+                c = 0
+                r += 1
+            } else {
+                if c < 0 {
+                    c = self.Cols().Size() - 1
+                    r -= 1
+                }
+            }
+        }
+        if r >= self.DisplayRows() {
+            r = self.DisplayRows() - 1
+        }
+        if r < 0 {
+            r = 0
+        }
+        self.SelectCell(r, c, extend)
+    }
+
+    fn OnKey(self, keyval u32, code u32, stateValue u32) bool {
+        if self.Editing() || self.Src().IsNull() return false
+        const shift = (stateValue & sit.ModifierTypeShiftMask()) != 0
+        const ctrl = (stateValue & sit.ModifierTypeControlMask()) != 0
+        const alt = (stateValue & sit.ModifierTypeAltMask()) != 0
+        const page = numeric.MaxInt(1, values.IntOfF64((f64.From(self.base.GetHeight()) - self.ContentTop() - self.FooterH()) / f64.From(self.RowH())) - 1)
+        if keyval == sit.KeyUp() {
+            self.Move(-1, 0, shift)
+            return true
+        }
+        if keyval == sit.KeyDown() {
+            if alt {
+                self.BeginEdit(.None)
+                return true
+            }
+            self.Move(1, 0, shift)
+            return true
+        }
+        if keyval == sit.KeyLeft() {
+            self.Move(0, -1, shift)
+            return true
+        }
+        if keyval == sit.KeyRight() {
+            self.Move(0, 1, shift)
+            return true
+        }
+        if keyval == sit.KeyTab() {
+            self.Move(0, 1, false)
+            return true
+        }
+        if keyval == sit.KeyISO_Left_Tab() {
+            self.Move(0, -1, false)
+            return true
+        }
+        if keyval == sit.KeyPage_Up() {
+            self.Move(-page, 0, shift)
+            return true
+        }
+        if keyval == sit.KeyPage_Down() {
+            self.Move(page, 0, shift)
+            return true
+        }
+        if keyval == sit.KeyHome() {
+            if ctrl {
+                self.SelectCell(0, 0, shift)
+            } else {
+                self.SelectCell(self.CurRow(), 0, shift)
+            }
+            return true
+        }
+        if keyval == sit.KeyEnd() {
+            if ctrl {
+                self.SelectCell(self.DisplayRows() - 1, self.Cols().Size() - 1, shift)
+            } else {
+                self.SelectCell(self.CurRow(), self.Cols().Size() - 1, shift)
+            }
+            return true
+        }
+        if keyval == sit.KeyReturn() || keyval == sit.KeyKP_Enter() {
+            if shift {
+                if self.IsNewRow(self.CurRow()) {
+                    discard self.CommitNewRow()
+                }
+                return true
+            }
+            self.BeginEdit(.None)
+            return true
+        }
+        if keyval == sit.KeyF2() {
+            self.BeginEdit(.None)
+            return true
+        }
+        if keyval == sit.KeyEscape() {
+            if self.IsNewRow(self.CurRow()) && self.Pending().Size() > 0 {
+                self.Pending().Clear()
+                self.base.QueueDraw()
+                return true
+            }
+            if self.SelectedRecords().Size() > 0 || self.AnchorRow() != self.CurRow() || self.AnchorCol() != self.CurCol() {
+                self.SelectedRecords().Clear()
+                self.SelectCell(self.CurRow(), self.CurCol(), false)
+                return true
+            }
+            return false
+        }
+        if keyval == sit.KeyDelete() || keyval == sit.KeyBackSpace() {
+            self.ClearCells()
+            return true
+        }
+        if keyval == sit.Keyspace() {
+            const f = self.CurrentField()
+            if !f.IsNull() && f.FieldType() == FieldType.Boolean && !ctrl {
+                self.ToggleBoolean()
+                return true
+            }
+        }
+        if keyval == sit.Keysemicolon() {
+            if ctrl {
+                const df = self.CurrentField()
+                if !df.IsNull() {
+                    const today = platform.DateTimeNowLocal().Format("%H:%M:%S" if df.FieldType() == FieldType.Time else "%Y-%m-%d")
+                    self.SetCurrentValueText(platform.DateTimeNowLocal().Format("%Y-%m-%d %H:%M:%S") if df.FieldType() == FieldType.Datetime else strings.Copy(today))
+                }
+                return true
+            }
+        }
+        if keyval == sit.Keyapostrophe() {
+            if ctrl {
+                self.Ditto()
+                return true
+            }
+        }
+        if ctrl || alt return false
+        const ch = sit.KeyvalToUnicode(keyval)
+        if ch >= 32 && ch != 127 {
+            const f = self.CurrentField()
+            if f.IsNull() return false
+            if f.FieldType() == FieldType.Boolean || f.FieldType() == FieldType.Attachment return false
+            const sb = cells.NewWriter()
+            sb.AppendChar(ch)
+            self.BeginEdit(.Some(sb.Text()))
+            return true
+        }
+        return false
+    }
+
+    fn EditableCell(self, f Field) bool {
+        if self.ReadOnly() || self.Src().IsNull() || !self.Src().Editable() return false
+        if f.FieldType() == FieldType.Autonumber return false
+        return self.Src().FieldUpdatable(f.Name())
+    }
+
+    fn BeginEdit(self, initial Option<String>) void {
+        const f = self.CurrentField()
+        if f.IsNull() return
+        var gh = 0
+        const rec = self.RecordAt(self.CurRow(), &gh)
+        if gh >= 0 return
+        if !self.EditableCell(f) {
+            if f.FieldType() == FieldType.Autonumber && !self.ReadOnly() {
+                self.EmitError(i18n.Fill1(i18n.TrIn("singularity-database", "\"%s\" is numbered automatically."), f.Name()))
+            }
+            return
+        }
+        if rec >= 0 && !DatasheetViewLocker().IsNull() {
+            var lt Option<String> = .None
+            var lid i64 = 0
+            var result String = ""
+            const outcome = self.Src().LockTarget(rec, &result, &lid)
+            lt = .Some(strings.Copy(result))
+            if outcome {
+                if !DatasheetViewLocker().Call(cells.OrEmpty(lt), lid) return
+                self.SetLockedTable(cells.OrEmpty(lt))
+                self.SetLockedId(lid)
+            }
+        }
+        if f.FieldType() == FieldType.Boolean {
+            self.ToggleBoolean()
+            return
+        }
+        if f.FieldType() == FieldType.Attachment {
+            const row = self.CurrentRow()
+            if !row.IsNull() {
+                self.EmitAttachmentRequested(row.Rowid(), f)
+            } else {
+                if self.IsNewRow(self.CurRow()) {
+                    self.EmitError(i18n.TrIn("singularity-database", "Save the record first, then add the attachment."))
+                }
+            }
+            return
+        }
+        if (f.FieldType() == FieldType.Choice || f.FieldType() == FieldType.Lookup) && f.MultiValue() {
+            self.ShowMultiPicker(f)
+            return
+        }
+        if f.FieldType() == FieldType.Choice || f.FieldType() == FieldType.Lookup {
+            self.ShowPicker(f, initial)
+            return
+        }
+        if f.FieldType() == FieldType.LongText && initial.IsNone() {
+            self.ShowZoom(f)
+            return
+        }
+        const v = self.CurrentValue(f)
+        self.SetEditing(true)
+        self.SetEditRow(self.CurRow())
+        self.SetEditCol(self.CurCol())
+        self.Editor().SetText(cells.Or(initial, CodecEditText(f, v)))
+        self.Editor().EditableSetAlignment(1.0 if f.FieldType().IsNumeric() else 0.0)
+        self.Editor().SetVisible(true)
+        self.PositionEditor()
+        discard self.Editor().GrabFocus()
+        if !initial.IsNone() {
+            self.Editor().SetPosition(-1)
+        } else {
+            self.Editor().SelectRegion(0, -1)
+        }
+        if f.FieldType() == FieldType.Date || f.FieldType() == FieldType.Datetime {
+            if initial.IsNone() {
+                self.ShowCalendar(f)
+            }
+        }
+        self.base.QueueDraw()
+    }
+
+    fn CurrentValue(self, f Field) DbValue {
+        if self.IsNewRow(self.CurRow()) {
+            return values.ValueOr<DbValue>(self.Pending().Get(f.Name()), NoDbValue()) if self.Pending().Has(f.Name()) else NewDbValueNull()
+        }
+        const row = self.CurrentRow()
+        if row.IsNull() return NewDbValueNull()
+        return row.Get(self.Src().Def().IndexOf(f.Name()))
+    }
+
+    fn PositionEditor(self) void {
+        if !self.Editing() || self.EditCol() >= self.Widths().Size() return
+        const x = numeric.Max(f64.From(self.SelW()), self.ColX(self.EditCol()))
+        const y = self.RowY(self.EditRow())
+        const w = numeric.MaxInt(60, self.Widths().At(self.EditCol()))
+        var natW = 0
+        var minW = 0
+        var nb = 0
+        var mb = 0
+        var natH = 0
+        var minH = 0
+        const found = self.Editor().Measure(sit.Orientation.Horizontal, -1)
+        minW = found.Minimum
+        natW = found.Natural
+        mb = found.MinimumBaseline
+        nb = found.NaturalBaseline
+        const found2 = self.Editor().Measure(sit.Orientation.Vertical, -1)
+        minH = found2.Minimum
+        natH = found2.Natural
+        mb = found2.MinimumBaseline
+        nb = found2.NaturalBaseline
+        self.Editor().SizeAllocate(values.IntOfF64(x) + 1, values.IntOfF64(y) + 1, numeric.MaxInt(values.IntOfF64(wv) - 2, mw), numeric.MaxInt(self.RowH() - 2, mh), -1)
+    }
+
+    fn OnEditorKey(self, keyval u32, code u32, stateValue u32) bool {
+        if keyval == sit.KeyEscape() {
+            self.CancelEdit()
+            discard self.base.GrabFocus()
+            return true
+        }
+        if keyval == sit.KeyTab() {
+            if self.CommitEdit() {
+                self.Move(0, 1, false)
+            }
+            return true
+        }
+        if keyval == sit.KeyISO_Left_Tab() {
+            if self.CommitEdit() {
+                self.Move(0, -1, false)
+            }
+            return true
+        }
+        if keyval == sit.KeyUp() {
+            if self.CommitEdit() {
+                self.Move(-1, 0, false)
+            }
+            return true
+        }
+        if keyval == sit.KeyDown() {
+            if (stateValue & sit.ModifierTypeAltMask()) != 0 {
+                const f = self.CurrentField()
+                if !f.IsNull() && (f.FieldType() == FieldType.Date || f.FieldType() == FieldType.Datetime) {
+                    self.ShowCalendar(f)
+                }
+                return true
+            }
+            if self.CommitEdit() {
+                self.Move(1, 0, false)
+            }
+            return true
+        }
+        if keyval == sit.KeyReturn() || keyval == sit.KeyKP_Enter() {
+            if (stateValue & sit.ModifierTypeShiftMask()) != 0 {
+                if self.CommitEdit() && self.IsNewRow(self.CurRow()) {
+                    discard self.CommitNewRow()
+                }
+                return true
+            }
+            return false
+        }
+        return false
+    }
+
+    fn CancelEdit(self) void {
+        self.ReleaseLock()
+        if !self.Editing() return
+        self.SetEditing(false)
+        self.Editor().SetVisible(false)
+        self.base.QueueDraw()
+    }
+
+    fn CommitEdit(self) bool {
+        if !self.Editing() return true
+        if self.Committing() return false
+        self.SetCommitting(true)
+        const f = self.Cols().At(self.EditCol())
+        const ok = self.StoreText(f, self.Editor().GetText(), self.EditRow())
+        self.SetCommitting(false)
+        if !ok {
+            discard self.Editor().GrabFocus()
+            return false
+        }
+        self.SetEditing(false)
+        self.Editor().SetVisible(false)
+        self.ReleaseLock()
+        discard self.base.GrabFocus()
+        self.base.QueueDraw()
+        return true
+    }
+
+    fn StoreText(self, f Field, text String, di i32) bool {
+        var v = NoDbValue()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = CodecParse(f, text) else fault {
+                failure = .Some(fault)
+                break
+            }
+            v = got.Clone()
+            break
+        }
+        match failure {
+            Some(e): {
+                self.EmitError(e.Message)
+                return false
+            }
+            None: {}
+        }
+        return self.StoreValue(f, v, di)
+    }
+
+    fn StoreValue(self, f Field, v DbValue, di i32) bool {
+        if self.IsNewRow(di) {
+            self.Pending().Set(f.Name(), v.Clone())
+            self.base.QueueDraw()
+            return true
+        }
+        var gh = 0
+        const rec = self.RecordAt(di, &gh)
+        const row = self.Src().Row(rec) if rec >= 0 else NoRow()
+        if row.IsNull() return true
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.Src().SetValue(row.Rowid(), f.Name(), v) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            if self.Grouped() && f.Name() == self.Src().State().GroupBy() {
+                self.RebuildGroups()
+                const idx = self.Src().IndexOfRowid(row.Rowid())
+                if idx >= 0 {
+                    self.SetCurRow(self.DisplayOfRecord(idx))
+                }
+                self.SetAnchorRow(self.CurRow())
+            }
+            if self.Src().State().Sorts().Size() > 0 || self.Src().State().Filters().Size() > 0 {
+                const idx = self.Src().IndexOfRowid(row.Rowid())
+                if idx >= 0 {
+                    self.SetCurRow(self.DisplayOfRecord(idx))
+                    self.SetAnchorRow(self.CurRow())
+                }
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                self.EmitError(e.Message)
+                return false
+            }
+            None: {}
+        }
+        self.EmitSelectionChanged()
+        return true
+    }
+
+    fn CommitNewRow(self) bool {
+        if self.Pending().Size() == 0 return true
+        var names = cells.Texts()
+        var vals = cells.Handles<DbValue>()
+        const table = self.Pending()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            names.Add(strings.Copy(key))
+            vals.Add(entry.Clone())
+        }
+        const table2 = self.Defaults()
+        for key2 in table2.Keys().Items() {
+            const entry2 = table2.At(key2)
+            if self.Pending().Has(key2) continue
+            names.Add(strings.Copy(key2))
+            vals.Add(entry2.Clone())
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Src().AddRow(names, vals) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const id = got
+            self.Pending().Clear()
+            self.UpdateAdjustments()
+            self.EmitRecordAdded(id)
+            const idx = self.Src().IndexOfRowid(id)
+            if idx >= 0 && idx != i64.From(self.RecordCount() - 1) {
+                self.SetCurRow(self.DisplayOfRecord(idx))
+                self.SetAnchorRow(self.CurRow())
+            }
+            self.base.QueueDraw()
+            self.EmitSelectionChanged()
+            return true
+        }
+        match failure {
+            Some(e): {
+                self.EmitError(e.Message)
+                return false
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn HasPending(self) bool {
+        return self.Pending().Size() > 0
+    }
+
+    fn NewRecord(self) void {
+        if !self.CanAdd() return
+        if self.Editing() && !self.CommitEdit() return
+        self.SelectCell(self.RecordCount(), 0, false)
+        var c = 0
+        while c < self.Cols().Size() {
+            if self.EditableCell(self.Cols().At(c)) {
+                self.SelectCell(self.RecordCount(), c, false)
+                break
+            }
+            c += 1
+        }
+        discard self.base.GrabFocus()
+    }
+
+    fn ToggleBoolean(self) void {
+        const f = self.CurrentField()
+        if f.IsNull() || !self.EditableCell(f) return
+        const v = self.CurrentValue(f)
+        discard self.StoreValue(f, NewDbValueBool(!v.AsBool()), self.CurRow())
+        self.base.QueueDraw()
+    }
+
+    fn SetCurrentValueText(self, text String) void {
+        const f = self.CurrentField()
+        if f.IsNull() || !self.EditableCell(f) return
+        discard self.StoreText(f, text, self.CurRow())
+        self.base.QueueDraw()
+    }
+
+    fn SetCurrentValue(self, v DbValue) void {
+        const f = self.CurrentField()
+        if f.IsNull() || !self.EditableCell(f) return
+        discard self.StoreValue(f, v, self.CurRow())
+        self.base.QueueDraw()
+    }
+
+    fn Ditto(self) void {
+        const f = self.CurrentField()
+        if f.IsNull() || self.CurRow() == 0 return
+        var gh = 0
+        const prev = self.RecordAt(self.CurRow() - 1, &gh)
+        if prev < 0 return
+        const row = self.Src().Row(prev)
+        if row.IsNull() return
+        self.SetCurrentValue(row.Get(self.Src().Def().IndexOf(f.Name())).Copy())
+    }
+
+    fn ClearCells(self) void {
+        if self.ReadOnly() || self.Src().IsNull() || !self.Src().Editable() return
+        const r1 = numeric.MinInt(self.AnchorRow(), self.CurRow())
+        const r2 = numeric.MaxInt(self.AnchorRow(), self.CurRow())
+        const c1 = numeric.MinInt(self.AnchorCol(), self.CurCol())
+        const c2 = numeric.MaxInt(self.AnchorCol(), self.CurCol())
+        for di in range(r1, r2 + 1, 1) {
+            for c in range(c1, c2 + 1, 1) {
+                const f = self.Cols().At(c)
+                if !self.EditableCell(f) continue
+                if !self.StoreValue(f, NewDbValueBool(false) if f.FieldType() == FieldType.Boolean else NewDbValueNull(), di) return
+            }
+        }
+        self.base.QueueDraw()
+    }
+
+    fn OpenLink(self) void {
+        const f = self.CurrentField()
+        const v = self.CurrentValue(f)
+        if v.IsNullValue() return
+        var uri = v.ToString()
+        if f.FieldType() == FieldType.Email && !strings.StartsWith(uri, "mailto:") {
+            uri = "mailto:" + uri
+        }
+        if f.FieldType() == FieldType.Url && !strings.Contains(uri, "://") {
+            uri = "https://" + uri
+        }
+        const launcher = sit.NewUriLauncher(uri)
+        const owner = self.Clone()
+        fibers.Start(fn() void capture(launcher, $owner) {
+            discard launcher.Launch(values.Must(owner.base.GetRoot()).AsWindow(), .None)
+        })
+    }
+
+    fn CellRect(self, r i32, c i32) sit.Rectangle {
+        const rect = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
+        rect.X = values.IntOfF64(numeric.Max(f64.From(self.SelW()), self.ColX(c)))
+        rect.Y = values.IntOfF64(self.RowY(r))
+        rect.Width = self.Widths().At(c) if c < self.Widths().Size() else 100
+        rect.Height = self.RowH()
+        return rect
+    }
+
+    fn ShowMultiPicker(self, f Field) void {
+        const pop = sit.NewPopover()
+        pop.SetParent(self.base)
+        pop.SetPointingTo(.Some(self.CellRect(self.CurRow(), self.CurCol())))
+        pop.SetPosition(sit.PositionType.Bottom)
+        const box = sit.NewBox(sit.Orientation.Vertical, 6)
+        box.SetMarginBottom(8)
+        box.SetMarginTop(box.GetMarginBottom())
+        box.SetMarginEnd(box.GetMarginTop())
+        box.SetMarginStart(box.GetMarginEnd())
+        const keys = cells.Texts()
+        const labels = cells.Texts()
+        if f.FieldType() == FieldType.Choice {
+            for c in f.Choices().Items() {
+                keys.Add(strings.Copy(c))
+                labels.Add(strings.Copy(c))
+            }
+        } else {
+            for r in self.Src().LookupChoices(f, 500).Items() {
+                keys.Add(r.Get(0).ToString())
+                labels.Add(r.Get(1).ToString())
+            }
+        }
+        const di = self.CurRow()
+        var gh = 0
+        const rec = self.RecordAt(di, &gh)
+        const row = self.Src().Row(rec) if rec >= 0 else NoRow()
+        const current = MultiValueItems(row.Get(self.Src().Def().IndexOf(f.Name()))) if !row.IsNull() else (MultiValueItems(values.ValueOr<DbValue>(self.Pending().Get(f.Name()), NoDbValue())) if self.Pending().Has(f.Name()) else cells.Texts())
+        const checks = cells.NewList<sit.CheckButton>(fn(value sit.CheckButton) sit.CheckButton { value }, fn(left sit.CheckButton, right sit.CheckButton) bool { false })
+        const list = sit.NewBox(sit.Orientation.Vertical, 2)
+        for i in range(0, keys.Size(), 1) {
+            const c = sit.NewCheckButtonWithLabel(labels.At(i))
+            for it in current.Items() {
+                if it == keys.At(i) {
+                    c.SetActive(true)
+                }
+            }
+            checks.Add(c)
+            list.Append(c)
+        }
+        const scroll = sit.NewScrolledWindow()
+        const policy = scroll.GetPolicy()
+        scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+        scroll.SetPropagateNaturalHeight(true)
+        scroll.SetMaxContentHeight(320)
+        scroll.SetMinContentWidth(220)
+        scroll.SetChild(list)
+        box.Append(scroll)
+        const ok = sit.NewButtonWithLabel(i18n.TrIn("singularity-database", "OK"))
+        ok.AddCssClass("suggested-action")
+        ok.SetHalign(sit.Align.End)
+        const checks2 = checks.Clone()
+        const keys2 = keys.Clone()
+        const owner = self.Clone()
+        const f2 = f.Clone()
+        discard ok.OnClicked(fn() void capture($checks2, $keys2, pop, $owner, $f2, di) {
+            var on = cells.Texts()
+            for i in range(0, checks2.Size(), 1) {
+                if checks2.At(i).GetActive() {
+                    on.Add(keys2.At(i))
+                }
+            }
+            pop.Popdown()
+            discard owner.StoreValue(f2, MultiValueFromList(on), di)
+        })
+        box.Append(ok)
+        pop.SetChild(box)
+        discard pop.OnClosed(fn() void capture(pop) {
+            discard sit.AddIdle(200, fn() bool capture(pop) {
+                pop.Unparent()
+                return false
+            })
+        })
+        pop.Popup()
+    }
+
+    fn ShowPicker(self, f Field, initial Option<String>) void {
+        const pop = sit.NewPopover()
+        pop.AddCssClass("menu")
+        pop.SetParent(self.base)
+        pop.SetPointingTo(.Some(self.CellRect(self.CurRow(), self.CurCol())))
+        pop.SetPosition(sit.PositionType.Bottom)
+        pop.SetHasArrow(false)
+        const box = sit.NewBox(sit.Orientation.Vertical, 6)
+        box.SetMarginBottom(6)
+        box.SetMarginTop(box.GetMarginBottom())
+        box.SetMarginEnd(box.GetMarginTop())
+        box.SetMarginStart(box.GetMarginEnd())
+        const search = sit.NewSearchEntry()
+        search.SetPlaceholderText(i18n.TrIn("singularity-database", "Search"))
+        box.Append(search)
+        const list = sit.NewListBox()
+        list.SetSelectionMode(sit.SelectionMode.Browse)
+        list.AddCssClass("navigation-sidebar")
+        const scroll = sit.NewScrolledWindow()
+        const policy = scroll.GetPolicy()
+        scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+        scroll.SetPropagateNaturalHeight(true)
+        scroll.SetMaxContentHeight(320)
+        scroll.SetMinContentWidth(240)
+        scroll.SetChild(list)
+        box.Append(scroll)
+        pop.SetChild(box)
+        const valuesValue = cells.Handles<DbValue>()
+        const labels = cells.Texts()
+        valuesValue.Add(NewDbValueNull())
+        labels.Add(i18n.TrIn("singularity-database", "(Empty)"))
+        if f.FieldType() == FieldType.Choice {
+            for c in f.Choices().Items() {
+                valuesValue.Add(NewDbValueText(c))
+                labels.Add(strings.Copy(c))
+            }
+        } else {
+            for r in self.Src().LookupChoices(f, 500).Items() {
+                valuesValue.Add(r.Get(0))
+                labels.Add(r.Get(1).ToString())
+            }
+        }
+        for i in range(0, labels.Size(), 1) {
+            const l = sit.NewLabel(labels.At(i))
+            l.SetHalign(sit.Align.Start)
+            l.SetMarginStart(6)
+            l.SetMarginTop(4)
+            l.SetMarginBottom(4)
+            list.Append(l)
+        }
+        const di = self.CurRow()
+        const labels2 = labels.Clone()
+        list.SetFilterFunc(fn(row sit.ListBoxRow) bool capture(search, $labels2) {
+            const q = platform.CaseFold(cells.Strip(search.GetText()))
+            if q == "" return true
+            return strings.Contains(platform.CaseFold(labels2.At(row.GetIndex())), q)
+        })
+        const labels3 = labels.Clone()
+        discard search.OnSearchChanged(fn() void capture(list, $labels3, search) {
+            list.InvalidateFilter()
+            for i in range(0, labels3.Size(), 1) {
+                const row = list.GetRowAtIndex(i)
+                if values.Must(row).GetChildVisible() && values.Must(row).GetVisible() {
+                    const q = platform.CaseFold(cells.Strip(search.GetText()))
+                    if q == "" || strings.Contains(platform.CaseFold(labels3.At(i)), q) {
+                        list.SelectRow(values.Must(row))
+                        break
+                    }
+                }
+            }
+        })
+        discard search.OnActivate(fn() void capture(list) {
+            const sel = list.GetSelectedRow()
+            if !sel.IsNone() {
+                discard values.Must(sel).Activate()
+            }
+        })
+        const skeys = sit.NewEventControllerKey()
+        const labels4 = labels.Clone()
+        discard skeys.OnKeyPressed(fn(kv u32, kc u32, st u32) bool capture(list, $labels4, search) {
+            if kv == sit.KeyDown() || kv == sit.KeyUp() {
+                const sel = list.GetSelectedRow()
+                const i = values.Must(sel).GetIndex() if !sel.IsNone() else -1
+                const step = 1 if kv == sit.KeyDown() else -1
+                var k = i + step
+                while k >= 0 && k < labels4.Size() {
+                    const row = list.GetRowAtIndex(k)
+                    const q = platform.CaseFold(cells.Strip(search.GetText()))
+                    if q == "" || strings.Contains(platform.CaseFold(labels4.At(k)), q) {
+                        list.SelectRow(values.Must(row))
+                        discard values.Must(row).GrabFocus()
+                        discard search.GrabFocus()
+                        break
+                    }
+                    k += step
+                }
+                return true
+            }
+            return false
+        })
+        search.AddController(skeys)
+        const owner = self.Clone()
+        const f2 = f.Clone()
+        const valuesValue2 = valuesValue.Clone()
+        discard list.OnRowActivated(fn(row sit.ListBoxRow) void capture(pop, $owner, $f2, $valuesValue2, di) {
+            const i = row.GetIndex()
+            pop.Popdown()
+            discard owner.StoreValue(f2, valuesValue2.At(i), di)
+            owner.base.QueueDraw()
+        })
+        const cur = self.CurrentValue(f)
+        for i in range(0, valuesValue.Size(), 1) {
+            if valuesValue.At(i).Kind() == cur.Kind() && valuesValue.At(i).Equals(cur) {
+                list.SelectRow(values.Must(list.GetRowAtIndex(i)))
+            }
+        }
+        const owner3 = self.Clone()
+        discard pop.OnClosed(fn() void capture(pop, $owner3) {
+            const owner2 = owner3.Clone()
+            discard sit.AddIdle(200, fn() bool capture(pop, $owner2) {
+                pop.Unparent()
+                discard owner2.base.GrabFocus()
+                return false
+            })
+        })
+        pop.Popup()
+        if !initial.IsNone() {
+            search.SetText(cells.OrEmpty(initial))
+            search.SetPosition(-1)
+        }
+        discard search.GrabFocus()
+    }
+
+    fn ShowZoom(self, f Field) void {
+        const pop = sit.NewPopover()
+        pop.SetParent(self.base)
+        pop.SetPointingTo(.Some(self.CellRect(self.CurRow(), self.CurCol())))
+        pop.SetPosition(sit.PositionType.Bottom)
+        const box = sit.NewBox(sit.Orientation.Vertical, 8)
+        box.SetMarginBottom(8)
+        box.SetMarginTop(box.GetMarginBottom())
+        box.SetMarginEnd(box.GetMarginTop())
+        box.SetMarginStart(box.GetMarginEnd())
+        const viewValue = sit.NewTextView()
+        viewValue.SetWrapMode(sit.WrapMode.WordChar)
+        viewValue.SetRightMargin(6)
+        viewValue.SetLeftMargin(viewValue.GetRightMargin())
+        viewValue.SetBottomMargin(viewValue.GetLeftMargin())
+        viewValue.SetTopMargin(viewValue.GetBottomMargin())
+        viewValue.GetBuffer().SetText(self.CurrentValue(f).ToString(), -1)
+        const scroll = sit.NewScrolledWindow()
+        scroll.SetMinContentWidth(420)
+        scroll.SetMinContentHeight(200)
+        scroll.SetChild(viewValue)
+        scroll.AddCssClass("db-sql-frame")
+        box.Append(scroll)
+        const bar = sit.NewBox(sit.Orientation.Horizontal, 8)
+        bar.SetHalign(sit.Align.End)
+        const cancel = sit.NewButtonWithLabel(i18n.TrIn("singularity-database", "Cancel"))
+        const ok = sit.NewButtonWithLabel(i18n.TrIn("singularity-database", "Save"))
+        ok.AddCssClass("suggested-action")
+        bar.Append(cancel)
+        bar.Append(ok)
+        box.Append(bar)
+        pop.SetChild(box)
+        const di = self.CurRow()
+        discard cancel.OnClicked(fn() void capture(pop) {
+            pop.Popdown()
+        })
+        const owner = self.Clone()
+        const f2 = f.Clone()
+        discard ok.OnClicked(fn() void capture($owner, $f2, viewValue, di, pop) {
+            if owner.StoreText(f2, sit.TextBufferText(viewValue.GetBuffer()), di) {
+                pop.Popdown()
+            }
+        })
+        const owner3 = self.Clone()
+        discard pop.OnClosed(fn() void capture(pop, $owner3) {
+            const owner2 = owner3.Clone()
+            discard sit.AddIdle(200, fn() bool capture(pop, $owner2) {
+                pop.Unparent()
+                discard owner2.base.GrabFocus()
+                owner2.base.QueueDraw()
+                return false
+            })
+        })
+        pop.Popup()
+        discard viewValue.GrabFocus()
+    }
+
+    fn ShowCalendar(self, f Field) void {
+        const pop = sit.NewPopover()
+        pop.SetParent(self.base)
+        pop.SetPointingTo(.Some(self.CellRect(self.CurRow(), self.CurCol())))
+        pop.SetPosition(sit.PositionType.Bottom)
+        pop.SetAutohide(true)
+        pop.SetCanFocus(false)
+        const cal = sit.NewCalendar()
+        const v = self.CurrentValue(f)
+        const iso = v.ToString()
+        if cells.Length(iso) >= 10 {
+            const dt = platform.DateTimeLocal(numeric.ParseInt(cells.Substring(iso, 0, 4)), numeric.ParseInt(cells.Substring(iso, 5, 2)), numeric.ParseInt(cells.Substring(iso, 8, 2)), 0, 0, 0.0)
+            if !dt.IsNull() {
+                const day = dt
+                cal.SelectDay(day.GetYear(), day.GetMonth(), day.GetDayOfMonth())
+            }
+        }
+        pop.SetChild(cal)
+        const di = self.CurRow()
+        const f2 = f.Clone()
+        const iso2 = strings.Copy(iso)
+        const owner = self.Clone()
+        discard cal.OnDaySelected(fn() void capture(cal, $f2, $iso2, $owner, pop, di) {
+            const d = platform.DateTimeLocal(cal.GetYear(), cal.GetMonth() + 1, cal.GetDay(), 0, 0, 0.0)
+            var s = d.Format("%Y-%m-%d")
+            if f2.FieldType() == FieldType.Datetime && cells.Length(iso2) >= 19 {
+                s += cells.Substring(iso2, 10, -1)
+            }
+            owner.CancelEdit()
+            pop.Popdown()
+            discard owner.StoreValue(f2, NewDbValueText(s), di)
+            owner.base.QueueDraw()
+        })
+        discard pop.OnClosed(fn() void capture(pop) {
+            discard sit.AddIdle(200, fn() bool capture(pop) {
+                pop.Unparent()
+                return false
+            })
+        })
+        pop.Popup()
+        discard self.Editor().GrabFocus()
+    }
+
+    fn CopyText(self) String {
+        const sb = cells.NewWriter()
+        if self.SelectedRecords().Size() > 0 {
+            for c in range(0, self.Cols().Size(), 1) {
+                if c > 0 {
+                    sb.AppendChar(9)
+                }
+                sb.Append(self.Cols().At(c).Name())
+            }
+            sb.AppendChar(10)
+            for rec in self.SelectedRecords().Keys().Items() {
+                const row = self.Src().Row(rec)
+                if row.IsNull() continue
+                var c = 0
+                while c < self.Cols().Size() {
+                    if c > 0 {
+                        sb.AppendChar(9)
+                    }
+                    sb.Append(self.CellText(row, self.Cols().At(c)))
+                    c += 1
+                }
+                sb.AppendChar(10)
+            }
+            return sb.Text()
+        }
+        const r1 = numeric.MinInt(self.AnchorRow(), self.CurRow())
+        const r2 = numeric.MaxInt(self.AnchorRow(), self.CurRow())
+        const c1 = numeric.MinInt(self.AnchorCol(), self.CurCol())
+        const c2 = numeric.MaxInt(self.AnchorCol(), self.CurCol())
+        for di in range(r1, r2 + 1, 1) {
+            var gh = 0
+            const rec = self.RecordAt(di, &gh)
+            if rec < 0 continue
+            const row = self.Src().Row(rec)
+            if row.IsNull() continue
+            for c in range(c1, c2 + 1, 1) {
+                if c > c1 {
+                    sb.AppendChar(9)
+                }
+                sb.Append(self.CellText(row, self.Cols().At(c)))
+            }
+            if di < r2 || r1 != r2 || c1 != c2 {
+                sb.AppendChar(10)
+            }
+        }
+        return sb.Text()
+    }
+
+    fn CellText(self, row Row, f Field) String {
+        const v = row.Get(self.Src().Def().IndexOf(f.Name()))
+        if v.IsNullValue() return ""
+        const s = self.Src().Display(f, v) if f.FieldType() == FieldType.Lookup else CodecEditText(f, v)
+        return values.Replaced(values.Replaced(s, "\t", " "), "\n", " ")
+    }
+
+    fn PasteText(self, text String) void {
+        if self.ReadOnly() || self.Src().IsNull() || !self.Src().Editable() return
+        if self.Editing() return
+        const lines = cells.Split(values.Replaced(text, "\r\n", "\n"), "\n", 0)
+        var n = lines.Size()
+        if n > 0 && lines.At(n - 1) == "" {
+            n -= 1
+        }
+        const startRow = self.CurRow()
+        var errors = 0
+        for i in range(0, n, 1) {
+            const cellsValue = cells.Split(lines.At(i), "\t", 0)
+            const di = startRow + i
+            const isNew = di >= self.RecordCount() || self.IsNewRow(di)
+            if isNew && !self.CanAdd() break
+            if isNew {
+                self.Pending().Clear()
+                var k = 0
+                while k < cellsValue.Size() && self.CurCol() + k < self.Cols().Size() {
+                    const f = self.Cols().At(self.CurCol() + k)
+                    if !self.EditableCell(f) {
+                        k += 1
+                        continue
+                    }
+                    var failure Option<values.Fault> = .None
+                    while true {
+                        const got = self.ParseFor(f, cellsValue.At(k)) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        self.Pending().Set(f.Name(), got.Clone())
+                        break
+                    }
+                    match failure {
+                        Some(e): {
+                            errors += 1
+                        }
+                        None: {}
+                    }
+                    k += 1
+                }
+                if !self.CommitNewRow() break
+                continue
+            }
+            var k = 0
+            while k < cellsValue.Size() && self.CurCol() + k < self.Cols().Size() {
+                const f = self.Cols().At(self.CurCol() + k)
+                if !self.EditableCell(f) {
+                    k += 1
+                    continue
+                }
+                var failure Option<values.Fault> = .None
+                while true {
+                    const got = self.ParseFor(f, cellsValue.At(k)) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const v = got.Clone()
+                    if !self.StoreValue(f, v, di) {
+                        errors += 1
+                    }
+                    break
+                }
+                match failure {
+                    Some(e): {
+                        errors += 1
+                    }
+                    None: {}
+                }
+                k += 1
+            }
+        }
+        if errors > 0 {
+            self.EmitError(i18n.Fill1(i18n.TrNIn("singularity-database", "%d value could not be pasted.", "%d values could not be pasted.", errors), format.I32(errors)))
+        }
+        self.base.QueueDraw()
+    }
+
+    fn ParseFor(self, f Field, text String) Result<DbValue, values.Fault> {
+        if f.FieldType() == FieldType.Lookup {
+            for r in self.Src().LookupChoices(f, 5000).Items() {
+                if platform.CaseFold(r.Get(1).ToString()) == platform.CaseFold(cells.Strip(text)) return .Ok(r.Get(0))
+            }
+        }
+        const got = CodecParse(f, text) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn OnTooltip(self, x i32, y i32, keyboard bool, tip sit.Tooltip) bool {
+        if self.Src().IsNull() || y < self.HeadH() || f64.From(y) > f64.From(self.base.GetHeight()) - self.FooterH() return false
+        const r = self.RowAt(f64.From(y))
+        const c = self.ColumnAt(f64.From(x))
+        if r < 0 || c < 0 return false
+        var gh = 0
+        const rec = self.RecordAt(r, &gh)
+        if rec < 0 return false
+        const row = self.Src().Row(rec)
+        if row.IsNull() return false
+        const f = self.Cols().At(c)
+        const v = row.Get(self.Src().Def().IndexOf(f.Name()))
+        if v.IsNullValue() || f.FieldType() == FieldType.Boolean return false
+        const text = self.Src().Display(f, v)
+        if self.Layout().IsNull() return false
+        self.Layout().SetText(text)
+        self.Layout().SetWidth(-1)
+        var lw = 0
+        var lh = 0
+        const size = self.Layout().PixelSize()
+        lw = size.Width
+        lh = size.Height
+        if lw < self.Widths().At(c) - 14 && !strings.Contains(text, "\n") return false
+        tip.SetText(.Some(cells.Substring(text, 0, cells.CharOffset(text, 2000)) + "…" if cells.Length(text) > 2000 else strings.Copy(text)))
+        return true
+    }
+
+    fn SetWidth(self, field String, w i32) void {
+        for c in range(0, self.Cols().Size(), 1) {
+            if self.Cols().At(c).Name() == field {
+                self.Widths().Set(c, w)
+                if c < self.BaseWidths().Size() {
+                    self.BaseWidths().Set(c, w)
+                }
+                self.Src().State().Widths().Set(strings.Copy(field), w)
+            }
+        }
+        self.UpdateAdjustments()
+        self.base.QueueDraw()
+    }
+
+    fn Autofit(self, c i32) void {
+        if self.Layout().IsNull() {
+            self.SetLayout(self.base.CreatePangoLayout(""))
+        }
+        const f = self.Cols().At(c)
+        self.Layout().SetWidth(-1)
+        self.Layout().SetAttributes(drawing.NoTextAttributes())
+        self.Layout().SetText(f.Name())
+        var lw = 0
+        var lh = 0
+        const size = self.Layout().PixelSize()
+        lw = size.Width
+        lh = size.Height
+        var best = lw + 40
+        const n = values.MinLong(self.Src().Count(), 300)
+        var i i64 = 0
+        while i < n {
+            const row = self.Src().Row(i)
+            if row.IsNull() {
+                i = i + 1
+                continue
+            }
+            self.Layout().SetText(values.Replaced(self.Src().Display(f, row.Get(self.Src().Def().IndexOf(f.Name()))), "\n", " "))
+            const size2 = self.Layout().PixelSize()
+            lw = size2.Width
+            lh = size2.Height
+            best = numeric.MaxInt(best, lw + 24)
+            i = i + 1
+        }
+        self.SetWidth(f.Name(), numeric.MinInt(best, 520))
+        self.EmitLayoutChanged()
+    }
+}
+
+fn NoDatasheetView() DatasheetView { DatasheetView { base = sit.NoWidget() cell = cells.NullCell<datasheetViewData>() } }
+
+fn datasheetViewFields() datasheetViewData {
+
+    datasheetViewData {
+        wires = newWires()
+        lockedTable = ""
+        lockedId = -1
+        selW = 48
+        defaults = cells.TextMap<DbValue>(fn(value DbValue) DbValue { value.Clone() })
+        cols = cells.Handles<Field>()
+        widths = cells.Ints()
+        baseWidths = cells.Ints()
+        rowH = 32
+        headH = 34
+        anchorRow = 0
+        anchorCol = 0
+        selectedRecords = cells.NullSet<i64>()
+        selAnchor = -1
+        groupDisplay = cells.Ints()
+        groups = cells.Handles<GroupInfo>()
+        grouped = false
+        pending = cells.TextMap<DbValue>(fn(value DbValue) DbValue { value.Clone() })
+        hadj = .None
+        vadj = .None
+        editor = .None
+        editing = false
+        editRow = 0
+        editCol = 0
+        committing = false
+        fg = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+        accent = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+        dark = false
+        layout = drawing.NoTextLayout()
+        gridlines = true
+        zebra = true
+        drag = Drag.None
+        resizeCol = 0
+        resizeStartW = 0
+        dragX0 = 0.0
+        dragY0 = 0.0
+        updatingAdj = false
+        formatRt = NoScriptRuntime()
+        barMin = cells.TextMap<f64>(fn(value f64) f64 { value })
+        barMax = cells.TextMap<f64>(fn(value f64) f64 { value })
+        src = NoRecordSource()
+        curRow = 0
+        curCol = 0
+        readOnly = false
+        allowNew = true
+        hscrollPolicy = sit.ScrollablePolicy.Minimum
+        vscrollPolicy = sit.ScrollablePolicy.Minimum
+        selectionChangedEvent = cells.NewSignal<bool>()
+        cellMenuEvent = cells.NewSignal<datasheetViewCellMenu>()
+        headerMenuEvent = cells.NewSignal<datasheetViewHeaderMenu>()
+        attachmentRequestedEvent = cells.NewSignal<datasheetViewAttachmentRequested>()
+        errorEvent = cells.NewSignal<String>()
+        layoutChangedEvent = cells.NewSignal<bool>()
+        recordAddedEvent = cells.NewSignal<i64>()
+    }
+}
+
+fn freshDatasheetView() DatasheetView {
+    const base = scrollingWidget()
+    DatasheetView { base = base cell = cells.NewCell(datasheetViewFields()) }
+}
+
+fn NewDatasheetView() DatasheetView {
+    const made = freshDatasheetView()
+    wireDatasheetView(made)
+    made.base.SetFocusable(true)
+    made.base.SetCanFocus(true)
+    made.base.SetOverflow(sit.Overflow.Hidden)
+    made.base.AddCssClass("db-datasheet")
+    made.base.SetHasTooltip(true)
+    made.SetSelectedRecords(cells.LongSet().Ordered(fn(a i64, b i64) i32 {
+        -1 if a < b else (1 if a > b else 0)
+    }))
+    made.SetEditor(sit.NewEntry())
+    made.Editor().AddCssClass("db-cell-editor")
+    made.Editor().SetHasFrame(false)
+    made.Editor().SetParent(made.base)
+    made.Editor().SetVisible(false)
+    const owner = made.Clone()
+    discard made.Editor().OnActivate(fn() void capture($owner) {
+        if owner.CommitEdit() {
+            owner.Move(1, 0, false)
+        }
+    })
+    const ekeys = sit.NewEventControllerKey()
+    const owner2 = made.Clone()
+    discard ekeys.OnKeyPressed(fn(value1 u32, value2 u32, value3 u32) bool capture($owner2) { owner2.OnEditorKey(value1, value2, value3) })
+    made.Editor().AddController(ekeys)
+    const efocus = sit.NewEventControllerFocus()
+    const owner4 = made.Clone()
+    discard efocus.OnLeave(fn() void capture($owner4) {
+        if owner4.Editing() && !owner4.Committing() {
+            const owner3 = owner4.Clone()
+            discard sit.AddIdle(200, fn() bool capture($owner3) {
+                if owner3.Editing() && !owner3.Editor().HasFocus() && !values.Must(owner3.Editor().GetDelegate()).HasFocus() {
+                    discard owner3.CommitEdit()
+                }
+                return false
+            })
+        }
+    })
+    made.Editor().AddController(efocus)
+    const dragG = sit.NewGestureDrag()
+    dragG.SetButton(1)
+    const owner5 = made.Clone()
+    discard dragG.OnDragBegin(fn(value1 f64, value2 f64) void capture($owner5) { discard owner5.OnDragBegin(value1, value2) })
+    const owner6 = made.Clone()
+    discard dragG.OnDragUpdate(fn(value1 f64, value2 f64) void capture($owner6) { discard owner6.OnDragUpdate(value1, value2) })
+    const owner7 = made.Clone()
+    discard dragG.OnDragEnd(fn(valueValue f64, valueValue2 f64) void capture($owner7) {
+        if owner7.Drag() == Drag.Resize {
+            owner7.EmitLayoutChanged()
+        }
+        owner7.SetDrag(Drag.None)
+    })
+    made.base.AddController(dragG)
+    const click = sit.NewGestureClick()
+    click.SetButton(0)
+    const sender = click
+    const owner8 = made.Clone()
+    discard click.OnPressed(fn(part0 i32, part1 f64, part2 f64) void capture($owner8, sender) {
+        owner8.OnClick(sender, part0, part1, part2)
+    })
+    made.base.AddController(click)
+    const keys = sit.NewEventControllerKey()
+    const owner9 = made.Clone()
+    discard keys.OnKeyPressed(fn(value1 u32, value2 u32, value3 u32) bool capture($owner9) { owner9.OnKey(value1, value2, value3) })
+    made.base.AddController(keys)
+    const motion = sit.NewEventControllerMotion()
+    const owner10 = made.Clone()
+    discard motion.OnMotion(fn(x f64, y f64) void capture($owner10) {
+        const edge = y < f64.From(owner10.HeadH()) && owner10.ColumnEdge(x) >= 0
+        owner10.base.SetCursorFromName(cells.OrEmpty(.Some("col-resize") if edge else .None))
+    })
+    made.base.AddController(motion)
+    const owner11 = made.Clone()
+    discard made.base.OnQueryTooltip(fn(value1 i32, value2 i32, value3 bool, value4 sit.Tooltip) bool capture($owner11) { owner11.OnTooltip(value1, value2, value3, value4) })
+    made
+}
+
+@threadlocal
+var datasheetViewLockerKept RecordLocker = NoRecordLocker()
+
+fn DatasheetViewLocker() RecordLocker { datasheetViewLockerKept.With(fn(value RecordLocker) RecordLocker { value.Clone() }) }
+
+fn SetDatasheetViewLocker(fresh RecordLocker) void {
+    datasheetViewLockerKept.Edit(fn(&value RecordLocker) void capture(fresh) { value = fresh.Clone() })
+}
+
+@threadlocal
+var datasheetViewUnlockerKept RecordUnlocker = NoRecordUnlocker()
+
+fn DatasheetViewUnlocker() RecordUnlocker { datasheetViewUnlockerKept.With(fn(value RecordUnlocker) RecordUnlocker { value.Clone() }) }
+
+fn SetDatasheetViewUnlocker(fresh RecordUnlocker) void {
+    datasheetViewUnlockerKept.Edit(fn(&value RecordUnlocker) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn DatasheetViewRgba(cr sit.Canvas, c sit.Rgba, alpha f64) void {
+    cr.SetSourceRgba(c.Red, c.Green, c.Blue, c.Alpha * alpha)
+}
+
+fn DatasheetViewChoiceColor(valueValue String, &r f64, &g f64, &b f64) void {
+    const palette = values.GridOf<f64>(cells.RealsOf([0.16, 0.47, 0.84, 0.11, 0.69, 0.48, 0.93, 0.63, 0.0, 0.92, 0.41, 0.20, 0.89, 0.29, 0.28, 0.54, 0.36, 0.96, 0.10, 0.62, 0.72, 0.84, 0.35, 0.64]), 3)
+    const hsh = values.Hash(platform.CaseFold(valueValue))
+    const k = values.IntOfU32(hsh % 8)
+    r = palette.At(k, 0)
+    g = palette.At(k, 1)
+    b = palette.At(k, 2)
+}
+
+fn DatasheetViewRounded(cr sit.Canvas, x f64, y f64, w f64, h f64, r f64) void {
+    var r2 = r
+    r2 = numeric.Min(r2, numeric.Min(w, h) / 2.0)
+    cr.NewSubPath()
+    cr.Arc(x + w - r2, y + r2, r2, -numeric.Pi() / 2.0, 0.0)
+    cr.Arc(x + w - r2, y + h - r2, r2, 0.0, numeric.Pi() / 2.0)
+    cr.Arc(x + r2, y + h - r2, r2, numeric.Pi() / 2.0, numeric.Pi())
+    cr.Arc(x + r2, y + r2, r2, numeric.Pi(), 1.5 * numeric.Pi())
+    cr.ClosePath()
+}
+
+/// Connects what the widget draws and measures to its methods.
+fn wireDatasheetView(made DatasheetView) void {
+    const host = made.base.AsCustomWidget() else { return }
+    const drawer = made.Clone()
+    host.OnDraw(fn(snapshot sit.Snapshot, _width i32, _height i32) void capture($drawer) { drawer.Snapshot(snapshot) })
+    const sizer = made.Clone()
+    host.OnMeasure(fn(orientation sit.Orientation, forSize i32) sit.CustomMeasure capture($sizer) {
+        var minimum = 0
+        var natural = 0
+        var low = -1
+        var high = -1
+        sizer.Measure(orientation, forSize, &minimum, &natural, &low, &high)
+        sit.CustomMeasure { Minimum = minimum Natural = natural MinimumBaseline = low NaturalBaseline = high }
+    })
+    const placer = made.Clone()
+    host.OnAllocate(fn(width i32, height i32, baseline i32) void capture($placer) { placer.SizeAllocate(width, height, baseline) })
+    const across = made.Clone()
+    discard made.base.OnNotify("hadjustment", fn() void capture($across, host) {
+        const given = host.GetAdjustment(.Horizontal) else { return }
+        across.SetHadjustment(given)
+    })
+    const down = made.Clone()
+    discard made.base.OnNotify("vadjustment", fn() void capture($down, host) {
+        const given = host.GetAdjustment(.Vertical) else { return }
+        down.SetVadjustment(given)
+    })
+    const gone = made.Clone()
+    discard made.base.OnDestroy(fn() void capture($gone) { gone.Dispose() })
+}

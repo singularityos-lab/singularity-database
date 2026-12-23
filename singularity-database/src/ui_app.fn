@@ -1,0 +1,624 @@
+package main
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.platform
+import sinty.values
+import sit
+import sit.gio
+import std.format
+import std.text as strings
+import texts
+
+struct weakDatabaseApp {
+    native Option<sinty.AppHost>
+    cell cells.Weak<databaseAppData>
+
+    fn Clone(self) weakDatabaseApp { weakDatabaseApp { native = self.native cell = self.cell.Clone() } }
+
+    fn Get(self) DatabaseApp { DatabaseApp { native = self.native cell = self.cell.Get() } }
+}
+
+struct databaseAppData {
+    settings appcore.Settings
+    rebuilt bool
+}
+
+struct DatabaseApp implements cells.Handle<DatabaseApp> {
+    native Option<sinty.AppHost>
+    cell cells.Cell<databaseAppData>
+
+    fn Clone(self) DatabaseApp { DatabaseApp { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other DatabaseApp) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Host(self) sinty.AppHost { values.Must(self.native) }
+
+    fn base(self) sinty.Application { self.Host().Application }
+
+    fn Weak(self) weakDatabaseApp { weakDatabaseApp { native = self.native cell = self.cell.Weak() } }
+
+    /// Runs a command once a window can show it.
+    fn AppAction(self, name String, $run fn(DatabaseApp) void) void {
+        const app = self.Clone()
+        discard self.Host().AddCommand(name, fn() void capture($app, $run) { run(app) })
+    }
+
+    /// Runs a command that takes a text.
+    fn AppChoice(self, name String, $run fn(DatabaseApp, String) void) void {
+        const app = self.Clone()
+        discard self.Host().AddValueCommand(name, "s", fn(value sinty.Variant) void capture($app, $run) { run(app, value.Text()) })
+    }
+
+    fn Settings(self) appcore.Settings { cells.Read(self.cell, fn(data databaseAppData) appcore.Settings { data.settings.Clone() }) }
+
+    fn SetSettings(self, value appcore.Settings) void { self.cell.Edit(fn(&data databaseAppData) void capture(value) { data.settings = value.Clone() }) }
+
+    fn Rebuilt(self) bool { cells.Read(self.cell, fn(data databaseAppData) bool { data.rebuilt }) }
+
+    fn SetRebuilt(self, value bool) void { self.cell.Edit(fn(&data databaseAppData) void capture(value) { data.rebuilt = value }) }
+
+
+
+    fn windows(self) cells.List<sit.Window> {
+        const all = cells.NewList<sit.Window>(fn(value sit.Window) sit.Window { value }, fn(left sit.Window, right sit.Window) bool { left.Id() == right.Id() })
+        sinty.ApplicationWindows(self.base().Native).Each(fn(index i32, window sit.Window) void capture(all) {
+            discard index
+            all.Add(window)
+        })
+        all
+    }
+
+    fn TargetWindow(self) DatabaseWindow {
+        const w = DatabaseWindowOf(self.base().Native.GetActiveWindow())
+        if !w.IsNull() && w.Db().IsNull() return w
+        if w.IsNull() {
+            for x in self.windows().Items() {
+                const dw = DatabaseWindowOf(.Some(x))
+                if !dw.IsNull() && dw.Db().IsNull() return dw.Clone()
+            }
+        }
+        if !w.IsNull() && w.Db().IsNull() return w
+        const nw = NewDatabaseWindow(self)
+        nw.base().Present()
+        return nw
+    }
+
+    fn BuildMenu(self) void {
+        const menu = sit.NewMenu()
+        const file = sit.NewMenu()
+        const templates = sit.NewMenu()
+        for t in TemplatesList().Items() {
+            templates.Append(.Some(t.Title()), .Some("app.template::" + t.IdValue()))
+        }
+        const newSection = DatabaseAppSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-database", "New Database"), "app.new"]), 2))
+        newSection.AppendSubmenu(.Some(i18n.TrIn("singularity-database", "New from Template")), templates)
+        newSection.Append(.Some(i18n.TrIn("singularity-database", "Open…")), .Some("app.open"))
+        newSection.Append(.Some(i18n.TrIn("singularity-database", "Connect to Server…")), .Some("app.new-connection"))
+        file.AppendSection(.None, newSection)
+        file.AppendSection(.None, DatabaseAppSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-database", "Save"), "win.save", i18n.TrIn("singularity-database", "Save a Copy…"), "win.save-as"]), 2)))
+        const export = DatabaseAppSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-database", "Export Object…"), "win.export", i18n.TrIn("singularity-database", "Export Database as Excel Workbook…"), "win.export-workbook", i18n.TrIn("singularity-database", "Export Database as SQL…"), "win.export-sql", i18n.TrIn("singularity-database", "Export Database as JSON…"), "win.export-json"]), 2))
+        const io = DatabaseAppSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-database", "Import Data…"), "win.import"]), 2))
+        io.AppendSubmenu(.Some(i18n.TrIn("singularity-database", "Export")), export)
+        io.Append(.Some(i18n.TrIn("singularity-database", "Share…")), .Some("win.share"))
+        io.Append(.Some(i18n.TrIn("singularity-database", "Share as Excel Workbook…")), .Some("win.share-export"))
+        file.AppendSection(.None, io)
+        file.AppendSection(.None, DatabaseAppSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-database", "Print…"), "win.print", i18n.TrIn("singularity-database", "Export Report…"), "win.export-pdf"]), 2)))
+        file.AppendSection(.None, DatabaseAppSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-database", "Close Database"), "win.close-db"]), 2)))
+        file.AppendSection(.None, DatabaseAppSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-database", "Close Window"), "win.close", i18n.TrIn("singularity-database", "Quit"), "app.quit"]), 2)))
+        menu.AppendSubmenu(.Some(i18n.TrIn("singularity-database", "File")), file)
+        const editValue = sit.NewMenu()
+        editValue.AppendSection(.None, DatabaseAppSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-database", "Undo"), "win.undo", i18n.TrIn("singularity-database", "Redo"), "win.redo"]), 2)))
+        editValue.AppendSection(.None, DatabaseAppSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-database", "Cut"), "win.cut", i18n.TrIn("singularity-database", "Copy"), "win.copy", i18n.TrIn("singularity-database", "Paste"), "win.paste", i18n.TrIn("singularity-database", "Select All"), "win.select-all"]), 2)))
+        editValue.AppendSection(.None, DatabaseAppSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-database", "Find…"), "win.find", i18n.TrIn("singularity-database", "Replace…"), "win.replace", i18n.TrIn("singularity-database", "Go to Record…"), "win.goto"]), 2)))
+        editValue.AppendSection(.None, DatabaseAppSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-database", "Rename…"), "win.rename", i18n.TrIn("singularity-database", "Delete Object…"), "win.delete-object"]), 2)))
+        editValue.AppendSection(.None, DatabaseAppSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-database", "Settings"), "app.settings"]), 2)))
+        menu.AppendSubmenu(.Some(i18n.TrIn("singularity-database", "Edit")), editValue)
+        const viewValue = sit.NewMenu()
+        viewValue.AppendSection(.None, DatabaseAppSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-database", "Datasheet View"), "win.view-data", i18n.TrIn("singularity-database", "Design View"), "win.view-design", i18n.TrIn("singularity-database", "SQL View"), "win.view-sql"]), 2)))
+        const kinds = DatabaseAppSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-database", "Grid"), "win.view-kind::grid", i18n.TrIn("singularity-database", "Gallery"), "win.view-kind::gallery", i18n.TrIn("singularity-database", "Kanban"), "win.view-kind::kanban", i18n.TrIn("singularity-database", "Calendar"), "win.view-kind::calendar"]), 2))
+        const kindsSection = DatabaseAppSubmenuSection(i18n.TrIn("singularity-database", "Table View"), kinds)
+        kindsSection.Append(.Some(i18n.TrIn("singularity-database", "Totals Row")), .Some("win.totals-row"))
+        viewValue.AppendSection(.None, kindsSection)
+        viewValue.AppendSection(.None, DatabaseAppSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-database", "Navigation Pane"), "win.toggle-pane", i18n.TrIn("singularity-database", "Relationships"), "win.relationships"]), 2)))
+        viewValue.AppendSection(.None, DatabaseAppSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-database", "Zoom In"), "win.zoom-in", i18n.TrIn("singularity-database", "Zoom Out"), "win.zoom-out", i18n.TrIn("singularity-database", "Refresh"), "win.refresh", i18n.TrIn("singularity-database", "Fullscreen"), "win.fullscreen"]), 2)))
+        menu.AppendSubmenu(.Some(i18n.TrIn("singularity-database", "View")), viewValue)
+        const insert = sit.NewMenu()
+        insert.AppendSection(.None, DatabaseAppSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-database", "Table…"), "win.new-table", i18n.TrIn("singularity-database", "Query…"), "win.new-query", i18n.TrIn("singularity-database", "SQL Query"), "win.new-sql", i18n.TrIn("singularity-database", "Form…"), "win.new-form", i18n.TrIn("singularity-database", "Report…"), "win.new-report", i18n.TrIn("singularity-database", "Macro"), "win.new-macro", i18n.TrIn("singularity-database", "Module"), "win.new-module"]), 2)))
+        insert.AppendSection(.None, DatabaseAppSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-database", "Record"), "win.new-record", i18n.TrIn("singularity-database", "Field"), "win.add-field", i18n.TrIn("singularity-database", "Saved View…"), "win.new-view"]), 2)))
+        menu.AppendSubmenu(.Some(i18n.TrIn("singularity-database", "Insert")), insert)
+        const records = sit.NewMenu()
+        records.AppendSection(.None, DatabaseAppSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-database", "Sort Ascending"), "win.sort-asc", i18n.TrIn("singularity-database", "Sort Descending"), "win.sort-desc", i18n.TrIn("singularity-database", "Sort…"), "win.sort"]), 2)))
+        records.AppendSection(.None, DatabaseAppSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-database", "Filter…"), "win.filter", i18n.TrIn("singularity-database", "Filter by Form…"), "win.filter-by-form", i18n.TrIn("singularity-database", "Filter by Selection"), "win.filter-selection", i18n.TrIn("singularity-database", "Clear Filters and Sorting"), "win.clear-filters"]), 2)))
+        records.AppendSection(.None, DatabaseAppSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-database", "Group…"), "win.group", i18n.TrIn("singularity-database", "Hide Fields…"), "win.hide-fields", i18n.TrIn("singularity-database", "Subdatasheet…"), "win.subdatasheet"]), 2)))
+        records.AppendSection(.None, DatabaseAppSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-database", "Save Record"), "win.save-record", i18n.TrIn("singularity-database", "Delete Record"), "win.delete-record"]), 2)))
+        records.AppendSection(.None, DatabaseAppSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-database", "First Record"), "win.first-record", i18n.TrIn("singularity-database", "Previous Record"), "win.prev-record", i18n.TrIn("singularity-database", "Next Record"), "win.next-record", i18n.TrIn("singularity-database", "Last Record"), "win.last-record"]), 2)))
+        menu.AppendSubmenu(.Some(i18n.TrIn("singularity-database", "Records")), records)
+        const tools = sit.NewMenu()
+        tools.AppendSection(.None, DatabaseAppSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-database", "Run"), "win.run", i18n.TrIn("singularity-database", "Run Macro…"), "win.run-macro", i18n.TrIn("singularity-database", "Relationships"), "win.relationships"]), 2)))
+        tools.AppendSection(.None, DatabaseAppSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-database", "Database Documenter…"), "win.documenter", i18n.TrIn("singularity-database", "Analyze Performance…"), "win.analyze", i18n.TrIn("singularity-database", "Object Dependencies…"), "win.dependencies"]), 2)))
+        tools.AppendSection(.None, DatabaseAppSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-database", "Link Tables…"), "win.link-tables", i18n.TrIn("singularity-database", "Linked Table Manager…"), "win.linked-tables", i18n.TrIn("singularity-database", "Split Database…"), "win.split-database"]), 2)))
+        tools.AppendSection(.None, DatabaseAppSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-database", "Compact and Repair Database"), "win.compact", i18n.TrIn("singularity-database", "Check Integrity"), "win.check", i18n.TrIn("singularity-database", "Encrypt with Password…"), "win.encrypt"]), 2)))
+        tools.AppendSection(.None, DatabaseAppSection(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-database", "Current Database Options…"), "win.startup-options"]), 2)))
+        menu.AppendSubmenu(.Some(i18n.TrIn("singularity-database", "Tools")), tools)
+        self.base().SetMenubar(menu)
+    }
+
+    fn ShowWindow(self) void {
+        const w = self.base().Native.GetActiveWindow()
+        if w.IsNone() {
+            const dw = NewDatabaseWindow(self)
+            dw.base().Present()
+            if !self.Settings().IsNull() && self.Settings().GetBoolean("reopen-last") {
+                const last = self.Settings().GetString("last-database")
+                if last != "" && values.FileExists(last) {
+                    self.OpenFile(platform.FileForPath(last), dw)
+                }
+            }
+            return
+        }
+        values.Must(w).Present()
+    }
+
+    fn OpenFiles(self, files cells.List<platform.File>) void {
+        for f in files.Items() {
+            self.OpenFile(f, NoDatabaseWindow())
+        }
+    }
+
+    fn OpenConnection(self, config ConnectionConfig, password Option<String>, sshPassword Option<String>) void {
+        for w in self.windows().Items() {
+            const cw = ClientWindowOf(.Some(w))
+            if !cw.IsNull() && config.IdValue() != "" && cw.Config().IdValue() == config.IdValue() {
+                cw.base().Present()
+                return
+            }
+        }
+        const win = NewClientWindow(self, config)
+        win.base().Present()
+        win.Start(password, sshPassword)
+        const idle = cells.Handles<DatabaseWindow>()
+        for w2 in self.windows().Items() {
+            const dw = DatabaseWindowOf(.Some(w2))
+            if !dw.IsNull() && dw.Db().IsNull() {
+                idle.Add(dw.Clone())
+            }
+        }
+        const idle2 = idle.Clone()
+        discard sit.AddIdle(200, fn() bool capture($idle2) {
+            for dw in idle2.Items() {
+                dw.base().Window.Close()
+            }
+            return false
+        })
+    }
+
+    fn ConnectionWindowClosed(self, win ClientWindow) void {
+        var others = 0
+        for w in self.windows().Items() {
+            if w.Id() != win.base().Window.Id() {
+                others += 1
+            }
+        }
+        if others == 0 {
+            const nw = NewDatabaseWindow(self)
+            nw.base().Present()
+        }
+    }
+
+    fn NewConnection(self, parent sit.Window) void {
+        const owner = self.Clone()
+        ConnectionDialogOpen(parent, self.base().Native, NoConnectionConfig(), NewConnect(fn(c ConnectionConfig, pw Option<String>, spw Option<String>) void capture($owner) {
+            owner.OpenConnection(c, pw, spw)
+        }))
+    }
+
+    fn OpenFile(self, file platform.File, target DatabaseWindow) void {
+        const path = file.GetPath()
+        if path.IsNone() return
+        for w in self.windows().Items() {
+            const dw = DatabaseWindowOf(.Some(w))
+            if !dw.IsNull() && !dw.Db().IsNull() && cells.IsText(path, dw.Db().Path()) {
+                dw.base().Present()
+                return
+            }
+        }
+        var win = target.Clone() if !target.IsNull() && target.Db().IsNull() else NoDatabaseWindow()
+        if win.IsNull() {
+            for w2 in self.windows().Items() {
+                const dw = DatabaseWindowOf(.Some(w2))
+                if !dw.IsNull() && dw.Db().IsNull() {
+                    win = dw.Clone()
+                }
+            }
+        }
+        if win.IsNull() {
+            win = NewDatabaseWindow(self)
+        }
+        win.base().Present()
+        if DatabaseAppIsAccessFile(cells.OrEmpty(path)) {
+            win.ConvertAccess(cells.OrEmpty(path))
+            return
+        }
+        if !DatabaseAppIsDatabaseFile(cells.OrEmpty(path)) && !DatabaseAppSniffSqlite(cells.OrEmpty(path)) {
+            win.ImportIntoNew(cells.OrEmpty(path))
+            return
+        }
+        win.OpenDatabase(cells.OrEmpty(path))
+    }
+
+    fn Remember(self, path String) void {
+        discard values.Must(sit.RecentManagerGetDefault()).AddItem(platform.FileForPath(path).GetUri())
+        if !self.Settings().IsNull() {
+            discard self.Settings().SetString("last-database", path)
+        }
+    }
+
+    fn ChooseFile(self, parent DatabaseWindow) void {
+        const dialog = sit.NewFileDialog()
+        dialog.SetTitle(i18n.TrIn("singularity-database", "Open Database"))
+        const filters = sinty.NewFileFilters()
+        const all = sit.NewFileFilter()
+        all.SetName(i18n.TrIn("singularity-database", "Databases and Data Files"))
+        for s in cells.TextsOf(["sdb", "sqlite", "sqlite3", "db", "db3", "mdb", "accdb", "csv", "tsv", "xlsx", "json", "sql"]).Items() {
+            all.AddSuffix(s)
+        }
+        const dbs = sit.NewFileFilter()
+        dbs.SetName(i18n.TrIn("singularity-database", "Databases"))
+        for s2 in cells.TextsOf(["sdb", "sqlite", "sqlite3", "db", "db3"]).Items() {
+            dbs.AddSuffix(s2)
+        }
+        const access = sit.NewFileFilter()
+        access.SetName(i18n.TrIn("singularity-database", "Access Databases"))
+        access.AddSuffix("mdb")
+        access.AddSuffix("accdb")
+        filters.Append(all)
+        filters.Append(dbs)
+        filters.Append(access)
+        dialog.SetFilters(filters)
+        const parent2 = parent.Clone()
+        const owner = self.Clone()
+        fibers.Start(fn() void capture(dialog, $parent2, $owner) {
+            const outcome = dialog.Open(.Some(parent2.Clone()), .None)
+            var failure Option<values.Fault> = .None
+            while true {
+                const file = outcome
+                if !file.IsNull() {
+                    owner.OpenFile(file, parent2)
+                }
+                break
+            }
+        })
+    }
+
+    fn NewDatabaseFolder(self) String {
+        var folder = cells.Strip(self.Settings().GetString("new-database-folder")) if !self.Settings().IsNull() else ""
+        if strings.StartsWith(folder, "~/") {
+            folder = values.JoinPath([values.HomeDirectory(), cells.Substring(folder, 2, -1)])
+        }
+        if folder == "" || !values.IsDirectory(folder) {
+            folder = cells.Or(gio.GetUserSpecialDir(gio.UserDirectory.Documents), values.HomeDirectory())
+            if !values.IsDirectory(folder) {
+                folder = values.HomeDirectory()
+            }
+        }
+        return folder
+    }
+
+    fn UniquePath(self, name String) String {
+        const folder = self.NewDatabaseFolder()
+        var clean = cells.Strip(values.Replaced(name, "/", "-"))
+        if clean == "" {
+            clean = i18n.TrIn("singularity-database", "Database")
+        }
+        var path = values.JoinPath([strings.Copy(folder), clean + ".sdb"])
+        var i = 2
+        while values.FileExists(path) {
+            path = values.JoinPath([strings.Copy(folder), clean + " " + format.I32(i) + ".sdb"])
+            i += 1
+        }
+        return path
+    }
+}
+
+fn NoDatabaseApp() DatabaseApp { DatabaseApp { native = .None cell = cells.NullCell<databaseAppData>() } }
+
+fn databaseAppFields() databaseAppData {
+
+    databaseAppData {
+        settings = appcore.NoSettings()
+        rebuilt = false
+    }
+}
+
+/// Makes the application value its windows share.
+fn NewDatabaseApp(host sinty.AppHost) DatabaseApp { DatabaseApp { native = .Some(host) cell = cells.NewCell(databaseAppFields()) } }
+
+fn DatabaseAppCss() String { "\n.db-datasheet {\n    color: @window_fg_color;\n}\n\n.db-datasheet-scroll {\n    margin: 0 12px;\n    border-radius: 12px;\n    border: 1px solid alpha(@window_fg_color, 0.1);\n}\n\n.db-cell-editor,\n.db-cell-editor text {\n    background-color: @window_bg_color;\n    color: @window_fg_color;\n}\n\n.db-cell-editor {\n    box-shadow: 0 0 0 2px @accent_bg_color, 0 6px 18px alpha(black, 0.18);\n    border-radius: 2px;\n    min-height: 0;\n    padding: 0 4px;\n}\n\n.db-record-bar {\n    padding: 6px 12px;\n}\n\n.db-record-bar entry {\n    min-height: 26px;\n    padding: 0 6px;\n}\n\n.db-status {\n    font-feature-settings: \"tnum\";\n    font-size: 12px;\n}\n\n.db-tool,\n.db-record-bar button.db-tool {\n    min-width: 30px;\n    min-height: 30px;\n    padding: 2px 6px;\n    border-radius: 8px;\n}\n\n.db-pane-page {\n    padding: 0 12px 12px 12px;\n}\n\n.db-canvas {\n    background-color: alpha(@window_fg_color, 0.03);\n    border-radius: 12px;\n    border: 1px solid alpha(@window_fg_color, 0.08);\n}\n\n.db-conn-status.error {\n    color: @error_color;\n}\n\n.db-conn-status.success {\n    color: mix(@success_color, @window_fg_color, 0.35);\n}\n\n.db-toolbar {\n    padding: 5px 10px;\n    border-bottom: 1px solid alpha(@window_fg_color, 0.08);\n}\n\n.db-toolbar.db-status-bar {\n    border-bottom: none;\n    border-top: 1px solid alpha(@window_fg_color, 0.08);\n    padding: 3px 12px;\n    min-height: 30px;\n}\n\n.db-toolbar.db-tab-head {\n    padding: 6px 12px;\n}\n\nbutton.db-tool-text {\n    min-height: 28px;\n    padding: 0 12px;\n    border-radius: 8px;\n}\n\n.db-toolbar entry.db-where {\n    min-height: 28px;\n}\n\n.db-status.error,\n.db-messages .error {\n    color: @error_color;\n}\n\n.db-pending {\n    font-size: 12px;\n    font-weight: 600;\n    color: #c98a0c;\n    margin-right: 6px;\n}\n\n.db-tab-strip {\n    padding: 6px 10px 0 10px;\n    border-bottom: 1px solid alpha(@window_fg_color, 0.08);\n}\n\nbutton.db-tab {\n    padding: 4px 6px 4px 10px;\n    border-radius: 8px 8px 0 0;\n    min-height: 26px;\n}\n\nbutton.db-tab.active {\n    background: alpha(@window_fg_color, 0.08);\n    box-shadow: inset 0 -2px @accent_bg_color;\n}\n\nbutton.db-tab-close {\n    min-width: 20px;\n    min-height: 20px;\n    padding: 0;\n    border-radius: 99px;\n}\n\nbutton.db-tab-close image {\n    -sit-icon-size: 12px;\n}\n\n.db-result-strip {\n    padding: 4px 10px;\n    border-bottom: 1px solid alpha(@window_fg_color, 0.08);\n    border-top: 1px solid alpha(@window_fg_color, 0.12);\n}\n\nbutton.db-result-tab {\n    min-height: 24px;\n    padding: 0 10px;\n    border-radius: 7px;\n    font-size: 12px;\n    font-feature-settings: \"tnum\";\n}\n\nbutton.db-result-tab.active {\n    background: alpha(@accent_bg_color, 0.16);\n    color: @accent_color;\n}\n\n.db-conn-head {\n    padding: 4px 6px 10px 6px;\n    margin-bottom: 6px;\n    border-bottom: 1px solid alpha(@window_fg_color, 0.08);\n}\n\n.db-conn-head dropdown > button {\n    min-height: 28px;\n    padding: 0 8px;\n}\n\n.db-conn-icon {\n    color: @accent_color;\n}\n\nbutton.db-section-toggle {\n    padding: 4px 8px;\n    margin-top: 6px;\n    min-height: 24px;\n    font-size: 12px;\n    font-weight: 700;\n    color: alpha(@window_fg_color, 0.62);\n}\n\n.db-stat-card {\n    padding: 14px 16px;\n    border-radius: 12px;\n    background: alpha(@window_fg_color, 0.045);\n}\n\n.db-struct-grid {\n    border-bottom: 1px solid alpha(@window_fg_color, 0.08);\n}\n\n.db-struct-head {\n    padding: 6px 8px;\n    border-bottom: 1px solid alpha(@window_fg_color, 0.1);\n    background: alpha(@window_fg_color, 0.03);\n}\n\n.db-struct-cell {\n    min-height: 34px;\n    padding: 0 2px;\n}\n\n.db-struct-cell.odd,\nentry.db-cell.db-struct-cell.odd {\n    background: alpha(@window_fg_color, 0.03);\n}\n\n.db-struct-cell entry.db-cell,\nentry.db-cell.db-struct-cell {\n    background: transparent;\n    box-shadow: none;\n}\n\n.db-struct-cell.odd entry.db-cell,\nentry.db-cell.db-struct-cell.odd {\n    background: alpha(@window_fg_color, 0.03);\n}\n\nmenubutton.db-cell-menu > button {\n    min-width: 24px;\n    min-height: 24px;\n    padding: 0;\n    border-radius: 6px;\n    background: none;\n}\n\n.db-struct-cell.db-changed {\n    box-shadow: inset 3px 0 #e0a21a;\n}\n\nbutton.db-cell-menu {\n    min-width: 26px;\n    min-height: 26px;\n    padding: 0;\n    border-radius: 6px;\n}\n\nbutton.db-history-row {\n    padding: 6px 8px;\n}\n\n.db-messages {\n    font-size: 12px;\n}\n\n.db-sidebar-badge {\n    font-size: 11px;\n    font-feature-settings: \"tnum\";\n    color: alpha(@window_fg_color, 0.5);\n}\n\n.db-panel {\n    background-color: alpha(@window_fg_color, 0.035);\n    border: 1px solid alpha(@window_fg_color, 0.09);\n    border-radius: 12px;\n}\n\n.db-grid-header {\n    padding: 6px 6px 6px 6px;\n    border-bottom: 1px solid alpha(@window_fg_color, 0.1);\n}\n\n.db-grid-head {\n    font-size: 12px;\n    font-weight: 700;\n    color: alpha(@window_fg_color, 0.6);\n}\n\n.db-grid-footer {\n    padding: 6px;\n    border-top: 1px solid alpha(@window_fg_color, 0.1);\n}\n\n.db-design-row {\n    padding: 1px 6px;\n    min-height: 32px;\n}\n\n.db-design-row.odd {\n    background-color: alpha(@window_fg_color, 0.025);\n}\n\n.db-design-row.selected {\n    background-color: alpha(@accent_bg_color, 0.16);\n}\n\n.db-dense entry,\n.db-dense spinbutton {\n    min-height: 22px;\n    padding: 2px 8px;\n    border-radius: 6px;\n}\n\n.db-dense entry.db-cell {\n    background-color: transparent;\n    border-color: transparent;\n    box-shadow: none;\n    margin: 1px 2px;\n}\n\n.db-dense entry.db-cell:hover {\n    background-color: alpha(@window_fg_color, 0.05);\n}\n\n.db-dense entry.db-cell:focus-within {\n    background-color: @card_bg;\n    border-color: @accent_color;\n}\n\n.db-dense dropdown > button,\n.db-dense dropdown.db-cell > button {\n    min-height: 22px;\n    padding: 2px 8px;\n    border-radius: 6px;\n}\n\n.db-dense dropdown.db-cell > button {\n    background-color: transparent;\n    border-color: transparent;\n    box-shadow: none;\n    margin: 1px 2px;\n}\n\n.db-dense dropdown.db-cell > button:hover {\n    background-color: alpha(@window_fg_color, 0.05);\n}\n\n.db-dense switch {\n    margin: 2px 0;\n}\n\n.db-cell-icon {\n    min-width: 24px;\n    min-height: 24px;\n    padding: 2px;\n    border-radius: 6px;\n}\n\n.db-cell-icon.accent {\n    color: @accent_color;\n}\n\nbutton.db-small-button {\n    min-height: 24px;\n    padding: 2px 10px;\n    font-size: 12px;\n}\n\nbutton.db-small-button.flat {\n    padding: 2px 4px;\n}\n\n.db-inspector {\n    padding: 12px;\n}\n\n.db-sheet-title {\n    font-weight: 700;\n    font-size: 13px;\n}\n\n.db-sheet-label {\n    font-size: 12px;\n    color: alpha(@window_fg_color, 0.72);\n}\n\n.db-sheet-value {\n    font-size: 12px;\n}\n\n.db-sheet-item {\n    padding: 2px 0;\n}\n\n.db-sheet-item image {\n    opacity: 0.7;\n}\n\n.db-join-badge {\n    border-radius: 99px;\n    padding: 0 6px;\n    font-size: 11px;\n    background-color: @accent_bg_color;\n    color: @accent_fg_color;\n}\n\n.db-query-grid .db-grid-label {\n    font-size: 12px;\n    color: alpha(@window_fg_color, 0.65);\n    padding-right: 8px;\n}\n\n.db-filter-row {\n    padding: 2px 0;\n}\n\n.db-card {\n    border-radius: 14px;\n    background-color: alpha(@window_fg_color, 0.05);\n    border: 1px solid alpha(@window_fg_color, 0.08);\n    padding: 12px;\n}\n\n.db-card:hover {\n    background-color: alpha(@window_fg_color, 0.08);\n}\n\n.db-card-title {\n    font-weight: 700;\n}\n\n.db-card-field {\n    font-size: 12px;\n}\n\n.db-card-image {\n    border-radius: 10px;\n}\n\n.db-lane {\n    border-radius: 14px;\n    background-color: alpha(@window_fg_color, 0.035);\n    padding: 8px;\n}\n\n.db-lane.drop-target {\n    background-color: alpha(@accent_bg_color, 0.14);\n}\n\n.db-lane-title {\n    font-weight: 700;\n    padding: 4px 6px;\n}\n\n.db-calendar-cell {\n    border-radius: 10px;\n    background-color: alpha(@window_fg_color, 0.03);\n    padding: 4px;\n}\n\n.db-calendar-cell.today {\n    box-shadow: inset 0 0 0 2px alpha(@accent_bg_color, 0.7);\n}\n\n.db-calendar-cell.other-month {\n    opacity: 0.45;\n}\n\n.db-calendar-event {\n    border-radius: 6px;\n    padding: 1px 6px;\n    font-size: 12px;\n    background-color: alpha(@accent_bg_color, 0.22);\n}\n\n.db-template-card {\n    border-radius: 16px;\n    padding: 12px;\n    background-color: alpha(@window_fg_color, 0.05);\n    border: 1px solid alpha(@window_fg_color, 0.08);\n}\n\n.db-template-card:hover {\n    background-color: alpha(@window_fg_color, 0.09);\n}\n\n.db-recent-row {\n    border-radius: 10px;\n    padding: 8px 10px;\n}\n\n.db-sql-view,\n.db-sql-view text {\n    font-family: monospace;\n}\n\n.db-sql-frame {\n    border-radius: 12px;\n    border: 1px solid alpha(@window_fg_color, 0.1);\n}\n\n.db-message {\n    font-family: monospace;\n    font-size: 12px;\n    padding: 6px 12px;\n}\n\n.db-form-sheet {\n    padding: 4px 0;\n}\n\n.db-form-sheet entry {\n    min-height: 22px;\n    padding-top: 5px;\n    padding-bottom: 5px;\n}\n\n.db-form-sheet dropdown > button {\n    min-height: 34px;\n    padding-top: 0;\n    padding-bottom: 0;\n}\n\n.db-form-sheet button:not(.flat) {\n    min-height: 34px;\n    min-width: 34px;\n    padding: 0 8px;\n    border-radius: 8px;\n}\n\n.db-form-multiline {\n    border-radius: 10px;\n    background: alpha(@window_fg_color, 0.07);\n}\n\n.db-form-multiline textview,\n.db-form-multiline textview text {\n    background: transparent;\n}\n\nentry.db-record-number {\n    min-width: 0;\n}\n\n.db-form-label {\n    font-size: 12px;\n    font-weight: 600;\n    color: alpha(@window_fg_color, 0.7);\n}\n\n.db-form-title {\n    font-size: 22px;\n    font-weight: 800;\n}\n\n.db-design-control {\n    border-radius: 8px;\n    border: 1px dashed alpha(@window_fg_color, 0.3);\n    background-color: alpha(@window_fg_color, 0.04);\n    padding: 4px 8px;\n}\n\n.db-design-control.selected {\n    border: 2px solid @accent_bg_color;\n    background-color: alpha(@accent_bg_color, 0.1);\n}\n\n.db-subform {\n    border-radius: 12px;\n    border: 1px solid alpha(@window_fg_color, 0.1);\n}\n\n.db-report-scroll {\n    background-color: alpha(@window_fg_color, 0.06);\n    border-radius: 12px;\n}\n\n.db-report-page {\n    box-shadow: 0 2px 10px alpha(black, 0.25);\n}\n\n" }
+
+fn DatabaseAppSection(items values.Grid<String>) sit.Menu {
+    const m = sit.NewMenu()
+    var i = 0
+    while i < items.Rows() {
+        m.Append(.Some(items.At(i, 0)), .Some(items.At(i, 1)))
+        i += 1
+    }
+    return m
+}
+
+fn DatabaseAppSubmenuSection(label String, sub sit.Menu) sit.Menu {
+    const m = sit.NewMenu()
+    m.AppendSubmenu(.Some(strings.Copy(label)), sub)
+    return m
+}
+
+fn DatabaseAppIsDatabaseFile(path String) bool {
+    const p = values.Down(path)
+    return strings.EndsWith(p, ".sdb") || strings.EndsWith(p, ".sqlite") || strings.EndsWith(p, ".sqlite3") || strings.EndsWith(p, ".db") || strings.EndsWith(p, ".db3")
+}
+
+fn DatabaseAppIsAccessFile(path String) bool {
+    const p = values.Down(path)
+    return strings.EndsWith(p, ".mdb") || strings.EndsWith(p, ".accdb")
+}
+
+fn DatabaseAppSniffSqlite(path String) bool {
+    const f = openByteFile(path)
+    if f.IsNull() return false
+    const head = values.NewOctets(16)
+    const n = f.Read(head)
+    return n == 16 && values.CompareBytes(head, 0, values.OctetsOfText("SQLite format 3\0"), 0, 16) == 0
+}
+
+/// The state that RunApp serves.
+fn collabCode() u64 { 1 }
+
+fn exportCollab(host sinty.AppHost) Option<own sinty.Export> {
+    const bus = host.Application.Bus() else { return .None }
+    match sinty.ExportCalls(bus, "/dev/sinty/database/Collab", CollabBusXml(), "dev.sinty.Collab.Database1", host.Emitter(), collabCode()) {
+        Ok(made): .Some($made)
+        Err(problem): {
+            values.Warn(problem)
+            .None
+        }
+    }
+}
+
+struct databaseState implements sinty.AppState<databaseState> {
+    app DatabaseApp
+    collab Option<own sinty.Export>
+
+    fn Startup(&self, host sinty.AppHost) void {
+        var about = sinty.NewAboutInfo()
+        about.Description = i18n.TrIn("singularity-database", "Build databases with tables, queries, forms and reports")
+        host.Application.SetAbout($about)
+        host.AddIcons("singularity-database/icons")
+        DatabaseIntentsInstall(self.app)
+        const folder = sinty.FindData("singularity-database/language-specs")
+        if folder != "" {
+            var folders = sinty.SourceLanguageFolders()
+            folders.Append(folder)
+            sinty.SetSourceLanguageFolders(folders)
+        }
+        sinty.LoadCss(DatabaseAppCss())
+        self.app.AppAction("new", fn(app DatabaseApp) void { app.TargetWindow().NewDatabase() })
+        self.app.AppAction("open", fn(app DatabaseApp) void { app.ChooseFile(app.TargetWindow()) })
+        self.app.AppAction("new-connection", fn(app DatabaseApp) void {
+            const active = app.base().Native.GetActiveWindow() else {
+                app.NewConnection(app.TargetWindow().base().Window)
+                return
+            }
+            app.NewConnection(active)
+        })
+        self.app.AppChoice("connect", fn(app DatabaseApp, id String) void {
+            const config = ConnectionStoreGetDefault().Find(id)
+            if !config.IsNull() { app.OpenConnection(config, .None, .None) }
+        })
+        self.app.AppChoice("template", fn(app DatabaseApp, id String) void { app.TargetWindow().NewFromTemplate(id) })
+        self.app.AppAction("quit", fn(app DatabaseApp) void {
+            for window in app.windows().Items() { window.Close() }
+        })
+        self.app.AppAction("settings", fn(app DatabaseApp) void {
+            discard app
+            if !sinty.OpenAppSettings(databaseAppId()) { values.Warn("Failed to open settings") }
+        })
+        self.app.BuildMenu()
+        databaseAccels(host.Application)
+        self.collab = exportCollab(host)
+    }
+
+    fn CommandLine(&self, arguments texts.List, directory String) Option<sinty.StartupRequest> {
+        const parsed = databaseOptions().Parse(arguments) else problem {
+            values.PrintError(problem + "\n")
+            return .None
+        }
+        var files = texts.NewList()
+        files.Append("singularity-database")
+        files.Append("--")
+        for i in range(0, parsed.Rest.Len(), 1) { files.Append(parsed.Rest.At(i)) }
+        const request = sinty.CommandLineRequest(files, directory)
+        if parsed.Has("new") { self.app.TargetWindow().NewDatabase() }
+        request
+    }
+
+    fn BuildPlan(&self, $request sinty.StartupRequest) sinty.StartupPlan<databaseState> {
+        if sinty.IsServiceRequest(request) return sinty.ServicePlan<databaseState>("database-1")
+        if sinty.IsOpenRequest(request) {
+            const files = request.Files()
+            return sinty.SingleTaskPlan<databaseState>("database-1", "open-file", .Content, fn(&state databaseState, context sinty.StartupContext) Result<void, sinty.StartupError> capture($files) {
+                state.app.OpenFiles(filesOf(files))
+                context.SetWindow(state.app.base().Native.GetActiveWindow())
+                .Ok
+            })
+        }
+        sinty.SingleTaskPlan<databaseState>("database-1", "window", .Shell, fn(&state databaseState, context sinty.StartupContext) Result<void, sinty.StartupError> {
+            state.app.ShowWindow()
+            context.SetWindow(state.app.base().Native.GetActiveWindow())
+            .Ok
+        })
+    }
+
+    fn HandleRequest(&self, $request sinty.StartupRequest) void {
+        if sinty.IsOpenRequest(request) {
+            self.app.OpenFiles(filesOf(request.Files()))
+            return
+        }
+        self.app.ShowWindow()
+    }
+
+    fn Message(&self, code u64, $item Option<sinty.EventItem>) void {
+        if code != collabCode() return
+        const found = item else { return }
+        AnswerCollab(self.app, sinty.CallOf($found))
+    }
+
+    fn Shutdown(&self) void { self.collab = .None }
+
+    fn HasSearch(self) bool { true }
+
+    fn Search(&self, call sinty.SearchCall) void { AnswerSearch(self.app, call) }
+
+    fn SaveModel(&self) sinty.Variant { emptyModel() }
+
+    fn RestoreModel(&self, model sinty.Variant) Result<void, sinty.MigrationError> {
+        discard model
+        .Ok
+    }
+
+    fn PrepareMove(&self) Result<void, sinty.MigrationError> {
+        for window in self.app.windows().Items() {
+            const open = DatabaseWindowOf(.Some(window))
+            if open.IsNull() { continue }
+            const ready = open.PrepareMove() else fault {
+                return .Err(sinty.MigrationError { Failure = .Unsupported Message = strings.Copy(fault.Message) })
+            }
+            discard ready
+        }
+        .Ok
+    }
+
+    fn WindowKind(&self, window sit.Window) String { "database" if !DatabaseWindowOf(.Some(window)).IsNull() else "" }
+
+    fn SaveWindow(&self, window sit.Window) sinty.Variant {
+        const open = DatabaseWindowOf(.Some(window))
+        if open.IsNull() return emptyModel()
+        appcore.SintyVariant(open.SaveMigration())
+    }
+
+    fn MigrationFiles(&self) texts.List {
+        var found = texts.NewList()
+        for window in self.app.windows().Items() {
+            const open = DatabaseWindowOf(.Some(window))
+            if open.IsNull() { continue }
+            for file in open.MigrationFiles().Items() {
+                if !found.Contains(file) { found.Append(strings.Copy(file)) }
+            }
+        }
+        found
+    }
+
+    fn RebuildWindow(&self, kind String, data sinty.Variant) Option<sit.Window> {
+        if kind != "database" return .None
+        if !self.app.Rebuilt() {
+            self.app.SetRebuilt(true)
+            for window in self.app.windows().Items() {
+                const open = DatabaseWindowOf(.Some(window))
+                if !open.IsNull() && open.Db().IsNull() { window.Destroy() }
+            }
+        }
+        const made = NewDatabaseWindow(self.app)
+        made.RestoreMigration(appcore.VariantFromSinty(data))
+        .Some(made.base().Window)
+    }
+}
+
+fn databaseAppId() String { "dev.sinty.database" }
+
+fn emptyModel() sinty.Variant {
+    var builder = sinty.NewVariantBuilder("a{sv}")
+    builder.End()
+}
+
+fn filesOf(uris texts.List) cells.List<platform.File> {
+    const files = cells.Handles<platform.File>()
+    for i in range(0, uris.Len(), 1) { files.Add(platform.FileForUri(uris.At(i))) }
+    files
+}
+
+fn databaseOptions() sinty.AppOptions {
+    var options = sinty.NewAppOptions("singularity-database")
+    options.Add("new", "", i18n.TrIn("singularity-database", "Create a new database"), "")
+    options
+}
+
+fn databaseAccels(application sinty.Application) void {
+    application.SetAccels("app.quit", ["<Control>q"])
+    application.SetAccels("app.new", ["<Control>n"])
+    application.SetAccels("app.open", ["<Control>o"])
+    application.SetAccels("app.settings", ["<Control>comma"])
+    application.SetAccels("win.save", ["<Control>s"])
+    application.SetAccels("win.save-as", ["<Control><Shift>s"])
+    application.SetAccels("win.close-db", ["<Control>w"])
+    application.SetAccels("win.close", ["<Control><Shift>w"])
+    application.SetAccels("win.import", ["<Control><Shift>i"])
+    application.SetAccels("win.export", ["<Control><Shift>e"])
+    application.SetAccels("win.print", ["<Control>p"])
+    application.SetAccels("win.cut", ["<Control>x"])
+    application.SetAccels("win.copy", ["<Control>c"])
+    application.SetAccels("win.paste", ["<Control>v"])
+    application.SetAccels("win.select-all", ["<Control>a"])
+    application.SetAccels("win.find", ["<Control>f"])
+    application.SetAccels("win.replace", ["<Control>h"])
+    application.SetAccels("win.goto", ["<Control>g"])
+    application.SetAccels("win.rename", ["F2"])
+    application.SetAccels("win.save-record", ["<Shift>Return"])
+    application.SetAccels("win.view-data", ["<Control>1"])
+    application.SetAccels("win.view-design", ["<Control>2"])
+    application.SetAccels("win.view-sql", ["<Control>3"])
+    application.SetAccels("win.refresh", ["F5"])
+    application.SetAccels("win.run", ["<Control>Return"])
+    application.SetAccels("win.relationships", ["<Control><Shift>r"])
+    application.SetAccels("win.new-table", ["<Control><Shift>t"])
+    application.SetAccels("win.new-query", ["<Control><Shift>q"])
+    application.SetAccels("win.new-form", ["<Control><Shift>f"])
+    application.SetAccels("win.new-report", ["<Control><Shift>p"])
+    application.SetAccels("win.sort-asc", ["<Control><Alt>a"])
+    application.SetAccels("win.sort-desc", ["<Control><Alt>d"])
+    application.SetAccels("win.filter", ["<Control><Shift>l"])
+    application.SetAccels("win.clear-filters", ["<Control><Shift>k"])
+    application.SetAccels("win.fullscreen", ["F11"])
+    application.SetAccels("win.add-field", ["<Control><Shift>n"])
+    application.SetAccels("win.undo", ["<Control>z"])
+    application.SetAccels("win.redo", ["<Control><Shift>z", "<Control>y"])
+    application.SetAccels("win.totals-row", ["<Control><Alt>t"])
+    application.SetAccels("win.new-record", ["<Control>plus", "<Control>KP_Add"])
+    application.SetAccels("win.delete-record", ["<Control>minus", "<Control>KP_Subtract"])
+    application.SetAccels("win.zoom-in", ["<Control><Alt>equal", "<Control><Alt>plus"])
+    application.SetAccels("win.zoom-out", ["<Control><Alt>minus"])
+    application.SetAccels("win.next-record", ["<Alt>Page_Down"])
+    application.SetAccels("win.prev-record", ["<Alt>Page_Up"])
+    application.SetAccels("win.first-record", ["<Alt>Home"])
+    application.SetAccels("win.last-record", ["<Alt>End"])
+}
+
+fn main(args [String]) i32 {
+    if SshTunnelHandleAskpass() return 0
+    cells.UseThreads()
+    i18n.SetLocale("singularity-database", i18n.ProgramLocaleDirectory())
+    match databaseOptions().Settle(args) {
+        Some(status): { return status }
+        None: {}
+    }
+    sinty.RunApp<databaseState>(databaseAppId(), "singularity-database", i18n.TrIn("singularity-database", "Database"), true, args, fn(host sinty.AppHost) databaseState {
+        const app = NewDatabaseApp(host)
+        if sinty.AppSettings(databaseAppId()).IsSome() { app.SetSettings(appcore.NewSettings(databaseAppId())) }
+        databaseState { app = app collab = .None }
+    })
+}

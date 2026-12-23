@@ -1,0 +1,1223 @@
+package main
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct macroEditorData {
+    def MacroDef
+    dataMode bool
+    list Option<sit.Box>
+    building bool
+    undoStack cells.List<String>
+    changedEvent cells.Signal<bool>
+}
+
+struct MacroEditor implements cells.Handle<MacroEditor> {
+    native Option<sit.Box>
+    cell cells.Cell<macroEditorData>
+
+    fn Clone(self) MacroEditor { MacroEditor { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other MacroEditor) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Def(self) MacroDef { cells.Read(self.cell, fn(data macroEditorData) MacroDef { data.def.Clone() }) }
+
+    fn SetDef(self, value MacroDef) void { self.cell.Edit(fn(&data macroEditorData) void capture(value) { data.def = value.Clone() }) }
+
+    fn DataMode(self) bool { cells.Read(self.cell, fn(data macroEditorData) bool { data.dataMode }) }
+
+    fn SetDataMode(self, value bool) void { self.cell.Edit(fn(&data macroEditorData) void capture(value) { data.dataMode = value }) }
+
+    fn List(self) sit.Box { cells.Read(self.cell, fn(data macroEditorData) sit.Box { values.Must(data.list) }) }
+
+    fn SetList(self, value sit.Box) void { self.cell.Edit(fn(&data macroEditorData) void capture(value) { data.list = .Some(value) }) }
+
+    fn Building(self) bool { cells.Read(self.cell, fn(data macroEditorData) bool { data.building }) }
+
+    fn SetBuilding(self, value bool) void { self.cell.Edit(fn(&data macroEditorData) void capture(value) { data.building = value }) }
+
+    fn UndoStack(self) cells.List<String> { cells.Read(self.cell, fn(data macroEditorData) cells.List<String> { data.undoStack.Clone() }) }
+
+    fn SetUndoStack(self, value cells.List<String>) void { self.cell.Edit(fn(&data macroEditorData) void capture(value) { data.undoStack = value.Clone() }) }
+
+    fn OnChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data macroEditorData) cells.Signal<bool> { data.changedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitChanged(self) void { cells.Read(self.cell, fn(data macroEditorData) cells.Signal<bool> { data.changedEvent.Clone() }).Emit(true) }
+
+    fn ForgetChanged(self, id u64) void { cells.Read(self.cell, fn(data macroEditorData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data macroEditorData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Load(self, d MacroDef) void {
+        self.SetDef(d.Clone())
+        self.Rebuild()
+    }
+
+    fn Touched(self) void {
+        if !self.Building() {
+            self.EmitChanged()
+        }
+    }
+
+    fn Snapshot(self) void {
+        self.UndoStack().Add(self.Def().ToJson())
+    }
+
+    fn Undo(self) bool {
+        if self.UndoStack().Size() == 0 return false
+        const d = MacroDefFromJson(self.Def().Name(), .Some(self.UndoStack().RemoveAt(self.UndoStack().Size() - 1)))
+        if !d.IsNull() {
+            self.SetDef(d.Clone())
+            self.Rebuild()
+            self.EmitChanged()
+        }
+        return true
+    }
+
+    fn ActionLabels(self, &acts cells.List<MacroAction>) cells.List<String> {
+        acts = cells.Handles<MacroAction>()
+        var labels = cells.Texts()
+        for a in MacroCatalogAll().Items() {
+            if self.DataMode() && !a.Data() && a.Name() != "SetLocalVar" && a.Name() != "StopMacro" && a.Name() != "RaiseError" continue
+            if !self.DataMode() && a.Data() continue
+            acts.Add(a.Clone())
+            labels.Add(a.Label())
+        }
+        return labels.Copy()
+    }
+
+    fn AddBar(self, target cells.List<MacroItem>, parent MacroItem) sit.WidgetRef {
+        const bar = sit.NewBox(sit.Orientation.Horizontal, 6)
+        bar.AddCssClass("db-macro-addbar")
+        bar.SetMarginEnd(24)
+        bar.SetMarginStart(bar.GetMarginEnd())
+        bar.SetMarginBottom(12 if parent.IsNull() else 0)
+        const acts = values.NewVar<cells.List<MacroAction>>(cells.NullList<MacroAction>(), fn(value cells.List<MacroAction>) cells.List<MacroAction> { value.Clone() })
+        var labels = cells.TextsOf([i18n.TrIn("singularity-database", "Add New Action")])
+        var result cells.List<MacroAction> = cells.NullList<MacroAction>()
+        const outcome = self.ActionLabels(&result)
+        acts.Set(result.Clone())
+        for l in outcome.Items() {
+            labels.Add(strings.Copy(l))
+        }
+        const dd = sinty.NewChoiceButtonFromStrings(values.PlainTexts(labels))
+        dd.SetEnableSearch(true)
+
+        dd.Button.SetHexpand(true)
+        const owner2 = self.Clone()
+        const acts2 = acts.Clone()
+        const target2 = target.Clone()
+        discard dd.Button.OnNotify("selected", fn() void capture(dd, $owner2, $acts2, $target2) {
+            if dd.Selected() == 0 || owner2.Building() return
+            owner2.Snapshot()
+            const a = acts2.Get().At(values.IntOfU32(dd.Selected()) - 1)
+            const it = NewMacroItem("action", a.Name())
+            for arg in a.Args().Items() {
+                it.Args().Set(arg, "")
+            }
+            target2.Add(it.Clone())
+            const owner = owner2.Clone()
+            discard sit.AddIdle(200, fn() bool capture(dd, $owner) {
+                dd.SetSelected(0)
+                owner.Rebuild()
+                return false
+            })
+            owner2.Touched()
+        })
+        bar.Append(dd.AsWidget())
+        var kinds = cells.TextsOf(["if", "group", "comment"])
+        var kindLabels = cells.TextsOf([i18n.TrIn("singularity-database", "If"), i18n.TrIn("singularity-database", "Group"), i18n.TrIn("singularity-database", "Comment")])
+        if !self.DataMode() && parent.IsNull() {
+            kinds.Add("submacro")
+            kindLabels.Add(i18n.TrIn("singularity-database", "Submacro"))
+        }
+        for i in range(0, kinds.Size(), 1) {
+            const k = kinds.At(i)
+            const b = sit.NewButtonWithLabel(kindLabels.At(i))
+            const owner3 = self.Clone()
+            const k2 = strings.Copy(k)
+            const target3 = target.Clone()
+            discard b.OnClicked(fn() void capture($owner3, $k2, $target3) {
+                owner3.Snapshot()
+                const it = NewMacroItem(k2, "")
+                if k2 == "submacro" {
+                    it.SetName(i18n.Fill1(i18n.TrIn("singularity-database", "Submacro%d"), format.I32(target3.Size() + 1)))
+                }
+                if k2 == "group" {
+                    it.SetName(i18n.TrIn("singularity-database", "Group"))
+                }
+                target3.Add(it.Clone())
+                owner3.Rebuild()
+                owner3.Touched()
+            })
+            bar.Append(b)
+        }
+        return bar.AsWidget()
+    }
+
+    fn Rebuild(self) void {
+        self.SetBuilding(true)
+        var c Option<sit.WidgetRef> = .None
+        while true {
+            c = self.List().GetFirstChild()
+            if !(!c.IsNone()) break
+            self.List().Remove(values.Must(c))
+        }
+        if self.Def().Items().Size() == 0 {
+            const hint = sit.NewLabel(i18n.TrIn("singularity-database", "Add actions that run when records change.") if self.DataMode() else i18n.TrIn("singularity-database", "Add actions to automate the database. They run from top to bottom."))
+            hint.AddCssClass("dim-label")
+            hint.SetMarginTop(24)
+            hint.SetWrap(true)
+            self.List().Append(hint)
+        }
+        self.AppendItems(self.List(), self.Def().Items(), 0)
+        self.SetBuilding(false)
+    }
+
+    fn AppendItems(self, into sit.Box, items cells.List<MacroItem>, depth i32) void {
+        for i in range(0, items.Size(), 1) {
+            into.Append(self.ItemWidget(items, i, depth))
+        }
+    }
+
+    fn Tool(self, icon String, tip String) sit.Button {
+        const b = sit.NewButtonFromIconName(icon)
+        b.AddCssClass("flat")
+        b.AddCssClass("db-small-button")
+        b.SetTooltipText(tip)
+        return b
+    }
+
+    fn ItemWidget(self, items cells.List<MacroItem>, index i32, depth i32) sit.WidgetRef {
+        const it = items.At(index)
+        const card = sit.NewBox(sit.Orientation.Vertical, 6)
+        card.AddCssClass("db-macro-card")
+        card.AddCssClass("card")
+        const head = sit.NewBox(sit.Orientation.Horizontal, 6)
+        head.SetMarginEnd(10)
+        head.SetMarginStart(head.GetMarginEnd())
+        head.SetMarginTop(8)
+        var title Option<String> = .None
+        const subject = it.Kind()
+        if subject == "if" {
+            title = .Some(i18n.TrIn("singularity-database", "If"))
+        }
+        if subject == "elseif" {
+            title = .Some(i18n.TrIn("singularity-database", "Else If"))
+        }
+        if subject == "else" {
+            title = .Some(i18n.TrIn("singularity-database", "Else"))
+        }
+        if subject == "group" {
+            title = .Some(i18n.TrIn("singularity-database", "Group"))
+        }
+        if subject == "comment" {
+            title = .Some(i18n.TrIn("singularity-database", "Comment"))
+        }
+        if subject == "submacro" {
+            title = .Some(i18n.TrIn("singularity-database", "Submacro"))
+        }
+        if subject != "if" && subject != "elseif" && subject != "else" && subject != "group" && subject != "comment" && subject != "submacro" {
+            const spec = MacroCatalogFind(it.Action())
+            title = .Some(spec.Label()) if !spec.IsNull() else .Some(it.Action())
+        }
+        const t = sit.NewLabel(cells.OrEmpty(title))
+        t.AddCssClass("heading")
+        t.SetHalign(sit.Align.Start)
+        head.Append(t)
+        if it.Kind() == "if" || it.Kind() == "elseif" {
+            const cond = sit.NewEntry()
+            cond.SetText(it.Condition())
+            cond.SetPlaceholderText(i18n.TrIn("singularity-database", "Condition, e.g. [Total] > 100"))
+            cond.SetHexpand(true)
+            const it2 = it.Clone()
+            const owner = self.Clone()
+            discard cond.OnChanged(fn() void capture($it2, cond, $owner) {
+                it2.SetCondition(cond.GetText())
+                owner.Touched()
+            })
+            head.Append(cond)
+            const then = sit.NewLabel(i18n.TrIn("singularity-database", "Then"))
+            then.AddCssClass("dim-label")
+            head.Append(then)
+        } else {
+            if it.Kind() == "submacro" || it.Kind() == "group" {
+                const name = sit.NewEntry()
+                name.SetText(it.Name())
+                name.SetHexpand(true)
+                const it2 = it.Clone()
+                const owner = self.Clone()
+                discard name.OnChanged(fn() void capture($it2, name, $owner) {
+                    it2.SetName(cells.Strip(name.GetText()))
+                    owner.Touched()
+                })
+                head.Append(name)
+            } else {
+                const spacer = sit.NewBox(sit.Orientation.Horizontal, 0)
+                spacer.SetHexpand(true)
+                head.Append(spacer)
+            }
+        }
+        const up = self.Tool("go-up-symbolic", i18n.TrIn("singularity-database", "Move Up"))
+        up.SetSensitive(index > 0)
+        const owner = self.Clone()
+        const items2 = items.Clone()
+        discard up.OnClicked(fn() void capture($owner, $items2, index) {
+            owner.Snapshot()
+            const x = items2.RemoveAt(index)
+            items2.Insert(index - 1, x.Clone())
+            owner.Rebuild()
+            owner.Touched()
+        })
+        head.Append(up)
+        const down = self.Tool("go-down-symbolic", i18n.TrIn("singularity-database", "Move Down"))
+        down.SetSensitive(index < items.Size() - 1)
+        const owner2 = self.Clone()
+        const items3 = items.Clone()
+        discard down.OnClicked(fn() void capture($owner2, $items3, index) {
+            owner2.Snapshot()
+            const x = items3.RemoveAt(index)
+            items3.Insert(index + 1, x.Clone())
+            owner2.Rebuild()
+            owner2.Touched()
+        })
+        head.Append(down)
+        if it.Kind() == "if" || it.Kind() == "elseif" {
+            const more = self.Tool("list-add-symbolic", i18n.TrIn("singularity-database", "Add Else If or Else"))
+            const items6 = items.Clone()
+            const owner5 = self.Clone()
+            discard more.OnClicked(fn() void capture(more, index, $items6, $owner5) {
+                const menu = sinty.NewContextMenu(more)
+                const owner3 = owner5.Clone()
+                const items4 = items6.Clone()
+                menu.AddItem(i18n.TrIn("singularity-database", "Add Else If"), "list-add-symbolic", fn() void capture($owner3, index, $items4) {
+                    owner3.Snapshot()
+                    var at = index + 1
+                    while at < items4.Size() && (items4.At(at).Kind() == "elseif" || items4.At(at).Kind() == "else") {
+                        at += 1
+                    }
+                    items4.Insert(at, NewMacroItem("elseif", ""))
+                    owner3.Rebuild()
+                    owner3.Touched()
+                })
+                const owner4 = owner5.Clone()
+                const items5 = items6.Clone()
+                menu.AddItem(i18n.TrIn("singularity-database", "Add Else"), "list-add-symbolic", fn() void capture($owner4, index, $items5) {
+                    owner4.Snapshot()
+                    var at = index + 1
+                    while at < items5.Size() && items5.At(at).Kind() == "elseif" {
+                        at += 1
+                    }
+                    if at < items5.Size() && items5.At(at).Kind() == "else" return
+                    items5.Insert(at, NewMacroItem("else", ""))
+                    owner4.Rebuild()
+                    owner4.Touched()
+                })
+                DatabaseWindowPopupMenu(menu)
+            })
+            head.Append(more)
+        }
+        const del = self.Tool("user-trash-symbolic", i18n.TrIn("singularity-database", "Delete"))
+        const owner3 = self.Clone()
+        const items4 = items.Clone()
+        discard del.OnClicked(fn() void capture($owner3, $items4, index) {
+            owner3.Snapshot()
+            discard items4.RemoveAt(index)
+            owner3.Rebuild()
+            owner3.Touched()
+        })
+        head.Append(del)
+        card.Append(head)
+        const body = sit.NewBox(sit.Orientation.Vertical, 6)
+        body.SetMarginStart(10 + (0 if it.Kind() == "action" else 12))
+        body.SetMarginEnd(10)
+        body.SetMarginBottom(10)
+        if it.Kind() == "comment" {
+            const tv = sit.NewTextView()
+            tv.SetWrapMode(sit.WrapMode.WordChar)
+            tv.GetBuffer().SetText(it.Comment(), -1)
+            tv.AddCssClass("db-macro-comment")
+            const it2 = it.Clone()
+            const owner4 = self.Clone()
+            discard tv.GetBuffer().OnChanged(fn() void capture($it2, tv, $owner4) {
+                it2.SetComment(sit.TextBufferText(tv.GetBuffer()))
+                owner4.Touched()
+            })
+            body.Append(tv)
+        } else {
+            if it.Kind() == "action" {
+                const spec = MacroCatalogFind(it.Action())
+                var args = spec.Args().Copy() if !spec.IsNull() else cells.Texts()
+                if spec.IsNull() {
+                    var keys = cells.Texts()
+                    for e in it.Args().Entries().Items() {
+                        keys.Add(e.Key())
+                    }
+                    args = keys.Copy()
+                }
+                const grid = sit.NewGrid()
+                grid.SetColumnSpacing(12)
+                grid.SetRowSpacing(4)
+                var r = 0
+                for a in args.Items() {
+                    const l = sit.NewLabel(MacroEditorArgLabel(a))
+                    l.AddCssClass("dim-label")
+                    l.SetHalign(sit.Align.End)
+                    grid.Attach(l, 0, r, 1, 1)
+                    const e = sit.NewEntry()
+                    e.SetHexpand(true)
+                    e.SetText(it.Arg(a))
+                    e.SetPlaceholderText(MacroEditorArgHint(a))
+                    const key = strings.Copy(a)
+                    const it2 = it.Clone()
+                    const key2 = strings.Copy(key)
+                    const owner4 = self.Clone()
+                    discard e.OnChanged(fn() void capture($it2, $key2, e, $owner4) {
+                        it2.Args().Set(key2, e.GetText())
+                        owner4.Touched()
+                    })
+                    const before = r
+                    r += 1
+                    grid.Attach(e, 1, before, 1, 1)
+                }
+                if !self.DataMode() && it.Action() != "" {
+                    const l = sit.NewLabel(i18n.TrIn("singularity-database", "Only If"))
+                    l.AddCssClass("dim-label")
+                    l.SetHalign(sit.Align.End)
+                    grid.Attach(l, 0, r, 1, 1)
+                    const cond = sit.NewEntry()
+                    cond.SetHexpand(true)
+                    cond.SetText(it.Condition())
+                    cond.SetPlaceholderText(i18n.TrIn("singularity-database", "Optional condition"))
+                    const it2 = it.Clone()
+                    const owner4 = self.Clone()
+                    discard cond.OnChanged(fn() void capture($it2, cond, $owner4) {
+                        it2.SetCondition(cond.GetText())
+                        owner4.Touched()
+                    })
+                    const before = r
+                    r += 1
+                    grid.Attach(cond, 1, before, 1, 1)
+                }
+                body.Append(grid)
+                if values.Down(it.Action()) == "createrecord" || values.Down(it.Action()) == "lookuprecord" || values.Down(it.Action()) == "foreachrecord" || values.Down(it.Action()) == "editrecord" {
+                    const inner = sit.NewBox(sit.Orientation.Vertical, 6)
+                    inner.SetMarginStart(12)
+                    self.AppendItems(inner, it.Children(), depth + 1)
+                    body.Append(inner)
+                    body.Append(self.AddBar(it.Children(), it))
+                }
+            }
+        }
+        if it.Kind() != "action" && it.Kind() != "comment" {
+            const inner = sit.NewBox(sit.Orientation.Vertical, 6)
+            self.AppendItems(inner, it.Children(), depth + 1)
+            body.Append(inner)
+            body.Append(self.AddBar(it.Children(), it))
+        }
+        card.Append(body)
+        return card.AsWidget()
+    }
+}
+
+fn NoMacroEditor() MacroEditor { MacroEditor { native = .None cell = cells.NullCell<macroEditorData>() } }
+
+fn macroEditorFields() macroEditorData {
+
+    macroEditorData {
+        def = NoMacroDef()
+        dataMode = false
+        list = .None
+        building = false
+        undoStack = cells.Texts()
+        changedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshMacroEditor() MacroEditor {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    MacroEditor { native = .Some(base) cell = cells.NewCell(macroEditorFields()) }
+}
+
+fn NewMacroEditor(def MacroDef, dataMode bool) MacroEditor {
+    const made = freshMacroEditor()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(10)
+    made.SetDef(def.Clone())
+    made.SetDataMode(dataMode)
+    made.base().AddCssClass("db-macro-editor")
+    made.SetList(sit.NewBox(sit.Orientation.Vertical, 8))
+    const scroll = sit.NewScrolledWindow()
+    scroll.SetVexpand(true)
+    const policy = scroll.GetPolicy()
+    scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    const clamp = sit.NewBox(sit.Orientation.Vertical, 0)
+    clamp.SetMarginEnd(24)
+    clamp.SetMarginStart(clamp.GetMarginEnd())
+    clamp.SetMarginTop(12)
+    clamp.SetMarginBottom(12)
+    clamp.Append(made.List())
+    scroll.SetChild(clamp)
+    made.base().Append(scroll)
+    made.base().Append(made.AddBar(def.Items(), NoMacroItem()))
+    made.Rebuild()
+    made
+}
+
+fn MacroEditorArgLabel(a String) String {
+    const sb = cells.NewWriter()
+    for i in range(0, cells.Length(a), 1) {
+        if i > 0 && values.IsUpper(values.UintOfI8(values.SmallOfU8(cells.ByteAt(a, i)))) && !values.IsUpper(values.UintOfI8(values.SmallOfU8(cells.ByteAt(a, i - 1)))) {
+            sb.AppendChar(32)
+        }
+        sb.Append(values.ByteText(cells.ByteAt(a, i)))
+    }
+    return sb.Text()
+}
+
+fn MacroEditorArgHint(a String) String {
+    if a == "View" return i18n.TrIn("singularity-database", "Form, Design, Datasheet, Print Preview, Report")
+    if a == "WindowMode" return i18n.TrIn("singularity-database", "Normal, Hidden, Dialog")
+    if a == "DataMode" return i18n.TrIn("singularity-database", "Add, Edit, Read Only")
+    if a == "ObjectType" return i18n.TrIn("singularity-database", "Table, Query, Form, Report, Macro")
+    if a == "Record" return i18n.TrIn("singularity-database", "Previous, Next, First, Last, Go To, New")
+    if a == "Type" return i18n.TrIn("singularity-database", "None, Critical, Warning?, Warning!, Information")
+    if a == "Goto" return i18n.TrIn("singularity-database", "Next, Macro Name, Fail")
+    if a == "WhereCondition" return i18n.TrIn("singularity-database", "e.g. [City] = 'Rome'")
+    if a == "Expression" || a == "Value" return i18n.TrIn("singularity-database", "Expression, e.g. =[Price] * 2")
+    if a == "OutputFormat" return i18n.TrIn("singularity-database", "PDF, Excel, HTML, Text")
+    return ""
+}
+
+struct macroPageData {
+    unsaved bool
+    editor MacroEditor
+    savedJson String
+}
+
+struct MacroPage implements cells.Handle<MacroPage> {
+    base ObjectPage
+    cell cells.Cell<macroPageData>
+
+    fn Clone(self) MacroPage { MacroPage { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other MacroPage) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Unsaved(self) bool { cells.Read(self.cell, fn(data macroPageData) bool { data.unsaved }) }
+
+    fn SetUnsaved(self, value bool) void { self.cell.Edit(fn(&data macroPageData) void capture(value) { data.unsaved = value }) }
+
+    fn Editor(self) MacroEditor { cells.Read(self.cell, fn(data macroPageData) MacroEditor { data.editor.Clone() }) }
+
+    fn SetEditor(self, value MacroEditor) void { self.cell.Edit(fn(&data macroPageData) void capture(value) { data.editor = value.Clone() }) }
+
+    fn SavedJson(self) String { cells.Read(self.cell, fn(data macroPageData) String { strings.Copy(data.savedJson) }) }
+
+    fn SetSavedJson(self, value String) void { self.cell.Edit(fn(&data macroPageData) void capture(value) { data.savedJson = strings.Copy(value) }) }
+
+    fn Build(self, def MacroDef) void {
+        self.base.base().AddCssClass("db-content")
+        self.SetEditor(NewMacroEditor(def, false))
+        self.Editor().base().SetVexpand(true)
+        const owner = self.Clone()
+        discard self.Editor().OnChanged(fn() void capture($owner) {
+            owner.base.EmitTitleChanged()
+            owner.base.Win().SyncBubbles()
+        })
+        self.base.base().Append(self.Editor().base())
+        self.SetSavedJson("" if self.Unsaved() else def.ToJson())
+        self.base.SetMode("design")
+    }
+
+    fn Title(self) String {
+        var n = self.base.ObjectName()
+        if self.Unsaved() {
+            n = i18n.Fill1(i18n.TrIn("singularity-database", "Macro %s"), cells.Strip(self.base.ObjectName()))
+        }
+        return n + (" *" if self.Dirty() else "")
+    }
+
+    fn IconName(self) String {
+        return "db-run-symbolic"
+    }
+
+    fn Bubbles(self) cells.List<String> {
+        return cells.TextsOf(["run"])
+    }
+
+    fn Dirty(self) bool {
+        if self.Unsaved() return self.Editor().Def().Items().Size() > 0
+        return self.Editor().Def().ToJson() != self.SavedJson()
+    }
+
+    fn Handles(self, actionValue String) bool {
+        return actionValue == "run" || actionValue == "undo" || actionValue == "print"
+    }
+
+    fn RunAction(self, actionValue String, param appcore.Variant) void {
+        if actionValue == "print" {
+            TextPrinterPrint(self.base.Win(), i18n.TrIn("singularity-database", "Macro") if self.Unsaved() else self.base.ObjectName(), self.Editor().Def().Listing(), true)
+            return
+        }
+        if actionValue == "undo" {
+            if !self.Editor().Undo() {
+                self.base.Win().RunDbUndo()
+            }
+            return
+        }
+        if actionValue == "run" {
+            if self.Dirty() && !self.Save() return
+            if self.Unsaved() return
+            self.base.Win().RunMacro(self.base.ObjectName())
+        }
+    }
+
+    fn Save(self) bool {
+        if self.Unsaved() {
+            const owner = self.Clone()
+            DialogsAskName(self.base.Win(), i18n.TrIn("singularity-database", "Save Macro"), self.base.Win().Db().UniqueObjectName(i18n.TrIn("singularity-database", "Macro")), NewNameChosen(fn(n String) bool capture($owner) {
+                if !owner.base.Win().Db().GetMeta("macro:" + n).IsNone() {
+                    owner.base.Win().ShowError(i18n.TrIn("singularity-database", "Can't Save"), i18n.Fill1(i18n.TrIn("singularity-database", "An object named \"%s\" already exists."), n))
+                    return false
+                }
+                const oldKey = owner.base.Key()
+                if !owner.Store(n) return false
+                owner.SetUnsaved(false)
+                owner.base.SetObjectName(strings.Copy(n))
+                owner.base.Win().AdoptPage(owner.base, oldKey)
+                owner.base.EmitTitleChanged()
+                return true
+            }))
+            return false
+        }
+        return self.Store(self.base.ObjectName())
+    }
+
+    fn Store(self, name String) bool {
+        var failure Option<values.Fault> = .None
+        while true {
+            self.Editor().Def().SetName(strings.Copy(name))
+            const done = self.base.Win().Db().SaveObjectMeta(i18n.TrIn("singularity-database", "Save Macro"), "macro:", name, .Some(self.Editor().Def().ToJson()), .None) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            self.SetSavedJson(self.Editor().Def().ToJson())
+            self.base.Win().RebuildSidebar()
+            self.base.Win().Toast(i18n.TrIn("singularity-database", "Macro saved"), .None, NoDatabaseWindowCallback())
+            self.base.EmitTitleChanged()
+            return true
+        }
+        match failure {
+            Some(e): {
+                self.base.Win().ShowError(i18n.TrIn("singularity-database", "Can't Save the Macro"), e.Message)
+                return false
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn Reload(self) void {
+        if self.Dirty() || self.Unsaved() return
+        const d = MacroDefFromJson(self.base.ObjectName(), self.base.Win().Db().GetMeta("macro:" + self.base.ObjectName()))
+        if d.IsNull() return
+        self.Editor().Load(d)
+        self.SetSavedJson(d.ToJson())
+    }
+}
+
+fn NoMacroPage() MacroPage { MacroPage { base = NoObjectPage() cell = cells.NullCell<macroPageData>() } }
+
+fn macroPageFields() macroPageData {
+
+    macroPageData {
+        unsaved = false
+        editor = NoMacroEditor()
+        savedJson = ""
+    }
+}
+
+fn freshMacroPage() MacroPage {
+    const cell0 = cells.NewCell(macroPageFields())
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    MacroPage { base = ObjectPage { native = .Some(base) cell = cells.NewCell(objectPageFields()) sort = .MacroPage(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewMacroPage(win DatabaseWindow, name String) Result<MacroPage, values.Fault> {
+    const made = freshMacroPage()
+    const win2 = win.Clone()
+    const kind = "macro"
+    const name2 = strings.Copy(name)
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.base.SetWin(win2.Clone())
+    made.base.SetKind(strings.Copy(kind))
+    made.base.SetObjectName(strings.Copy(name2))
+    const def = MacroDefFromJson(name, win.Db().GetMeta("macro:" + name))
+    if def.IsNull() {
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.NOT_FOUND", i18n.Fill1(i18n.TrIn("singularity-database", "The macro \"%s\" does not exist."), name)))
+    }
+    made.Build(def)
+    .Ok(made)
+}
+
+fn NewMacroPageUntitled(win DatabaseWindow) MacroPage {
+    const made = freshMacroPage()
+    const win2 = win.Clone()
+    const kind = "macro"
+    SetMacroPageCounter(MacroPageCounter() + 1)
+    const name = "\n" + format.I32(MacroPageCounter())
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.base.SetWin(win2.Clone())
+    made.base.SetKind(strings.Copy(kind))
+    made.base.SetObjectName(strings.Copy(name))
+    made.SetUnsaved(true)
+    const def = NewMacroDef()
+    made.Build(def)
+    made
+}
+
+@threadlocal
+var macroPageCounterKept i32 = 0
+
+fn MacroPageCounter() i32 { macroPageCounterKept.With(fn(value i32) i32 { value }) }
+
+fn SetMacroPageCounter(fresh i32) void {
+    macroPageCounterKept.Edit(fn(&value i32) void capture(fresh) { value = fresh })
+}
+
+struct modulePageData {
+    unsaved bool
+    buffer Option<sit.TextBuffer>
+    viewValue Option<sit.TextView>
+    message Option<sit.Label>
+    immediate Option<sit.TextView>
+    command Option<sit.Entry>
+    saved String
+    printedId u64
+}
+
+struct ModulePage implements cells.Handle<ModulePage> {
+    base ObjectPage
+    cell cells.Cell<modulePageData>
+
+    fn Clone(self) ModulePage { ModulePage { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other ModulePage) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Unsaved(self) bool { cells.Read(self.cell, fn(data modulePageData) bool { data.unsaved }) }
+
+    fn SetUnsaved(self, value bool) void { self.cell.Edit(fn(&data modulePageData) void capture(value) { data.unsaved = value }) }
+
+    fn Buffer(self) sit.TextBuffer { cells.Read(self.cell, fn(data modulePageData) sit.TextBuffer { values.Must(data.buffer) }) }
+
+    fn SetBuffer(self, value sit.TextBuffer) void { self.cell.Edit(fn(&data modulePageData) void capture(value) { data.buffer = .Some(value) }) }
+
+    fn View(self) sit.TextView { cells.Read(self.cell, fn(data modulePageData) sit.TextView { values.Must(data.viewValue) }) }
+
+    fn SetView(self, value sit.TextView) void { self.cell.Edit(fn(&data modulePageData) void capture(value) { data.viewValue = .Some(value) }) }
+
+    fn Message(self) sit.Label { cells.Read(self.cell, fn(data modulePageData) sit.Label { values.Must(data.message) }) }
+
+    fn SetMessage(self, value sit.Label) void { self.cell.Edit(fn(&data modulePageData) void capture(value) { data.message = .Some(value) }) }
+
+    fn Immediate(self) sit.TextView { cells.Read(self.cell, fn(data modulePageData) sit.TextView { values.Must(data.immediate) }) }
+
+    fn SetImmediate(self, value sit.TextView) void { self.cell.Edit(fn(&data modulePageData) void capture(value) { data.immediate = .Some(value) }) }
+
+    fn Command(self) sit.Entry { cells.Read(self.cell, fn(data modulePageData) sit.Entry { values.Must(data.command) }) }
+
+    fn SetCommand(self, value sit.Entry) void { self.cell.Edit(fn(&data modulePageData) void capture(value) { data.command = .Some(value) }) }
+
+    fn Saved(self) String { cells.Read(self.cell, fn(data modulePageData) String { strings.Copy(data.saved) }) }
+
+    fn SetSaved(self, value String) void { self.cell.Edit(fn(&data modulePageData) void capture(value) { data.saved = strings.Copy(value) }) }
+
+    fn PrintedId(self) u64 { cells.Read(self.cell, fn(data modulePageData) u64 { data.printedId }) }
+
+    fn SetPrintedId(self, value u64) void { self.cell.Edit(fn(&data modulePageData) void capture(value) { data.printedId = value }) }
+
+    fn Build(self, code String) void {
+        self.base.base().AddCssClass("db-content")
+        self.base.SetMode("design")
+        self.SetBuffer(sit.NewTextBuffer(.None))
+        const lang Option<String> = .Some("sdb-basic")
+        if !lang.IsNone() {
+            sinty.SetSourceBufferLanguage(self.Buffer(), cells.OrEmpty(cells.CopyOption(lang)))
+        }
+        sinty.SetSourceBufferHighlighted(self.Buffer(), true)
+        self.Buffer().SetText(strings.Copy(code), -1)
+        self.SetView(sinty.NewSourceViewWithBuffer(self.Buffer()).View)
+        sinty.SourceViewFrom(self.View()).SetShowLineNumbers(true)
+        sinty.SourceViewFrom(self.View()).SetHighlightCurrentLine(true)
+        sinty.SourceViewFrom(self.View()).SetAutoIndent(true)
+        sinty.SourceViewFrom(self.View()).SetTabWidth(4)
+        sinty.SourceViewFrom(self.View()).SetInsertSpaces(true)
+        self.View().SetMonospace(true)
+        self.View().AddCssClass("db-sql-view")
+        SqlTabApplyScheme(self.View().AsWidget(), self.Buffer(), self.base.Win().App().Settings())
+        const owner = self.Clone()
+        discard self.Buffer().OnChanged(fn() void capture($owner) {
+            owner.base.EmitTitleChanged()
+            owner.base.Win().SyncBubbles()
+        })
+        const scroll = sit.NewScrolledWindow()
+        scroll.SetVexpand(true)
+        scroll.SetChild(self.View())
+        scroll.AddCssClass("db-sql-frame")
+        const top = sit.NewBox(sit.Orientation.Vertical, 6)
+        top.Append(scroll)
+        self.SetMessage(sit.NewLabel(""))
+        self.Message().AddCssClass("db-message")
+        self.Message().SetHalign(sit.Align.Start)
+        self.Message().SetWrap(true)
+        self.Message().SetSelectable(true)
+        self.Message().SetVisible(false)
+        top.Append(self.Message())
+        const bottom = sit.NewBox(sit.Orientation.Vertical, 4)
+        const il = sit.NewLabel(i18n.TrIn("singularity-database", "Immediate"))
+        il.AddCssClass("heading")
+        il.SetHalign(sit.Align.Start)
+        bottom.Append(il)
+        self.SetImmediate(sit.NewTextView())
+        self.Immediate().SetEditable(false)
+        self.Immediate().SetMonospace(true)
+        self.Immediate().SetWrapMode(sit.WrapMode.WordChar)
+        self.Immediate().GetBuffer().SetText(self.base.Win().Host().Immediate().Text() if !self.base.Win().Host().IsNull() else "", -1)
+        const iscroll = sit.NewScrolledWindow()
+        iscroll.SetVexpand(true)
+        iscroll.SetChild(self.Immediate())
+        iscroll.AddCssClass("db-sql-frame")
+        bottom.Append(iscroll)
+        self.SetCommand(sit.NewEntry())
+        self.Command().SetPlaceholderText(i18n.TrIn("singularity-database", "Type ? followed by an expression, or a statement, and press Enter"))
+        self.Command().AddCssClass("monospace")
+        const owner2 = self.Clone()
+        discard self.Command().OnActivate(fn() void capture($owner2) {
+            owner2.RunImmediate()
+        })
+        bottom.Append(self.Command())
+        const paned = sit.NewPaned(sit.Orientation.Vertical)
+        paned.SetStartChild(top)
+        paned.SetEndChild(bottom)
+        paned.SetResizeStartChild(true)
+        paned.SetShrinkEndChild(false)
+        paned.SetVexpand(true)
+        paned.SetPosition(460)
+        paned.AddCssClass("db-pane-page")
+        self.base.base().Append(paned)
+        if !self.base.Win().Host().IsNull() {
+            const owner3 = self.Clone()
+            self.SetPrintedId(self.base.Win().Host().OnPrinted(fn(t String) void capture($owner3) {
+                owner3.Immediate().GetBuffer().SetText(owner3.base.Win().Host().Immediate().Text(), -1)
+            }))
+        }
+    }
+
+    fn Dispose(self) void {
+        if self.PrintedId() != 0 && !self.base.Win().IsNull() && !self.base.Win().Host().IsNull() {
+            self.base.Win().Host().DisconnectHandler(self.PrintedId())
+        }
+        self.SetPrintedId(0)
+    }
+
+    fn RunImmediate(self) void {
+        const t = cells.Strip(self.Command().GetText())
+        if t == "" || self.base.Win().Runtime().IsNull() return
+        self.base.Win().Host().DebugPrint("> " + t)
+        var failure Option<values.Fault> = .None
+        while true {
+            if strings.StartsWith(t, "?") {
+                const got = self.base.Win().Runtime().Evaluate(cells.Substring(t, 1, -1), NoScriptObject(), NoScriptObject(), NoAggregateProvider()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const v = got.Clone()
+                self.base.Win().Host().DebugPrint(v.Debug())
+            } else {
+                const done = self.base.Win().Runtime().RunStatements(t, NoScriptObject()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                self.base.Win().Host().DebugPrint(i18n.Fill1(i18n.TrIn("singularity-database", "Error: %s"), e.Message))
+            }
+            None: {}
+        }
+        self.Command().SetText("")
+    }
+
+    fn Title(self) String {
+        var n = self.base.ObjectName()
+        if self.Unsaved() {
+            n = i18n.Fill1(i18n.TrIn("singularity-database", "Module %s"), cells.Strip(self.base.ObjectName()))
+        }
+        return n + (" *" if self.Dirty() else "")
+    }
+
+    fn IconName(self) String {
+        return "db-sql-symbolic"
+    }
+
+    fn Bubbles(self) cells.List<String> {
+        return cells.TextsOf(["run"])
+    }
+
+    fn Dirty(self) bool {
+        if self.Unsaved() return cells.Strip(sit.TextBufferText(self.Buffer())) != ""
+        return sit.TextBufferText(self.Buffer()) != self.Saved()
+    }
+
+    fn Handles(self, actionValue String) bool {
+        return actionValue == "run" || actionValue == "print"
+    }
+
+    fn FocusContent(self) void {
+        discard self.View().GrabFocus()
+    }
+
+    fn RunAction(self, actionValue String, param appcore.Variant) void {
+        if actionValue == "print" {
+            TextPrinterPrint(self.base.Win(), i18n.TrIn("singularity-database", "Module") if self.Unsaved() else self.base.ObjectName(), sit.TextBufferText(self.Buffer()), true)
+            return
+        }
+        if actionValue != "run" || self.base.Win().Runtime().IsNull() return
+        var m = NoSModule()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = ScriptParserParseModule(sit.TextBufferText(self.Buffer()), "Scratch" if self.Unsaved() else self.base.ObjectName()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            m = got.Clone()
+            break
+        }
+        match failure {
+            Some(e): {
+                self.ShowMessage(e.Message, true)
+                return
+            }
+            None: {}
+        }
+        var it = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+        it = sit.TextBufferIterAtMark(self.Buffer(), self.Buffer().GetInsert())
+        const line = sit.TextIterLine(it) + 1
+        var target = NoSProcedure()
+        for p in m.Procedures().Items() {
+            if p.Line() <= line && p.Params().Size() == 0 {
+                target = p.Clone()
+            }
+        }
+        if target.IsNull() {
+            for p2 in m.Procedures().Items() {
+                if p2.Params().Size() == 0 {
+                    target = p2.Clone()
+                    break
+                }
+            }
+        }
+        if target.IsNull() {
+            self.ShowMessage(i18n.TrIn("singularity-database", "Put the cursor inside a Sub without arguments to run it."), true)
+            return
+        }
+        var failure2 Option<values.Fault> = .None
+        while true {
+            const done = self.base.Win().Runtime().AddModule(m) else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            discard done
+            const got = self.base.Win().Runtime().Call(target.Name(), cells.Handles<SValue>(), NoScriptObject(), m) else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            self.ShowMessage(i18n.Fill1(i18n.TrIn("singularity-database", "%s finished."), target.Name()), false)
+            break
+        }
+        match failure2 {
+            Some(e): {
+                if e.Matches("Singularity.Apps.Database.ScriptError.CANCELLED") return
+                self.ShowMessage(i18n.Fill1(i18n.TrIn("singularity-database", "Run-time error: %s"), e.Message), true)
+            }
+            None: {}
+        }
+    }
+
+    fn ShowMessage(self, text String, error bool) void {
+        self.Message().SetLabel(text)
+        self.Message().SetVisible(text != "")
+        if error {
+            self.Message().AddCssClass("error")
+        } else {
+            self.Message().RemoveCssClass("error")
+        }
+    }
+
+    fn Save(self) bool {
+        if self.Unsaved() {
+            const owner = self.Clone()
+            DialogsAskName(self.base.Win(), i18n.TrIn("singularity-database", "Save Module"), self.base.Win().Db().UniqueObjectName(i18n.TrIn("singularity-database", "Module")), NewNameChosen(fn(n String) bool capture($owner) {
+                if !owner.base.Win().Db().GetMeta("module:" + n).IsNone() {
+                    owner.base.Win().ShowError(i18n.TrIn("singularity-database", "Can't Save"), i18n.Fill1(i18n.TrIn("singularity-database", "An object named \"%s\" already exists."), n))
+                    return false
+                }
+                const oldKey = owner.base.Key()
+                if !owner.Store(n) return false
+                owner.SetUnsaved(false)
+                owner.base.SetObjectName(strings.Copy(n))
+                owner.base.Win().AdoptPage(owner.base, oldKey)
+                owner.base.EmitTitleChanged()
+                return true
+            }))
+            return false
+        }
+        return self.Store(self.base.ObjectName())
+    }
+
+    fn Store(self, name String) bool {
+        const code = sit.TextBufferText(self.Buffer())
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = ScriptParserParseModule(code, name) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const m = got.Clone()
+            if !self.base.Win().Runtime().IsNull() {
+                const done = self.base.Win().Runtime().AddModule(m) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+            }
+            self.ShowMessage("", false)
+            break
+        }
+        match failure {
+            Some(e): {
+                self.ShowMessage(i18n.Fill1(i18n.TrIn("singularity-database", "Saved with errors: %s"), e.Message), true)
+            }
+            None: {}
+        }
+        var failure2 Option<values.Fault> = .None
+        while true {
+            const b = jsondoc.NewBuilder()
+            b.BeginObject()
+            b.SetMemberName("code")
+            b.AddStringValue(code)
+            b.EndObject()
+            const done = self.base.Win().Db().SaveObjectMeta(i18n.TrIn("singularity-database", "Save Module"), "module:", name, .Some(jsondoc.ToString(b.GetRoot(), false)), .None) else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            discard done
+            self.SetSaved(strings.Copy(code))
+            self.base.Win().RebuildSidebar()
+            self.base.EmitTitleChanged()
+            return true
+        }
+        match failure2 {
+            Some(e): {
+                self.base.Win().ShowError(i18n.TrIn("singularity-database", "Can't Save the Module"), e.Message)
+                return false
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+}
+
+fn NoModulePage() ModulePage { ModulePage { base = NoObjectPage() cell = cells.NullCell<modulePageData>() } }
+
+fn modulePageFields() modulePageData {
+
+    modulePageData {
+        unsaved = false
+        buffer = .None
+        viewValue = .None
+        message = .None
+        immediate = .None
+        command = .None
+        saved = ""
+        printedId = 0
+    }
+}
+
+fn freshModulePage() ModulePage {
+    const cell0 = cells.NewCell(modulePageFields())
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    ModulePage { base = ObjectPage { native = .Some(base) cell = cells.NewCell(objectPageFields()) sort = .ModulePage(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewModulePage(win DatabaseWindow, name String) Result<ModulePage, values.Fault> {
+    const made = freshModulePage()
+    const win2 = win.Clone()
+    const kind = "module"
+    const name2 = strings.Copy(name)
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.base.SetWin(win2.Clone())
+    made.base.SetKind(strings.Copy(kind))
+    made.base.SetObjectName(strings.Copy(name2))
+    const o = MetaParseObject(win.Db().GetMeta("module:" + name))
+    if o.IsNull() {
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.NOT_FOUND", i18n.Fill1(i18n.TrIn("singularity-database", "The module \"%s\" does not exist."), name)))
+    }
+    made.Build(o.GetStringMemberWithDefault("code", ""))
+    made.SetSaved(sit.TextBufferText(made.Buffer()))
+    .Ok(made)
+}
+
+fn NewModulePageUntitled(win DatabaseWindow) ModulePage {
+    const made = freshModulePage()
+    const win2 = win.Clone()
+    const kind = "module"
+    SetModulePageCounter(ModulePageCounter() + 1)
+    const name = "\n" + format.I32(ModulePageCounter())
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.base.SetWin(win2.Clone())
+    made.base.SetKind(strings.Copy(kind))
+    made.base.SetObjectName(strings.Copy(name))
+    made.SetUnsaved(true)
+    made.Build("Option Compare Database\nOption Explicit\n\nPublic Sub Hello()\n    MsgBox \"Hello from the database\"\nEnd Sub\n")
+    made
+}
+
+@threadlocal
+var modulePageCounterKept i32 = 0
+
+fn ModulePageCounter() i32 { modulePageCounterKept.With(fn(value i32) i32 { value }) }
+
+fn SetModulePageCounter(fresh i32) void {
+    modulePageCounterKept.Edit(fn(&value i32) void capture(fresh) { value = fresh })
+}
+
+fn ModulePageTemplateCode() String {
+    return "Option Compare Database\nOption Explicit\n"
+}
+
+struct dataMacroDialogData {
+    made bool
+}
+
+struct DataMacroDialog implements cells.Handle<DataMacroDialog> {
+    cell cells.Cell<dataMacroDialogData>
+
+    fn Clone(self) DataMacroDialog { DataMacroDialog { cell = self.cell.Clone() } }
+
+    fn Same(self, other DataMacroDialog) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoDataMacroDialog() DataMacroDialog { DataMacroDialog { cell = cells.NullCell<dataMacroDialogData>() } }
+
+fn dataMacroDialogFields() dataMacroDialogData {
+
+    dataMacroDialogData {
+        made = true
+    }
+}
+
+fn freshDataMacroDialog() DataMacroDialog {
+
+    DataMacroDialog { cell = cells.NewCell(dataMacroDialogFields()) }
+}
+
+fn NewDataMacroDialog() DataMacroDialog {
+    const made = freshDataMacroDialog()
+    made
+}
+
+fn DataMacroDialogShow(win DatabaseWindow, table String) void {
+    const macros = DataMacrosLoad(win.Db(), table)
+    const dlg = DialogsMake(win, i18n.Fill1(i18n.TrIn("singularity-database", "Data Macros for \"%s\""), table), 760, 720)
+    const box = DialogsBody(dlg)
+    const note = sit.NewLabel(i18n.TrIn("singularity-database", "Data macros run inside the database whenever records change, from any form, query or program."))
+    note.SetWrap(true)
+    note.SetXalign(0)
+    note.AddCssClass("dim-label")
+    box.Append(note)
+    const switcher = sinty.NewBubbleSwitcher()
+    const stack = sit.NewStack()
+    stack.SetVexpand(true)
+    stack.SetSizeRequest(stack.GetSizeRequest()[0], 460)
+    const editors = cells.TextMap<MacroEditor>(fn(value MacroEditor) MacroEditor { value.Clone() })
+    for ev in DataMacrosEvents().Items() {
+        const m = values.ValueOr<MacroDef>(macros.Get(ev), NoMacroDef()) if macros.Has(ev) else NewMacroDef()
+        m.SetName(strings.Copy(ev))
+        const ed = NewMacroEditor(m, true)
+        editors.Set(strings.Copy(ev), ed.Clone())
+        discard stack.AddNamed(ed.base(), ev)
+        switcher.AddOption(ev, DataMacrosEventLabel(ev))
+    }
+    discard switcher.OnSelected(fn(n String) void capture(stack) {
+        stack.SetVisibleChildName(n)
+    })
+    switcher.SetActive(DataMacrosEvents().At(0))
+    box.Append(switcher.Root)
+    box.Append(stack)
+    const editors2 = editors.Clone()
+    const win2 = win.Clone()
+    const table2 = strings.Copy(table)
+    discard DialogsFooter(dlg, i18n.TrIn("singularity-database", "Save"), NewApply(fn() bool capture($editors2, $win2, $table2) {
+        const result = cells.TextMap<MacroDef>(fn(value MacroDef) MacroDef { value.Clone() })
+        for key in editors2.Keys().Items() {
+            const entry = editors2.At(key)
+            if entry.Def().Items().Size() > 0 {
+                result.Set(strings.Copy(key), entry.Def())
+            }
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = DataMacrosSave(win2.Db(), table2, result) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            win2.Toast(i18n.TrIn("singularity-database", "Data macros saved"), .None, NoDatabaseWindowCallback())
+            return true
+        }
+        match failure {
+            Some(e): {
+                win2.ShowError(i18n.TrIn("singularity-database", "Can't Save the Data Macros"), e.Message)
+                return false
+            }
+            None: {}
+        }
+    }), false)
+    dlg.OpenDialog()
+}

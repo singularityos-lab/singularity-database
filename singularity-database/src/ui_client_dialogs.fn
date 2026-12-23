@@ -1,0 +1,687 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.platform
+import sinty.streams
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct actionData {
+    run fn() void
+}
+
+struct Action implements cells.Handle<Action> {
+    cell cells.Cell<actionData>
+
+    fn Clone(self) Action { Action { cell = self.cell.Clone() } }
+
+    fn Same(self, other Action) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data actionData) void { runAction(data.run) }) }
+}
+
+fn NoAction() Action { Action { cell = cells.NullCell<actionData>() } }
+
+fn NewAction($run fn() void) Action { Action { cell = cells.NewCell<actionData>(actionData { run = run }) } }
+
+fn runAction(call fn() void) void { call() }
+
+struct clientDialogsData {
+    made bool
+}
+
+struct ClientDialogs implements cells.Handle<ClientDialogs> {
+    cell cells.Cell<clientDialogsData>
+
+    fn Clone(self) ClientDialogs { ClientDialogs { cell = self.cell.Clone() } }
+
+    fn Same(self, other ClientDialogs) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoClientDialogs() ClientDialogs { ClientDialogs { cell = cells.NullCell<clientDialogsData>() } }
+
+fn clientDialogsFields() clientDialogsData {
+
+    clientDialogsData {
+        made = true
+    }
+}
+
+fn freshClientDialogs() ClientDialogs {
+
+    ClientDialogs { cell = cells.NewCell(clientDialogsFields()) }
+}
+
+fn NewClientDialogs() ClientDialogs {
+    const made = freshClientDialogs()
+    made
+}
+
+fn ClientDialogsMake(win ClientWindow, title String, width i32) sinty.AppDialog {
+    const dlg = sinty.NewApplicationDialog(sinty.DefaultApplication(), "", -1, true)
+    dlg.Window.SetTitle(title)
+    dlg.Window.SetTransientFor(win.Clone())
+    dlg.Window.SetDefaultSize(width, -1)
+    return dlg
+}
+
+fn ClientDialogsFooter(dlg sinty.AppDialog, label String, actionValue Action, destructive bool) sit.Box {
+    const bar = sit.NewBox(sit.Orientation.Horizontal, 8)
+    bar.SetMarginEnd(18)
+    bar.SetMarginStart(bar.GetMarginEnd())
+    bar.SetMarginBottom(16)
+    bar.SetMarginTop(4)
+    bar.SetHalign(sit.Align.End)
+    const cancel = sit.NewButtonWithLabel(i18n.TrIn("singularity-database", "Cancel"))
+    discard cancel.OnClicked(fn() void capture(dlg) {
+        dlg.CloseDialog()
+    })
+    dlg.SetCancelButton(cancel)
+    const ok = sit.NewButtonWithLabel(label)
+    ok.AddCssClass("destructive-action" if destructive else "suggested-action")
+    const actionValue2 = actionValue.Clone()
+    discard ok.OnClicked(fn() void capture(dlg, $actionValue2) {
+        dlg.CloseDialog()
+        actionValue2.Call()
+    })
+    bar.Append(cancel)
+    bar.Append(ok)
+    dlg.Content.Append(bar)
+    dlg.Window.SetDefaultWidget(ok)
+    return bar
+}
+
+fn ClientDialogsPreviewSql(win ClientWindow, title String, subtitle String, sql String, actionLabel String, actionValue Action) void {
+    const dlg = ClientDialogsMake(win, title, 720)
+    const box = sit.NewBox(sit.Orientation.Vertical, 10)
+    box.SetMarginEnd(18)
+    box.SetMarginStart(box.GetMarginEnd())
+    box.SetMarginTop(6)
+    box.SetMarginBottom(8)
+    const sub = sit.NewLabel(subtitle)
+    sub.SetXalign(0)
+    sub.SetWrap(true)
+    sub.AddCssClass("dim-label")
+    box.Append(sub)
+    const buffer = sit.NewTextBuffer(.None)
+    const lang Option<String> = .Some("sql")
+    if !lang.IsNone() {
+        sinty.SetSourceBufferLanguage(buffer, cells.OrEmpty(cells.CopyOption(lang)))
+    }
+    buffer.SetText(strings.Copy(sql), -1)
+    const viewValue = sinty.NewSourceViewWithBuffer(buffer).View
+    sinty.SourceViewFrom(viewValue).SetToolbarTopPadding(8)
+    viewValue.SetEditable(false)
+    viewValue.SetMonospace(true)
+    sinty.SourceViewFrom(viewValue).SetShowLineNumbers(true)
+    viewValue.SetWrapMode(sit.WrapMode.WordChar)
+    SqlTabApplyScheme(viewValue.AsWidget(), buffer, win.App().Settings())
+    const scroll = sit.NewScrolledWindow()
+    scroll.SetChild(viewValue)
+    scroll.SetMinContentHeight(220)
+    scroll.SetMaxContentHeight(440)
+    scroll.SetPropagateNaturalHeight(true)
+    scroll.AddCssClass("db-sql-frame")
+    box.Append(scroll)
+    const copy = sit.NewButtonWithLabel(i18n.TrIn("singularity-database", "Copy SQL"))
+    copy.AddCssClass("flat")
+    copy.SetHalign(sit.Align.Start)
+    const win2 = win.Clone()
+    const sql2 = strings.Copy(sql)
+    discard copy.OnClicked(fn() void capture($win2, $sql2) {
+        win2.base().Window.GetClipboard().SetText(sql2)
+        win2.Toast(i18n.TrIn("singularity-database", "SQL copied"))
+    })
+    box.Append(copy)
+    dlg.Content.Append(box)
+    discard ClientDialogsFooter(dlg, actionLabel, actionValue, false)
+    dlg.OpenDialog()
+}
+
+fn ClientDialogsFormatFor(path String) ExportFormat {
+    const p = values.Down(path)
+    if strings.EndsWith(p, ".json") return ExportFormat.Json
+    if strings.EndsWith(p, ".sql") return ExportFormat.Sql
+    return ExportFormat.Csv
+}
+
+fn ClientDialogsSaveDialog(title String, name String) sit.FileDialog {
+    const fd = sit.NewFileDialog()
+    fd.SetTitle(title)
+    fd.SetInitialName(name)
+    const filters = sinty.NewFileFilters()
+    const kinds = values.GridOf<String>(cells.TextsOf(["CSV", "csv", "JSON", "json", "SQL", "sql"]), 2)
+    var i = 0
+    while i < kinds.Rows() {
+        const f = sit.NewFileFilter()
+        f.SetName(kinds.At(i, 0))
+        f.AddSuffix(kinds.At(i, 1))
+        filters.Add(f)
+        i += 1
+    }
+    filters.Apply(fd)
+    return fd
+}
+
+fn ClientDialogsExportTable(win ClientWindow, o CatalogObject) void {
+    const fd = ClientDialogsSaveDialog(i18n.Fill1(i18n.TrIn("singularity-database", "Export %s"), o.Name()), o.Name() + ".csv")
+    const win3 = win.Clone()
+    const o3 = o.Clone()
+    fibers.Start(fn() void capture(fd, $win3, $o3) {
+        const outcome = fd.Save(.Some(win3.Clone()), .None)
+        var failure Option<values.Fault> = .None
+        while true {
+            const f = outcome
+            if f.IsNull() return
+            const win2 = win3.Clone()
+            const o2 = o3.Clone()
+            const f2 = f.Clone()
+            fibers.Start(fn() void capture($win2, $o2, $f2) {
+                ClientDialogsRunExportTable(win2, o2, f2)
+            })
+            break
+        }
+    })
+}
+
+fn ClientDialogsRunExportTable(win ClientWindow, o CatalogObject, f platform.File) void {
+    const t = sinty.NewLiveToast(i18n.Fill1(i18n.TrIn("singularity-database", "Exporting %s"), o.Name()))
+    t.SetTimeout(0)
+    win.base().AddLiveToast(t)
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = win.Ready() else fault {
+            failure = .Some(fault)
+            break
+        }
+        const e = got.Clone()
+        const t2 = t.Clone()
+        const o2 = o.Clone()
+        const got2 = RemoteTransferExportTable(e, o.Schema(), o.Name(), f, ClientDialogsFormatFor(cells.OrEmpty(f.GetPath())), streams.NoCancellable(), NewProgress(fn(rows i64) void capture($t2, $o2) {
+            t2.SetTitle(i18n.Fill2(i18n.TrNIn("singularity-database", "Exporting %s: %lld row", "Exporting %s: %lld rows", values.IntOfU64(values.UlongOfI64(rows))), o2.Name(), format.I64(rows)))
+        })) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const n = got2
+        t.Dismiss()
+        win.Toast(i18n.Fill2(i18n.TrNIn("singularity-database", "Exported %lld row to %s", "Exported %lld rows to %s", values.IntOfU64(values.UlongOfI64(n))), format.I64(n), cells.OrEmpty(f.GetBasename())))
+        break
+    }
+    match failure {
+        Some(e): {
+            t.Dismiss()
+            win.ShowError(i18n.TrIn("singularity-database", "Can't Export"), e.Message)
+        }
+        None: {}
+    }
+}
+
+fn ClientDialogsExportQuery(win ClientWindow, sql String, name String) void {
+    const fd = ClientDialogsSaveDialog(i18n.TrIn("singularity-database", "Export Result"), name + ".csv")
+    const win3 = win.Clone()
+    const sql3 = strings.Copy(sql)
+    fibers.Start(fn() void capture(fd, $win3, $sql3) {
+        const outcome = fd.Save(.Some(win3.Clone()), .None)
+        var failure Option<values.Fault> = .None
+        while true {
+            const f = outcome
+            if f.IsNull() return
+            const win2 = win3.Clone()
+            const sql2 = strings.Copy(sql3)
+            const f2 = f.Clone()
+            fibers.Start(fn() void capture($win2, $sql2, $f2) {
+                ClientDialogsRunExportQuery(win2, sql2, f2)
+            })
+            break
+        }
+    })
+}
+
+fn ClientDialogsRunExportQuery(win ClientWindow, sql String, f platform.File) void {
+    const t = sinty.NewLiveToast(i18n.TrIn("singularity-database", "Exporting the result"))
+    t.SetTimeout(0)
+    win.base().AddLiveToast(t)
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = win.Ready() else fault {
+            failure = .Some(fault)
+            break
+        }
+        const e = got.Clone()
+        var clean = cells.Strip(sql)
+        while strings.EndsWith(clean, ";") {
+            clean = cells.Strip(cells.Substring(clean, 0, cells.Length(clean) - 1))
+        }
+        var baseName = f.GetBasename()
+        const dot = values.LastIndexOf(cells.OrEmpty(baseName), ".", 0)
+        if dot > 0 {
+            baseName = .Some(cells.Substring(cells.OrEmpty(baseName), 0, dot))
+        }
+        const t2 = t.Clone()
+        const got2 = RemoteTransferExportQuery(e, clean, f, ClientDialogsFormatFor(cells.OrEmpty(f.GetPath())), e.QuoteIdent(cells.OrEmpty(baseName)), streams.NoCancellable(), NewProgress(fn(rows i64) void capture($t2) {
+            t2.SetTitle(i18n.Fill1(i18n.TrNIn("singularity-database", "Exporting: %lld row", "Exporting: %lld rows", values.IntOfU64(values.UlongOfI64(rows))), format.I64(rows)))
+        })) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const n = got2
+        t.Dismiss()
+        win.Toast(i18n.Fill2(i18n.TrNIn("singularity-database", "Exported %lld row to %s", "Exported %lld rows to %s", values.IntOfU64(values.UlongOfI64(n))), format.I64(n), cells.OrEmpty(f.GetBasename())))
+        break
+    }
+    match failure {
+        Some(e): {
+            t.Dismiss()
+            win.ShowError(i18n.TrIn("singularity-database", "Can't Export"), e.Message)
+        }
+        None: {}
+    }
+}
+
+fn ClientDialogsImportInto(win ClientWindow, o CatalogObject) void {
+    const fd = sit.NewFileDialog()
+    fd.SetTitle(i18n.Fill1(i18n.TrIn("singularity-database", "Import into %s"), o.Name()))
+    const filter = sit.NewFileFilter()
+    filter.SetName(i18n.TrIn("singularity-database", "Data Files"))
+    for s in cells.TextsOf(["csv", "tsv", "txt", "json", "ndjson", "xlsx"]).Items() {
+        filter.AddSuffix(s)
+    }
+    const filters = sinty.NewFileFilters()
+    filters.Add(filter)
+    filters.Apply(fd)
+    const win3 = win.Clone()
+    const o3 = o.Clone()
+    fibers.Start(fn() void capture(fd, $win3, $o3) {
+        const outcome = fd.Open(.Some(win3.Clone()), .None)
+        var failure Option<values.Fault> = .None
+        while true {
+            const f = outcome
+            if f.IsNull() || f.GetPath().IsNone() return
+            const win2 = win3.Clone()
+            const o2 = o3.Clone()
+            const f2 = f.Clone()
+            fibers.Start(fn() void capture($win2, $o2, $f2) {
+                ClientDialogsPrepareImport(win2, o2, cells.OrEmpty(f2.GetPath()))
+            })
+            break
+        }
+    })
+}
+
+fn ClientDialogsLoadData(path String) Result<DataTable, values.Fault> {
+    const p = values.Down(path)
+    if strings.EndsWith(p, ".json") || strings.EndsWith(p, ".ndjson") {
+        const got = JsonIOLoad(path) else fault { return .Err(fault) }
+        const list = got.Clone()
+        if list.Size() == 0 {
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.TrIn("singularity-database", "The file has no records.")))
+        }
+        return .Ok(list.At(0))
+    }
+    if strings.EndsWith(p, ".xlsx") {
+        const got = XlsxLoad(path, true) else fault { return .Err(fault) }
+        const list = got.Clone()
+        if list.Size() == 0 {
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.TrIn("singularity-database", "The workbook has no sheets.")))
+        }
+        return .Ok(list.At(0))
+    }
+    const got = CsvLoad(path, 0, true) else fault { return .Err(fault) }
+    return .Ok(got.Clone())
+}
+
+fn ClientDialogsPrepareImport(win ClientWindow, o CatalogObject, path String) void {
+    const data = values.NewVar<DataTable>(NoDataTable(), fn(value DataTable) DataTable { value.Clone() })
+    var info = NoTableInfo()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = ClientDialogsLoadData(path) else fault {
+            failure = .Some(fault)
+            break
+        }
+        data.Set(got.Clone())
+        const got2 = win.Ready() else fault {
+            failure = .Some(fault)
+            break
+        }
+        const e = got2.Clone()
+        const got3 = e.DescribeTable(o.Schema(), o.Name(), streams.NoCancellable()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        info = got3.Clone()
+        break
+    }
+    match failure {
+        Some(e): {
+            win.ShowError(i18n.TrIn("singularity-database", "Can't Import"), e.Message)
+            return
+        }
+        None: {}
+    }
+    const dlg = ClientDialogsMake(win, i18n.Fill1(i18n.TrIn("singularity-database", "Import into %s"), o.Name()), 520)
+    const scroll = sit.NewScrolledWindow()
+    const policy = scroll.GetPolicy()
+    scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    scroll.SetPropagateNaturalHeight(true)
+    scroll.SetMaxContentHeight(480)
+    const box = sit.NewBox(sit.Orientation.Vertical, 12)
+    box.SetMarginEnd(18)
+    box.SetMarginStart(box.GetMarginEnd())
+    box.SetMarginTop(6)
+    box.SetMarginBottom(8)
+    scroll.SetChild(box)
+    const g = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-database", "Columns"), i18n.Fill2(i18n.TrNIn("singularity-database", "%d row in %s. Choose where each column goes.", "%d rows in %s. Choose where each column goes.", data.Get().Rows().Size()), format.I32(data.Get().Rows().Size()), values.BaseName(path)))
+    const skip = i18n.TrIn("singularity-database", "Skip")
+    var targets = cells.TextsOf([strings.Copy(skip)])
+    for c in info.Columns().Items() {
+        targets.Add(c.Name())
+    }
+    const rows = cells.NewList<sinty.SelectionRow>(fn(value sinty.SelectionRow) sinty.SelectionRow { value }, fn(left sinty.SelectionRow, right sinty.SelectionRow) bool { false })
+    for src in data.Get().Columns().Items() {
+        var pick = strings.Copy(skip)
+        for c2 in info.Columns().Items() {
+            if platform.CaseFold(c2.Name()) == platform.CaseFold(cells.Strip(src)) {
+                pick = c2.Name()
+            }
+        }
+        const row = sinty.NewSelectionRow(src, values.PlainTexts(targets), pick)
+        rows.Add(row)
+        g.AddRow(row.AsWidget())
+    }
+    box.Append(g.AsWidget())
+    dlg.Content.Append(scroll)
+    const rows2 = rows.Clone()
+    const skip2 = strings.Copy(skip)
+    const win3 = win.Clone()
+    const o3 = o.Clone()
+    const data3 = data.Clone()
+    discard ClientDialogsFooter(dlg, i18n.TrIn("singularity-database", "Import"), NewAction(fn() void capture($rows2, $skip2, $win3, $o3, $data3) {
+        const map = values.NewVar<cells.List<String>>(cells.Texts(), fn(value cells.List<String>) cells.List<String> { value.Clone() })
+        for r in rows2.Items() {
+            map.Get().Add("" if strings.Equal(r.CurrentValue(), skip2) else r.CurrentValue())
+        }
+        const win2 = win3.Clone()
+        const o2 = o3.Clone()
+        const data2 = data3.Clone()
+        const map2 = map.Clone()
+        fibers.Start(fn() void capture($win2, $o2, $data2, $map2) {
+            ClientDialogsRunImport(win2, o2, data2.Get(), map2.Get().Copy())
+        })
+    }), false)
+    dlg.OpenDialog()
+}
+
+fn ClientDialogsRunImport(win ClientWindow, o CatalogObject, data DataTable, map cells.List<String>) void {
+    const t = sinty.NewLiveToast(i18n.Fill1(i18n.TrIn("singularity-database", "Importing into %s"), o.Name()))
+    t.SetTimeout(0)
+    win.base().AddLiveToast(t)
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = win.Ready() else fault {
+            failure = .Some(fault)
+            break
+        }
+        const e = got.Clone()
+        const t2 = t.Clone()
+        const got2 = RemoteTransferImportRows(e, o.Schema(), o.Name(), data, map.Copy(), streams.NoCancellable(), NewProgress(fn(rows i64) void capture($t2) {
+            t2.SetTitle(i18n.Fill1(i18n.TrNIn("singularity-database", "Importing: %lld row", "Importing: %lld rows", values.IntOfU64(values.UlongOfI64(rows))), format.I64(rows)))
+        })) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const n = got2
+        t.Dismiss()
+        win.Toast(i18n.Fill1(i18n.TrNIn("singularity-database", "Imported %lld row", "Imported %lld rows", values.IntOfU64(values.UlongOfI64(n))), format.I64(n)))
+        const tab = win.FindTab(ClientWindowObjectKey(o))
+        if !tab.IsNull() {
+            tab.Reload()
+        }
+        const win2 = win.Clone()
+        fibers.Start(fn() void capture($win2) {
+            win2.LoadCatalog()
+        })
+        break
+    }
+    match failure {
+        Some(e): {
+            t.Dismiss()
+            win.ShowError(i18n.TrIn("singularity-database", "Nothing Was Imported"), e.Message)
+        }
+        None: {}
+    }
+}
+
+fn ClientDialogsNewTable(win ClientWindow) void {
+    const dlg = ClientDialogsMake(win, i18n.TrIn("singularity-database", "New Table"), 460)
+    const box = sit.NewBox(sit.Orientation.Vertical, 12)
+    box.SetMarginEnd(18)
+    box.SetMarginStart(box.GetMarginEnd())
+    box.SetMarginTop(6)
+    box.SetMarginBottom(8)
+    const g = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-database", "Table"), i18n.TrIn("singularity-database", "It starts with an id key and a name column. Add columns in Structure."))
+    const name = sinty.NewEntryRow(i18n.TrIn("singularity-database", "Name"), "")
+    g.AddRow(name.AsWidget())
+    box.Append(g.AsWidget())
+    dlg.Content.Append(box)
+    const win3 = win.Clone()
+    discard ClientDialogsFooter(dlg, i18n.TrIn("singularity-database", "Create"), NewAction(fn() void capture(name, $win3) {
+        const n = cells.Strip(name.Entry.GetText())
+        if n == "" return
+        const e = win3.Engine()
+        const q = e.Qualified(win3.Schema(), n)
+        const sql = values.NewVar<Option<String>>(.None, fn(value Option<String>) Option<String> { cells.CopyOption(value) })
+        const subject = win3.Config().Kind()
+        match subject {
+            Postgresql: {
+                sql.Set(.Some("CREATE TABLE " + q + " (\n    id bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,\n    name text\n)"))
+            }
+            Mysql: {
+                sql.Set(.Some("CREATE TABLE " + q + " (\n    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,\n    name VARCHAR(255)\n)"))
+            }
+            _: {
+                sql.Set(.Some("CREATE TABLE " + q + " (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    name TEXT\n)"))
+            }
+        }
+        const win2 = win3.Clone()
+        const sql2 = sql.Clone()
+        const n2 = strings.Copy(n)
+        fibers.Start(fn() void capture($win2, $sql2, $n2) {
+            ClientDialogsCreateTable(win2, cells.OrEmpty(sql2.Get()), n2)
+        })
+    }), false)
+    dlg.OpenDialog()
+    discard name.Row.GrabFocus()
+}
+
+fn ClientDialogsCreateTable(win ClientWindow, sql String, name String) void {
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = win.Ready() else fault {
+            failure = .Some(fault)
+            break
+        }
+        const e = got.Clone()
+        const got2 = e.Execute(sql, cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault {
+            failure = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            win.ShowError(i18n.TrIn("singularity-database", "Can't Create Table"), e.Message)
+            return
+        }
+        None: {}
+    }
+    win.LoadCatalog()
+    for o in win.Objects().Items() {
+        if o.Kind() == ObjectKind.Table && o.Name() == name {
+            win.OpenObject(o, .Some("structure"))
+            break
+        }
+    }
+}
+
+fn ClientDialogsRunFile(win ClientWindow) void {
+    const fd = sit.NewFileDialog()
+    fd.SetTitle(i18n.TrIn("singularity-database", "Run SQL File"))
+    const filter = sit.NewFileFilter()
+    filter.SetName(i18n.TrIn("singularity-database", "SQL Scripts"))
+    filter.AddSuffix("sql")
+    const filters = sinty.NewFileFilters()
+    filters.Add(filter)
+    filters.Apply(fd)
+    const win4 = win.Clone()
+    fibers.Start(fn() void capture(fd, $win4) {
+        const outcome = fd.Open(.Some(win4.Clone()), .None)
+        var failure Option<values.Fault> = .None
+        while true {
+            const f = outcome
+            if f.IsNull() || f.GetPath().IsNone() return
+            const text = values.NewVar<Option<String>>(.None, fn(value Option<String>) Option<String> { cells.CopyOption(value) })
+            const got = values.ReadFile(cells.OrEmpty(f.GetPath())) else fault {
+                failure = .Some(fault)
+                break
+            }
+            text.Set(.Some(got.Text()))
+            const n = SqlScriptSplit(cells.OrEmpty(text.Get()), win4.Config().Kind()).Size()
+            const win3 = win4.Clone()
+            const text3 = text.Clone()
+            const f3 = f.Clone()
+            win4.Confirm(i18n.Fill1(i18n.TrIn("singularity-database", "Run %s?"), cells.OrEmpty(f.GetBasename())), i18n.Fill2(i18n.TrNIn("singularity-database", "The file has %d statement. It runs against %s.", "The file has %d statements. They run against %s.", n), format.I32(n), win4.Config().Name()), i18n.TrIn("singularity-database", "Run"), NewClientWindowCallback(fn() void capture($win3, $text3, $f3) {
+                const win2 = win3.Clone()
+                const text2 = text3.Clone()
+                const f2 = f3.Clone()
+                fibers.Start(fn() void capture($win2, $text2, $f2) {
+                    ClientDialogsRunScript(win2, cells.OrEmpty(text2.Get()), cells.OrEmpty(f2.GetBasename()))
+                })
+            }), false)
+            break
+        }
+        match failure {
+            Some(e): {
+                win4.ShowError(i18n.TrIn("singularity-database", "Can't Read File"), e.Message)
+            }
+            None: {}
+        }
+    })
+}
+
+fn ClientDialogsRunScript(win ClientWindow, text String, name String) void {
+    const t = sinty.NewLiveToast(i18n.Fill1(i18n.TrIn("singularity-database", "Running %s"), name))
+    t.SetTimeout(0)
+    win.base().AddLiveToast(t)
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = win.Ready() else fault {
+            failure = .Some(fault)
+            break
+        }
+        const e = got.Clone()
+        const got2 = RemoteTransferRunScript(e, text, streams.NoCancellable()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const n = got2
+        t.Dismiss()
+        win.Toast(i18n.Fill1(i18n.TrNIn("singularity-database", "%lld statement ran", "%lld statements ran", values.IntOfU64(values.UlongOfI64(n))), format.I64(n)))
+        break
+    }
+    match failure {
+        Some(e): {
+            t.Dismiss()
+            win.ShowError(i18n.TrIn("singularity-database", "The Script Stopped"), e.Message)
+        }
+        None: {}
+    }
+    win.LoadCatalog()
+}
+
+fn ClientDialogsDumpSchema(win ClientWindow) void {
+    const dlg = ClientDialogsMake(win, i18n.TrIn("singularity-database", "Export Schema as SQL"), 460)
+    const box = sit.NewBox(sit.Orientation.Vertical, 12)
+    box.SetMarginEnd(18)
+    box.SetMarginStart(box.GetMarginEnd())
+    box.SetMarginTop(6)
+    box.SetMarginBottom(8)
+    var gtitle = win.Config().Name()
+    if !win.IsSqlite() && win.Schema() != "" {
+        gtitle = win.Schema()
+    }
+    const g = sinty.NewDescribedPreferencesGroup(gtitle, i18n.TrIn("singularity-database", "Tables, views, functions and triggers as one SQL script."))
+    const data = sinty.NewSwitchRow(i18n.TrIn("singularity-database", "Include Data"), i18n.TrIn("singularity-database", "Adds an INSERT for every row"), true)
+    g.AddRow(data.AsWidget())
+    box.Append(g.AsWidget())
+    dlg.Content.Append(box)
+    const win4 = win.Clone()
+    discard ClientDialogsFooter(dlg, i18n.TrIn("singularity-database", "Export"), NewAction(fn() void capture(data, $win4) {
+        const withData = data.GetActive()
+        const fd = sit.NewFileDialog()
+        fd.SetTitle(i18n.TrIn("singularity-database", "Export Schema as SQL"))
+        fd.SetInitialName((win4.Schema() if win4.Schema() != "" && win4.Schema() != "main" else win4.Config().Name()) + ".sql")
+        const win3 = win4.Clone()
+        fibers.Start(fn() void capture(fd, $win3, withData) {
+            const outcome = fd.Save(.Some(win3.Clone()), .None)
+            var failure Option<values.Fault> = .None
+            while true {
+                const f = outcome
+                if f.IsNull() return
+                const win2 = win3.Clone()
+                const f2 = f.Clone()
+                fibers.Start(fn() void capture($win2, $f2, withData) {
+                    ClientDialogsRunDump(win2, f2, withData)
+                })
+                break
+            }
+        })
+    }), false)
+    dlg.OpenDialog()
+}
+
+fn ClientDialogsRunDump(win ClientWindow, f platform.File, withData bool) void {
+    const t = sinty.NewLiveToast(i18n.TrIn("singularity-database", "Exporting the schema"))
+    t.SetTimeout(0)
+    win.base().AddLiveToast(t)
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = win.Ready() else fault {
+            failure = .Some(fault)
+            break
+        }
+        const e = got.Clone()
+        const t2 = t.Clone()
+        const got2 = RemoteTransferDumpSchema(e, win.Schema(), f, withData, streams.NoCancellable(), NewProgress(fn(rows i64) void capture($t2) {
+            t2.SetTitle(i18n.Fill1(i18n.TrNIn("singularity-database", "Exporting: %lld row", "Exporting: %lld rows", values.IntOfU64(values.UlongOfI64(rows))), format.I64(rows)))
+        })) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const n = got2
+        t.Dismiss()
+        win.Toast(i18n.Fill1(i18n.TrNIn("singularity-database", "Schema and %lld row exported", "Schema and %lld rows exported", values.IntOfU64(values.UlongOfI64(n))), format.I64(n)) if withData else i18n.TrIn("singularity-database", "Schema exported"))
+        break
+    }
+    match failure {
+        Some(e): {
+            t.Dismiss()
+            win.ShowError(i18n.TrIn("singularity-database", "Can't Export"), e.Message)
+        }
+        None: {}
+    }
+}

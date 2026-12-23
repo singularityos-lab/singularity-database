@@ -1,4 +1,4 @@
-package database
+package main
 
 import sinty.cells
 import sinty.i18n
@@ -178,7 +178,11 @@ enum weakScriptObjectSort {
     OpenObjects(cells.Weak<openObjectsData>)
     ApplicationObject(cells.Weak<applicationObjectData>)
     DoCmdObject(cells.Weak<doCmdObjectData>)
-    ScriptFormProxy(cells.Weak<scriptFormProxyData>)
+    ControlObject(cells.Weak<controlObjectData>)
+    FormObject(cells.Weak<formObjectData>)
+    ValueScope(cells.Weak<valueScopeData>)
+    FormAggregateScope(cells.Weak<formAggregateScopeData>)
+    ReportObject(cells.Weak<reportObjectData>)
 }
 
 methods weakScriptObjectSort {
@@ -201,7 +205,11 @@ methods weakScriptObjectSort {
             OpenObjects(held): .OpenObjects(held.Clone())
             ApplicationObject(held): .ApplicationObject(held.Clone())
             DoCmdObject(held): .DoCmdObject(held.Clone())
-            ScriptFormProxy(held): .ScriptFormProxy(held.Clone())
+            ControlObject(held): .ControlObject(held.Clone())
+            FormObject(held): .FormObject(held.Clone())
+            ValueScope(held): .ValueScope(held.Clone())
+            FormAggregateScope(held): .FormAggregateScope(held.Clone())
+            ReportObject(held): .ReportObject(held.Clone())
         }
     }
 
@@ -224,7 +232,11 @@ methods weakScriptObjectSort {
             OpenObjects(held): .OpenObjects(held.Get())
             ApplicationObject(held): .ApplicationObject(held.Get())
             DoCmdObject(held): .DoCmdObject(held.Get())
-            ScriptFormProxy(held): .ScriptFormProxy(held.Get())
+            ControlObject(held): .ControlObject(held.Get())
+            FormObject(held): .FormObject(held.Get())
+            ValueScope(held): .ValueScope(held.Get())
+            FormAggregateScope(held): .FormAggregateScope(held.Get())
+            ReportObject(held): .ReportObject(held.Get())
         }
     }
 }
@@ -248,7 +260,11 @@ fn weakenScriptObjectSort(sort scriptObjectSort) weakScriptObjectSort {
         OpenObjects(held): .OpenObjects(held.Weak())
         ApplicationObject(held): .ApplicationObject(held.Weak())
         DoCmdObject(held): .DoCmdObject(held.Weak())
-        ScriptFormProxy(held): .ScriptFormProxy(held.Weak())
+        ControlObject(held): .ControlObject(held.Weak())
+        FormObject(held): .FormObject(held.Weak())
+        ValueScope(held): .ValueScope(held.Weak())
+        FormAggregateScope(held): .FormAggregateScope(held.Weak())
+        ReportObject(held): .ReportObject(held.Weak())
     }
 }
 
@@ -274,7 +290,11 @@ enum scriptObjectSort {
     OpenObjects(cells.Cell<openObjectsData>)
     ApplicationObject(cells.Cell<applicationObjectData>)
     DoCmdObject(cells.Cell<doCmdObjectData>)
-    ScriptFormProxy(cells.Cell<scriptFormProxyData>)
+    ControlObject(cells.Cell<controlObjectData>)
+    FormObject(cells.Cell<formObjectData>)
+    ValueScope(cells.Cell<valueScopeData>)
+    FormAggregateScope(cells.Cell<formAggregateScopeData>)
+    ReportObject(cells.Cell<reportObjectData>)
 }
 
 methods scriptObjectSort {
@@ -297,7 +317,11 @@ methods scriptObjectSort {
             OpenObjects(held): .OpenObjects(held.Clone())
             ApplicationObject(held): .ApplicationObject(held.Clone())
             DoCmdObject(held): .DoCmdObject(held.Clone())
-            ScriptFormProxy(held): .ScriptFormProxy(held.Clone())
+            ControlObject(held): .ControlObject(held.Clone())
+            FormObject(held): .FormObject(held.Clone())
+            ValueScope(held): .ValueScope(held.Clone())
+            FormAggregateScope(held): .FormAggregateScope(held.Clone())
+            ReportObject(held): .ReportObject(held.Clone())
         }
     }
 
@@ -525,16 +549,72 @@ methods scriptObjectSort {
         }
     }
 
-    fn asScriptFormProxy(self, node ScriptObject) ScriptFormProxy {
+    fn asControlObject(self, node ScriptObject) ControlObject {
         match self {
-            ScriptFormProxy(held): ScriptFormProxy { base = node.Clone() cell = held.Clone() }
-            _: NoScriptFormProxy()
+            ControlObject(held): ControlObject { base = node.Clone() cell = held.Clone() }
+            _: NoControlObject()
         }
     }
 
-    fn isScriptFormProxy(self) bool {
+    fn isControlObject(self) bool {
         match self {
-            ScriptFormProxy(_held): true
+            ControlObject(_held): true
+            _: false
+        }
+    }
+
+    fn asFormObject(self, node ScriptObject) FormObject {
+        match self {
+            FormObject(held): FormObject { base = node.Clone() cell = held.Clone() }
+            _: NoFormObject()
+        }
+    }
+
+    fn isFormObject(self) bool {
+        match self {
+            FormObject(_held): true
+            _: false
+        }
+    }
+
+    fn asValueScope(self, node ScriptObject) ValueScope {
+        match self {
+            ValueScope(held): ValueScope { base = node.Clone() cell = held.Clone() }
+            _: NoValueScope()
+        }
+    }
+
+    fn isValueScope(self) bool {
+        match self {
+            ValueScope(_held): true
+            _: false
+        }
+    }
+
+    fn asFormAggregateScope(self, node ScriptObject) FormAggregateScope {
+        match self {
+            FormAggregateScope(held): FormAggregateScope { base = node.Clone() cell = held.Clone() }
+            _: NoFormAggregateScope()
+        }
+    }
+
+    fn isFormAggregateScope(self) bool {
+        match self {
+            FormAggregateScope(_held): true
+            _: false
+        }
+    }
+
+    fn asReportObject(self, node ScriptObject) ReportObject {
+        match self {
+            ReportObject(held): ReportObject { base = node.Clone() cell = held.Clone() }
+            _: NoReportObject()
+        }
+    }
+
+    fn isReportObject(self) bool {
+        match self {
+            ReportObject(_held): true
             _: false
         }
     }
@@ -555,7 +635,9 @@ struct ScriptObject implements cells.Handle<ScriptObject> {
     fn Weak(self) weakScriptObject { weakScriptObject { cell = self.cell.Weak() sort = weakenScriptObjectSort(self.sort) } }
 
     fn TypeName(self) String {
-        if self.IsScriptFormProxy() return self.AsScriptFormProxy().TypeName()
+        if self.IsReportObject() return self.AsReportObject().TypeName()
+        if self.IsFormObject() return self.AsFormObject().TypeName()
+        if self.IsControlObject() return self.AsControlObject().TypeName()
         if self.IsDoCmdObject() return self.AsDoCmdObject().TypeName()
         if self.IsApplicationObject() return self.AsApplicationObject().TypeName()
         if self.IsOpenObjects() return self.AsOpenObjects().TypeName()
@@ -578,7 +660,10 @@ struct ScriptObject implements cells.Handle<ScriptObject> {
     }
 
     fn HasMember(self, name String) bool {
-        if self.IsScriptFormProxy() return self.AsScriptFormProxy().HasMember(name)
+        if self.IsFormAggregateScope() return self.AsFormAggregateScope().HasMember(name)
+        if self.IsValueScope() return self.AsValueScope().HasMember(name)
+        if self.IsFormObject() return self.AsFormObject().HasMember(name)
+        if self.IsControlObject() return self.AsControlObject().HasMember(name)
         if self.IsOpenObjects() return self.AsOpenObjects().HasMember(name)
         if self.IsErrObject() return self.AsErrObject().HasMember(name)
         if self.IsMacroScope() return self.AsMacroScope().HasMember(name)
@@ -592,7 +677,11 @@ struct ScriptObject implements cells.Handle<ScriptObject> {
     }
 
     fn GetMember(self, name String, args cells.List<SValue>) Result<SValue, values.Fault> {
-        if self.IsScriptFormProxy() return self.AsScriptFormProxy().GetMember(name, args)
+        if self.IsReportObject() return self.AsReportObject().GetMember(name, args)
+        if self.IsFormAggregateScope() return self.AsFormAggregateScope().GetMember(name, args)
+        if self.IsValueScope() return self.AsValueScope().GetMember(name, args)
+        if self.IsFormObject() return self.AsFormObject().GetMember(name, args)
+        if self.IsControlObject() return self.AsControlObject().GetMember(name, args)
         if self.IsDoCmdObject() return self.AsDoCmdObject().GetMember(name, args)
         if self.IsApplicationObject() return self.AsApplicationObject().GetMember(name, args)
         if self.IsOpenObjects() return self.AsOpenObjects().GetMember(name, args)
@@ -616,7 +705,9 @@ struct ScriptObject implements cells.Handle<ScriptObject> {
     }
 
     fn SetMember(self, name String, args cells.List<SValue>, valueValue SValue) Result<bool, values.Fault> {
-        if self.IsScriptFormProxy() return self.AsScriptFormProxy().SetMember(name, args, valueValue)
+        if self.IsReportObject() return self.AsReportObject().SetMember(name, args, valueValue)
+        if self.IsFormObject() return self.AsFormObject().SetMember(name, args, valueValue)
+        if self.IsControlObject() return self.AsControlObject().SetMember(name, args, valueValue)
         if self.IsDictionaryObject() return self.AsDictionaryObject().SetMember(name, args, valueValue)
         if self.IsErrObject() return self.AsErrObject().SetMember(name, args, valueValue)
         if self.IsMacroScope() return self.AsMacroScope().SetMember(name, args, valueValue)
@@ -630,6 +721,8 @@ struct ScriptObject implements cells.Handle<ScriptObject> {
     }
 
     fn CallMethod(self, name String, args cells.List<SValue>, names cells.List<String>) Result<SValue, values.Fault> {
+        if self.IsFormObject() return self.AsFormObject().CallMethod(name, args, names)
+        if self.IsControlObject() return self.AsControlObject().CallMethod(name, args, names)
         if self.IsDoCmdObject() return self.AsDoCmdObject().CallMethod(name, args, names)
         if self.IsApplicationObject() return self.AsApplicationObject().CallMethod(name, args, names)
         if self.IsDebugObject() return self.AsDebugObject().CallMethod(name, args, names)
@@ -648,6 +741,8 @@ struct ScriptObject implements cells.Handle<ScriptObject> {
     }
 
     fn GetDefault(self, args cells.List<SValue>) Result<SValue, values.Fault> {
+        if self.IsFormObject() return self.AsFormObject().GetDefault(args)
+        if self.IsControlObject() return self.AsControlObject().GetDefault(args)
         if self.IsOpenObjects() return self.AsOpenObjects().GetDefault(args)
         if self.IsDictionaryObject() return self.AsDictionaryObject().GetDefault(args)
         if self.IsCollectionObject() return self.AsCollectionObject().GetDefault(args)
@@ -665,6 +760,7 @@ struct ScriptObject implements cells.Handle<ScriptObject> {
     }
 
     fn SetDefault(self, args cells.List<SValue>, valueValue SValue) Result<bool, values.Fault> {
+        if self.IsControlObject() return self.AsControlObject().SetDefault(args, valueValue)
         if self.IsDictionaryObject() return self.AsDictionaryObject().SetDefault(args, valueValue)
         if self.IsTempVarsObject() return self.AsTempVarsObject().SetDefault(args, valueValue)
         if self.IsDaoRecordset() return self.AsDaoRecordset().SetDefault(args, valueValue)
@@ -677,7 +773,7 @@ struct ScriptObject implements cells.Handle<ScriptObject> {
     }
 
     fn Bang(self, name String) Result<SValue, values.Fault> {
-        if self.IsScriptFormProxy() return self.AsScriptFormProxy().Bang(name)
+        if self.IsFormObject() return self.AsFormObject().Bang(name)
         if self.IsOpenObjects() return self.AsOpenObjects().Bang(name)
         if self.IsTempVarsObject() return self.AsTempVarsObject().Bang(name)
         if self.IsDaoRecordset() return self.AsDaoRecordset().Bang(name)
@@ -695,6 +791,7 @@ struct ScriptObject implements cells.Handle<ScriptObject> {
     }
 
     fn SetBang(self, name String, valueValue SValue) Result<bool, values.Fault> {
+        if self.IsFormObject() return self.AsFormObject().SetBang(name, valueValue)
         if self.IsTempVarsObject() return self.AsTempVarsObject().SetBang(name, valueValue)
         if self.IsDaoRecordset() return self.AsDaoRecordset().SetBang(name, valueValue)
         self.ownSetBang(name, valueValue)
@@ -785,9 +882,25 @@ struct ScriptObject implements cells.Handle<ScriptObject> {
 
     fn IsDoCmdObject(self) bool { self.sort.isDoCmdObject() }
 
-    fn AsScriptFormProxy(self) ScriptFormProxy { self.sort.asScriptFormProxy(self) }
+    fn AsControlObject(self) ControlObject { self.sort.asControlObject(self) }
 
-    fn IsScriptFormProxy(self) bool { self.sort.isScriptFormProxy() }
+    fn IsControlObject(self) bool { self.sort.isControlObject() }
+
+    fn AsFormObject(self) FormObject { self.sort.asFormObject(self) }
+
+    fn IsFormObject(self) bool { self.sort.isFormObject() }
+
+    fn AsValueScope(self) ValueScope { self.sort.asValueScope(self) }
+
+    fn IsValueScope(self) bool { self.sort.isValueScope() }
+
+    fn AsFormAggregateScope(self) FormAggregateScope { self.sort.asFormAggregateScope(self) }
+
+    fn IsFormAggregateScope(self) bool { self.sort.isFormAggregateScope() }
+
+    fn AsReportObject(self) ReportObject { self.sort.asReportObject(self) }
+
+    fn IsReportObject(self) bool { self.sort.isReportObject() }
 }
 
 fn NoScriptObject() ScriptObject { ScriptObject { cell = cells.NullCell<scriptObjectData>() sort = .Plain } }

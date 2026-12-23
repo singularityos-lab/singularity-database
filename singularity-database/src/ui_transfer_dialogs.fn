@@ -1,0 +1,889 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct transferDialogsCallbackData {
+    run fn() void
+}
+
+struct TransferDialogsCallback implements cells.Handle<TransferDialogsCallback> {
+    cell cells.Cell<transferDialogsCallbackData>
+
+    fn Clone(self) TransferDialogsCallback { TransferDialogsCallback { cell = self.cell.Clone() } }
+
+    fn Same(self, other TransferDialogsCallback) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data transferDialogsCallbackData) void { runTransferDialogsCallback(data.run) }) }
+}
+
+fn NoTransferDialogsCallback() TransferDialogsCallback { TransferDialogsCallback { cell = cells.NullCell<transferDialogsCallbackData>() } }
+
+fn NewTransferDialogsCallback($run fn() void) TransferDialogsCallback { TransferDialogsCallback { cell = cells.NewCell<transferDialogsCallbackData>(transferDialogsCallbackData { run = run }) } }
+
+fn runTransferDialogsCallback(call fn() void) void { call() }
+
+struct transferDialogsData {
+    made bool
+}
+
+struct TransferDialogs implements cells.Handle<TransferDialogs> {
+    cell cells.Cell<transferDialogsData>
+
+    fn Clone(self) TransferDialogs { TransferDialogs { cell = self.cell.Clone() } }
+
+    fn Same(self, other TransferDialogs) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoTransferDialogs() TransferDialogs { TransferDialogs { cell = cells.NullCell<transferDialogsData>() } }
+
+fn transferDialogsFields() transferDialogsData {
+
+    transferDialogsData {
+        made = true
+    }
+}
+
+fn freshTransferDialogs() TransferDialogs {
+
+    TransferDialogs { cell = cells.NewCell(transferDialogsFields()) }
+}
+
+fn NewTransferDialogs() TransferDialogs {
+    const made = freshTransferDialogs()
+    made
+}
+
+fn TransferDialogsImport(win DatabaseWindow) void {
+    const dialog = sit.NewFileDialog()
+    dialog.SetTitle(i18n.TrIn("singularity-database", "Import Data"))
+    const filters = sinty.NewFileFilters()
+    const all = sit.NewFileFilter()
+    all.SetName(i18n.TrIn("singularity-database", "Supported Files"))
+    for s in TransferImportExtensions().Items() {
+        all.AddSuffix(s)
+    }
+    filters.Add(all)
+    const kinds = values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-database", "Comma or Tab Separated Values"), "csv tsv txt", i18n.TrIn("singularity-database", "Excel Workbook"), "xlsx", i18n.TrIn("singularity-database", "JSON"), "json ndjson", i18n.TrIn("singularity-database", "SQL Script"), "sql", i18n.TrIn("singularity-database", "Access Database"), "mdb accdb", i18n.TrIn("singularity-database", "Access Objects Saved as Text"), "form report macro bas cls", i18n.TrIn("singularity-database", "XML Data"), "xml", i18n.TrIn("singularity-database", "SQLite Database"), "sqlite sqlite3 db sdb"]), 2)
+    var i = 0
+    while i < kinds.Rows() {
+        const f = sit.NewFileFilter()
+        f.SetName(kinds.At(i, 0))
+        for s2 in cells.Split(kinds.At(i, 1), " ", 0).Items() {
+            f.AddSuffix(s2)
+        }
+        filters.Add(f)
+        i += 1
+    }
+    filters.Apply(dialog)
+    const win2 = win.Clone()
+    fibers.Start(fn() void capture(dialog, $win2) {
+        const outcome = dialog.Open(.Some(win2.Clone()), .None)
+        var failure Option<values.Fault> = .None
+        while true {
+            const file = outcome
+            if !file.IsNull() {
+                TransferDialogsImportFile(win2, cells.OrEmpty(file.GetPath()))
+            }
+            break
+        }
+    })
+}
+
+fn TransferDialogsExt(path String) String {
+    const p = values.Down(path)
+    const dot = values.LastIndexOf(p, ".", 0)
+    return cells.Substring(p, dot + 1, -1) if dot >= 0 else ""
+}
+
+fn TransferDialogsImportFile(win DatabaseWindow, path String) void {
+    const db = win.Db()
+    if db.IsNull() return
+    const e = TransferDialogsExt(path)
+    var failure Option<values.Fault> = .None
+    while true {
+        if e == "mdb" || e == "accdb" {
+            var failure2 Option<values.Fault> = .None
+            while true {
+                const got = TransferImportMdb(db, path, .None) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                const results = got.Clone()
+                TransferDialogsReport(win, results, values.BaseName(path))
+                break
+            }
+            match failure2 {
+                Some(raised): {
+                    if raised.Matches("Singularity.Apps.Database.MdbError.PASSWORD") {
+                        const pe = raised.Clone()
+                        const win2 = win.Clone()
+                        const db2 = db.Clone()
+                        const path2 = strings.Copy(path)
+                        ToolDialogsAskPassword(win.App(), .Some(win.base().Window), path, NoDatabaseWindowCallback(), NewPasswordGiven(fn(pw String) void capture($win2, $db2, $path2) {
+                            var failure3 Option<values.Fault> = .None
+                            while true {
+                                const got = TransferImportMdb(db2, path2, .Some(strings.Copy(pw))) else fault {
+                                    failure3 = .Some(fault)
+                                    break
+                                }
+                                TransferDialogsReport(win2, got, values.BaseName(path2))
+                                break
+                            }
+                            match failure3 {
+                                Some(e2): {
+                                    win2.ShowError(i18n.Fill1(i18n.TrIn("singularity-database", "Could Not Import \"%s\""), values.BaseName(path2)), e2.Message)
+                                }
+                                None: {}
+                            }
+                        }), .None)
+                    } else {
+                        failure = .Some(raised.Clone())
+                        break
+                    }
+                }
+                None: {}
+            }
+            return
+        }
+        if e == "form" || e == "report" || e == "macro" || e == "bas" || e == "cls" {
+            const got = AccessObjectImportImportFile(db, path) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const r = got.Clone()
+            win.LoadRuntime()
+            win.RebuildSidebar()
+            const k = "module" if e == "bas" || e == "cls" else strings.Copy(e)
+            if !win.Db().GetMeta(k + ":" + r.Table()).IsNone() {
+                win.OpenObject(k, r.Table(), .None)
+            }
+            win.Toast(i18n.Fill1(i18n.TrIn("singularity-database", "Imported \"%s\""), r.Table()), .None, NoDatabaseWindowCallback())
+            if r.Notes().Size() > 0 {
+                DialogsNotes(win, i18n.TrIn("singularity-database", "Import Finished"), r.Notes().Copy())
+            }
+            return
+        }
+        if e == "sqlite" || e == "sqlite3" || e == "db" || e == "sdb" || e == "db3" {
+            const got = TransferImportSqlite(db, path) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const r2 = got.Clone()
+            TransferDialogsReport(win, r2, values.BaseName(path))
+            return
+        }
+        if e == "sql" {
+            TransferDialogsConfirmSql(win, path)
+            return
+        }
+        if e == "xlsx" {
+            const got = XlsxLoad(path, true) else fault {
+                failure = .Some(fault)
+                break
+            }
+            TransferDialogsWizard(win, path, got, true, false)
+            return
+        }
+        if e == "json" || e == "ndjson" {
+            const got = JsonIOLoad(path) else fault {
+                failure = .Some(fault)
+                break
+            }
+            TransferDialogsWizard(win, path, got, false, false)
+            return
+        }
+        if e == "xml" {
+            var xmlText Option<String> = .None
+            const got = values.ReadFile(path) else fault {
+                failure = .Some(fault)
+                break
+            }
+            xmlText = .Some(got.Text())
+            const got2 = DataExportFromXml(cells.OrEmpty(xmlText), values.BaseName(path)) else fault {
+                failure = .Some(fault)
+                break
+            }
+            TransferDialogsWizard(win, path, got2, false, false)
+            return
+        }
+        const list = cells.Handles<DataTable>()
+        const got = CsvLoad(path, 0, true) else fault {
+            failure = .Some(fault)
+            break
+        }
+        list.Add(got.Clone())
+        TransferDialogsWizard(win, path, list, true, true)
+        return
+        break
+    }
+    match failure {
+        Some(err): {
+            win.ShowError(i18n.Fill1(i18n.TrIn("singularity-database", "Could Not Import \"%s\""), values.BaseName(path)), err.Message)
+        }
+        None: {}
+    }
+}
+
+fn TransferDialogsReport(win DatabaseWindow, results cells.List<ImportResult>, from String) void {
+    var rows = 0
+    var notes = cells.Texts()
+    for r in results.Items() {
+        rows += r.Imported()
+        notes.Add(r.Table() + ": " + i18n.Fill1(i18n.TrNIn("singularity-database", "%d record", "%d records", r.Imported()), format.I32(r.Imported())))
+        for n in r.Notes().Items() {
+            notes.Add(strings.Copy(n))
+        }
+    }
+    win.RebuildSidebar()
+    win.Toast(i18n.Fill2(i18n.TrIn("singularity-database", "Imported %s from %s"), i18n.Fill1(i18n.TrNIn("singularity-database", "%d table", "%d tables", results.Size()), format.I32(results.Size())), from), .None, NoDatabaseWindowCallback())
+    if results.Size() > 0 {
+        win.OpenObject("table", results.At(0).Table(), .None)
+    }
+    var important = false
+    for r2 in results.Items() {
+        if r2.Notes().Size() > 0 {
+            important = true
+        }
+    }
+    if important {
+        DialogsNotes(win, i18n.TrIn("singularity-database", "Import Finished"), notes)
+    }
+}
+
+fn TransferDialogsConfirmSql(win DatabaseWindow, path String) void {
+    const dlg = sinty.NewConfirmDialog(win.App(), i18n.TrIn("singularity-database", "Run the SQL Script?"), "dialog-warning", i18n.Fill1(i18n.TrIn("singularity-database", "Runs \"%s\" on this database. Scripts can create, change and delete tables, irreversibly."), values.BaseName(path)), i18n.TrIn("singularity-database", "Run Script"), sinty.ConfirmActionStyle.Destructive)
+    dlg.Dialog.Window.SetTransientFor(win.Clone())
+    const path2 = strings.Copy(path)
+    const win2 = win.Clone()
+    discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($path2, $win2) {
+        if !r.Same(sinty.ConfirmResponse.Primary) return
+        var failure Option<values.Fault> = .None
+        while true {
+            var text Option<String> = .None
+            const got = values.ReadFile(path2) else fault {
+                failure = .Some(fault)
+                break
+            }
+            text = .Some(got.Text())
+            const before = win2.Db().TableNames().Size()
+            const done = SqlDumpImportScript(win2.Db(), cells.OrEmpty(text)) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            win2.Db().Invalidate()
+            win2.RebuildSidebar()
+            const after = win2.Db().TableNames().Size()
+            win2.Toast(i18n.Fill1(i18n.TrIn("singularity-database", "Script run: %s"), i18n.Fill1(i18n.TrNIn("singularity-database", "%d new table", "%d new tables", numeric.MaxInt(0, after - before)), format.I32(numeric.MaxInt(0, after - before)))), .None, NoDatabaseWindowCallback())
+            break
+        }
+        match failure {
+            Some(e): {
+                win2.ShowError(i18n.TrIn("singularity-database", "Can't Run the Script"), e.Message)
+            }
+            None: {}
+        }
+    })
+    dlg.Present()
+}
+
+fn TransferDialogsWizard(win DatabaseWindow, path String, tables cells.List<DataTable>, headerOption bool, csv bool) void {
+    const db = win.Db()
+    if tables.Size() == 0 {
+        win.ShowError(i18n.TrIn("singularity-database", "Nothing to Import"), i18n.TrIn("singularity-database", "The file does not contain any data."))
+        return
+    }
+    const dlg = DialogsMake(win, i18n.Fill1(i18n.TrIn("singularity-database", "Import \"%s\""), values.BaseName(path)), 760, 680)
+    const box = DialogsBody(dlg)
+    const current = values.NewVar<DataTable>(tables.At(0), fn(value DataTable) DataTable { value.Clone() })
+    const types = cells.NewList<sinty.ChoiceButton>(fn(value sinty.ChoiceButton) sinty.ChoiceButton { value }, fn(left sinty.ChoiceButton, right sinty.ChoiceButton) bool { false })
+    const sourceG = sinty.NewPreferencesGroup(i18n.TrIn("singularity-database", "Source"))
+    const sheet = values.NewVar<Option<sinty.SelectionRow>>(.None, fn(value Option<sinty.SelectionRow>) Option<sinty.SelectionRow> { value })
+    if tables.Size() > 1 {
+        var names = cells.Texts()
+        for t in tables.Items() {
+            names.Add(t.Name())
+        }
+        sheet.Set(.Some(sinty.NewSelectionRow(i18n.TrIn("singularity-database", "Sheet"), values.PlainTexts(names), names.At(0))))
+        sourceG.AddRow(values.Must(sheet.Get()).AsWidget())
+    }
+    const header = values.NewVar<Option<sinty.SwitchRow>>(.None, fn(value Option<sinty.SwitchRow>) Option<sinty.SwitchRow> { value })
+    if headerOption {
+        header.Set(.Some(sinty.NewSwitchRow(i18n.TrIn("singularity-database", "First Row Has Field Names"), "", true)))
+        sourceG.AddRow(values.Must(header.Get()).AsWidget())
+    }
+    const sep = values.NewVar<Option<sinty.SelectionRow>>(.None, fn(value Option<sinty.SelectionRow>) Option<sinty.SelectionRow> { value })
+    const seps = cells.TextsOf([i18n.TrIn("singularity-database", "Comma"), i18n.TrIn("singularity-database", "Semicolon"), i18n.TrIn("singularity-database", "Tab"), i18n.TrIn("singularity-database", "Vertical Bar")])
+    const sepChars = values.OctetsOfInts([44, 59, 9, 124])
+    const text = values.NewTextVar("")
+    if csv {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = CsvReadText(path) else fault {
+                failure = .Some(fault)
+                break
+            }
+            text.Set(strings.Copy(got))
+            break
+        }
+        const detected u8 = 9 if strings.EndsWith(values.Down(path), ".tsv") else CsvDetect(text.Get())
+        var cur = seps.At(0)
+        for i in range(0, 4, 1) {
+            if sepChars.At(i) == detected {
+                cur = seps.At(i)
+            }
+        }
+        sep.Set(.Some(sinty.NewSelectionRow(i18n.TrIn("singularity-database", "Separator"), values.PlainTexts(seps), cur)))
+        sourceG.AddRow(values.Must(sep.Get()).AsWidget())
+    }
+    if !sourceG.Root.GetFirstChild().IsNone() && (!sheet.Get().IsNone() || !header.Get().IsNone() || !sep.Get().IsNone()) {
+        box.Append(sourceG.AsWidget())
+    }
+    const dest = sinty.NewPreferencesGroup(i18n.TrIn("singularity-database", "Destination"))
+    const modes = cells.TextsOf([i18n.TrIn("singularity-database", "New Table"), i18n.TrIn("singularity-database", "Append to a Table"), i18n.TrIn("singularity-database", "Replace the Records of a Table")])
+    const mode = sinty.NewSelectionRow(i18n.TrIn("singularity-database", "Import Into"), values.PlainTexts(modes), modes.At(0))
+    dest.AddRow(mode.AsWidget())
+    const name = sinty.NewEntryRow(i18n.TrIn("singularity-database", "New Table Name"), "")
+    name.Entry.SetText(db.UniqueObjectName(current.Get().Name()))
+    dest.AddRow(name.AsWidget())
+    const tablesList = db.TableNames()
+    const existing = values.NewVar<Option<sinty.SelectionRow>>(.None, fn(value Option<sinty.SelectionRow>) Option<sinty.SelectionRow> { value })
+    if tablesList.Size() > 0 {
+        existing.Set(.Some(sinty.NewSelectionRow(i18n.TrIn("singularity-database", "Table"), values.PlainTexts(tablesList.Copy()), tablesList.At(0))))
+        values.Must(existing.Get()).AsWidget().SetVisible(false)
+        dest.AddRow(values.Must(existing.Get()).AsWidget())
+    }
+    const addId = sinty.NewSwitchRow(i18n.TrIn("singularity-database", "Add an ID Field"), i18n.TrIn("singularity-database", "A numbered primary key for each record"), true)
+    dest.AddRow(addId.AsWidget())
+    box.Append(dest.AsWidget())
+    const previewLabel = sit.NewLabel(i18n.TrIn("singularity-database", "Preview and Field Types"))
+    previewLabel.AddCssClass("heading")
+    previewLabel.SetHalign(sit.Align.Start)
+    box.Append(previewLabel)
+    const preview = sit.NewGrid()
+    preview.SetColumnSpacing(12)
+    preview.SetRowSpacing(4)
+    const pscroll = sit.NewScrolledWindow()
+    const policy = pscroll.GetPolicy()
+    pscroll.SetPolicy(policy.HscrollbarPolicy, sit.PolicyType.Never)
+    pscroll.SetChild(preview)
+    pscroll.AddCssClass("db-sql-frame")
+    box.Append(pscroll)
+    const count = sit.NewLabel("")
+    count.AddCssClass("caption")
+    count.AddCssClass("dim-label")
+    count.SetHalign(sit.Align.Start)
+    box.Append(count)
+    const typeNames = values.NewVar<cells.List<String>>(cells.Texts(), fn(value cells.List<String>) cells.List<String> { value.Clone() })
+    for t in FieldTypeAll().Items() {
+        if t != FieldType.Autonumber && t != FieldType.Lookup {
+            typeNames.Get().Add(t.Label())
+        }
+    }
+    const types2 = types.Clone()
+    const current2 = current.Clone()
+    const typeNames2 = typeNames.Clone()
+    const fill = NewTransferDialogsCallback(fn() void capture(preview, $types2, $current2, $typeNames2, count) {
+        var c Option<sit.WidgetRef> = .None
+        while true {
+            c = preview.GetFirstChild()
+            if !(!c.IsNone()) break
+            preview.Remove(values.Must(c))
+        }
+        types2.Clear()
+        var colValue = 0
+        while colValue < current2.Get().Columns().Size() {
+            const h = sit.NewLabel(current2.Get().Columns().At(colValue))
+            h.AddCssClass("heading")
+            h.SetHalign(sit.Align.Start)
+            h.SetMarginTop(6)
+            h.SetMarginStart(h.GetMarginTop())
+            preview.Attach(h, colValue, 0, 1, 1)
+            const dd = sinty.NewChoiceButtonFromStrings(values.PlainTexts(typeNames2.Get()))
+            const inferred = TransferInferColumn(current2.Get(), colValue)
+            for k in range(0, typeNames2.Get().Size(), 1) {
+                if strings.Equal(typeNames2.Get().At(k), inferred.Label()) {
+                    dd.SetSelected(values.UintOfI32(k))
+                }
+            }
+            preview.Attach(dd.AsWidget(), colValue, 1, 1, 1)
+            types2.Add(dd)
+            var r = 0
+            while r < numeric.MinInt(8, current2.Get().Rows().Size()) {
+                const v = current2.Get().Rows().At(r).Get(colValue)
+                const l = sit.NewLabel(i18n.TrIn("singularity-database", "(binary)") if v.Kind() == ValueKind.Blob else values.Replaced(v.ToString(), "\n", " "))
+                l.SetHalign(sit.Align.Start)
+                l.SetEllipsize(sit.EllipsizeMode.End)
+                l.SetMaxWidthChars(24)
+                l.SetMarginStart(6)
+                preview.Attach(l, colValue, 2 + r, 1, 1)
+                r += 1
+            }
+            colValue += 1
+        }
+        count.SetLabel(i18n.Fill1(i18n.TrNIn("singularity-database", "%d record to import", "%d records to import", current2.Get().Rows().Size()), format.I32(current2.Get().Rows().Size())))
+    })
+    const seps2 = seps.Clone()
+    const sep2 = sep.Clone()
+    const sepChars2 = sepChars.Clone()
+    const path2 = strings.Copy(path)
+    const current3 = current.Clone()
+    const text2 = text.Clone()
+    const header2 = header.Clone()
+    const sheet2 = sheet.Clone()
+    const tables2 = tables.Clone()
+    const fill2 = fill.Clone()
+    const reloadSource = NewTransferDialogsCallback(fn() void capture(csv, $seps2, $sep2, $sepChars2, $path2, $current3, $text2, $header2, headerOption, $sheet2, $tables2, $fill2) {
+        if csv {
+            var sc u8 = 44
+            for i in range(0, 4, 1) {
+                if strings.Equal(seps2.At(i), values.Must(sep2.Get()).CurrentValue()) {
+                    sc = sepChars2.At(i)
+                }
+            }
+            const nm = values.BaseName(path2)
+            const dot = values.LastIndexOf(nm, ".", 0)
+            current3.Set(CsvFromText(text2.Get(), cells.Substring(nm, 0, dot) if dot > 0 else strings.Copy(nm), sc, header2.Get().IsNone() || values.Must(header2.Get()).GetActive()))
+        } else {
+            if headerOption {
+                var failure Option<values.Fault> = .None
+                while true {
+                    const got = XlsxLoad(path2, values.Must(header2.Get()).GetActive()) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const re = got.Clone()
+                    var idx = 0
+                    if !sheet2.Get().IsNone() {
+                        for i in range(0, tables2.Size(), 1) {
+                            if strings.Equal(tables2.At(i).Name(), values.Must(sheet2.Get()).CurrentValue()) {
+                                idx = i
+                            }
+                        }
+                    }
+                    if idx < re.Size() {
+                        current3.Set(re.At(idx))
+                    }
+                    break
+                }
+            } else {
+                if !sheet2.Get().IsNone() {
+                    for t2 in tables2.Items() {
+                        if strings.Equal(t2.Name(), values.Must(sheet2.Get()).CurrentValue()) {
+                            current3.Set(t2.Clone())
+                        }
+                    }
+                }
+            }
+        }
+        fill2.Call()
+    })
+    if !sheet.Get().IsNone() {
+        const reloadSource2 = reloadSource.Clone()
+        const db2 = db.Clone()
+        const current4 = current.Clone()
+        discard values.Must(sheet.Get()).OnSelected(fn(v String) void capture($reloadSource2, name, $db2, $current4) {
+            reloadSource2.Call()
+            name.Entry.SetText(db2.UniqueObjectName(current4.Get().Name()))
+        })
+    }
+    if !header.Get().IsNone() {
+        const reloadSource2 = reloadSource.Clone()
+        discard values.Must(header.Get()).Switch.OnNotify("active", fn() void capture($reloadSource2) {
+            reloadSource2.Call()
+        })
+    }
+    if !sep.Get().IsNone() {
+        const reloadSource2 = reloadSource.Clone()
+        discard values.Must(sep.Get()).OnSelected(fn(v String) void capture($reloadSource2) {
+            reloadSource2.Call()
+        })
+    }
+    const modes2 = modes.Clone()
+    const existing2 = existing.Clone()
+    discard mode.OnSelected(fn(v String) void capture($modes2, name, addId, $existing2, pscroll) {
+        const fresh = strings.Equal(v, modes2.At(0))
+        name.Row.SetVisible(fresh)
+        addId.Action.Row.SetVisible(fresh)
+        if !existing2.Get().IsNone() {
+            values.Must(existing2.Get()).AsWidget().SetVisible(!fresh)
+        }
+        pscroll.SetSensitive(fresh)
+    })
+    reloadSource.Call()
+    const modes3 = modes.Clone()
+    const existing3 = existing.Clone()
+    const types3 = types.Clone()
+    const typeNames3 = typeNames.Clone()
+    const db2 = db.Clone()
+    const current4 = current.Clone()
+    const win2 = win.Clone()
+    const path3 = strings.Copy(path)
+    discard DialogsFooter(dlg, i18n.TrIn("singularity-database", "Import"), NewApply(fn() bool capture(mode, $modes3, name, $existing3, $types3, $typeNames3, $db2, $current4, addId, $win2, $path3) {
+        const im = ImportMode.NewTable if strings.Equal(mode.CurrentValue(), modes3.At(0)) else (ImportMode.Append if strings.Equal(mode.CurrentValue(), modes3.At(1)) else ImportMode.Replace)
+        const target = cells.Strip(name.Entry.GetText()) if im == ImportMode.NewTable else (values.Must(existing3.Get()).CurrentValue() if !existing3.Get().IsNone() else "")
+        if target == "" return false
+        var over = cells.NewList<FieldType>(fn(value FieldType) FieldType { value }, fn(left FieldType, right FieldType) bool { left == right })
+        for dd in types3.Items() {
+            for t2 in FieldTypeAll().Items() {
+                if strings.Equal(t2.Label(), typeNames3.Get().At(values.IntOfU32(dd.Selected()))) {
+                    over.Add(t2)
+                }
+            }
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = TransferImportTable(db2, current4.Get(), target, im, addId.GetActive(), over.Clone() if im == ImportMode.NewTable else cells.NullList<FieldType>()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const res = got.Clone()
+            const list = cells.Handles<ImportResult>()
+            list.Add(res.Clone())
+            TransferDialogsReport(win2, list, values.BaseName(path3))
+            break
+        }
+        match failure {
+            Some(e): {
+                win2.ShowError(i18n.TrIn("singularity-database", "Can't Import"), e.Message)
+                return false
+            }
+            None: {}
+        }
+        return true
+    }), false)
+    dlg.OpenDialog()
+}
+
+fn TransferDialogsWriteSource(rs RecordSource, path String) Result<bool, values.Fault> {
+    if strings.EndsWith(values.Down(path), ".pdf") {
+        const got = ReportDefGenerate(rs.Db(), rs.Source()) else fault { return .Err(fault) }
+        const r = got.Clone()
+        r.SetTitle(rs.Source())
+        r.SetState(rs.State().Copy())
+        const got2 = ReportEngineOpenSource(rs.Db(), r) else fault { return .Err(fault) }
+        const done = ReportRendererExportPdf(NewReportRenderer().Layout(r, got2), path, r.Title()) else fault { return .Err(fault) }
+        discard done
+        return .Ok(true)
+    }
+    const got = TransferFromSource(rs, false, false) else fault { return .Err(fault) }
+    const done = DataExportWrite(got, path) else fault { return .Err(fault) }
+    discard done
+    .Ok(true)
+}
+
+fn TransferDialogsImportPath(win DatabaseWindow, path String, table String) Result<bool, values.Fault> {
+    const e = TransferDialogsExt(path)
+    var tables = cells.NullList<DataTable>()
+    if e == "xlsx" {
+        const got = XlsxLoad(path, true) else fault { return .Err(fault) }
+        tables = got.Clone()
+    } else {
+        if e == "json" || e == "ndjson" {
+            const got = JsonIOLoad(path) else fault { return .Err(fault) }
+            tables = got.Clone()
+        } else {
+            if e == "xml" {
+                var text Option<String> = .None
+                const got = values.ReadFile(path) else fault { return .Err(fault) }
+                text = .Some(got.Text())
+                const got2 = DataExportFromXml(cells.OrEmpty(text), table) else fault { return .Err(fault) }
+                tables = got2.Clone()
+            } else {
+                tables = cells.Handles<DataTable>()
+                const got = CsvLoad(path, 0, true) else fault { return .Err(fault) }
+                tables.Add(got.Clone())
+            }
+        }
+    }
+    if tables.Size() == 0 return .Ok(true)
+    const exists = win.Db().ObjectExists(table, .Some("table"))
+    const got = TransferImportTable(win.Db(), tables.At(0), table, ImportMode.Append if exists else ImportMode.NewTable, true, cells.NullList<FieldType>()) else fault { return .Err(fault) }
+    win.RebuildSidebar()
+    .Ok(true)
+}
+
+fn TransferDialogsExportObject(win DatabaseWindow, name Option<String>) void {
+    const db = win.Db()
+    var sources = cells.Texts()
+    for t in db.TableNames().Items() {
+        sources.Add(strings.Copy(t))
+    }
+    for q in db.ViewNames().Items() {
+        sources.Add(strings.Copy(q))
+    }
+    if sources.Size() == 0 {
+        win.ShowError(i18n.TrIn("singularity-database", "Nothing to Export"), i18n.TrIn("singularity-database", "The database has no tables yet."))
+        return
+    }
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-database", "Export"), 460, 460)
+    const box = DialogsBody(dlg)
+    const g = sinty.NewPreferencesGroup(i18n.TrIn("singularity-database", "Data"))
+    const src = sinty.NewSelectionRow(i18n.TrIn("singularity-database", "Table or Query"), values.PlainTexts(sources), cells.Or(name, sources.At(0)))
+    g.AddRow(src.AsWidget())
+    const formats = cells.TextsOf([i18n.TrIn("singularity-database", "Excel Workbook (.xlsx)"), i18n.TrIn("singularity-database", "Comma Separated Values (.csv)"), i18n.TrIn("singularity-database", "Tab Separated Values (.tsv)"), i18n.TrIn("singularity-database", "JSON (.json)"), i18n.TrIn("singularity-database", "XML Data and Schema (.xml)"), i18n.TrIn("singularity-database", "Web Page (.html)"), i18n.TrIn("singularity-database", "Word Rich Text (.rtf)"), i18n.TrIn("singularity-database", "Fixed Width Text (.txt)"), i18n.TrIn("singularity-database", "PDF Report (.pdf)"), i18n.TrIn("singularity-database", "SQL Statements (.sql)")])
+    const exts = cells.TextsOf(["xlsx", "csv", "tsv", "json", "xml", "html", "rtf", "txt", "pdf", "sql"])
+    const fmt = sinty.NewSelectionRow(i18n.TrIn("singularity-database", "Format"), values.PlainTexts(formats), formats.At(0))
+    g.AddRow(fmt.AsWidget())
+    const formatted = sinty.NewSwitchRow(i18n.TrIn("singularity-database", "Formatted Values"), i18n.TrIn("singularity-database", "Export values as they are shown, such as currency symbols and lookup names"), false)
+    g.AddRow(formatted.AsWidget())
+    const page = values.NewVar<TablePage>(NoTablePage(), fn(value TablePage) TablePage { value.Clone() })
+    if !name.IsNone() {
+        page.Set(win.FindPage("table", cells.OrEmpty(name)).AsTablePage())
+    }
+    const viewOnly = values.NewVar<Option<sinty.SwitchRow>>(.None, fn(value Option<sinty.SwitchRow>) Option<sinty.SwitchRow> { value })
+    if !page.Get().IsNull() && !page.Get().Src().IsNull() && (page.Get().Src().State().Filters().Size() > 0 || page.Get().Src().State().Search() != "" || page.Get().Src().State().Sorts().Size() > 0 || page.Get().Src().State().Hidden().Size() > 0) {
+        viewOnly.Set(.Some(sinty.NewSwitchRow(i18n.TrIn("singularity-database", "Only the Current View"), i18n.TrIn("singularity-database", "Use the filters, sorting and visible fields of the open view"), true)))
+        g.AddRow(values.Must(viewOnly.Get()).AsWidget())
+    }
+    box.Append(g.AsWidget())
+    const formats2 = formats.Clone()
+    const viewOnly2 = viewOnly.Clone()
+    const name2 = cells.CopyOption(name)
+    const page2 = page.Clone()
+    const db2 = db.Clone()
+    const win3 = win.Clone()
+    const exts3 = exts.Clone()
+    discard DialogsFooter(dlg, i18n.TrIn("singularity-database", "Export…"), NewApply(fn() bool capture($formats2, fmt, src, $viewOnly2, $name2, $page2, $db2, $win3, $exts3, formatted) {
+        const fi = values.NewIntVar(0)
+        for i in range(0, formats2.Size(), 1) {
+            if strings.Equal(formats2.At(i), fmt.CurrentValue()) {
+                fi.Set(i)
+            }
+        }
+        const source = src.CurrentValue()
+        const rs = values.NewVar<RecordSource>(NoRecordSource(), fn(value RecordSource) RecordSource { value.Clone() })
+        var failure Option<values.Fault> = .None
+        while true {
+            if !viewOnly2.Get().IsNone() && values.Must(viewOnly2.Get()).GetActive() && cells.IsText(name2, source) {
+                const st = page2.Get().Src().State().Copy()
+                const got = NewRecordSource(db2, source, st) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                rs.Set(got.Clone())
+            } else {
+                const got = NewRecordSource(db2, source, NoViewState()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                rs.Set(got.Clone())
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                win3.ShowError(i18n.TrIn("singularity-database", "Can't Export"), e.Message)
+                return false
+            }
+            None: {}
+        }
+        const visible = !viewOnly2.Get().IsNone() && values.Must(viewOnly2.Get()).GetActive()
+        const win2 = win3.Clone()
+        const rs2 = rs.Clone()
+        const exts2 = exts3.Clone()
+        const fi2 = fi.Clone()
+        fibers.Start(fn() void capture($win2, $rs2, $exts2, $fi2, formatted, visible) {
+            TransferDialogsSaveExport(win2, rs2.Get(), exts2.At(fi2.Get()), formatted.GetActive(), visible)
+        })
+        return true
+    }), false)
+    dlg.OpenDialog()
+}
+
+fn TransferDialogsSaveExport(win DatabaseWindow, rs RecordSource, ext String, formatted bool, visibleOnly bool) void {
+    const dialog = sit.NewFileDialog()
+    dialog.SetTitle(i18n.TrIn("singularity-database", "Export"))
+    const baseName = values.Replaced(rs.Source() if rs.Source() != "" else win.Db().DisplayName(), "/", "-")
+    dialog.SetInitialName(baseName + "." + ext)
+    var failure Option<values.Fault> = .None
+    while true {
+        const file = dialog.Save(.Some(win.Clone()), .None)
+        if file.IsNull() return
+        var path = file.GetPath()
+        if !strings.EndsWith(values.Down(cells.OrEmpty(path)), "." + ext) {
+            path = .Some(cells.OrEmpty(path) + ("." + ext))
+        }
+        if ext == "pdf" {
+            const got = ReportDefGenerate(win.Db(), rs.Source()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const r = got.Clone()
+            r.SetTitle(rs.Source())
+            r.SetState(rs.State().Copy())
+            const renderer = NewReportRenderer()
+            const got2 = ReportEngineOpenSource(win.Db(), r) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const done = ReportRendererExportPdf(renderer.Layout(r, got2), cells.OrEmpty(path), r.Title()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+        }
+        if ext == "sql" {
+            const got = TransferFromSource(rs, false, visibleOnly) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const dt = got.Clone()
+            const sb = cells.NewWriter()
+            const tq = SqlQuoteIdent(rs.Source())
+            var cols = cells.Texts()
+            for c in dt.Columns().Items() {
+                cols.Add(SqlQuoteIdent(c))
+            }
+            for row in dt.Rows().Items() {
+                var vals = cells.Texts()
+                var i = 0
+                while i < dt.Columns().Size() {
+                    vals.Add(row.Get(i).SqlLiteral())
+                    i += 1
+                }
+                sb.Append("INSERT INTO " + tq + " (" + cells.Join(", ", cols) + ") VALUES (" + cells.Join(", ", vals) + ");\n")
+            }
+            const done = values.WriteFile(cells.OrEmpty(path), values.OctetsOfText(sb.Text())) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+        }
+        if ext != "pdf" && ext != "sql" {
+            const got = TransferFromSource(rs, formatted, visibleOnly) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const dt = got.Clone()
+            if ext == "xlsx" {
+                const list = cells.Handles<DataTable>()
+                list.Add(dt.Clone())
+                const done = XlsxSave(list, cells.OrEmpty(path)) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+            } else {
+                const done = DataExportWrite(dt, cells.OrEmpty(path)) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+            }
+        }
+        win.Toast(i18n.Fill1(i18n.TrIn("singularity-database", "Exported \"%s\""), values.BaseName(cells.OrEmpty(path))), .None, NoDatabaseWindowCallback())
+        break
+    }
+    match failure {
+        Some(e): {
+            if !e.Matches("Sit.DialogError.DISMISSED") && !e.Matches("GLib.IOError.CANCELLED") {
+                win.ShowError(i18n.TrIn("singularity-database", "Can't Export"), e.Message)
+            }
+        }
+        None: {}
+    }
+}
+
+fn TransferDialogsExportDatabase(win DatabaseWindow, kind String) void {
+    if kind == "sql" {
+        const dlg = DialogsMake(win, i18n.TrIn("singularity-database", "Export Database as SQL"), 440, 320)
+        const box = DialogsBody(dlg)
+        const g = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-database", "SQL Dialect"), i18n.TrIn("singularity-database", "SQLite keeps everything, including forms and reports. The others create tables and data for another server."))
+        const ds = cells.TextsOf([SqlDialect.Sqlite.Label(), SqlDialect.Postgresql.Label(), SqlDialect.Mysql.Label()])
+        const d = sinty.NewSelectionRow(i18n.TrIn("singularity-database", "Dialect"), values.PlainTexts(ds), ds.At(0))
+        g.AddRow(d.AsWidget())
+        box.Append(g.AsWidget())
+        const ds2 = ds.Clone()
+        const win3 = win.Clone()
+        discard DialogsFooter(dlg, i18n.TrIn("singularity-database", "Export…"), NewApply(fn() bool capture(d, $ds2, $win3) {
+            const dialect = SqlDialect.Postgresql if strings.Equal(d.CurrentValue(), ds2.At(1)) else (SqlDialect.Mysql if strings.Equal(d.CurrentValue(), ds2.At(2)) else SqlDialect.Sqlite)
+            const win2 = win3.Clone()
+            fibers.Start(fn() void capture($win2, dialect) {
+                TransferDialogsSaveDatabase(win2, "sql", dialect)
+            })
+            return true
+        }), false)
+        dlg.OpenDialog()
+        return
+    }
+    const win2 = win.Clone()
+    const kind2 = strings.Copy(kind)
+    fibers.Start(fn() void capture($win2, $kind2) {
+        TransferDialogsSaveDatabase(win2, kind2, SqlDialect.Sqlite)
+    })
+}
+
+fn TransferDialogsSaveDatabase(win DatabaseWindow, kind String, dialect SqlDialect) void {
+    const dialog = sit.NewFileDialog()
+    dialog.SetTitle(i18n.TrIn("singularity-database", "Export Database"))
+    dialog.SetInitialName(win.Db().DisplayName() + "." + kind)
+    var failure Option<values.Fault> = .None
+    while true {
+        const file = dialog.Save(.Some(win.Clone()), .None)
+        if file.IsNull() return
+        var path = file.GetPath()
+        if !strings.EndsWith(values.Down(cells.OrEmpty(path)), "." + kind) {
+            path = .Some(cells.OrEmpty(path) + ("." + kind))
+        }
+        if kind == "xlsx" {
+            const got = TransferAllTables(win.Db()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const done = XlsxSave(got, cells.OrEmpty(path)) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+        }
+        if kind == "json" {
+            const got = TransferAllTables(win.Db()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const done = values.WriteFile(cells.OrEmpty(path), values.OctetsOfText(JsonIOExportMany(got, true))) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+        }
+        if kind != "xlsx" && kind != "json" {
+            const got = SqlDumpDump(win.Db(), dialect) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const done = values.WriteFile(cells.OrEmpty(path), values.OctetsOfText(got)) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+        }
+        win.Toast(i18n.Fill1(i18n.TrIn("singularity-database", "Exported \"%s\""), values.BaseName(cells.OrEmpty(path))), .None, NoDatabaseWindowCallback())
+        break
+    }
+    match failure {
+        Some(e): {
+            if !e.Matches("Sit.DialogError.DISMISSED") && !e.Matches("GLib.IOError.CANCELLED") {
+                win.ShowError(i18n.TrIn("singularity-database", "Can't Export"), e.Message)
+            }
+        }
+        None: {}
+    }
+}

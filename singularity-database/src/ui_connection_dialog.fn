@@ -1,0 +1,839 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.streams
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct connectData {
+    run fn(ConnectionConfig, Option<String>, Option<String>) void
+}
+
+struct Connect implements cells.Handle<Connect> {
+    cell cells.Cell<connectData>
+
+    fn Clone(self) Connect { Connect { cell = self.cell.Clone() } }
+
+    fn Same(self, other Connect) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, config ConnectionConfig, password Option<String>, sshPassword Option<String>) void { self.cell.With(fn(data connectData) void capture(config, password, sshPassword) { runConnect(data.run, config, password, sshPassword) }) }
+}
+
+fn NoConnect() Connect { Connect { cell = cells.NullCell<connectData>() } }
+
+fn NewConnect($run fn(ConnectionConfig, Option<String>, Option<String>) void) Connect { Connect { cell = cells.NewCell<connectData>(connectData { run = run }) } }
+
+fn runConnect(call fn(ConnectionConfig, Option<String>, Option<String>) void, config ConnectionConfig, password Option<String>, sshPassword Option<String>) void { call(config, password, sshPassword) }
+
+struct pathChosenData {
+    run fn(String) void
+}
+
+struct PathChosen implements cells.Handle<PathChosen> {
+    cell cells.Cell<pathChosenData>
+
+    fn Clone(self) PathChosen { PathChosen { cell = self.cell.Clone() } }
+
+    fn Same(self, other PathChosen) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, path String) void { self.cell.With(fn(data pathChosenData) void capture(path) { runPathChosen(data.run, path) }) }
+}
+
+fn NoPathChosen() PathChosen { PathChosen { cell = cells.NullCell<pathChosenData>() } }
+
+fn NewPathChosen($run fn(String) void) PathChosen { PathChosen { cell = cells.NewCell<pathChosenData>(pathChosenData { run = run }) } }
+
+fn runPathChosen(call fn(String) void, path String) void { call(path) }
+
+struct connectionDialogData {
+    dlg Option<sinty.AppDialog>
+    config ConnectionConfig
+    isNew bool
+    onConnect Connect
+    testing streams.Cancellable
+    engineRow Option<sinty.SelectionRow>
+    nameRow Option<sinty.EntryRow>
+    hostRow Option<sinty.EntryRow>
+    portRow Option<sinty.EntryRow>
+    socketRow Option<sinty.EntryRow>
+    userRow Option<sinty.EntryRow>
+    passwordRow Option<sinty.EntryRow>
+    savePasswordRow Option<sinty.SwitchRow>
+    databaseRow Option<sinty.EntryRow>
+    fileRow Option<sinty.ActionRow>
+    createRow Option<sinty.SwitchRow>
+    sslRow Option<sinty.SelectionRow>
+    caRow Option<sinty.ActionRow>
+    sshRow Option<sinty.SwitchRow>
+    sshHostRow Option<sinty.EntryRow>
+    sshPortRow Option<sinty.EntryRow>
+    sshUserRow Option<sinty.EntryRow>
+    sshAuthRow Option<sinty.SelectionRow>
+    sshKeyRow Option<sinty.ActionRow>
+    sshPasswordRow Option<sinty.EntryRow>
+    readOnlyRow Option<sinty.SwitchRow>
+    serverGroup Option<sinty.PreferencesGroup>
+    fileGroup Option<sinty.PreferencesGroup>
+    securityGroup Option<sinty.PreferencesGroup>
+    sshGroup Option<sinty.PreferencesGroup>
+    status Option<sit.Label>
+    spinner Option<sit.Spinner>
+    testButton Option<sit.Button>
+    filePath String
+    caPath String
+    keyPath String
+    engineLabels cells.List<String>
+    sslLabels cells.List<String>
+}
+
+struct ConnectionDialog implements cells.Handle<ConnectionDialog> {
+    cell cells.Cell<connectionDialogData>
+
+    fn Clone(self) ConnectionDialog { ConnectionDialog { cell = self.cell.Clone() } }
+
+    fn Same(self, other ConnectionDialog) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Dlg(self) sinty.AppDialog { cells.Read(self.cell, fn(data connectionDialogData) sinty.AppDialog { values.Must(data.dlg) }) }
+
+    fn SetDlg(self, value sinty.AppDialog) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.dlg = .Some(value) }) }
+
+    fn Config(self) ConnectionConfig { cells.Read(self.cell, fn(data connectionDialogData) ConnectionConfig { data.config.Clone() }) }
+
+    fn SetConfig(self, value ConnectionConfig) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.config = value.Clone() }) }
+
+    fn IsNew(self) bool { cells.Read(self.cell, fn(data connectionDialogData) bool { data.isNew }) }
+
+    fn SetIsNew(self, value bool) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.isNew = value }) }
+
+    fn OnConnect(self) Connect { cells.Read(self.cell, fn(data connectionDialogData) Connect { data.onConnect.Clone() }) }
+
+    fn SetOnConnect(self, value Connect) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.onConnect = value.Clone() }) }
+
+    fn Testing(self) streams.Cancellable { cells.Read(self.cell, fn(data connectionDialogData) streams.Cancellable { data.testing.Clone() }) }
+
+    fn SetTesting(self, value streams.Cancellable) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.testing = value.Clone() }) }
+
+    fn EngineRow(self) sinty.SelectionRow { cells.Read(self.cell, fn(data connectionDialogData) sinty.SelectionRow { values.Must(data.engineRow) }) }
+
+    fn SetEngineRow(self, value sinty.SelectionRow) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.engineRow = .Some(value) }) }
+
+    fn NameRow(self) sinty.EntryRow { cells.Read(self.cell, fn(data connectionDialogData) sinty.EntryRow { values.Must(data.nameRow) }) }
+
+    fn SetNameRow(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.nameRow = .Some(value) }) }
+
+    fn HostRow(self) sinty.EntryRow { cells.Read(self.cell, fn(data connectionDialogData) sinty.EntryRow { values.Must(data.hostRow) }) }
+
+    fn SetHostRow(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.hostRow = .Some(value) }) }
+
+    fn PortRow(self) sinty.EntryRow { cells.Read(self.cell, fn(data connectionDialogData) sinty.EntryRow { values.Must(data.portRow) }) }
+
+    fn SetPortRow(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.portRow = .Some(value) }) }
+
+    fn SocketRow(self) sinty.EntryRow { cells.Read(self.cell, fn(data connectionDialogData) sinty.EntryRow { values.Must(data.socketRow) }) }
+
+    fn SetSocketRow(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.socketRow = .Some(value) }) }
+
+    fn UserRow(self) sinty.EntryRow { cells.Read(self.cell, fn(data connectionDialogData) sinty.EntryRow { values.Must(data.userRow) }) }
+
+    fn SetUserRow(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.userRow = .Some(value) }) }
+
+    fn PasswordRow(self) sinty.EntryRow { cells.Read(self.cell, fn(data connectionDialogData) sinty.EntryRow { values.Must(data.passwordRow) }) }
+
+    fn SetPasswordRow(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.passwordRow = .Some(value) }) }
+
+    fn SavePasswordRow(self) sinty.SwitchRow { cells.Read(self.cell, fn(data connectionDialogData) sinty.SwitchRow { values.Must(data.savePasswordRow) }) }
+
+    fn SetSavePasswordRow(self, value sinty.SwitchRow) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.savePasswordRow = .Some(value) }) }
+
+    fn DatabaseRow(self) sinty.EntryRow { cells.Read(self.cell, fn(data connectionDialogData) sinty.EntryRow { values.Must(data.databaseRow) }) }
+
+    fn SetDatabaseRow(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.databaseRow = .Some(value) }) }
+
+    fn FileRow(self) sinty.ActionRow { cells.Read(self.cell, fn(data connectionDialogData) sinty.ActionRow { values.Must(data.fileRow) }) }
+
+    fn SetFileRow(self, value sinty.ActionRow) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.fileRow = .Some(value) }) }
+
+    fn CreateRow(self) sinty.SwitchRow { cells.Read(self.cell, fn(data connectionDialogData) sinty.SwitchRow { values.Must(data.createRow) }) }
+
+    fn SetCreateRow(self, value sinty.SwitchRow) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.createRow = .Some(value) }) }
+
+    fn SslRow(self) sinty.SelectionRow { cells.Read(self.cell, fn(data connectionDialogData) sinty.SelectionRow { values.Must(data.sslRow) }) }
+
+    fn SetSslRow(self, value sinty.SelectionRow) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.sslRow = .Some(value) }) }
+
+    fn CaRow(self) sinty.ActionRow { cells.Read(self.cell, fn(data connectionDialogData) sinty.ActionRow { values.Must(data.caRow) }) }
+
+    fn SetCaRow(self, value sinty.ActionRow) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.caRow = .Some(value) }) }
+
+    fn SshRow(self) sinty.SwitchRow { cells.Read(self.cell, fn(data connectionDialogData) sinty.SwitchRow { values.Must(data.sshRow) }) }
+
+    fn SetSshRow(self, value sinty.SwitchRow) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.sshRow = .Some(value) }) }
+
+    fn SshHostRow(self) sinty.EntryRow { cells.Read(self.cell, fn(data connectionDialogData) sinty.EntryRow { values.Must(data.sshHostRow) }) }
+
+    fn SetSshHostRow(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.sshHostRow = .Some(value) }) }
+
+    fn SshPortRow(self) sinty.EntryRow { cells.Read(self.cell, fn(data connectionDialogData) sinty.EntryRow { values.Must(data.sshPortRow) }) }
+
+    fn SetSshPortRow(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.sshPortRow = .Some(value) }) }
+
+    fn SshUserRow(self) sinty.EntryRow { cells.Read(self.cell, fn(data connectionDialogData) sinty.EntryRow { values.Must(data.sshUserRow) }) }
+
+    fn SetSshUserRow(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.sshUserRow = .Some(value) }) }
+
+    fn SshAuthRow(self) sinty.SelectionRow { cells.Read(self.cell, fn(data connectionDialogData) sinty.SelectionRow { values.Must(data.sshAuthRow) }) }
+
+    fn SetSshAuthRow(self, value sinty.SelectionRow) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.sshAuthRow = .Some(value) }) }
+
+    fn SshKeyRow(self) sinty.ActionRow { cells.Read(self.cell, fn(data connectionDialogData) sinty.ActionRow { values.Must(data.sshKeyRow) }) }
+
+    fn SetSshKeyRow(self, value sinty.ActionRow) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.sshKeyRow = .Some(value) }) }
+
+    fn SshPasswordRow(self) sinty.EntryRow { cells.Read(self.cell, fn(data connectionDialogData) sinty.EntryRow { values.Must(data.sshPasswordRow) }) }
+
+    fn SetSshPasswordRow(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.sshPasswordRow = .Some(value) }) }
+
+    fn ReadOnlyRow(self) sinty.SwitchRow { cells.Read(self.cell, fn(data connectionDialogData) sinty.SwitchRow { values.Must(data.readOnlyRow) }) }
+
+    fn SetReadOnlyRow(self, value sinty.SwitchRow) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.readOnlyRow = .Some(value) }) }
+
+    fn ServerGroup(self) sinty.PreferencesGroup { cells.Read(self.cell, fn(data connectionDialogData) sinty.PreferencesGroup { values.Must(data.serverGroup) }) }
+
+    fn SetServerGroup(self, value sinty.PreferencesGroup) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.serverGroup = .Some(value) }) }
+
+    fn FileGroup(self) sinty.PreferencesGroup { cells.Read(self.cell, fn(data connectionDialogData) sinty.PreferencesGroup { values.Must(data.fileGroup) }) }
+
+    fn SetFileGroup(self, value sinty.PreferencesGroup) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.fileGroup = .Some(value) }) }
+
+    fn SecurityGroup(self) sinty.PreferencesGroup { cells.Read(self.cell, fn(data connectionDialogData) sinty.PreferencesGroup { values.Must(data.securityGroup) }) }
+
+    fn SetSecurityGroup(self, value sinty.PreferencesGroup) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.securityGroup = .Some(value) }) }
+
+    fn SshGroup(self) sinty.PreferencesGroup { cells.Read(self.cell, fn(data connectionDialogData) sinty.PreferencesGroup { values.Must(data.sshGroup) }) }
+
+    fn SetSshGroup(self, value sinty.PreferencesGroup) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.sshGroup = .Some(value) }) }
+
+    fn Status(self) sit.Label { cells.Read(self.cell, fn(data connectionDialogData) sit.Label { values.Must(data.status) }) }
+
+    fn SetStatus(self, value sit.Label) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.status = .Some(value) }) }
+
+    fn Spinner(self) sit.Spinner { cells.Read(self.cell, fn(data connectionDialogData) sit.Spinner { values.Must(data.spinner) }) }
+
+    fn SetSpinner(self, value sit.Spinner) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.spinner = .Some(value) }) }
+
+    fn TestButton(self) sit.Button { cells.Read(self.cell, fn(data connectionDialogData) sit.Button { values.Must(data.testButton) }) }
+
+    fn SetTestButton(self, value sit.Button) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.testButton = .Some(value) }) }
+
+    fn FilePath(self) String { cells.Read(self.cell, fn(data connectionDialogData) String { strings.Copy(data.filePath) }) }
+
+    fn SetFilePath(self, value String) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.filePath = strings.Copy(value) }) }
+
+    fn CaPath(self) String { cells.Read(self.cell, fn(data connectionDialogData) String { strings.Copy(data.caPath) }) }
+
+    fn SetCaPath(self, value String) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.caPath = strings.Copy(value) }) }
+
+    fn KeyPath(self) String { cells.Read(self.cell, fn(data connectionDialogData) String { strings.Copy(data.keyPath) }) }
+
+    fn SetKeyPath(self, value String) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.keyPath = strings.Copy(value) }) }
+
+    fn EngineLabels(self) cells.List<String> { cells.Read(self.cell, fn(data connectionDialogData) cells.List<String> { data.engineLabels.Clone() }) }
+
+    fn SetEngineLabels(self, value cells.List<String>) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.engineLabels = value.Clone() }) }
+
+    fn SslLabels(self) cells.List<String> { cells.Read(self.cell, fn(data connectionDialogData) cells.List<String> { data.sslLabels.Clone() }) }
+
+    fn SetSslLabels(self, value cells.List<String>) void { self.cell.Edit(fn(&data connectionDialogData) void capture(value) { data.sslLabels = value.Clone() }) }
+
+    fn PrefillPasswords(self) void {
+        const pw = ConnectionSecretsLookup(self.Config().IdValue(), "db")
+        if !pw.IsNone() {
+            self.PasswordRow().Entry.SetText(cells.OrEmpty(pw))
+        }
+        const spw = ConnectionSecretsLookup(self.Config().IdValue(), "ssh")
+        if !spw.IsNone() {
+            self.SshPasswordRow().Entry.SetText(cells.OrEmpty(spw))
+        }
+    }
+
+    fn CurrentKind(self) EngineKind {
+        const v = self.EngineRow().CurrentValue()
+        if v == EngineKind.Mysql.Label() return EngineKind.Mysql
+        if v == EngineKind.Sqlite.Label() return EngineKind.Sqlite
+        return EngineKind.Postgresql
+    }
+
+    fn CurrentSsl(self) SslMode {
+        for i in range(0, self.SslLabels().Size(), 1) {
+            if self.SslRow().CurrentValue() == self.SslLabels().At(i) return SslModeOf(i)
+        }
+        return SslMode.Prefer
+    }
+
+    fn UpdateVisibility(self) void {
+        const k = self.CurrentKind()
+        const server = k != EngineKind.Sqlite
+        self.ServerGroup().Root.SetVisible(server)
+        self.SecurityGroup().Root.SetVisible(server)
+        self.SshGroup().Root.SetVisible(server)
+        self.FileGroup().Root.SetVisible(!server)
+        self.PortRow().Action().SetTitle(i18n.Fill1(i18n.TrIn("singularity-database", "Port (%d)"), format.I32(k.DefaultPort())) if server else i18n.TrIn("singularity-database", "Port"))
+        self.CaRow().Row.SetVisible(self.CurrentSsl() == SslMode.VerifyFull)
+        const ssh = self.SshRow().GetActive()
+        self.SshHostRow().Row.SetVisible(ssh)
+        self.SshPortRow().Row.SetVisible(ssh)
+        self.SshUserRow().Row.SetVisible(ssh)
+        self.SshAuthRow().AsWidget().SetVisible(ssh)
+        const pw = self.SshAuthRow().CurrentValue() == i18n.TrIn("singularity-database", "Password")
+        self.SshKeyRow().Row.SetVisible(ssh && !pw)
+        self.SshPasswordRow().Row.SetVisible(ssh && pw)
+    }
+
+    fn ChoosePath(self, title String, cb PathChosen) void {
+        const fd = sit.NewFileDialog()
+        fd.SetTitle(title)
+        const owner = self.Clone()
+        const cb2 = cb.Clone()
+        fibers.Start(fn() void capture(fd, $owner, $cb2) {
+            const outcome = fd.Open(.Some(owner.Dlg()), .None)
+            var failure Option<values.Fault> = .None
+            while true {
+                const f = outcome
+                if !f.IsNull() && !f.GetPath().IsNone() {
+                    cb2.Call(cells.OrEmpty(f.GetPath()))
+                }
+                break
+            }
+        })
+    }
+
+    fn ChooseFile(self) void {
+        const fd = sit.NewFileDialog()
+        fd.SetTitle(i18n.TrIn("singularity-database", "SQLite Database"))
+        const filter = sit.NewFileFilter()
+        filter.SetName(i18n.TrIn("singularity-database", "SQLite Databases"))
+        for s in cells.TextsOf(["sqlite", "sqlite3", "db", "db3", "sdb"]).Items() {
+            filter.AddSuffix(s)
+        }
+        const all = sit.NewFileFilter()
+        all.SetName(i18n.TrIn("singularity-database", "All Files"))
+        all.AddPattern("*")
+        const filters = sinty.NewFileFilters()
+        filters.Add(filter)
+        filters.Add(all)
+        filters.Apply(fd)
+        const owner = self.Clone()
+        fibers.Start(fn() void capture(fd, $owner) {
+            const outcome = fd.Open(.Some(owner.Dlg()), .None)
+            var failure Option<values.Fault> = .None
+            while true {
+                const f = outcome
+                if f.IsNull() || f.GetPath().IsNone() return
+                owner.SetFilePath(cells.OrEmpty(f.GetPath()))
+                owner.FileRow().SetSubtitle(owner.FilePath())
+                if cells.Strip(owner.NameRow().Entry.GetText()) == "" {
+                    owner.NameRow().Entry.SetText(cells.OrEmpty(f.GetBasename()))
+                }
+                break
+            }
+        })
+    }
+
+    fn ReadForm(self, &problem String) bool {
+        problem = ""
+        const k = self.CurrentKind()
+        self.Config().SetKind(k)
+        self.Config().SetHost(cells.Strip(self.HostRow().Entry.GetText()))
+        const p = cells.Strip(self.PortRow().Entry.GetText())
+        var port = 0
+        if p != "" && (!values.TryInt(p, &port) || port <= 0 || port > 65535) {
+            problem = i18n.TrIn("singularity-database", "The port must be a number between 1 and 65535.")
+            return false
+        }
+        self.Config().SetPort(port)
+        self.Config().SetUser(cells.Strip(self.UserRow().Entry.GetText()))
+        self.Config().SetDatabase(cells.Strip(self.DatabaseRow().Entry.GetText()))
+        self.Config().SetSocketPath(cells.Strip(self.SocketRow().Entry.GetText()))
+        self.Config().SetFilePath(self.FilePath())
+        self.Config().SetSslMode(self.CurrentSsl())
+        self.Config().SetSslCaFile(self.CaPath())
+        self.Config().SetSshEnabled(k != EngineKind.Sqlite && self.SshRow().GetActive())
+        self.Config().SetSshHost(cells.Strip(self.SshHostRow().Entry.GetText()))
+        var sp = 22
+        if self.Config().SshEnabled() && (!values.TryInt(cells.Strip(self.SshPortRow().Entry.GetText()), &sp) || sp <= 0 || sp > 65535) {
+            problem = i18n.TrIn("singularity-database", "The SSH port must be a number between 1 and 65535.")
+            return false
+        }
+        self.Config().SetSshPort(sp)
+        self.Config().SetSshUser(cells.Strip(self.SshUserRow().Entry.GetText()))
+        self.Config().SetSshUsePassword(self.SshAuthRow().CurrentValue() == i18n.TrIn("singularity-database", "Password"))
+        self.Config().SetSshKeyFile("" if self.Config().SshUsePassword() else self.KeyPath())
+        self.Config().SetReadOnly(self.ReadOnlyRow().GetActive())
+        if k == EngineKind.Sqlite {
+            if self.FilePath() == "" {
+                problem = i18n.TrIn("singularity-database", "Choose a database file.")
+                return false
+            }
+            if !self.CreateRow().GetActive() && !values.FileExists(self.FilePath()) {
+                problem = i18n.TrIn("singularity-database", "The file does not exist. Turn on Create If Missing to start a new one.")
+                return false
+            }
+        } else {
+            if self.Config().Host() == "" && self.Config().SocketPath() == "" {
+                problem = i18n.TrIn("singularity-database", "Enter the server host.")
+                return false
+            }
+            if self.Config().User() == "" {
+                problem = i18n.TrIn("singularity-database", "Enter the user name.")
+                return false
+            }
+            if self.Config().SshEnabled() && self.Config().SshHost() == "" {
+                problem = i18n.TrIn("singularity-database", "Enter the SSH server.")
+                return false
+            }
+        }
+        var n = cells.Strip(self.NameRow().Entry.GetText())
+        if n == "" {
+            if k == EngineKind.Sqlite {
+                n = values.BaseName(self.FilePath())
+            } else {
+                if self.Config().Database() != "" {
+                    n = self.Config().Database() + " on " + self.Config().Host()
+                } else {
+                    if self.Config().Host() != "" {
+                        n = self.Config().Host()
+                    } else {
+                        n = k.Label()
+                    }
+                }
+            }
+        }
+        self.Config().SetName(strings.Copy(n))
+        return true
+    }
+
+    fn ShowStatus(self, text String, error bool) void {
+        self.Status().SetLabel(text)
+        if error {
+            self.Status().AddCssClass("error")
+            self.Status().RemoveCssClass("success")
+        } else {
+            self.Status().RemoveCssClass("error")
+            self.Status().AddCssClass("success")
+        }
+    }
+
+    fn RunTest(self) void {
+        var problem Option<String> = .None
+        var result String = ""
+        const outcome = self.ReadForm(&result)
+        problem = .Some(strings.Copy(result))
+        if !outcome {
+            self.ShowStatus(cells.OrEmpty(problem), true)
+            return
+        }
+        if !self.Testing().IsNull() {
+            self.Testing().Cancel()
+        }
+        self.SetTesting(streams.NewCancellable())
+        const c = self.Config().Copy()
+        if c.IdValue() == "" {
+            c.SetIdValue("test")
+        }
+        self.Spinner().SetVisible(true)
+        self.Spinner().SetSpinning(true)
+        self.TestButton().SetSensitive(false)
+        self.ShowStatus(i18n.TrIn("singularity-database", "Connecting"), false)
+        self.Status().RemoveCssClass("success")
+        const pw = self.PasswordRow().Entry.GetText()
+        const spw = self.SshPasswordRow().Entry.GetText()
+        const cancel = self.Testing()
+        const c2 = c.Clone()
+        const pw2 = strings.Copy(pw)
+        const spw2 = strings.Copy(spw)
+        const cancel2 = cancel.Clone()
+        const owner = self.Clone()
+        fibers.Start(fn() void capture($c2, $pw2, $spw2, $cancel2, $owner) {
+            const outcome2 = ClientSessionTest(c2, .Some(strings.Copy(pw2)) if pw2 != "" else .None, .Some(strings.Copy(spw2)) if spw2 != "" else .None, cancel2)
+            if cancel2.IsCancelled() return
+            owner.Spinner().SetSpinning(false)
+            owner.Spinner().SetVisible(false)
+            owner.TestButton().SetSensitive(true)
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = outcome2 else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const info = strings.Copy(got)
+                owner.ShowStatus(i18n.Fill1(i18n.TrIn("singularity-database", "Connected: %s"), info), false)
+                break
+            }
+            match failure {
+                Some(e): {
+                    owner.ShowStatus(e.Message, true)
+                }
+                None: {}
+            }
+        })
+    }
+
+    fn Store(self, forConnect bool) bool {
+        var problem Option<String> = .None
+        var result String = ""
+        const outcome = self.ReadForm(&result)
+        problem = .Some(strings.Copy(result))
+        if !outcome {
+            self.ShowStatus(cells.OrEmpty(problem), true)
+            return false
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = ConnectionStoreGetDefault().Put(self.Config()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(e): {
+                self.ShowStatus(i18n.Fill1(i18n.TrIn("singularity-database", "The connection could not be saved: %s"), e.Message), true)
+                return false
+            }
+            None: {}
+        }
+        if self.Config().Kind() != EngineKind.Sqlite {
+            const pw = self.PasswordRow().Entry.GetText() if self.SavePasswordRow().GetActive() else ""
+            const spw = self.SshPasswordRow().Entry.GetText() if self.SavePasswordRow().GetActive() && self.Config().SshUsePassword() else ""
+            const c = self.Config().Copy()
+            const win = values.Must(self.Dlg().Window.GetTransientFor())
+            const c2 = c.Clone()
+            const pw2 = strings.Copy(pw)
+            fibers.Start(fn() void capture($c2, $pw2, win) {
+                const outcome2 = ConnectionSecretsStore(c2, "db", .Some(strings.Copy(pw2)))
+                var failure2 Option<values.Fault> = .None
+                while true {
+                    const done = outcome2 else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    discard done
+                    break
+                }
+                match failure2 {
+                    Some(e): {
+                        const dw = ClientWindowOf(.Some(win))
+                        if !dw.IsNull() {
+                            dw.Toast(ConnectionSecretsUnavailableMessage(e))
+                        }
+                    }
+                    None: {}
+                }
+            })
+            const c3 = c.Clone()
+            const spw2 = strings.Copy(spw)
+            fibers.Start(fn() void capture($c3, $spw2) {
+                const outcome2 = ConnectionSecretsStore(c3, "ssh", .Some(strings.Copy(spw2)))
+                var failure2 Option<values.Fault> = .None
+                while true {
+                    const done = outcome2 else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    discard done
+                    break
+                }
+            })
+        }
+        return true
+    }
+}
+
+fn NoConnectionDialog() ConnectionDialog { ConnectionDialog { cell = cells.NullCell<connectionDialogData>() } }
+
+fn connectionDialogFields() connectionDialogData {
+
+    connectionDialogData {
+        dlg = .None
+        config = NoConnectionConfig()
+        isNew = false
+        onConnect = NoConnect()
+        testing = streams.NoCancellable()
+        engineRow = .None
+        nameRow = .None
+        hostRow = .None
+        portRow = .None
+        socketRow = .None
+        userRow = .None
+        passwordRow = .None
+        savePasswordRow = .None
+        databaseRow = .None
+        fileRow = .None
+        createRow = .None
+        sslRow = .None
+        caRow = .None
+        sshRow = .None
+        sshHostRow = .None
+        sshPortRow = .None
+        sshUserRow = .None
+        sshAuthRow = .None
+        sshKeyRow = .None
+        sshPasswordRow = .None
+        readOnlyRow = .None
+        serverGroup = .None
+        fileGroup = .None
+        securityGroup = .None
+        sshGroup = .None
+        status = .None
+        spinner = .None
+        testButton = .None
+        filePath = ""
+        caPath = ""
+        keyPath = ""
+        engineLabels = cells.TextsOf([EngineKind.Postgresql.Label(), EngineKind.Mysql.Label(), EngineKind.Sqlite.Label()])
+        sslLabels = cells.TextsOf([SslMode.Disable.Label(), SslMode.Prefer.Label(), SslMode.Require.Label(), SslMode.VerifyFull.Label()])
+    }
+}
+
+fn freshConnectionDialog() ConnectionDialog {
+
+    ConnectionDialog { cell = cells.NewCell(connectionDialogFields()) }
+}
+
+fn NewConnectionDialog(parent sit.Window, app sit.Application, existing ConnectionConfig, cb Connect) ConnectionDialog {
+    const made = freshConnectionDialog()
+    made.SetIsNew(existing.IsNull())
+    made.SetConfig(existing.Copy() if !existing.IsNull() else NewConnectionConfig())
+    if made.IsNew() {
+        made.Config().SetIdValue("")
+    }
+    made.SetOnConnect(cb.Clone())
+    made.SetFilePath(made.Config().FilePath())
+    made.SetCaPath(made.Config().SslCaFile())
+    made.SetKeyPath(made.Config().SshKeyFile())
+    made.SetDlg(sinty.NewApplicationDialog(sinty.DefaultApplication(), "", -1, true))
+    made.Dlg().Window.SetTitle(i18n.TrIn("singularity-database", "New Connection") if made.IsNew() else i18n.TrIn("singularity-database", "Edit Connection"))
+    made.Dlg().Window.SetTransientFor(parent)
+    made.Dlg().Window.SetDefaultSize(560, -1)
+    const owner = made.Clone()
+    discard made.Dlg().Window.OnCloseRequest(fn() bool capture($owner) {
+        if !owner.Testing().IsNull() {
+            owner.Testing().Cancel()
+        }
+        return false
+    })
+    const scroll = sit.NewScrolledWindow()
+    const policy = scroll.GetPolicy()
+    scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    scroll.SetPropagateNaturalHeight(true)
+    scroll.SetMaxContentHeight(560)
+    const box = sit.NewBox(sit.Orientation.Vertical, 14)
+    box.SetMarginEnd(18)
+    box.SetMarginStart(box.GetMarginEnd())
+    box.SetMarginTop(6)
+    box.SetMarginBottom(12)
+    scroll.SetChild(box)
+    made.Dlg().Content.Append(scroll)
+    const g = sinty.NewPreferencesGroup(i18n.TrIn("singularity-database", "Connection"))
+    made.SetEngineRow(sinty.NewSelectionRow(i18n.TrIn("singularity-database", "Database Type"), values.PlainTexts(made.EngineLabels()), made.Config().Kind().Label()))
+    const owner2 = made.Clone()
+    discard made.EngineRow().OnSelected(fn(item String) void capture($owner2) {
+        owner2.UpdateVisibility()
+    })
+    g.AddRow(made.EngineRow().AsWidget())
+    made.SetNameRow(sinty.NewEntryRow(i18n.TrIn("singularity-database", "Name"), ""))
+    made.NameRow().Entry.SetText(made.Config().Name())
+    g.AddRow(made.NameRow().AsWidget())
+    box.Append(g.AsWidget())
+    made.SetServerGroup(sinty.NewPreferencesGroup(i18n.TrIn("singularity-database", "Server")))
+    made.SetHostRow(sinty.NewEntryRow(i18n.TrIn("singularity-database", "Host"), ""))
+    made.HostRow().Entry.SetText(made.Config().Host())
+    made.ServerGroup().AddRow(made.HostRow().AsWidget())
+    made.SetPortRow(sinty.NewEntryRow(i18n.TrIn("singularity-database", "Port"), ""))
+    made.PortRow().Entry.SetText(format.I32(made.Config().Port()) if made.Config().Port() > 0 else "")
+    made.ServerGroup().AddRow(made.PortRow().AsWidget())
+    made.SetUserRow(sinty.NewEntryRow(i18n.TrIn("singularity-database", "User"), ""))
+    made.UserRow().Entry.SetText(made.Config().User())
+    made.ServerGroup().AddRow(made.UserRow().AsWidget())
+    made.SetPasswordRow(sinty.NewPasswordRow(i18n.TrIn("singularity-database", "Password"), ""))
+    made.ServerGroup().AddRow(made.PasswordRow().AsWidget())
+    made.SetSavePasswordRow(sinty.NewSwitchRow(i18n.TrIn("singularity-database", "Remember Password"), i18n.TrIn("singularity-database", "Kept in the system keyring"), true))
+    made.ServerGroup().AddRow(made.SavePasswordRow().AsWidget())
+    made.SetDatabaseRow(sinty.NewEntryRow(i18n.TrIn("singularity-database", "Database"), ""))
+    made.DatabaseRow().Entry.SetText(made.Config().Database())
+    made.ServerGroup().AddRow(made.DatabaseRow().AsWidget())
+    made.SetSocketRow(sinty.NewEntryRow(i18n.TrIn("singularity-database", "Local Socket Folder or File"), ""))
+    made.SocketRow().Entry.SetText(made.Config().SocketPath())
+    made.ServerGroup().AddRow(made.SocketRow().AsWidget())
+    box.Append(made.ServerGroup().AsWidget())
+    made.SetFileGroup(sinty.NewPreferencesGroup(i18n.TrIn("singularity-database", "File")))
+    made.SetFileRow(sinty.NewActionRow(i18n.TrIn("singularity-database", "Database File"), made.FilePath() if made.FilePath() != "" else i18n.TrIn("singularity-database", "None chosen")))
+    const choose = sit.NewButtonWithLabel(i18n.TrIn("singularity-database", "Choose"))
+    choose.SetValign(sit.Align.Center)
+    const owner3 = made.Clone()
+    discard choose.OnClicked(fn() void capture($owner3) {
+        owner3.ChooseFile()
+    })
+    made.FileRow().AddSuffix(choose)
+    made.FileGroup().AddRow(made.FileRow().AsWidget())
+    made.SetCreateRow(sinty.NewSwitchRow(i18n.TrIn("singularity-database", "Create If Missing"), "", false))
+    made.FileGroup().AddRow(made.CreateRow().AsWidget())
+    box.Append(made.FileGroup().AsWidget())
+    made.SetSecurityGroup(sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-database", "Encryption"), i18n.TrIn("singularity-database", "Required and Verified checks the server certificate and name against the certificate authority.")))
+    made.SetSslRow(sinty.NewSelectionRow(i18n.TrIn("singularity-database", "TLS"), values.PlainTexts(made.SslLabels()), made.Config().SslMode().Label()))
+    const owner4 = made.Clone()
+    discard made.SslRow().OnSelected(fn(item String) void capture($owner4) {
+        owner4.UpdateVisibility()
+    })
+    made.SecurityGroup().AddRow(made.SslRow().AsWidget())
+    made.SetCaRow(sinty.NewActionRow(i18n.TrIn("singularity-database", "Certificate Authority"), made.CaPath() if made.CaPath() != "" else i18n.TrIn("singularity-database", "System certificates")))
+    const caBtn = sit.NewButtonWithLabel(i18n.TrIn("singularity-database", "Choose"))
+    caBtn.SetValign(sit.Align.Center)
+    const owner6 = made.Clone()
+    discard caBtn.OnClicked(fn() void capture($owner6) {
+        const owner5 = owner6.Clone()
+        owner6.ChoosePath(i18n.TrIn("singularity-database", "Certificate Authority"), NewPathChosen(fn(p String) void capture($owner5) {
+            owner5.SetCaPath(strings.Copy(p))
+            owner5.CaRow().SetSubtitle(strings.Copy(p) if p != "" else i18n.TrIn("singularity-database", "System certificates"))
+        }))
+    })
+    made.CaRow().AddSuffix(caBtn)
+    const caClear = sit.NewButtonFromIconName("edit-clear-symbolic")
+    caClear.AddCssClass("flat")
+    caClear.SetValign(sit.Align.Center)
+    caClear.SetTooltipText(i18n.TrIn("singularity-database", "Use System Certificates"))
+    const owner7 = made.Clone()
+    discard caClear.OnClicked(fn() void capture($owner7) {
+        owner7.SetCaPath("")
+        owner7.CaRow().SetSubtitle(i18n.TrIn("singularity-database", "System certificates"))
+    })
+    made.CaRow().AddSuffix(caClear)
+    made.SecurityGroup().AddRow(made.CaRow().AsWidget())
+    box.Append(made.SecurityGroup().AsWidget())
+    made.SetSshGroup(sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-database", "SSH Tunnel"), i18n.TrIn("singularity-database", "Reach a server that only listens inside a private network.")))
+    made.SetSshRow(sinty.NewSwitchRow(i18n.TrIn("singularity-database", "Connect Through SSH"), "", made.Config().SshEnabled()))
+    const owner8 = made.Clone()
+    discard made.SshRow().Switch.OnNotify("active", fn() void capture($owner8) {
+        owner8.UpdateVisibility()
+    })
+    made.SshGroup().AddRow(made.SshRow().AsWidget())
+    made.SetSshHostRow(sinty.NewEntryRow(i18n.TrIn("singularity-database", "SSH Server"), ""))
+    made.SshHostRow().Entry.SetText(made.Config().SshHost())
+    made.SshGroup().AddRow(made.SshHostRow().AsWidget())
+    made.SetSshPortRow(sinty.NewEntryRow(i18n.TrIn("singularity-database", "SSH Port"), ""))
+    made.SshPortRow().Entry.SetText(format.I32(made.Config().SshPort()))
+    made.SshGroup().AddRow(made.SshPortRow().AsWidget())
+    made.SetSshUserRow(sinty.NewEntryRow(i18n.TrIn("singularity-database", "SSH User"), ""))
+    made.SshUserRow().Entry.SetText(made.Config().SshUser())
+    made.SshGroup().AddRow(made.SshUserRow().AsWidget())
+    const auths = cells.TextsOf([i18n.TrIn("singularity-database", "Key"), i18n.TrIn("singularity-database", "Password")])
+    made.SetSshAuthRow(sinty.NewSelectionRow(i18n.TrIn("singularity-database", "Sign In With"), values.PlainTexts(auths), auths.At(1) if made.Config().SshUsePassword() else auths.At(0)))
+    const owner9 = made.Clone()
+    discard made.SshAuthRow().OnSelected(fn(item String) void capture($owner9) {
+        owner9.UpdateVisibility()
+    })
+    made.SshGroup().AddRow(made.SshAuthRow().AsWidget())
+    made.SetSshKeyRow(sinty.NewActionRow(i18n.TrIn("singularity-database", "Private Key"), made.KeyPath() if made.KeyPath() != "" else i18n.TrIn("singularity-database", "Default keys and agent")))
+    const keyBtn = sit.NewButtonWithLabel(i18n.TrIn("singularity-database", "Choose"))
+    keyBtn.SetValign(sit.Align.Center)
+    const owner11 = made.Clone()
+    discard keyBtn.OnClicked(fn() void capture($owner11) {
+        const owner10 = owner11.Clone()
+        owner11.ChoosePath(i18n.TrIn("singularity-database", "Private Key"), NewPathChosen(fn(p String) void capture($owner10) {
+            owner10.SetKeyPath(strings.Copy(p))
+            owner10.SshKeyRow().SetSubtitle(strings.Copy(p) if p != "" else i18n.TrIn("singularity-database", "Default keys and agent"))
+        }))
+    })
+    made.SshKeyRow().AddSuffix(keyBtn)
+    made.SshGroup().AddRow(made.SshKeyRow().AsWidget())
+    made.SetSshPasswordRow(sinty.NewPasswordRow(i18n.TrIn("singularity-database", "SSH Password"), ""))
+    made.SshGroup().AddRow(made.SshPasswordRow().AsWidget())
+    box.Append(made.SshGroup().AsWidget())
+    const og = sinty.NewPreferencesGroup(i18n.TrIn("singularity-database", "Safety"))
+    made.SetReadOnlyRow(sinty.NewSwitchRow(i18n.TrIn("singularity-database", "Read Only"), i18n.TrIn("singularity-database", "Browse and query without changing data"), made.Config().ReadOnly()))
+    og.AddRow(made.ReadOnlyRow().AsWidget())
+    box.Append(og.AsWidget())
+    const bar = sit.NewBox(sit.Orientation.Horizontal, 8)
+    bar.SetMarginEnd(18)
+    bar.SetMarginStart(bar.GetMarginEnd())
+    bar.SetMarginBottom(16)
+    bar.SetMarginTop(4)
+    made.SetSpinner(sit.NewSpinner())
+    made.Spinner().SetVisible(false)
+    bar.Append(made.Spinner())
+    made.SetStatus(sit.NewLabel(""))
+    made.Status().SetXalign(0)
+    made.Status().SetHexpand(true)
+    made.Status().SetWrap(true)
+    made.Status().SetMaxWidthChars(34)
+    made.Status().SetSelectable(true)
+    made.Status().AddCssClass("caption")
+    made.Status().AddCssClass("db-conn-status")
+    bar.Append(made.Status())
+    made.SetTestButton(sit.NewButtonWithLabel(i18n.TrIn("singularity-database", "Test")))
+    const owner12 = made.Clone()
+    discard made.TestButton().OnClicked(fn() void capture($owner12) {
+        owner12.RunTest()
+    })
+    bar.Append(made.TestButton())
+    const cancel = sit.NewButtonWithLabel(i18n.TrIn("singularity-database", "Cancel"))
+    const owner13 = made.Clone()
+    discard cancel.OnClicked(fn() void capture($owner13) {
+        owner13.Dlg().CloseDialog()
+    })
+    made.Dlg().SetCancelButton(cancel)
+    bar.Append(cancel)
+    const save = sit.NewButtonWithLabel(i18n.TrIn("singularity-database", "Save"))
+    const owner14 = made.Clone()
+    discard save.OnClicked(fn() void capture($owner14) {
+        if owner14.Store(false) {
+            owner14.Dlg().CloseDialog()
+        }
+    })
+    bar.Append(save)
+    const connect = sit.NewButtonWithLabel(i18n.TrIn("singularity-database", "Connect"))
+    connect.AddCssClass("suggested-action")
+    const owner15 = made.Clone()
+    discard connect.OnClicked(fn() void capture($owner15) {
+        if !owner15.Store(true) return
+        const pw = owner15.PasswordRow().Entry.GetText()
+        const spw = owner15.SshPasswordRow().Entry.GetText()
+        const c = owner15.Config().Copy()
+        owner15.Dlg().CloseDialog()
+        owner15.OnConnect().Call(c, .Some(strings.Copy(pw)) if pw != "" else .None, .Some(strings.Copy(spw)) if spw != "" else .None)
+    })
+    bar.Append(connect)
+    made.Dlg().Content.Append(bar)
+    made.Dlg().Window.SetDefaultWidget(connect)
+    made.UpdateVisibility()
+    if !made.IsNew() {
+        const owner16 = made.Clone()
+        fibers.Start(fn() void capture($owner16) {
+            owner16.PrefillPasswords()
+        })
+    }
+    made
+}
+
+fn ConnectionDialogOpen(parent sit.Window, app sit.Application, existing ConnectionConfig, onConnect Connect) void {
+    const d = NewConnectionDialog(parent, app, existing, onConnect)
+    d.Dlg().OpenDialog()
+}

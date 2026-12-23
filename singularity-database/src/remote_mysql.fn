@@ -1,4 +1,4 @@
-package database
+package main
 
 import reals
 import sinty.cells
@@ -1930,12 +1930,10 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
                 discard done
             }
             if subject == 0x01 {
-                while true {
-                    const more = p.Slice(1, p.Size())
-                    if plugin == "caching_sha2_password" && more.Size() == 1 && i32.From(more.At(0)) == 3 {
-                        self.SetAuthPath("fast")
-                        break
-                    }
+                const more = p.Slice(1, p.Size())
+                if plugin == "caching_sha2_password" && more.Size() == 1 && i32.From(more.At(0)) == 3 {
+                    self.SetAuthPath("fast")
+                } else {
                     if plugin == "caching_sha2_password" && more.Size() == 1 && i32.From(more.At(0)) == 4 {
                         if self.Secure() {
                             self.SetAuthPath("full-tls" if self.TlsActive() else "full-socket")
@@ -1947,17 +1945,17 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
                             const done = self.WritePacket(req, cancellable) else fault { return .Err(fault) }
                             discard done
                         }
-                        break
+                    } else {
+                        const pem = MyCodecToStr(more)
+                        if strings.Contains(pem, "BEGIN") && strings.Contains(pem, "KEY") {
+                            const got2 = MyRsaEncryptOaep(pem, MyCodecXorPassword(self.Password(), nonce)) else fault { return .Err(fault) }
+                            const enc = got2.Clone()
+                            const done = self.WritePacket(enc, cancellable) else fault { return .Err(fault) }
+                            discard done
+                        } else {
+                            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.AUTH", i18n.TrIn("singularity-database", "The server asked for an unsupported authentication step.")))
+                        }
                     }
-                    const pem = MyCodecToStr(more)
-                    if strings.Contains(pem, "BEGIN") && strings.Contains(pem, "KEY") {
-                        const got2 = MyRsaEncryptOaep(pem, MyCodecXorPassword(self.Password(), nonce)) else fault { return .Err(fault) }
-                        const enc = got2.Clone()
-                        const done = self.WritePacket(enc, cancellable) else fault { return .Err(fault) }
-                        discard done
-                        break
-                    }
-                    return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.AUTH", i18n.TrIn("singularity-database", "The server asked for an unsupported authentication step.")))
                 }
             }
             if subject != 0x00 && subject != 0xff && subject != 0xfe && subject != 0x01 {

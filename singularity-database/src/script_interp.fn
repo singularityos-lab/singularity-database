@@ -1,4 +1,4 @@
-package database
+package main
 
 import sinty.cells
 import sinty.i18n
@@ -1993,27 +1993,27 @@ struct scriptHostData {
 
 enum scriptHostSort {
     Plain
-    ScriptTestHost(cells.Cell<scriptTestHostData>)
+    DbHost(cells.Cell<dbHostData>)
 }
 
 methods scriptHostSort {
     fn Clone(self) scriptHostSort {
         match self {
             Plain: .Plain
-            ScriptTestHost(held): .ScriptTestHost(held.Clone())
+            DbHost(held): .DbHost(held.Clone())
         }
     }
 
-    fn asScriptTestHost(self, node ScriptHost) ScriptTestHost {
+    fn asDbHost(self, node ScriptHost) DbHost {
         match self {
-            ScriptTestHost(held): ScriptTestHost { base = node.Clone() cell = held.Clone() }
-            _: NoScriptTestHost()
+            DbHost(held): DbHost { base = node.Clone() cell = held.Clone() }
+            _: NoDbHost()
         }
     }
 
-    fn isScriptTestHost(self) bool {
+    fn isDbHost(self) bool {
         match self {
-            ScriptTestHost(_held): true
+            DbHost(_held): true
             _: false
         }
     }
@@ -2032,41 +2032,41 @@ struct ScriptHost implements cells.Handle<ScriptHost> {
     fn Id(self) u64 { self.cell.Id() }
 
     fn MessageBox(self, prompt String, buttons i32, title String) i32 {
-        if self.IsScriptTestHost() return self.AsScriptTestHost().MessageBox(prompt, buttons, title)
+        if self.IsDbHost() return self.AsDbHost().MessageBox(prompt, buttons, title)
         panic("abstract")
     }
 
     fn InputBox(self, prompt String, title String, defaultValue String) Option<String> {
-        if self.IsScriptTestHost() return self.AsScriptTestHost().InputBox(prompt, title, defaultValue)
+        if self.IsDbHost() return self.AsDbHost().InputBox(prompt, title, defaultValue)
         panic("abstract")
     }
 
     fn RunCommand(self, command String, args cells.List<SValue>, names cells.List<String>) Result<bool, values.Fault> {
-        if self.IsScriptTestHost() return self.AsScriptTestHost().RunCommand(command, args, names)
+        if self.IsDbHost() return self.AsDbHost().RunCommand(command, args, names)
         panic("abstract")
     }
 
     fn FindObject(self, kind String, name String) ScriptObject {
-        if self.IsScriptTestHost() return self.AsScriptTestHost().FindObject(kind, name)
+        if self.IsDbHost() return self.AsDbHost().FindObject(kind, name)
         panic("abstract")
     }
 
     fn OpenObjects(self, kind String) cells.List<String> {
-        if self.IsScriptTestHost() return self.AsScriptTestHost().OpenObjects(kind)
+        if self.IsDbHost() return self.AsDbHost().OpenObjects(kind)
         panic("abstract")
     }
 
     fn DebugPrint(self, text String) void {
-        if self.IsScriptTestHost() {
-            self.AsScriptTestHost().DebugPrint(text)
+        if self.IsDbHost() {
+            self.AsDbHost().DebugPrint(text)
             return
         }
         panic("abstract")
     }
 
-    fn AsScriptTestHost(self) ScriptTestHost { self.sort.asScriptTestHost(self) }
+    fn AsDbHost(self) DbHost { self.sort.asDbHost(self) }
 
-    fn IsScriptTestHost(self) bool { self.sort.isScriptTestHost() }
+    fn IsDbHost(self) bool { self.sort.isDbHost() }
 }
 
 fn NoScriptHost() ScriptHost { ScriptHost { cell = cells.NullCell<scriptHostData>() sort = .Plain } }
@@ -2085,6 +2085,7 @@ struct aggregateProviderData {
 enum aggregateProviderSort {
     Plain
     SpanAggregates(cells.Cell<spanAggregatesData>)
+    FormAggregates(cells.Cell<formAggregatesData>)
 }
 
 methods aggregateProviderSort {
@@ -2092,6 +2093,7 @@ methods aggregateProviderSort {
         match self {
             Plain: .Plain
             SpanAggregates(held): .SpanAggregates(held.Clone())
+            FormAggregates(held): .FormAggregates(held.Clone())
         }
     }
 
@@ -2105,6 +2107,20 @@ methods aggregateProviderSort {
     fn isSpanAggregates(self) bool {
         match self {
             SpanAggregates(_held): true
+            _: false
+        }
+    }
+
+    fn asFormAggregates(self, node AggregateProvider) FormAggregates {
+        match self {
+            FormAggregates(held): FormAggregates { base = node.Clone() cell = held.Clone() }
+            _: NoFormAggregates()
+        }
+    }
+
+    fn isFormAggregates(self) bool {
+        match self {
+            FormAggregates(_held): true
             _: false
         }
     }
@@ -2123,6 +2139,7 @@ struct AggregateProvider implements cells.Handle<AggregateProvider> {
     fn Id(self) u64 { self.cell.Id() }
 
     fn Aggregate(self, function String, argument SExpr, rt ScriptRuntime, frame SFrame, &result SValue) Result<bool, values.Fault> {
+        if self.IsFormAggregates() return self.AsFormAggregates().Aggregate(function, argument, rt, frame, &result)
         if self.IsSpanAggregates() return self.AsSpanAggregates().Aggregate(function, argument, rt, frame, &result)
         panic("abstract")
     }
@@ -2130,6 +2147,10 @@ struct AggregateProvider implements cells.Handle<AggregateProvider> {
     fn AsSpanAggregates(self) SpanAggregates { self.sort.asSpanAggregates(self) }
 
     fn IsSpanAggregates(self) bool { self.sort.isSpanAggregates() }
+
+    fn AsFormAggregates(self) FormAggregates { self.sort.asFormAggregates(self) }
+
+    fn IsFormAggregates(self) bool { self.sort.isFormAggregates() }
 }
 
 fn NoAggregateProvider() AggregateProvider { AggregateProvider { cell = cells.NullCell<aggregateProviderData>() sort = .Plain } }

@@ -1,0 +1,1979 @@
+package main
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct savedData {
+    run fn(String) void
+}
+
+struct Saved implements cells.Handle<Saved> {
+    cell cells.Cell<savedData>
+
+    fn Clone(self) Saved { Saved { cell = self.cell.Clone() } }
+
+    fn Same(self, other Saved) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, code String) void { self.cell.With(fn(data savedData) void capture(code) { runSaved(data.run, code) }) }
+}
+
+fn NoSaved() Saved { Saved { cell = cells.NullCell<savedData>() } }
+
+fn NewSaved($run fn(String) void) Saved { Saved { cell = cells.NewCell<savedData>(savedData { run = run }) } }
+
+fn runSaved(call fn(String) void, code String) void { call(code) }
+
+struct codeDialogData {
+    made bool
+}
+
+struct CodeDialog implements cells.Handle<CodeDialog> {
+    cell cells.Cell<codeDialogData>
+
+    fn Clone(self) CodeDialog { CodeDialog { cell = self.cell.Clone() } }
+
+    fn Same(self, other CodeDialog) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoCodeDialog() CodeDialog { CodeDialog { cell = cells.NullCell<codeDialogData>() } }
+
+fn codeDialogFields() codeDialogData {
+
+    codeDialogData {
+        made = true
+    }
+}
+
+fn freshCodeDialog() CodeDialog {
+
+    CodeDialog { cell = cells.NewCell(codeDialogFields()) }
+}
+
+fn NewCodeDialog() CodeDialog {
+    const made = freshCodeDialog()
+    made
+}
+
+fn CodeDialogShow(win DatabaseWindow, title String, code String, jumpTo Option<String>, saved Saved) void {
+    const dlg = DialogsMake(win, title, 820, 720)
+    const buffer = sit.NewTextBuffer(.None)
+    const lang Option<String> = .Some("sdb-basic")
+    if !lang.IsNone() {
+        sinty.SetSourceBufferLanguage(buffer, cells.OrEmpty(cells.CopyOption(lang)))
+    }
+    buffer.SetText(strings.Copy(code), -1)
+    const viewValue = sinty.NewSourceViewWithBuffer(buffer).View
+    sinty.SourceViewFrom(viewValue).SetShowLineNumbers(true)
+    sinty.SourceViewFrom(viewValue).SetAutoIndent(true)
+    sinty.SourceViewFrom(viewValue).SetTabWidth(4)
+    sinty.SourceViewFrom(viewValue).SetInsertSpaces(true)
+    viewValue.SetMonospace(true)
+    SqlTabApplyScheme(viewValue.AsWidget(), buffer, win.App().Settings())
+    const scroll = sit.NewScrolledWindow()
+    scroll.SetChild(viewValue)
+    scroll.SetVexpand(true)
+    scroll.SetSizeRequest(scroll.GetSizeRequest()[0], 480)
+    scroll.AddCssClass("db-sql-frame")
+    const box = sit.NewBox(sit.Orientation.Vertical, 8)
+    box.SetMarginEnd(18)
+    box.SetMarginStart(box.GetMarginEnd())
+    box.SetMarginTop(6)
+    box.Append(scroll)
+    const msg = sit.NewLabel("")
+    msg.SetWrap(true)
+    msg.SetXalign(0)
+    msg.AddCssClass("db-message")
+    msg.SetVisible(false)
+    box.Append(msg)
+    dlg.Content.Append(box)
+    if !jumpTo.IsNone() {
+        var line = 0
+        const lines = cells.Split(code, "\n", 0)
+        for i in range(0, lines.Size(), 1) {
+            if strings.Contains(lines.At(i), cells.OrEmpty(jumpTo)) {
+                line = i
+            }
+        }
+        const it = values.NewVar<sit.TextIter>(sit.TextBufferStartIter(sit.NewTextBuffer(.None)), fn(value sit.TextIter) sit.TextIter { value })
+        const step = sinty.TextBufferIterAtLine(buffer, line + 1)
+        it.Set(step.At)
+        sit.TextBufferPlaceCursor(buffer, it.Get())
+        const it2 = it.Clone()
+        discard sit.AddIdle(200, fn() bool capture(viewValue, $it2) {
+            discard viewValue.ScrollToIter(it2.Get(), 0.2, false, 0.0, 0.0)
+            discard viewValue.GrabFocus()
+            return false
+        })
+    }
+    const saved2 = saved.Clone()
+    discard DialogsFooter(dlg, i18n.TrIn("singularity-database", "Save"), NewApply(fn() bool capture(buffer, $saved2, msg) {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = ScriptParserParseModule(sit.TextBufferText(buffer), "") else fault {
+                failure = .Some(fault)
+                break
+            }
+            saved2.Call(sit.TextBufferText(buffer))
+            return true
+        }
+        match failure {
+            Some(e): {
+                msg.SetLabel(e.Message)
+                msg.SetVisible(true)
+                return false
+            }
+            None: {}
+        }
+    }), false)
+    dlg.OpenDialog()
+}
+
+struct condFormatDialogDoneData {
+    run fn(cells.List<CondRule>) void
+}
+
+struct CondFormatDialogDone implements cells.Handle<CondFormatDialogDone> {
+    cell cells.Cell<condFormatDialogDoneData>
+
+    fn Clone(self) CondFormatDialogDone { CondFormatDialogDone { cell = self.cell.Clone() } }
+
+    fn Same(self, other CondFormatDialogDone) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, rules cells.List<CondRule>) void { self.cell.With(fn(data condFormatDialogDoneData) void capture(rules) { runCondFormatDialogDone(data.run, rules) }) }
+}
+
+fn NoCondFormatDialogDone() CondFormatDialogDone { CondFormatDialogDone { cell = cells.NullCell<condFormatDialogDoneData>() } }
+
+fn NewCondFormatDialogDone($run fn(cells.List<CondRule>) void) CondFormatDialogDone { CondFormatDialogDone { cell = cells.NewCell<condFormatDialogDoneData>(condFormatDialogDoneData { run = run }) } }
+
+fn runCondFormatDialogDone(call fn(cells.List<CondRule>) void, rules cells.List<CondRule>) void { call(rules) }
+
+struct condFormatDialogData {
+    made bool
+}
+
+struct CondFormatDialog implements cells.Handle<CondFormatDialog> {
+    cell cells.Cell<condFormatDialogData>
+
+    fn Clone(self) CondFormatDialog { CondFormatDialog { cell = self.cell.Clone() } }
+
+    fn Same(self, other CondFormatDialog) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoCondFormatDialog() CondFormatDialog { CondFormatDialog { cell = cells.NullCell<condFormatDialogData>() } }
+
+fn condFormatDialogFields() condFormatDialogData {
+
+    condFormatDialogData {
+        made = true
+    }
+}
+
+fn freshCondFormatDialog() CondFormatDialog {
+
+    CondFormatDialog { cell = cells.NewCell(condFormatDialogFields()) }
+}
+
+fn NewCondFormatDialog() CondFormatDialog {
+    const made = freshCondFormatDialog()
+    made
+}
+
+fn CondFormatDialogShow(win DatabaseWindow, title String, current cells.List<CondRule>, done CondFormatDialogDone) void {
+    const rules = cells.Handles<CondRule>()
+    for r in current.Items() {
+        rules.Add(r.Copy())
+    }
+    const dlg = DialogsMake(win, title, 620, 640)
+    const box = DialogsBody(dlg)
+    const list = sit.NewBox(sit.Orientation.Vertical, 12)
+    box.Append(list)
+    const ops = cells.TextsOf(["between", "not-between", "equal", "not-equal", "greater", "less", "greater-equal", "less-equal", "contains", "empty", "not-empty"])
+    const opLabels = cells.TextsOf([i18n.TrIn("singularity-database", "Between"), i18n.TrIn("singularity-database", "Not Between"), i18n.TrIn("singularity-database", "Equal To"), i18n.TrIn("singularity-database", "Not Equal To"), i18n.TrIn("singularity-database", "Greater Than"), i18n.TrIn("singularity-database", "Less Than"), i18n.TrIn("singularity-database", "At Least"), i18n.TrIn("singularity-database", "At Most"), i18n.TrIn("singularity-database", "Contains"), i18n.TrIn("singularity-database", "Is Empty"), i18n.TrIn("singularity-database", "Is Not Empty")])
+    const rebuild = values.NewVar<FilterByFormCallback>(NoFilterByFormCallback(), fn(value FilterByFormCallback) FilterByFormCallback { value.Clone() })
+    const rules3 = rules.Clone()
+    const ops3 = ops.Clone()
+    const opLabels3 = opLabels.Clone()
+    const rebuild3 = rebuild.Clone()
+    rebuild.Set(NewFilterByFormCallback(fn() void capture(list, $rules3, $ops3, $opLabels3, $rebuild3) {
+        var c Option<sit.WidgetRef> = .None
+        while true {
+            c = list.GetFirstChild()
+            if !(!c.IsNone()) break
+            list.Remove(values.Must(c))
+        }
+        var i = 0
+        while i < rules3.Size() {
+            const r2 = rules3.At(i)
+            const idx = i
+            const g = sinty.NewPreferencesGroup(i18n.Fill1(i18n.TrIn("singularity-database", "Rule %d"), format.I32(i + 1)))
+            const kinds = cells.TextsOf([i18n.TrIn("singularity-database", "Field Value"), i18n.TrIn("singularity-database", "Expression")])
+            const kind = sinty.NewSelectionRow(i18n.TrIn("singularity-database", "Condition"), values.PlainTexts(kinds), kinds.At(0) if r2.Kind() == "value" else kinds.At(1))
+            g.AddRow(kind.AsWidget())
+            var oi = 0
+            for k in range(0, ops3.Size(), 1) {
+                if strings.Equal(ops3.At(k), r2.Op()) {
+                    oi = k
+                }
+            }
+            const op = sinty.NewSelectionRow(i18n.TrIn("singularity-database", "Comparison"), values.PlainTexts(opLabels3), opLabels3.At(oi))
+            const v1 = sinty.NewEntryRow(i18n.TrIn("singularity-database", "Value"), "")
+            v1.Entry.SetText(r2.Value1())
+            const v2 = sinty.NewEntryRow(i18n.TrIn("singularity-database", "And"), "")
+            v2.Entry.SetText(r2.Value2())
+            const expr = sinty.NewEntryRow(i18n.TrIn("singularity-database", "Expression"), "")
+            expr.Entry.SetText(r2.Expression())
+            g.AddRow(op.AsWidget())
+            g.AddRow(v1.AsWidget())
+            g.AddRow(v2.AsWidget())
+            g.AddRow(expr.AsWidget())
+            const fore = sinty.NewEntryRow(i18n.TrIn("singularity-database", "Text Color"), "")
+            fore.Entry.SetText(r2.Fore())
+            const back = sinty.NewEntryRow(i18n.TrIn("singularity-database", "Fill Color"), "")
+            back.Entry.SetText(r2.Back())
+            g.AddRow(fore.AsWidget())
+            g.AddRow(back.AsWidget())
+            const bold = sinty.NewSwitchRow(i18n.TrIn("singularity-database", "Bold"), "", r2.Bold())
+            const italic = sinty.NewSwitchRow(i18n.TrIn("singularity-database", "Italic"), "", r2.Italic())
+            g.AddRow(bold.AsWidget())
+            g.AddRow(italic.AsWidget())
+            const r22 = r2.Clone()
+            const kinds2 = kinds.Clone()
+            discard kind.AsWidget().OnNotify("current-value", fn() void capture($r22, kind, $kinds2) {
+                r22.SetKind("value" if strings.Equal(kind.CurrentValue(), kinds2.At(0)) else "expression")
+            })
+            const ops2 = ops3.Clone()
+            const opLabels2 = opLabels3.Clone()
+            const r23 = r2.Clone()
+            discard op.AsWidget().OnNotify("current-value", fn() void capture($ops2, $opLabels2, op, $r23) {
+                for k in range(0, ops2.Size(), 1) {
+                    if strings.Equal(opLabels2.At(k), op.CurrentValue()) {
+                        r23.SetOp(ops2.At(k))
+                    }
+                }
+            })
+            const r24 = r2.Clone()
+            discard v1.OnChanged(fn() void capture($r24, v1) {
+                r24.SetValue1(v1.Entry.GetText())
+            })
+            const r25 = r2.Clone()
+            discard v2.OnChanged(fn() void capture($r25, v2) {
+                r25.SetValue2(v2.Entry.GetText())
+            })
+            const r26 = r2.Clone()
+            discard expr.OnChanged(fn() void capture($r26, expr) {
+                r26.SetExpression(expr.Entry.GetText())
+            })
+            const r27 = r2.Clone()
+            discard fore.OnChanged(fn() void capture($r27, fore) {
+                r27.SetFore(fore.Entry.GetText())
+            })
+            const r28 = r2.Clone()
+            discard back.OnChanged(fn() void capture($r28, back) {
+                r28.SetBack(back.Entry.GetText())
+            })
+            const r29 = r2.Clone()
+            discard bold.OnActiveChanged(fn() void capture($r29, bold) {
+                r29.SetBold(bold.GetActive())
+            })
+            const r210 = r2.Clone()
+            discard italic.OnActiveChanged(fn() void capture($r210, italic) {
+                r210.SetItalic(italic.GetActive())
+            })
+            const del = sit.NewButtonWithLabel(i18n.TrIn("singularity-database", "Remove Rule"))
+            del.AddCssClass("destructive-action")
+            del.SetHalign(sit.Align.Start)
+            const rules2 = rules3.Clone()
+            const rebuild2 = rebuild3.Clone()
+            discard del.OnClicked(fn() void capture($rules2, idx, $rebuild2) {
+                discard rules2.RemoveAt(idx)
+                rebuild2.Get().Call()
+            })
+            list.Append(g.AsWidget())
+            list.Append(del)
+            i += 1
+        }
+    }))
+    rebuild.Get().Call()
+    const add = sit.NewButtonWithLabel(i18n.TrIn("singularity-database", "New Rule"))
+    add.SetHalign(sit.Align.Start)
+    const rules4 = rules.Clone()
+    const rebuild4 = rebuild.Clone()
+    discard add.OnClicked(fn() void capture($rules4, $rebuild4) {
+        const r2 = NewCondRule()
+        r2.SetKind("value")
+        r2.SetOp("greater")
+        r2.SetBack("#f6d32d")
+        rules4.Add(r2.Clone())
+        rebuild4.Get().Call()
+    })
+    box.Append(add)
+    const rules5 = rules.Clone()
+    const done2 = done.Clone()
+    discard DialogsFooter(dlg, i18n.TrIn("singularity-database", "Apply"), NewApply(fn() bool capture($rules5, $done2) {
+        done2.Call(rules5)
+        return true
+    }), false)
+    dlg.OpenDialog()
+}
+
+struct formDesignerData {
+    page weakFormPage
+    def FormDef
+    canvasBox Option<sit.Box>
+    inspector Option<sit.Box>
+    sheet PropertySheet
+    selected i32
+    undoStack cells.List<String>
+    redoStack cells.List<String>
+    frames cells.Map<i32, sit.WidgetRef>
+    containers cells.Map<String, sit.Fixed>
+    building bool
+    tab String
+    pendingKind ControlKind
+    placing bool
+    changedEvent cells.Signal<bool>
+}
+
+struct FormDesigner implements cells.Handle<FormDesigner> {
+    native Option<sit.Box>
+    cell cells.Cell<formDesignerData>
+
+    fn Clone(self) FormDesigner { FormDesigner { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other FormDesigner) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Page(self) FormPage { cells.Read(self.cell, fn(data formDesignerData) FormPage { data.page.Get() }) }
+
+    fn SetPage(self, value FormPage) void { self.cell.Edit(fn(&data formDesignerData) void capture(value) { data.page = value.Weak() }) }
+
+    fn Def(self) FormDef { cells.Read(self.cell, fn(data formDesignerData) FormDef { data.def.Clone() }) }
+
+    fn SetDef(self, value FormDef) void { self.cell.Edit(fn(&data formDesignerData) void capture(value) { data.def = value.Clone() }) }
+
+    fn CanvasBox(self) sit.Box { cells.Read(self.cell, fn(data formDesignerData) sit.Box { values.Must(data.canvasBox) }) }
+
+    fn SetCanvasBox(self, value sit.Box) void { self.cell.Edit(fn(&data formDesignerData) void capture(value) { data.canvasBox = .Some(value) }) }
+
+    fn Inspector(self) sit.Box { cells.Read(self.cell, fn(data formDesignerData) sit.Box { values.Must(data.inspector) }) }
+
+    fn SetInspector(self, value sit.Box) void { self.cell.Edit(fn(&data formDesignerData) void capture(value) { data.inspector = .Some(value) }) }
+
+    fn Sheet(self) PropertySheet { cells.Read(self.cell, fn(data formDesignerData) PropertySheet { data.sheet.Clone() }) }
+
+    fn SetSheet(self, value PropertySheet) void { self.cell.Edit(fn(&data formDesignerData) void capture(value) { data.sheet = value.Clone() }) }
+
+    fn Selected(self) i32 { cells.Read(self.cell, fn(data formDesignerData) i32 { data.selected }) }
+
+    fn SetSelected(self, value i32) void { self.cell.Edit(fn(&data formDesignerData) void capture(value) { data.selected = value }) }
+
+    fn UndoStack(self) cells.List<String> { cells.Read(self.cell, fn(data formDesignerData) cells.List<String> { data.undoStack.Clone() }) }
+
+    fn SetUndoStack(self, value cells.List<String>) void { self.cell.Edit(fn(&data formDesignerData) void capture(value) { data.undoStack = value.Clone() }) }
+
+    fn RedoStack(self) cells.List<String> { cells.Read(self.cell, fn(data formDesignerData) cells.List<String> { data.redoStack.Clone() }) }
+
+    fn SetRedoStack(self, value cells.List<String>) void { self.cell.Edit(fn(&data formDesignerData) void capture(value) { data.redoStack = value.Clone() }) }
+
+    fn Frames(self) cells.Map<i32, sit.WidgetRef> { cells.Read(self.cell, fn(data formDesignerData) cells.Map<i32, sit.WidgetRef> { data.frames.Clone() }) }
+
+    fn SetFrames(self, value cells.Map<i32, sit.WidgetRef>) void { self.cell.Edit(fn(&data formDesignerData) void capture(value) { data.frames = value.Clone() }) }
+
+    fn Containers(self) cells.Map<String, sit.Fixed> { cells.Read(self.cell, fn(data formDesignerData) cells.Map<String, sit.Fixed> { data.containers.Clone() }) }
+
+    fn SetContainers(self, value cells.Map<String, sit.Fixed>) void { self.cell.Edit(fn(&data formDesignerData) void capture(value) { data.containers = value.Clone() }) }
+
+    fn Building(self) bool { cells.Read(self.cell, fn(data formDesignerData) bool { data.building }) }
+
+    fn SetBuilding(self, value bool) void { self.cell.Edit(fn(&data formDesignerData) void capture(value) { data.building = value }) }
+
+    fn Tab(self) String { cells.Read(self.cell, fn(data formDesignerData) String { strings.Copy(data.tab) }) }
+
+    fn SetTab(self, value String) void { self.cell.Edit(fn(&data formDesignerData) void capture(value) { data.tab = strings.Copy(value) }) }
+
+    fn PendingKind(self) ControlKind { cells.Read(self.cell, fn(data formDesignerData) ControlKind { data.pendingKind }) }
+
+    fn SetPendingKind(self, value ControlKind) void { self.cell.Edit(fn(&data formDesignerData) void capture(value) { data.pendingKind = value }) }
+
+    fn Placing(self) bool { cells.Read(self.cell, fn(data formDesignerData) bool { data.placing }) }
+
+    fn SetPlacing(self, value bool) void { self.cell.Edit(fn(&data formDesignerData) void capture(value) { data.placing = value }) }
+
+    fn OnChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data formDesignerData) cells.Signal<bool> { data.changedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitChanged(self) void { cells.Read(self.cell, fn(data formDesignerData) cells.Signal<bool> { data.changedEvent.Clone() }).Emit(true) }
+
+    fn ForgetChanged(self, id u64) void { cells.Read(self.cell, fn(data formDesignerData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data formDesignerData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn AddCalculated(self) void {
+        self.AddNew(ControlKind.Text)
+        if self.Selected() >= 0 {
+            self.Def().Controls().At(self.Selected()).SetField("=Now()")
+            self.Def().Controls().At(self.Selected()).SetLabel(i18n.TrIn("singularity-database", "Calculated"))
+            self.Rebuild()
+        }
+    }
+
+    fn Load(self, d FormDef) void {
+        self.SetDef(FormDefFromJson(d.Name(), .Some(d.ToJson())))
+        self.UndoStack().Clear()
+        self.RedoStack().Clear()
+        self.SetSelected(-1)
+        self.Rebuild()
+    }
+
+    fn Current(self) FormDef {
+        return self.Def()
+    }
+
+    fn Snapshot(self) void {
+        self.UndoStack().Add(self.Def().ToJson())
+        self.RedoStack().Clear()
+    }
+
+    fn Touched(self) void {
+        if !self.Building() {
+            self.EmitChanged()
+        }
+    }
+
+    fn RunAction(self, actionValue String, param appcore.Variant) void {
+        if actionValue == "design-add" {
+            if !param.IsNull() {
+                self.AddNew(ControlKindOf(param.GetInt32()))
+            }
+        }
+        if actionValue == "design-calc" {
+            self.AddCalculated()
+        }
+        if actionValue == "view-code" {
+            self.EditCode(.None)
+        }
+        if actionValue == "add-field" {
+            self.AddMissing()
+        }
+        if actionValue == "tidy" {
+            self.Snapshot()
+            self.Def().Tidy()
+            self.Rebuild()
+            self.Touched()
+        }
+        if actionValue == "undo" {
+            if self.UndoStack().Size() == 0 {
+                self.Page().base.Win().RunDbUndo()
+                return
+            }
+            self.RedoStack().Add(self.Def().ToJson())
+            self.SetDef(FormDefFromJson(self.Def().Name(), .Some(self.UndoStack().RemoveAt(self.UndoStack().Size() - 1))))
+            self.SetSelected(-1)
+            self.Rebuild()
+            self.Touched()
+        }
+        if actionValue == "redo" {
+            if self.RedoStack().Size() == 0 {
+                self.Page().base.Win().RunDbRedo()
+                return
+            }
+            self.UndoStack().Add(self.Def().ToJson())
+            self.SetDef(FormDefFromJson(self.Def().Name(), .Some(self.RedoStack().RemoveAt(self.RedoStack().Size() - 1))))
+            self.SetSelected(-1)
+            self.Rebuild()
+            self.Touched()
+        }
+    }
+
+    fn SourceDef(self) TableDef {
+        var failure Option<values.Fault> = .None
+        while true {
+            const s = cells.Strip(self.Def().Source())
+            if strings.StartsWith(values.Down(s), "select ") {
+                const got = NewRecordSourceForSql(self.Page().base.Win().Db(), AccessSqlStatement(s)) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                return got.Def()
+            }
+            const got = NewRecordSource(self.Page().base.Win().Db(), s, NoViewState()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            return got.Def()
+        }
+        match failure {
+            Some(e): {
+                return NoTableDef()
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn NextY(self, section String) i32 {
+        var y = 0
+        for c in self.Def().Controls().Items() {
+            if c.Section() == section && c.Parent() == "" {
+                y = numeric.MaxInt(y, c.Y() + (c.Height() if c.Height() > 0 else 60) + 12)
+            }
+        }
+        return y
+    }
+
+    fn AddMissing(self) void {
+        const sd = self.SourceDef()
+        if sd.IsNull() return
+        for f in sd.Fields().Items() {
+            var present = false
+            for c in self.Def().Controls().Items() {
+                if c.Field() == f.Name() {
+                    present = true
+                }
+            }
+            if !present {
+                self.AddField(f)
+                return
+            }
+        }
+        self.Page().base.Win().Toast(i18n.TrIn("singularity-database", "Every field is already on the form."), .None, NoDatabaseWindowCallback())
+    }
+
+    fn AddField(self, f Field) void {
+        self.Snapshot()
+        const c = NewFormControl(f.Name(), f.Label())
+        c.SetY(self.NextY("detail"))
+        c.SetWidth(520 if f.FieldType() == FieldType.LongText else 320)
+        c.SetHeight(132 if f.FieldType() == FieldType.LongText else 60)
+        self.Def().Controls().Add(c.Clone())
+        c.SetName(self.Def().UniqueControlName(f.Name()))
+        self.SetSelected(self.Def().Controls().Size() - 1)
+        self.Rebuild()
+        self.Touched()
+    }
+
+    fn AddNew(self, k ControlKind) void {
+        self.Snapshot()
+        const section = self.Def().Controls().At(self.Selected()).Section() if self.Selected() >= 0 else "detail"
+        var parent = ""
+        if self.Selected() >= 0 {
+            if self.Def().Controls().At(self.Selected()).Kind() == ControlKind.Tab {
+                parent = self.Def().Controls().At(self.Selected()).DisplayName() + ":0"
+            } else {
+                parent = self.Def().Controls().At(self.Selected()).Parent()
+            }
+        }
+        const c = NewFormControl("", "")
+        c.SetKind(k)
+        c.SetSection(strings.Copy(section))
+        c.SetParent(strings.Copy(parent))
+        c.SetY(0 if parent != "" else self.NextY(section))
+        c.SetX(0)
+        if k == ControlKind.Button {
+            c.SetCaption(i18n.TrIn("singularity-database", "Button"))
+            c.SetWidth(160)
+            c.SetHeight(40)
+        }
+        if k == ControlKind.Label {
+            c.SetCaption(i18n.TrIn("singularity-database", "Label"))
+            c.SetWidth(240)
+            c.SetHeight(32)
+        }
+        if k == ControlKind.Tab {
+            c.SetPages(cells.TextsOf([i18n.TrIn("singularity-database", "Page 1"), i18n.TrIn("singularity-database", "Page 2")]))
+            c.SetWidth(640)
+            c.SetHeight(320)
+        }
+        if k == ControlKind.Line {
+            c.SetWidth(400)
+            c.SetHeight(4)
+        }
+        if k == ControlKind.Rectangle || k == ControlKind.Image {
+            c.SetWidth(240)
+            c.SetHeight(160)
+        }
+        if k == ControlKind.Subform || k == ControlKind.Chart {
+            c.SetWidth(560)
+            c.SetHeight(260)
+            c.SetLabel(k.Label())
+        }
+        if k == ControlKind.List || k == ControlKind.OptionGroup {
+            c.SetWidth(240)
+            c.SetHeight(140)
+            c.SetLabel(k.Label())
+        }
+        if k != ControlKind.Button && k != ControlKind.Label && k != ControlKind.Tab && k != ControlKind.Line && k != ControlKind.Rectangle && k != ControlKind.Image && k != ControlKind.Subform && k != ControlKind.Chart && k != ControlKind.List && k != ControlKind.OptionGroup {
+            c.SetLabel(k.Label())
+            c.SetWidth(320)
+            c.SetHeight(60)
+        }
+        self.Def().Controls().Add(c.Clone())
+        self.Def().NameControls()
+        self.SetSelected(self.Def().Controls().Size() - 1)
+        self.Rebuild()
+        self.Touched()
+    }
+
+    fn Rebuild(self) void {
+        self.SetBuilding(true)
+        var child Option<sit.WidgetRef> = .None
+        while true {
+            child = self.CanvasBox().GetFirstChild()
+            if !(!child.IsNone()) break
+            self.CanvasBox().Remove(values.Must(child))
+        }
+        self.Frames().Clear()
+        self.Containers().Clear()
+        const sections = cells.TextsOf(["header", "detail", "footer"])
+        const titles = cells.TextsOf([i18n.TrIn("singularity-database", "Form Header"), i18n.TrIn("singularity-database", "Detail"), i18n.TrIn("singularity-database", "Form Footer")])
+        for s in range(0, 3, 1) {
+            const sec = sections.At(s)
+            var has = sec == "detail" || sec == "header" && self.Def().HeaderHeight() > 0 || sec == "footer" && self.Def().FooterHeight() > 0
+            for c in self.Def().Controls().Items() {
+                if c.Section() == sec {
+                    has = true
+                }
+            }
+            if !has continue
+            const head = sit.NewLabel(titles.At(s))
+            head.AddCssClass("db-section-bar")
+            head.SetHalign(sit.Align.Fill)
+            head.SetXalign(0)
+            self.CanvasBox().Append(head)
+            const fixed = sit.NewFixed()
+            fixed.AddCssClass("db-design-section")
+            self.Containers().Set(strings.Copy(sec), fixed)
+            const secCopy = strings.Copy(sec)
+            const click = sit.NewGestureClick()
+            const owner = self.Clone()
+            discard click.OnPressed(fn(n i32, x f64, y f64) void capture(fixed, $owner) {
+                if fixed.Pick(x, y, sit.PickFlagsDefault()).Same(fixed) {
+                    owner.SetSelected(-1)
+                    owner.RefreshFrames()
+                    owner.BuildInspector()
+                }
+            })
+            fixed.AddController(click)
+            var maxY = 240 if sec == "detail" else (self.Def().HeaderHeight() if sec == "header" else self.Def().FooterHeight())
+            var maxX = 700
+            var i = 0
+            while i < self.Def().Controls().Size() {
+                const c2 = self.Def().Controls().At(i)
+                if c2.Section() != secCopy || c2.Parent() != "" {
+                    i += 1
+                    continue
+                }
+                const frame = self.ControlFrame(c2, i)
+                fixed.Put(frame, f64.From(c2.X()), f64.From(c2.Y()))
+                self.Frames().Set(i, frame)
+                maxY = numeric.MaxInt(maxY, c2.Y() + (c2.Height() if c2.Height() > 0 else 60) + 40)
+                maxX = numeric.MaxInt(maxX, c2.X() + c2.Width() + 40)
+                i += 1
+            }
+            fixed.SetSizeRequest(maxX, maxY)
+            self.CanvasBox().Append(fixed)
+        }
+        self.BuildInspector()
+        self.SetBuilding(false)
+    }
+
+    fn RefreshFrames(self) void {
+        const table = self.Frames()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            if key == self.Selected() {
+                entry.AddCssClass("selected")
+            } else {
+                entry.RemoveCssClass("selected")
+            }
+        }
+    }
+
+    fn ControlFrame(self, c FormControl, index i32) sit.WidgetRef {
+        const frame = sit.NewBox(sit.Orientation.Vertical, 2)
+        frame.AddCssClass("db-design-control")
+        if index == self.Selected() {
+            frame.AddCssClass("selected")
+        }
+        frame.SetSizeRequest(c.Width(), c.Height() if c.Height() > 0 else 60)
+        if c.Kind() == ControlKind.Tab {
+            const tabs = sit.NewBox(sit.Orientation.Horizontal, 4)
+            for p in range(0, c.Pages().Size(), 1) {
+                const pl = sit.NewLabel(c.Pages().At(p))
+                pl.AddCssClass("db-design-tab")
+                tabs.Append(pl)
+            }
+            frame.Append(tabs)
+            var p = 0
+            while p < c.Pages().Size() {
+                const key = c.DisplayName() + ":" + format.I32(p)
+                const inner = sit.NewFixed()
+                inner.AddCssClass("db-design-page")
+                var mh = 60
+                var j = 0
+                while j < self.Def().Controls().Size() {
+                    const cc = self.Def().Controls().At(j)
+                    if cc.Parent() != key {
+                        j += 1
+                        continue
+                    }
+                    const fr = self.ControlFrame(cc, j)
+                    inner.Put(fr, f64.From(cc.X()), f64.From(cc.Y()))
+                    self.Frames().Set(j, fr)
+                    mh = numeric.MaxInt(mh, cc.Y() + (cc.Height() if cc.Height() > 0 else 60) + 8)
+                    j += 1
+                }
+                const pl = sit.NewLabel(c.Pages().At(p))
+                pl.AddCssClass("caption")
+                pl.AddCssClass("dim-label")
+                pl.SetHalign(sit.Align.Start)
+                frame.Append(pl)
+                inner.SetSizeRequest(inner.GetSizeRequest()[0], mh)
+                frame.Append(inner)
+                self.Containers().Set(strings.Copy(key), inner)
+                p += 1
+            }
+        } else {
+            var title = c.DisplayName()
+            if c.Kind() == ControlKind.Button || c.Kind() == ControlKind.Label {
+                if c.Caption() != "" {
+                    title = c.Caption()
+                }
+            } else {
+                if c.Label() != "" {
+                    title = c.Label()
+                }
+            }
+            const l = sit.NewLabel(title)
+            l.AddCssClass("db-form-label")
+            l.SetHalign(sit.Align.Start)
+            l.SetEllipsize(sit.EllipsizeMode.End)
+            frame.Append(l)
+            var src = i18n.TrIn("singularity-database", "Unbound")
+            if c.Field() != "" {
+                src = c.Field()
+            } else {
+                if c.Kind() == ControlKind.Subform {
+                    src = c.Subform()
+                } else {
+                    if c.Kind() == ControlKind.Chart {
+                        src = c.ChartSource()
+                    }
+                }
+            }
+            const info = sit.NewLabel(src + "  " + c.Kind().Label())
+            info.AddCssClass("caption")
+            info.AddCssClass("dim-label")
+            info.SetHalign(sit.Align.Start)
+            info.SetEllipsize(sit.EllipsizeMode.End)
+            info.SetVexpand(true)
+            info.SetValign(sit.Align.Start)
+            frame.Append(info)
+        }
+        const handle = sit.NewImageFromIconName("list-drag-handle-symbolic")
+        handle.SetHalign(sit.Align.End)
+        handle.SetValign(sit.Align.End)
+        handle.SetTooltipText(i18n.TrIn("singularity-database", "Drag to resize"))
+        handle.SetCursorFromName("se-resize")
+        frame.Append(handle)
+        self.AttachMove(frame.AsWidget(), index)
+        self.AttachResize(handle.AsWidget(), frame.AsWidget(), index)
+        return frame.AsWidget()
+    }
+
+    fn AttachMove(self, frame sit.WidgetRef, index i32) void {
+        const drag = sit.NewGestureDrag()
+        const x0 = values.NewIntVar(0)
+        const y0 = values.NewIntVar(0)
+        const moved = values.NewFlagVar(false)
+        const owner = self.Clone()
+        const x02 = x0.Clone()
+        const y02 = y0.Clone()
+        const moved2 = moved.Clone()
+        discard drag.OnDragBegin(fn(x f64, y f64) void capture($owner, index, $x02, $y02, $moved2, drag) {
+            owner.SetSelected(index)
+            x02.Set(owner.Def().Controls().At(index).X())
+            y02.Set(owner.Def().Controls().At(index).Y())
+            moved2.Set(false)
+            owner.RefreshFrames()
+            owner.SetBuilding(true)
+            owner.BuildInspector()
+            owner.SetBuilding(false)
+            discard drag.SetState(sit.EventSequenceState.Claimed)
+        })
+        const moved3 = moved.Clone()
+        const owner2 = self.Clone()
+        const x03 = x0.Clone()
+        const y03 = y0.Clone()
+        discard drag.OnDragUpdate(fn(dx f64, dy f64) void capture($moved3, $owner2, $x03, $y03, frame, index) {
+            if !moved3.Get() && numeric.Abs(dx) + numeric.Abs(dy) < 4.0 return
+            if !moved3.Get() {
+                owner2.Snapshot()
+            }
+            moved3.Set(true)
+            const nx = numeric.MaxInt(0, values.IntOfF64(numeric.Round((f64.From(x03.Get()) + dx) / f64.From(FormDefGrid()))) * FormDefGrid())
+            const ny = numeric.MaxInt(0, values.IntOfF64(numeric.Round((f64.From(y03.Get()) + dy) / f64.From(FormDefGrid()))) * FormDefGrid())
+            const parent = values.Must(frame.GetParent()).AsFixed()
+            if !parent.IsNone() {
+                values.Must(parent).Move(frame, f64.From(nx), f64.From(ny))
+            }
+            owner2.Def().Controls().At(index).SetX(nx)
+            owner2.Def().Controls().At(index).SetY(ny)
+        })
+        const moved4 = moved.Clone()
+        const owner3 = self.Clone()
+        discard drag.OnDragEnd(fn(valueValue f64, valueValue2 f64) void capture($moved4, $owner3) {
+            if moved4.Get() {
+                owner3.Rebuild()
+                owner3.Touched()
+            }
+        })
+        frame.AddController(drag)
+    }
+
+    fn AttachResize(self, handle sit.WidgetRef, frame sit.WidgetRef, index i32) void {
+        const drag = sit.NewGestureDrag()
+        drag.SetPropagationPhase(sit.PropagationPhase.Capture)
+        const w0 = values.NewIntVar(0)
+        const h0 = values.NewIntVar(0)
+        const owner = self.Clone()
+        const w02 = w0.Clone()
+        const h02 = h0.Clone()
+        discard drag.OnDragBegin(fn(valueValue f64, valueValue2 f64) void capture($owner, $w02, index, $h02, drag) {
+            owner.Snapshot()
+            w02.Set(owner.Def().Controls().At(index).Width())
+            h02.Set(owner.Def().Controls().At(index).Height() if owner.Def().Controls().At(index).Height() > 0 else 60)
+            discard drag.SetState(sit.EventSequenceState.Claimed)
+        })
+        const w03 = w0.Clone()
+        const h03 = h0.Clone()
+        const owner2 = self.Clone()
+        discard drag.OnDragUpdate(fn(dx f64, dy f64) void capture($w03, $h03, frame, $owner2, index) {
+            const nw = numeric.MaxInt(FormDefGrid() * 4, values.IntOfF64(numeric.Round((f64.From(w03.Get()) + dx) / f64.From(FormDefGrid()))) * FormDefGrid())
+            const nh = numeric.MaxInt(4, values.IntOfF64(numeric.Round((f64.From(h03.Get()) + dy) / f64.From(FormDefGrid()))) * FormDefGrid())
+            frame.SetSizeRequest(nw, nh)
+            owner2.Def().Controls().At(index).SetWidth(nw)
+            owner2.Def().Controls().At(index).SetHeight(nh)
+        })
+        const owner3 = self.Clone()
+        discard drag.OnDragEnd(fn(valueValue f64, valueValue2 f64) void capture($owner3) {
+            owner3.Rebuild()
+            owner3.Touched()
+        })
+        handle.AddController(drag)
+    }
+
+    fn EditCode(self, proc Option<String>) void {
+        var code = self.Def().Code()
+        var jump Option<String> = .None
+        if !proc.IsNone() {
+            if !strings.Contains(code, "Sub " + cells.OrEmpty(proc)) {
+                if cells.Strip(code) == "" {
+                    code = "Option Compare Database\nOption Explicit\n"
+                }
+                const sig = "(Cancel As Integer)" if strings.EndsWith(cells.OrEmpty(proc), "_BeforeUpdate") || strings.EndsWith(cells.OrEmpty(proc), "_Open") || strings.EndsWith(cells.OrEmpty(proc), "_Unload") || strings.EndsWith(cells.OrEmpty(proc), "_Delete") || strings.EndsWith(cells.OrEmpty(proc), "_BeforeInsert") || strings.EndsWith(cells.OrEmpty(proc), "_Exit") else "()"
+                code = cells.Chomp(code) + ("\n\nPrivate Sub " + cells.OrEmpty(proc) + sig + "\n    \nEnd Sub\n")
+            }
+            jump = .Some("Sub " + cells.OrEmpty(proc))
+        }
+        const owner = self.Clone()
+        CodeDialogShow(self.Page().base.Win(), i18n.Fill1(i18n.TrIn("singularity-database", "Code of %s"), self.Def().Name()), code, jump, NewSaved(fn(text String) void capture($owner) {
+            owner.Snapshot()
+            owner.Def().SetCode(strings.Copy(text))
+            owner.Touched()
+        }))
+    }
+
+    fn EventRow(self, label String, eventName String, events OrderedMap, objectName String) void {
+        const box = sit.NewBox(sit.Orientation.Horizontal, 4)
+        const e = sit.NewEntry()
+        e.SetHexpand(true)
+        const found = events.Get(eventName)
+        const cur = strings.Copy(found) if !false else ""
+        e.SetText(i18n.TrIn("singularity-database", "[Embedded Macro]") if strings.StartsWith(cur, "{") else strings.Copy(cur))
+        e.SetPlaceholderText(i18n.TrIn("singularity-database", "None"))
+        const owner = self.Clone()
+        const events2 = events.Clone()
+        const eventName2 = strings.Copy(eventName)
+        discard e.OnChanged(fn() void capture($owner, e, $events2, $eventName2) {
+            if owner.Building() || strings.Equal(e.GetText(), i18n.TrIn("singularity-database", "[Embedded Macro]")) return
+            if cells.Strip(e.GetText()) == "" {
+                events2.Unset(eventName2)
+            } else {
+                events2.Set(eventName2, cells.Strip(e.GetText()))
+            }
+            owner.Touched()
+        })
+        box.Append(e)
+        const more = sit.NewButtonFromIconName("view-more-symbolic")
+        more.AddCssClass("flat")
+        more.SetTooltipText(i18n.TrIn("singularity-database", "Choose a Builder"))
+        const events6 = events.Clone()
+        const eventName6 = strings.Copy(eventName)
+        const objectName3 = strings.Copy(objectName)
+        const owner5 = self.Clone()
+        const label3 = strings.Copy(label)
+        discard more.OnClicked(fn() void capture(more, $events6, $eventName6, e, $objectName3, $owner5, $label3) {
+            const menu = sinty.NewContextMenu(more)
+            const events3 = events6.Clone()
+            const eventName3 = strings.Copy(eventName6)
+            const owner2 = owner5.Clone()
+            const objectName2 = strings.Copy(objectName3)
+            menu.AddItem(i18n.TrIn("singularity-database", "Code Builder"), "db-sql-symbolic", fn() void capture($events3, $eventName3, e, $owner2, $objectName2) {
+                events3.Set(eventName3, "[Event Procedure]")
+                e.SetText("[Event Procedure]")
+                owner2.EditCode(.Some(values.Replaced(objectName2, " ", "_") + "_" + eventName3))
+            })
+            const events5 = events6.Clone()
+            const eventName5 = strings.Copy(eventName6)
+            const owner4 = owner5.Clone()
+            const label2 = strings.Copy(label3)
+            menu.AddItem(i18n.TrIn("singularity-database", "Macro Builder"), "db-run-symbolic", fn() void capture($events5, $eventName5, $owner4, $label2, e) {
+                const found2 = events5.Get(eventName5)
+                const found3 = MacroDefFromJson("", .Some(strings.Copy(found2) if !false else ""))
+                const m = found3.Clone() if !found3.IsNull() else NewMacroDef()
+                const dlg = DialogsMake(owner4.Page().base.Win(), i18n.Fill1(i18n.TrIn("singularity-database", "Embedded Macro: %s"), label2), 760, 640)
+                const body = DialogsBody(dlg)
+                const ed = NewMacroEditor(m, false)
+                const place = ed.base()
+                place.SetSizeRequest(place.GetSizeRequest()[0], 420)
+                body.Append(ed.base())
+                const owner3 = owner4.Clone()
+                const ed2 = ed.Clone()
+                const events4 = events5.Clone()
+                const eventName4 = strings.Copy(eventName5)
+                discard DialogsFooter(dlg, i18n.TrIn("singularity-database", "Save"), NewApply(fn() bool capture($owner3, $ed2, $events4, $eventName4, e) {
+                    owner3.Snapshot()
+                    if ed2.Def().Items().Size() == 0 {
+                        events4.Unset(eventName4)
+                    } else {
+                        events4.Set(eventName4, ed2.Def().ToJson())
+                    }
+                    e.SetText("" if ed2.Def().Items().Size() == 0 else i18n.TrIn("singularity-database", "[Embedded Macro]"))
+                    owner3.Touched()
+                    return true
+                }), false)
+                dlg.OpenDialog()
+            })
+            const macros = owner5.Page().base.Win().Db().ObjectNames("macro:")
+            if macros.Size() > 0 {
+                menu.AddSeparator()
+                for mn in macros.Items() {
+                    const name = strings.Copy(mn)
+                    const name2 = strings.Copy(name)
+                    menu.AddItem(mn, "db-run-symbolic", fn() void capture(e, $name2) {
+                        e.SetText(name2)
+                    })
+                }
+            }
+            DatabaseWindowPopupMenu(menu)
+        })
+        box.Append(more)
+        self.Sheet().AddWidget(.Some(strings.Copy(label)), box.AsWidget())
+    }
+
+    fn SourceNames(self) cells.List<String> {
+        var sources = cells.Texts()
+        for t in self.Page().base.Win().Db().TableNames().Items() {
+            sources.Add(strings.Copy(t))
+        }
+        for q in self.Page().base.Win().Db().ViewNames().Items() {
+            sources.Add(strings.Copy(q))
+        }
+        for q2 in self.Page().base.Win().Db().ObjectNames("action:").Items() {
+            const sq = SavedQueriesLoad(self.Page().base.Win().Db(), q2)
+            if !sq.IsNull() && QueryPrepIsSelectLike(sq.Sql()) {
+                sources.Add(strings.Copy(q2))
+            }
+        }
+        return sources.Copy()
+    }
+
+    fn BuildInspector(self) void {
+        var ch Option<sit.WidgetRef> = .None
+        while true {
+            ch = self.Inspector().GetFirstChild()
+            if !(!ch.IsNone()) break
+            self.Inspector().Remove(values.Must(ch))
+        }
+        const switcher = sinty.NewSidebarTabs(.None)
+        switcher.Switcher.AddOption("format", i18n.TrIn("singularity-database", "Format"))
+        switcher.Switcher.AddOption("data", i18n.TrIn("singularity-database", "Data"))
+        switcher.Switcher.AddOption("event", i18n.TrIn("singularity-database", "Event"))
+        switcher.Switcher.AddOption("other", i18n.TrIn("singularity-database", "Other"))
+        switcher.Switcher.SetActive(self.Tab())
+        const owner2 = self.Clone()
+        discard switcher.Switcher.OnSelected(fn(n String) void capture($owner2) {
+            owner2.SetTab(strings.Copy(n))
+            const owner = owner2.Clone()
+            discard sit.AddIdle(200, fn() bool capture($owner) {
+                owner.BuildInspector()
+                return false
+            })
+        })
+        switcher.Root.SetMarginTop(8)
+        self.Inspector().Append(switcher)
+        self.SetSheet(NewPropertySheet())
+        self.Inspector().Append(self.Sheet().base())
+        if self.Selected() >= 0 && self.Selected() < self.Def().Controls().Size() {
+            self.ControlProperties(self.Def().Controls().At(self.Selected()))
+        } else {
+            self.FormProperties()
+        }
+    }
+
+    fn ControlProperties(self, c FormControl) void {
+        const db = self.Page().base.Win().Db()
+        const sec = self.Sheet().Section(c.Kind().Label(), .Some(c.DisplayName()))
+        const owner = self.Clone()
+        const c2 = c.Clone()
+        discard self.Sheet().SectionButton(sec, i18n.TrIn("singularity-database", "Remove"), NewClicked(fn() void capture($owner, $c2) {
+            owner.Snapshot()
+            const key = c2.DisplayName()
+            const keep = cells.Handles<FormControl>()
+            for x in owner.Def().Controls().Items() {
+                if x.Same(c2) || strings.StartsWith(x.Parent(), key + ":") continue
+                keep.Add(x.Clone())
+            }
+            owner.Def().SetControls(keep.Clone())
+            owner.SetSelected(-1)
+            owner.Rebuild()
+            owner.Touched()
+        }))
+        const subject = self.Tab()
+        if subject == "format" {
+            if c.Kind() == ControlKind.Button || c.Kind() == ControlKind.Label || c.Kind() == ControlKind.Toggle {
+                const owner2 = self.Clone()
+                const c3 = c.Clone()
+                discard self.Sheet().AddEntry(i18n.TrIn("singularity-database", "Caption"), c.Caption(), NewTextChanged(fn(t String) void capture($owner2, $c3) {
+                    if owner2.Building() return
+                    c3.SetCaption(strings.Copy(t))
+                    owner2.Touched()
+                }), "")
+            }
+            if c.Kind().IsBoundKind() || c.Kind() == ControlKind.Subform || c.Kind() == ControlKind.Chart {
+                const owner2 = self.Clone()
+                const c3 = c.Clone()
+                discard self.Sheet().AddEntry(i18n.TrIn("singularity-database", "Label"), c.Label(), NewTextChanged(fn(t String) void capture($owner2, $c3) {
+                    if owner2.Building() return
+                    c3.SetLabel(strings.Copy(t))
+                    owner2.Touched()
+                }), "")
+                const owner3 = self.Clone()
+                const c4 = c.Clone()
+                discard self.Sheet().AddSwitch(i18n.TrIn("singularity-database", "Hide Label"), c.HideLabel(), NewBoolChanged(fn(v bool) void capture($owner3, $c4) {
+                    if owner3.Building() return
+                    c4.SetHideLabel(v)
+                    owner3.Touched()
+                }))
+            }
+            if c.Kind().IsBoundKind() {
+                const owner2 = self.Clone()
+                const c3 = c.Clone()
+                discard self.Sheet().AddEntry(i18n.TrIn("singularity-database", "Format"), c.Format(), NewTextChanged(fn(t String) void capture($owner2, $c3) {
+                    if owner2.Building() return
+                    c3.SetFormat(strings.Copy(t))
+                    owner2.Touched()
+                }), i18n.TrIn("singularity-database", "e.g. Currency, #,##0.00, Short Date"))
+            }
+            if c.Kind() == ControlKind.Tab {
+                const owner2 = self.Clone()
+                const c3 = c.Clone()
+                discard self.Sheet().AddEntry(i18n.TrIn("singularity-database", "Pages"), cells.Join("; ", c.Pages()), NewTextChanged(fn(t String) void capture($owner2, $c3) {
+                    if owner2.Building() return
+                    var ps = cells.Texts()
+                    for p in cells.Split(t, ";", 0).Items() {
+                        if cells.Strip(p) != "" {
+                            ps.Add(cells.Strip(p))
+                        }
+                    }
+                    c3.SetPages(ps.Copy())
+                    owner2.Touched()
+                }), i18n.TrIn("singularity-database", "Names separated by semicolons"))
+            }
+            if c.Kind() == ControlKind.Image {
+                const owner2 = self.Clone()
+                const c3 = c.Clone()
+                discard self.Sheet().AddItem("image-x-generic-symbolic", i18n.TrIn("singularity-database", "Picture"), i18n.TrIn("singularity-database", "Embedded") if c.Image() != "" else i18n.TrIn("singularity-database", "None"), .Some("document-open-symbolic"), NewClicked(fn() void capture($owner2, $c3) {
+                    owner2.ChooseImage(c3)
+                }))
+            }
+            if c.Kind() == ControlKind.Chart {
+                const types = cells.TextsOf(["column", "bar", "line", "area", "pie"])
+                const tl = cells.TextsOf([i18n.TrIn("singularity-database", "Column"), i18n.TrIn("singularity-database", "Bar"), i18n.TrIn("singularity-database", "Line"), i18n.TrIn("singularity-database", "Area"), i18n.TrIn("singularity-database", "Pie")])
+                var ti = 0
+                for i in range(0, types.Size(), 1) {
+                    if types.At(i) == c.ChartType() {
+                        ti = i
+                    }
+                }
+                const owner2 = self.Clone()
+                const c3 = c.Clone()
+                const types2 = types.Clone()
+                discard self.Sheet().AddChoice(i18n.TrIn("singularity-database", "Chart Type"), tl, ti, NewChoiceChanged(fn(i i32, v String) void capture($owner2, $c3, $types2) {
+                    if owner2.Building() return
+                    c3.SetChartType(types2.At(i))
+                    owner2.Touched()
+                }))
+            }
+            const owner2 = self.Clone()
+            const c3 = c.Clone()
+            discard self.Sheet().AddSpin(i18n.TrIn("singularity-database", "Left"), 0.0, 4000.0, f64.From(FormDefGrid()), f64.From(c.X()), NewNumberChanged(fn(v f64) void capture($owner2, $c3) {
+                if owner2.Building() return
+                c3.SetX(values.IntOfF64(v))
+                owner2.Rebuild()
+                owner2.Touched()
+            }), 0)
+            const owner3 = self.Clone()
+            const c4 = c.Clone()
+            discard self.Sheet().AddSpin(i18n.TrIn("singularity-database", "Top"), 0.0, 8000.0, f64.From(FormDefGrid()), f64.From(c.Y()), NewNumberChanged(fn(v f64) void capture($owner3, $c4) {
+                if owner3.Building() return
+                c4.SetY(values.IntOfF64(v))
+                owner3.Rebuild()
+                owner3.Touched()
+            }), 0)
+            const owner4 = self.Clone()
+            const c5 = c.Clone()
+            discard self.Sheet().AddSpin(i18n.TrIn("singularity-database", "Width"), 8.0, 4000.0, f64.From(FormDefGrid()), f64.From(c.Width()), NewNumberChanged(fn(v f64) void capture($owner4, $c5) {
+                if owner4.Building() return
+                c5.SetWidth(values.IntOfF64(v))
+                owner4.Rebuild()
+                owner4.Touched()
+            }), 0)
+            const owner5 = self.Clone()
+            const c6 = c.Clone()
+            discard self.Sheet().AddSpin(i18n.TrIn("singularity-database", "Height"), 4.0, 4000.0, f64.From(FormDefGrid()), f64.From(c.Height()) if c.Height() > 0 else 60.0, NewNumberChanged(fn(v f64) void capture($owner5, $c6) {
+                if owner5.Building() return
+                c6.SetHeight(values.IntOfF64(v))
+                owner5.Rebuild()
+                owner5.Touched()
+            }), 0)
+            const owner6 = self.Clone()
+            const c7 = c.Clone()
+            discard self.Sheet().AddSpin(i18n.TrIn("singularity-database", "Font Size"), 0.0, 72.0, 1.0, c.FontSize(), NewNumberChanged(fn(v f64) void capture($owner6, $c7) {
+                if owner6.Building() return
+                c7.SetFontSize(v)
+                owner6.Touched()
+            }), 0)
+            const owner7 = self.Clone()
+            const c8 = c.Clone()
+            discard self.Sheet().AddSwitch(i18n.TrIn("singularity-database", "Bold"), c.Bold(), NewBoolChanged(fn(v bool) void capture($owner7, $c8) {
+                if owner7.Building() return
+                c8.SetBold(v)
+                owner7.Touched()
+            }))
+            const owner8 = self.Clone()
+            const c9 = c.Clone()
+            discard self.Sheet().AddSwitch(i18n.TrIn("singularity-database", "Italic"), c.Italic(), NewBoolChanged(fn(v bool) void capture($owner8, $c9) {
+                if owner8.Building() return
+                c9.SetItalic(v)
+                owner8.Touched()
+            }))
+            const owner9 = self.Clone()
+            const c10 = c.Clone()
+            discard self.Sheet().AddEntry(i18n.TrIn("singularity-database", "Text Color"), c.ForeColor(), NewTextChanged(fn(t String) void capture($owner9, $c10) {
+                if owner9.Building() return
+                c10.SetForeColor(cells.Strip(t))
+                owner9.Touched()
+            }), "#1a5fb4")
+            const owner10 = self.Clone()
+            const c11 = c.Clone()
+            discard self.Sheet().AddEntry(i18n.TrIn("singularity-database", "Fill Color"), c.BackColor(), NewTextChanged(fn(t String) void capture($owner10, $c11) {
+                if owner10.Building() return
+                c11.SetBackColor(cells.Strip(t))
+                owner10.Touched()
+            }), "#ffffff")
+            const owner11 = self.Clone()
+            const c12 = c.Clone()
+            discard self.Sheet().AddSwitch(i18n.TrIn("singularity-database", "Visible"), c.Visible(), NewBoolChanged(fn(v bool) void capture($owner11, $c12) {
+                if owner11.Building() return
+                c12.SetVisible(v)
+                owner11.Touched()
+            }))
+            if c.Kind().IsBoundKind() {
+                const owner13 = self.Clone()
+                const c14 = c.Clone()
+                discard self.Sheet().AddItem("db-filter-symbolic", i18n.TrIn("singularity-database", "Conditional Formatting"), i18n.Fill1(i18n.TrNIn("singularity-database", "%d rule", "%d rules", c.Conditions().Size()), format.I32(c.Conditions().Size())), .Some("document-edit-symbolic"), NewClicked(fn() void capture($owner13, $c14) {
+                    const owner12 = owner13.Clone()
+                    const c13 = c14.Clone()
+                    CondFormatDialogShow(owner13.Page().base.Win(), i18n.Fill1(i18n.TrIn("singularity-database", "Conditional Formatting: %s"), c14.DisplayName()), c14.Conditions(), NewCondFormatDialogDone(fn(rules cells.List<CondRule>) void capture($owner12, $c13) {
+                        owner12.Snapshot()
+                        c13.SetConditions(rules.Clone())
+                        owner12.BuildInspector()
+                        owner12.Touched()
+                    }))
+                }))
+            }
+        }
+        if subject == "data" {
+            const sd = self.SourceDef()
+            if c.Kind().IsBoundKind() {
+                var fields = cells.TextsOf([i18n.TrIn("singularity-database", "Unbound")])
+                var fi = 0
+                if !sd.IsNull() {
+                    for f in sd.Fields().Items() {
+                        fields.Add(f.Name())
+                        if f.Name() == c.Field() {
+                            fi = fields.Size() - 1
+                        }
+                    }
+                }
+                if !c.IsCalculated() {
+                    const owner3 = self.Clone()
+                    const c3 = c.Clone()
+                    discard self.Sheet().AddChoice(i18n.TrIn("singularity-database", "Control Source"), fields, fi, NewChoiceChanged(fn(i i32, v String) void capture($owner3, $c3) {
+                        if owner3.Building() return
+                        owner3.Snapshot()
+                        c3.SetField("" if i == 0 else strings.Copy(v))
+                        if i > 0 && strings.Equal(c3.Label(), c3.Kind().Label()) {
+                            c3.SetLabel(strings.Copy(v))
+                        }
+                        owner3.Touched()
+                        const owner2 = owner3.Clone()
+                        discard sit.AddIdle(200, fn() bool capture($owner2) {
+                            owner2.Rebuild()
+                            return false
+                        })
+                    }))
+                }
+                const owner2 = self.Clone()
+                const c3 = c.Clone()
+                discard self.Sheet().AddEntry(i18n.TrIn("singularity-database", "Expression"), cells.Substring(c.Field(), 1, -1) if c.IsCalculated() else "", NewTextChanged(fn(t String) void capture($owner2, $c3) {
+                    if owner2.Building() return
+                    if cells.Strip(t) == "" {
+                        if c3.IsCalculated() {
+                            c3.SetField("")
+                        }
+                    } else {
+                        c3.SetField("=" + cells.Strip(t))
+                    }
+                    owner2.Touched()
+                }), i18n.TrIn("singularity-database", "Makes it calculated, e.g. [Qty]*[Price]"))
+                const all = ControlKindAll().Copy()
+                var kl = cells.Texts()
+                var ki = 0
+                for i in range(0, all.Size(), 1) {
+                    if !all.At(i).IsBoundKind() continue
+                    kl.Add(all.At(i).Label())
+                    if all.At(i) == c.Kind() {
+                        ki = kl.Size() - 1
+                    }
+                }
+                const owner4 = self.Clone()
+                const all2 = all.Clone()
+                const c4 = c.Clone()
+                discard self.Sheet().AddChoice(i18n.TrIn("singularity-database", "Control Type"), kl, ki, NewChoiceChanged(fn(i i32, v String) void capture($owner4, $all2, $c4) {
+                    if owner4.Building() return
+                    owner4.Snapshot()
+                    for k in all2.Items() {
+                        if strings.Equal(k.Label(), v) {
+                            c4.SetKind(k)
+                        }
+                    }
+                    const owner3 = owner4.Clone()
+                    discard sit.AddIdle(200, fn() bool capture($owner3) {
+                        owner3.Rebuild()
+                        return false
+                    })
+                    owner4.Touched()
+                }))
+                if c.Kind() == ControlKind.Combo || c.Kind() == ControlKind.List || c.Kind() == ControlKind.OptionGroup {
+                    const owner5 = self.Clone()
+                    const c5 = c.Clone()
+                    discard self.Sheet().AddEntry(i18n.TrIn("singularity-database", "Row Source"), c.RowSource(), NewTextChanged(fn(t String) void capture($owner5, $c5) {
+                        if owner5.Building() return
+                        c5.SetRowSource(strings.Copy(t))
+                        owner5.Touched()
+                    }), i18n.TrIn("singularity-database", "Table, query, SELECT or a;b;c"))
+                    const owner6 = self.Clone()
+                    const c6 = c.Clone()
+                    discard self.Sheet().AddSpin(i18n.TrIn("singularity-database", "Bound Column"), 1.0, 20.0, 1.0, f64.From(c.BoundColumn()), NewNumberChanged(fn(v f64) void capture($owner6, $c6) {
+                        if owner6.Building() return
+                        c6.SetBoundColumn(values.IntOfF64(v))
+                        owner6.Touched()
+                    }), 0)
+                    const owner7 = self.Clone()
+                    const c7 = c.Clone()
+                    discard self.Sheet().AddSpin(i18n.TrIn("singularity-database", "Column Count"), 1.0, 20.0, 1.0, f64.From(c.ColumnCount()), NewNumberChanged(fn(v f64) void capture($owner7, $c7) {
+                        if owner7.Building() return
+                        c7.SetColumnCount(values.IntOfF64(v))
+                        owner7.Touched()
+                    }), 0)
+                }
+                const owner5 = self.Clone()
+                const c5 = c.Clone()
+                discard self.Sheet().AddEntry(i18n.TrIn("singularity-database", "Default Value"), c.DefaultValue(), NewTextChanged(fn(t String) void capture($owner5, $c5) {
+                    if owner5.Building() return
+                    c5.SetDefaultValue(strings.Copy(t))
+                    owner5.Touched()
+                }), "")
+                const owner6 = self.Clone()
+                const c6 = c.Clone()
+                discard self.Sheet().AddEntry(i18n.TrIn("singularity-database", "Input Mask"), c.InputMask(), NewTextChanged(fn(t String) void capture($owner6, $c6) {
+                    if owner6.Building() return
+                    c6.SetInputMask(strings.Copy(t))
+                    owner6.Touched()
+                }), "")
+                const owner7 = self.Clone()
+                const c7 = c.Clone()
+                discard self.Sheet().AddEntry(i18n.TrIn("singularity-database", "Validation Rule"), c.ValidationRule(), NewTextChanged(fn(t String) void capture($owner7, $c7) {
+                    if owner7.Building() return
+                    c7.SetValidationRule(strings.Copy(t))
+                    owner7.Touched()
+                }), ">0")
+                const owner8 = self.Clone()
+                const c8 = c.Clone()
+                discard self.Sheet().AddEntry(i18n.TrIn("singularity-database", "Validation Text"), c.ValidationText(), NewTextChanged(fn(t String) void capture($owner8, $c8) {
+                    if owner8.Building() return
+                    c8.SetValidationText(strings.Copy(t))
+                    owner8.Touched()
+                }), "")
+                const owner9 = self.Clone()
+                const c9 = c.Clone()
+                discard self.Sheet().AddSwitch(i18n.TrIn("singularity-database", "Enabled"), c.Enabled(), NewBoolChanged(fn(v bool) void capture($owner9, $c9) {
+                    if owner9.Building() return
+                    c9.SetEnabled(v)
+                    owner9.Touched()
+                }))
+                const owner10 = self.Clone()
+                const c10 = c.Clone()
+                discard self.Sheet().AddSwitch(i18n.TrIn("singularity-database", "Locked"), c.ReadOnly(), NewBoolChanged(fn(v bool) void capture($owner10, $c10) {
+                    if owner10.Building() return
+                    c10.SetReadOnly(v)
+                    owner10.Touched()
+                }))
+            }
+            if c.Kind() == ControlKind.Subform {
+                const forms = db.ObjectNames("form:")
+                var fl = cells.Texts()
+                var si = -1
+                for f in forms.Items() {
+                    if f == self.Def().Name() continue
+                    fl.Add(strings.Copy(f))
+                    if f == c.Subform() {
+                        si = fl.Size() - 1
+                    }
+                }
+                const owner2 = self.Clone()
+                const c3 = c.Clone()
+                discard self.Sheet().AddChoice(i18n.TrIn("singularity-database", "Source Object"), fl, si, NewChoiceChanged(fn(i i32, v String) void capture($owner2, $c3) {
+                    if owner2.Building() return
+                    c3.SetSubform(strings.Copy(v))
+                    owner2.Touched()
+                }))
+                const owner3 = self.Clone()
+                const c4 = c.Clone()
+                discard self.Sheet().AddEntry(i18n.TrIn("singularity-database", "Link Master Fields"), c.LinkMaster(), NewTextChanged(fn(t String) void capture($owner3, $c4) {
+                    if owner3.Building() return
+                    c4.SetLinkMaster(strings.Copy(t))
+                    owner3.Touched()
+                }), "ID")
+                const owner4 = self.Clone()
+                const c5 = c.Clone()
+                discard self.Sheet().AddEntry(i18n.TrIn("singularity-database", "Link Child Fields"), c.LinkChild(), NewTextChanged(fn(t String) void capture($owner4, $c5) {
+                    if owner4.Building() return
+                    c5.SetLinkChild(strings.Copy(t))
+                    owner4.Touched()
+                }), "CustomerID")
+            }
+            if c.Kind() == ControlKind.Chart {
+                const srcs = self.SourceNames()
+                var si = -1
+                for i in range(0, srcs.Size(), 1) {
+                    if srcs.At(i) == c.ChartSource() {
+                        si = i
+                    }
+                }
+                const owner3 = self.Clone()
+                const c3 = c.Clone()
+                discard self.Sheet().AddChoice(i18n.TrIn("singularity-database", "Data Source"), srcs, si, NewChoiceChanged(fn(i i32, v String) void capture($owner3, $c3) {
+                    if owner3.Building() return
+                    c3.SetChartSource(strings.Copy(v))
+                    owner3.Touched()
+                    const owner2 = owner3.Clone()
+                    discard sit.AddIdle(200, fn() bool capture($owner2) {
+                        owner2.BuildInspector()
+                        return false
+                    })
+                }))
+                var cols = cells.TextsOf([""])
+                for colValue in db.ColumnsOf(c.ChartSource()).Items() {
+                    cols.Add(strings.Copy(colValue))
+                }
+                var ci = 0
+                var vi = 0
+                var se = 0
+                for i in range(0, cols.Size(), 1) {
+                    if cols.At(i) == c.ChartCategory() {
+                        ci = i
+                    }
+                    if cols.At(i) == c.ChartValue() {
+                        vi = i
+                    }
+                    if cols.At(i) == c.ChartSeries() {
+                        se = i
+                    }
+                }
+                const owner4 = self.Clone()
+                const c4 = c.Clone()
+                discard self.Sheet().AddChoice(i18n.TrIn("singularity-database", "Axis"), cols, ci, NewChoiceChanged(fn(i i32, v String) void capture($owner4, $c4) {
+                    if owner4.Building() return
+                    c4.SetChartCategory(strings.Copy(v))
+                    owner4.Touched()
+                }))
+                const owner5 = self.Clone()
+                const c5 = c.Clone()
+                discard self.Sheet().AddChoice(i18n.TrIn("singularity-database", "Values"), cols, vi, NewChoiceChanged(fn(i i32, v String) void capture($owner5, $c5) {
+                    if owner5.Building() return
+                    c5.SetChartValue(strings.Copy(v))
+                    owner5.Touched()
+                }))
+                const aggs = cells.TextsOf(["sum", "avg", "count", "min", "max"])
+                const al = cells.TextsOf([i18n.TrIn("singularity-database", "Sum"), i18n.TrIn("singularity-database", "Average"), i18n.TrIn("singularity-database", "Count"), i18n.TrIn("singularity-database", "Minimum"), i18n.TrIn("singularity-database", "Maximum")])
+                var ai = 0
+                for i in range(0, aggs.Size(), 1) {
+                    if aggs.At(i) == c.ChartAggregate() {
+                        ai = i
+                    }
+                }
+                const owner6 = self.Clone()
+                const c6 = c.Clone()
+                const aggs2 = aggs.Clone()
+                discard self.Sheet().AddChoice(i18n.TrIn("singularity-database", "Summary"), al, ai, NewChoiceChanged(fn(i i32, v String) void capture($owner6, $c6, $aggs2) {
+                    if owner6.Building() return
+                    c6.SetChartAggregate(aggs2.At(i))
+                    owner6.Touched()
+                }))
+                const owner7 = self.Clone()
+                const c7 = c.Clone()
+                discard self.Sheet().AddChoice(i18n.TrIn("singularity-database", "Legend"), cols, se, NewChoiceChanged(fn(i i32, v String) void capture($owner7, $c7) {
+                    if owner7.Building() return
+                    c7.SetChartSeries(strings.Copy(v))
+                    owner7.Touched()
+                }))
+                const owner8 = self.Clone()
+                const c8 = c.Clone()
+                discard self.Sheet().AddEntry(i18n.TrIn("singularity-database", "Link Master Fields"), c.LinkMaster(), NewTextChanged(fn(t String) void capture($owner8, $c8) {
+                    if owner8.Building() return
+                    c8.SetLinkMaster(strings.Copy(t))
+                    owner8.Touched()
+                }), "")
+                const owner9 = self.Clone()
+                const c9 = c.Clone()
+                discard self.Sheet().AddEntry(i18n.TrIn("singularity-database", "Link Child Fields"), c.LinkChild(), NewTextChanged(fn(t String) void capture($owner9, $c9) {
+                    if owner9.Building() return
+                    c9.SetLinkChild(strings.Copy(t))
+                    owner9.Touched()
+                }), "")
+            }
+        }
+        if subject == "event" {
+            const on = c.DisplayName()
+            if c.Kind() == ControlKind.Button || c.Kind() == ControlKind.Label || c.Kind() == ControlKind.Image {
+                self.EventRow(i18n.TrIn("singularity-database", "On Click"), "Click", c.Events(), on)
+                self.EventRow(i18n.TrIn("singularity-database", "On Double Click"), "DblClick", c.Events(), on)
+            } else {
+                if c.Kind() == ControlKind.Tab {
+                    self.EventRow(i18n.TrIn("singularity-database", "On Change"), "Change", c.Events(), on)
+                } else {
+                    if c.Kind().IsBoundKind() {
+                        self.EventRow(i18n.TrIn("singularity-database", "Before Update"), "BeforeUpdate", c.Events(), on)
+                        self.EventRow(i18n.TrIn("singularity-database", "After Update"), "AfterUpdate", c.Events(), on)
+                        self.EventRow(i18n.TrIn("singularity-database", "On Change"), "Change", c.Events(), on)
+                        self.EventRow(i18n.TrIn("singularity-database", "On Got Focus"), "GotFocus", c.Events(), on)
+                        self.EventRow(i18n.TrIn("singularity-database", "On Lost Focus"), "LostFocus", c.Events(), on)
+                        self.EventRow(i18n.TrIn("singularity-database", "On Click"), "Click", c.Events(), on)
+                        self.EventRow(i18n.TrIn("singularity-database", "On Double Click"), "DblClick", c.Events(), on)
+                    } else {
+                        discard self.Sheet().AddNote(i18n.TrIn("singularity-database", "This control has no events."))
+                    }
+                }
+            }
+        }
+        if subject != "format" && subject != "data" && subject != "event" {
+            const owner2 = self.Clone()
+            const c3 = c.Clone()
+            discard self.Sheet().AddEntry(i18n.TrIn("singularity-database", "Name"), c.Name(), NewTextChanged(fn(t String) void capture($owner2, $c3) {
+                if owner2.Building() || cells.Strip(t) == "" return
+                const old = c3.DisplayName()
+                c3.SetName(cells.Strip(t))
+                for x in owner2.Def().Controls().Items() {
+                    if strings.StartsWith(x.Parent(), old + ":") {
+                        x.SetParent(c3.Name() + cells.Substring(x.Parent(), cells.Length(old), -1))
+                    }
+                }
+                owner2.Touched()
+            }), "")
+            const secs = cells.TextsOf(["header", "detail", "footer"])
+            const sl = cells.TextsOf([i18n.TrIn("singularity-database", "Form Header"), i18n.TrIn("singularity-database", "Detail"), i18n.TrIn("singularity-database", "Form Footer")])
+            var sidx = 1
+            for i in range(0, 3, 1) {
+                if secs.At(i) == c.Section() {
+                    sidx = i
+                }
+            }
+            const owner4 = self.Clone()
+            const c4 = c.Clone()
+            const secs2 = secs.Clone()
+            discard self.Sheet().AddChoice(i18n.TrIn("singularity-database", "Section"), sl, sidx, NewChoiceChanged(fn(i i32, v String) void capture($owner4, $c4, $secs2) {
+                if owner4.Building() return
+                owner4.Snapshot()
+                c4.SetSection(secs2.At(i))
+                c4.SetParent("")
+                if secs2.At(i) == "header" && owner4.Def().HeaderHeight() == 0 {
+                    owner4.Def().SetHeaderHeight(80)
+                }
+                if secs2.At(i) == "footer" && owner4.Def().FooterHeight() == 0 {
+                    owner4.Def().SetFooterHeight(80)
+                }
+                const owner3 = owner4.Clone()
+                discard sit.AddIdle(200, fn() bool capture($owner3) {
+                    owner3.Rebuild()
+                    return false
+                })
+                owner4.Touched()
+            }))
+            var parents = cells.TextsOf([i18n.TrIn("singularity-database", "None")])
+            const pkeys = values.NewVar<cells.List<String>>(cells.TextsOf([""]), fn(value cells.List<String>) cells.List<String> { value.Clone() })
+            var pi = 0
+            for x in self.Def().Controls().Items() {
+                if x.Kind() != ControlKind.Tab || x.Same(c) continue
+                var p = 0
+                while p < x.Pages().Size() {
+                    parents.Add(x.DisplayName() + ": " + x.Pages().At(p))
+                    pkeys.Get().Add(x.DisplayName() + ":" + format.I32(p))
+                    if pkeys.Get().At(pkeys.Get().Size() - 1) == c.Parent() {
+                        pi = pkeys.Get().Size() - 1
+                    }
+                    p += 1
+                }
+            }
+            if parents.Size() > 1 {
+                const owner6 = self.Clone()
+                const c5 = c.Clone()
+                const pkeys2 = pkeys.Clone()
+                discard self.Sheet().AddChoice(i18n.TrIn("singularity-database", "Tab Page"), parents, pi, NewChoiceChanged(fn(i i32, v String) void capture($owner6, $c5, $pkeys2) {
+                    if owner6.Building() return
+                    owner6.Snapshot()
+                    c5.SetParent(pkeys2.Get().At(i))
+                    c5.SetX(0)
+                    c5.SetY(0)
+                    const owner5 = owner6.Clone()
+                    discard sit.AddIdle(200, fn() bool capture($owner5) {
+                        owner5.Rebuild()
+                        return false
+                    })
+                    owner6.Touched()
+                }))
+            }
+            const owner5 = self.Clone()
+            const c5 = c.Clone()
+            discard self.Sheet().AddSpin(i18n.TrIn("singularity-database", "Tab Index"), -1.0, 999.0, 1.0, f64.From(c.TabIndex()), NewNumberChanged(fn(v f64) void capture($owner5, $c5) {
+                if owner5.Building() return
+                c5.SetTabIndex(values.IntOfF64(v))
+                owner5.Touched()
+            }), 0)
+            const owner6 = self.Clone()
+            const c6 = c.Clone()
+            discard self.Sheet().AddEntry(i18n.TrIn("singularity-database", "Status Bar Text"), c.StatusText(), NewTextChanged(fn(t String) void capture($owner6, $c6) {
+                if owner6.Building() return
+                c6.SetStatusText(strings.Copy(t))
+                owner6.Touched()
+            }), "")
+        }
+    }
+
+    fn ChooseImage(self, c FormControl) void {
+        const fd = sit.NewFileDialog()
+        fd.SetTitle(i18n.TrIn("singularity-database", "Choose Picture"))
+        const owner = self.Clone()
+        const c2 = c.Clone()
+        fibers.Start(fn() void capture(fd, $owner, $c2) {
+            const outcome = fd.Open(.Some(owner.Page().base.Win()), .None)
+            var failure Option<values.Fault> = .None
+            while true {
+                const file = outcome
+                if file.IsNull() return
+                var data = values.NoOctets()
+                const got = values.ReadFile(cells.OrEmpty(file.GetPath())) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                data = got.Clone()
+                if data.Size() > 4 * 1024 * 1024 {
+                    failure = .Some(values.NewFault("GLib.IOError.FAILED", i18n.TrIn("singularity-database", "The picture is larger than 4 MB.")))
+                    break
+                }
+                owner.Snapshot()
+                c2.SetImage(values.EncodeBase64(data))
+                owner.Rebuild()
+                owner.Touched()
+                break
+            }
+            match failure {
+                Some(e): {
+                    if !e.Matches("Sit.DialogError.DISMISSED") {
+                        owner.Page().base.Win().ShowError(i18n.TrIn("singularity-database", "Can't Use the Picture"), e.Message)
+                    }
+                }
+                None: {}
+            }
+        })
+    }
+
+    fn FormProperties(self) void {
+        const db = self.Page().base.Win().Db()
+        discard self.Sheet().Section(i18n.TrIn("singularity-database", "Form"), .Some(self.Def().Name()))
+        const subject = self.Tab()
+        if subject == "format" {
+            const owner = self.Clone()
+            discard self.Sheet().AddEntry(i18n.TrIn("singularity-database", "Caption"), self.Def().Title(), NewTextChanged(fn(t String) void capture($owner) {
+                if owner.Building() return
+                owner.Def().SetTitle(strings.Copy(t))
+                owner.Touched()
+            }), "")
+            const views = cells.TextsOf(["single", "continuous", "datasheet", "split", "navigation"])
+            const vl = cells.TextsOf([i18n.TrIn("singularity-database", "Single Form"), i18n.TrIn("singularity-database", "Continuous Forms"), i18n.TrIn("singularity-database", "Datasheet"), i18n.TrIn("singularity-database", "Split Form"), i18n.TrIn("singularity-database", "Navigation Form")])
+            var vi = 0
+            for i in range(0, views.Size(), 1) {
+                if views.At(i) == self.Def().DefaultView() {
+                    vi = i
+                }
+            }
+            const owner3 = self.Clone()
+            const views2 = views.Clone()
+            discard self.Sheet().AddChoice(i18n.TrIn("singularity-database", "Default View"), vl, vi, NewChoiceChanged(fn(i i32, v String) void capture($owner3, $views2) {
+                if owner3.Building() return
+                owner3.Def().SetDefaultView(views2.At(i))
+                owner3.Touched()
+                const owner2 = owner3.Clone()
+                discard sit.AddIdle(200, fn() bool capture($owner2) {
+                    owner2.BuildInspector()
+                    return false
+                })
+            }))
+            if self.Def().DefaultView() == "split" {
+                const pos = cells.TextsOf(["top", "bottom"])
+                const pl = cells.TextsOf([i18n.TrIn("singularity-database", "Datasheet on Top"), i18n.TrIn("singularity-database", "Datasheet on Bottom")])
+                const owner4 = self.Clone()
+                const pos2 = pos.Clone()
+                discard self.Sheet().AddChoice(i18n.TrIn("singularity-database", "Split Orientation"), pl, 1 if self.Def().SplitPosition() == "bottom" else 0, NewChoiceChanged(fn(i i32, v String) void capture($owner4, $pos2) {
+                    if owner4.Building() return
+                    owner4.Def().SetSplitPosition(pos2.At(i))
+                    owner4.Touched()
+                }))
+            }
+            if self.Def().DefaultView() == "navigation" {
+                const owner4 = self.Clone()
+                discard self.Sheet().AddEntry(i18n.TrIn("singularity-database", "Navigation Tabs"), cells.Join("; ", self.Def().Navigation()), NewTextChanged(fn(t String) void capture($owner4) {
+                    if owner4.Building() return
+                    var ns = cells.Texts()
+                    for n in cells.Split(t, ";", 0).Items() {
+                        if cells.Strip(n) != "" {
+                            ns.Add(cells.Strip(n))
+                        }
+                    }
+                    owner4.Def().SetNavigation(ns.Copy())
+                    owner4.Touched()
+                }), i18n.TrIn("singularity-database", "Form names separated by semicolons"))
+            }
+            const owner4 = self.Clone()
+            discard self.Sheet().AddSwitch(i18n.TrIn("singularity-database", "Navigation Buttons"), self.Def().NavigationButtons(), NewBoolChanged(fn(v bool) void capture($owner4) {
+                if owner4.Building() return
+                owner4.Def().SetNavigationButtons(v)
+                owner4.Touched()
+            }))
+            const owner5 = self.Clone()
+            discard self.Sheet().AddSpin(i18n.TrIn("singularity-database", "Header Height"), 0.0, 600.0, f64.From(FormDefGrid()), f64.From(self.Def().HeaderHeight()), NewNumberChanged(fn(v f64) void capture($owner5) {
+                if owner5.Building() return
+                owner5.Def().SetHeaderHeight(values.IntOfF64(v))
+                owner5.Rebuild()
+                owner5.Touched()
+            }), 0)
+            const owner6 = self.Clone()
+            discard self.Sheet().AddSpin(i18n.TrIn("singularity-database", "Footer Height"), 0.0, 600.0, f64.From(FormDefGrid()), f64.From(self.Def().FooterHeight()), NewNumberChanged(fn(v f64) void capture($owner6) {
+                if owner6.Building() return
+                owner6.Def().SetFooterHeight(values.IntOfF64(v))
+                owner6.Rebuild()
+                owner6.Touched()
+            }), 0)
+        }
+        if subject == "data" {
+            const sources = self.SourceNames()
+            var si = -1
+            for i in range(0, sources.Size(), 1) {
+                if sources.At(i) == self.Def().Source() {
+                    si = i
+                }
+            }
+            const owner2 = self.Clone()
+            discard self.Sheet().AddChoice(i18n.TrIn("singularity-database", "Record Source"), sources, si, NewChoiceChanged(fn(i i32, v String) void capture($owner2) {
+                if owner2.Building() || strings.Equal(v, owner2.Def().Source()) return
+                owner2.Snapshot()
+                owner2.Def().SetSource(strings.Copy(v))
+                owner2.Touched()
+                const owner = owner2.Clone()
+                discard sit.AddIdle(200, fn() bool capture($owner) {
+                    owner.Rebuild()
+                    return false
+                })
+            }))
+            const owner3 = self.Clone()
+            discard self.Sheet().AddEntry(i18n.TrIn("singularity-database", "Record Source SQL"), self.Def().Source() if strings.StartsWith(values.Down(self.Def().Source()), "select ") else "", NewTextChanged(fn(t String) void capture($owner3) {
+                if owner3.Building() || cells.Strip(t) == "" return
+                owner3.Def().SetSource(cells.Strip(t))
+                owner3.Touched()
+            }), "SELECT * FROM ...")
+            const owner4 = self.Clone()
+            discard self.Sheet().AddEntry(i18n.TrIn("singularity-database", "Filter"), self.Def().Filter(), NewTextChanged(fn(t String) void capture($owner4) {
+                if owner4.Building() return
+                owner4.Def().SetFilter(strings.Copy(t))
+                owner4.Touched()
+            }), "[City] = 'Rome'")
+            const owner5 = self.Clone()
+            discard self.Sheet().AddSwitch(i18n.TrIn("singularity-database", "Filter on Load"), self.Def().FilterOnLoad(), NewBoolChanged(fn(v bool) void capture($owner5) {
+                if owner5.Building() return
+                owner5.Def().SetFilterOnLoad(v)
+                owner5.Touched()
+            }))
+            const owner6 = self.Clone()
+            discard self.Sheet().AddEntry(i18n.TrIn("singularity-database", "Order By"), self.Def().Sort(), NewTextChanged(fn(t String) void capture($owner6) {
+                if owner6.Building() return
+                owner6.Def().SetSort(strings.Copy(t))
+                owner6.Touched()
+            }), "[Name] DESC")
+            const owner7 = self.Clone()
+            discard self.Sheet().AddSwitch(i18n.TrIn("singularity-database", "Data Entry"), self.Def().DataEntry(), NewBoolChanged(fn(v bool) void capture($owner7) {
+                if owner7.Building() return
+                owner7.Def().SetDataEntry(v)
+                owner7.Touched()
+            }))
+            const owner8 = self.Clone()
+            discard self.Sheet().AddSwitch(i18n.TrIn("singularity-database", "Allow Additions"), self.Def().AllowAdd(), NewBoolChanged(fn(v bool) void capture($owner8) {
+                if owner8.Building() return
+                owner8.Def().SetAllowAdd(v)
+                owner8.Touched()
+            }))
+            const owner9 = self.Clone()
+            discard self.Sheet().AddSwitch(i18n.TrIn("singularity-database", "Allow Edits"), self.Def().AllowEdit(), NewBoolChanged(fn(v bool) void capture($owner9) {
+                if owner9.Building() return
+                owner9.Def().SetAllowEdit(v)
+                owner9.Touched()
+            }))
+            const owner10 = self.Clone()
+            discard self.Sheet().AddSwitch(i18n.TrIn("singularity-database", "Allow Deletions"), self.Def().AllowDelete(), NewBoolChanged(fn(v bool) void capture($owner10) {
+                if owner10.Building() return
+                owner10.Def().SetAllowDelete(v)
+                owner10.Touched()
+            }))
+            const sd = self.SourceDef()
+            if !sd.IsNull() {
+                var header = false
+                for f in sd.Fields().Items() {
+                    var present = false
+                    for c in self.Def().Controls().Items() {
+                        if c.Field() == f.Name() {
+                            present = true
+                        }
+                    }
+                    if present continue
+                    if !header {
+                        discard self.Sheet().Section(i18n.TrIn("singularity-database", "Available Fields"), .Some(i18n.TrIn("singularity-database", "Fields of the record source that are not on the form.")))
+                        header = true
+                    }
+                    const field = f.Clone()
+                    const owner11 = self.Clone()
+                    const field2 = field.Clone()
+                    discard self.Sheet().AddItem(f.FieldType().IconName(), f.Name(), f.FieldType().Label(), .Some("list-add-symbolic"), NewClicked(fn() void capture($owner11, $field2) {
+                        owner11.AddField(field2)
+                    }))
+                }
+            }
+            if db.ObjectExists(self.Def().Source(), .Some("table")) {
+                var header = false
+                for r in db.RelationshipsTo(self.Def().Source()).Items() {
+                    if r.Columns().Size() != 1 continue
+                    if !header {
+                        discard self.Sheet().Section(i18n.TrIn("singularity-database", "Related Tables"), .Some(i18n.TrIn("singularity-database", "Add a subform that shows related records.")))
+                        header = true
+                    }
+                    const rel = r.Clone()
+                    const owner11 = self.Clone()
+                    const rel2 = rel.Clone()
+                    discard self.Sheet().AddItem("db-table-symbolic", r.Table(), i18n.Fill1(i18n.TrIn("singularity-database", "Linked by %s"), r.Columns().At(0)), .Some("list-add-symbolic"), NewClicked(fn() void capture($owner11, $rel2) {
+                        owner11.AddRelatedSubform(rel2)
+                    }))
+                }
+            }
+        }
+        if subject == "event" {
+            const evs = values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-database", "On Open"), "Open", i18n.TrIn("singularity-database", "On Load"), "Load", i18n.TrIn("singularity-database", "On Current"), "Current", i18n.TrIn("singularity-database", "Before Insert"), "BeforeInsert", i18n.TrIn("singularity-database", "After Insert"), "AfterInsert", i18n.TrIn("singularity-database", "Before Update"), "BeforeUpdate", i18n.TrIn("singularity-database", "After Update"), "AfterUpdate", i18n.TrIn("singularity-database", "On Dirty"), "Dirty", i18n.TrIn("singularity-database", "On Delete"), "Delete", i18n.TrIn("singularity-database", "After Delete Confirm"), "AfterDelConfirm", i18n.TrIn("singularity-database", "On Unload"), "Unload", i18n.TrIn("singularity-database", "On Close"), "Close"]), 2)
+            var i = 0
+            while i < evs.Rows() {
+                self.EventRow(evs.At(i, 0), evs.At(i, 1), self.Def().Events(), "Form")
+                i += 1
+            }
+        }
+        if subject != "format" && subject != "data" && subject != "event" {
+            const owner = self.Clone()
+            discard self.Sheet().AddSwitch(i18n.TrIn("singularity-database", "Modal"), self.Def().Modal(), NewBoolChanged(fn(v bool) void capture($owner) {
+                if owner.Building() return
+                owner.Def().SetModal(v)
+                owner.Touched()
+            }))
+            const owner2 = self.Clone()
+            discard self.Sheet().AddItem("db-sql-symbolic", i18n.TrIn("singularity-database", "Code"), i18n.TrIn("singularity-database", "This form has code") if cells.Strip(self.Def().Code()) != "" else i18n.TrIn("singularity-database", "No code yet"), .Some("document-edit-symbolic"), NewClicked(fn() void capture($owner2) {
+                owner2.EditCode(.None)
+            }))
+        }
+    }
+
+    fn AddRelatedSubform(self, rel Relationship) void {
+        const db = self.Page().base.Win().Db()
+        const subName = db.UniqueObjectName(self.Def().Name() + " " + rel.Table())
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = FormDefGenerate(db, rel.Table(), FormLayout.Tabular) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const sub = got.Clone()
+            sub.SetName(strings.Copy(subName))
+            sub.SetDefaultView("datasheet")
+            sub.Subforms().Clear()
+            const keep = cells.Handles<FormControl>()
+            for c in sub.Controls().Items() {
+                if c.Field() != rel.Columns().At(0) {
+                    keep.Add(c.Clone())
+                }
+            }
+            sub.SetControls(keep.Clone())
+            const done = db.SaveObjectMeta(i18n.TrIn("singularity-database", "Create Form"), "form:", subName, .Some(sub.ToJson()), .None) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(e): {
+                self.Page().base.Win().ShowError(i18n.TrIn("singularity-database", "Can't Create the Subform"), e.Message)
+                return
+            }
+            None: {}
+        }
+        self.Snapshot()
+        const c = NewFormControl("", rel.Table())
+        c.SetKind(ControlKind.Subform)
+        c.SetSubform(strings.Copy(subName))
+        c.SetLinkMaster(rel.RefColumns().At(0))
+        c.SetLinkChild(rel.Columns().At(0))
+        c.SetY(self.NextY("detail"))
+        c.SetWidth(640)
+        c.SetHeight(260)
+        self.Def().Controls().Add(c.Clone())
+        self.Def().NameControls()
+        self.SetSelected(self.Def().Controls().Size() - 1)
+        self.Page().base.Win().RebuildSidebar()
+        self.Rebuild()
+        self.Touched()
+    }
+}
+
+fn NoFormDesigner() FormDesigner { FormDesigner { native = .None cell = cells.NullCell<formDesignerData>() } }
+
+fn formDesignerFields() formDesignerData {
+
+    formDesignerData {
+        page = NoFormPage().Weak()
+        def = NoFormDef()
+        canvasBox = .None
+        inspector = .None
+        sheet = NoPropertySheet()
+        selected = -1
+        undoStack = cells.Texts()
+        redoStack = cells.Texts()
+        frames = cells.IntMap<sit.WidgetRef>(fn(value sit.WidgetRef) sit.WidgetRef { value })
+        containers = cells.TextMap<sit.Fixed>(fn(value sit.Fixed) sit.Fixed { value })
+        building = false
+        tab = "format"
+        pendingKind = ControlKind.Auto
+        placing = false
+        changedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshFormDesigner() FormDesigner {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    FormDesigner { native = .Some(base) cell = cells.NewCell(formDesignerFields()) }
+}
+
+fn NewFormDesigner(page FormPage) FormDesigner {
+    const made = freshFormDesigner()
+    made.base().SetOrientation(sit.Orientation.Horizontal)
+    made.base().SetSpacing(12)
+    made.SetPage(page.Clone())
+    made.base().AddCssClass("db-pane-page")
+    const left = sit.NewBox(sit.Orientation.Vertical, 6)
+    left.SetHexpand(true)
+    made.SetCanvasBox(sit.NewBox(sit.Orientation.Vertical, 0))
+    made.CanvasBox().SetMarginTop(12)
+    made.CanvasBox().SetMarginStart(made.CanvasBox().GetMarginTop())
+    made.CanvasBox().SetMarginBottom(12)
+    made.CanvasBox().SetMarginEnd(made.CanvasBox().GetMarginBottom())
+    const scroll = sit.NewScrolledWindow()
+    scroll.SetHexpand(true)
+    scroll.SetVexpand(true)
+    scroll.SetChild(made.CanvasBox())
+    scroll.AddCssClass("db-canvas")
+    left.Append(scroll)
+    made.base().Append(left)
+    const iscroll = sit.NewScrolledWindow()
+    const policy = iscroll.GetPolicy()
+    iscroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    iscroll.SetSizeRequest(340, iscroll.GetSizeRequest()[1])
+    iscroll.SetHexpand(false)
+    made.SetInspector(sit.NewBox(sit.Orientation.Vertical, 8))
+    made.Inspector().AddCssClass("db-inspector")
+    made.SetSheet(NewPropertySheet())
+    iscroll.SetChild(made.Inspector())
+    iscroll.AddCssClass("db-panel")
+    made.base().Append(iscroll)
+    made
+}
+
+@threadlocal
+var formDesignerControlIconsKept cells.List<String> = cells.TextsOf(["db-type-text-symbolic", "format-text-bold-symbolic", "input-mouse-symbolic", "db-type-choice-symbolic", "view-list-symbolic", "db-type-boolean-symbolic", "radio-checked-symbolic", "media-playlist-shuffle-symbolic", "view-paged-symbolic", "image-x-generic-symbolic", "list-remove-symbolic", "checkbox-symbolic", "db-form-symbolic", "db-report-symbolic"])
+
+fn FormDesignerControlIcons() cells.List<String> { formDesignerControlIconsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }

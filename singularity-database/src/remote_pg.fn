@@ -1,4 +1,4 @@
-package database
+package main
 
 import sinty.cells
 import sinty.fibers
@@ -1433,14 +1433,12 @@ struct PgEngine implements cells.Handle<PgEngine> {
                 self.SetRowCounter(0)
             }
             if subject == 68 {
-                while true {
-                    if current.IsNull() break
+                if !current.IsNull() {
                     if maxRows >= 0 && current.Rows().Size() >= maxRows {
                         current.SetTruncated(true)
-                        break
+                    } else {
+                        current.Rows().Add(self.ParseRow(m, current.Columns()))
                     }
-                    current.Rows().Add(self.ParseRow(m, current.Columns()))
-                    break
                 }
             }
             if subject == 67 {
@@ -1546,13 +1544,10 @@ struct PgEngine implements cells.Handle<PgEngine> {
                 }
             }
             if subject == 68 {
-                while true {
-                    if maxRows >= 0 && r.Rows().Size() >= maxRows {
-                        r.SetTruncated(true)
-                        break
-                    }
+                if maxRows >= 0 && r.Rows().Size() >= maxRows {
+                    r.SetTruncated(true)
+                } else {
                     r.Rows().Add(self.ParseRow(m, r.Columns()))
-                    break
                 }
             }
             if subject == 67 {

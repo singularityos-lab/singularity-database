@@ -1,0 +1,234 @@
+package main
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.values
+import sit
+import std.text as strings
+
+struct sqlEditorData {
+    buffer Option<sit.TextBuffer>
+    viewValue Option<sit.TextView>
+    words Option<sit.TextBuffer>
+    provider Unported_GtkSource_CompletionWords_
+    message Option<sit.Label>
+    db Database
+    runRequestedEvent cells.Signal<String>
+}
+
+struct SqlEditor implements cells.Handle<SqlEditor> {
+    native Option<sit.Box>
+    cell cells.Cell<sqlEditorData>
+
+    fn Clone(self) SqlEditor { SqlEditor { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other SqlEditor) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Buffer(self) sit.TextBuffer { cells.Read(self.cell, fn(data sqlEditorData) sit.TextBuffer { values.Must(data.buffer) }) }
+
+    fn SetBuffer(self, value sit.TextBuffer) void { self.cell.Edit(fn(&data sqlEditorData) void capture(value) { data.buffer = .Some(value) }) }
+
+    fn View(self) sit.TextView { cells.Read(self.cell, fn(data sqlEditorData) sit.TextView { values.Must(data.viewValue) }) }
+
+    fn SetView(self, value sit.TextView) void { self.cell.Edit(fn(&data sqlEditorData) void capture(value) { data.viewValue = .Some(value) }) }
+
+    fn Words(self) sit.TextBuffer { cells.Read(self.cell, fn(data sqlEditorData) sit.TextBuffer { values.Must(data.words) }) }
+
+    fn SetWords(self, value sit.TextBuffer) void { self.cell.Edit(fn(&data sqlEditorData) void capture(value) { data.words = .Some(value) }) }
+
+    fn Provider(self) Unported_GtkSource_CompletionWords_ { cells.Read(self.cell, fn(data sqlEditorData) Unported_GtkSource_CompletionWords_ { data.provider }) }
+
+    fn SetProvider(self, value Unported_GtkSource_CompletionWords_) void { self.cell.Edit(fn(&data sqlEditorData) void capture(value) { data.provider = value }) }
+
+    fn Message(self) sit.Label { cells.Read(self.cell, fn(data sqlEditorData) sit.Label { values.Must(data.message) }) }
+
+    fn SetMessage(self, value sit.Label) void { self.cell.Edit(fn(&data sqlEditorData) void capture(value) { data.message = .Some(value) }) }
+
+    fn Db(self) Database { cells.Read(self.cell, fn(data sqlEditorData) Database { data.db.Clone() }) }
+
+    fn SetDb(self, value Database) void { self.cell.Edit(fn(&data sqlEditorData) void capture(value) { data.db = value.Clone() }) }
+
+    fn OnRunRequested(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data sqlEditorData) cells.Signal<String> { data.runRequestedEvent.Clone() }).Connect($handler) }
+
+    fn EmitRunRequested(self, sql String) void { cells.Read(self.cell, fn(data sqlEditorData) cells.Signal<String> { data.runRequestedEvent.Clone() }).Emit(sql) }
+
+    fn ForgetRunRequested(self, id u64) void { cells.Read(self.cell, fn(data sqlEditorData) cells.Signal<String> { data.runRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data sqlEditorData) cells.Signal<String> { data.runRequestedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Text(self) String {
+        return sit.TextBufferText(self.Buffer())
+    }
+
+    fn SetText(self, valueValue String) void {
+        self.Buffer().SetText(strings.Copy(valueValue), -1)
+    }
+
+    fn ApplyScheme(self, settings appcore.Settings) void {
+        const id = settings.GetString("sql-color-scheme") if !settings.IsNull() else "auto"
+        var dark = prefersDark()
+        const fg = self.View().GetColor()
+        if (fg.Red + fg.Green + fg.Blue) / 3.0 > 0.5 {
+            dark = true
+        }
+        var scheme Option<String> = .None
+        if id != "auto" && id != "" {
+            scheme = schemeNamed(id)
+        }
+        if scheme.IsNone() {
+            scheme = schemeNamed("Adwaita-dark" if dark else "Adwaita")
+        }
+        if scheme.IsNone() {
+            scheme = schemeNamed("oblivion" if dark else "classic")
+        }
+        if !scheme.IsNone() {
+            sinty.SetSourceBufferStyleScheme(self.Buffer(), cells.OrEmpty(cells.CopyOption(scheme)))
+        }
+    }
+
+    fn RefreshWords(self) void {
+        const sb = cells.NewWriter()
+        for t in self.Db().TableNames().Items() {
+            sb.Append(SqlQuoteIdent(t) if strings.Contains(t, " ") else strings.Copy(t))
+            sb.Append("\n")
+            for c in self.Db().ColumnsOf(t).Items() {
+                sb.Append(SqlQuoteIdent(c) if strings.Contains(c, " ") else strings.Copy(c))
+                sb.Append("\n")
+            }
+        }
+        for v in self.Db().ViewNames().Items() {
+            sb.Append(SqlQuoteIdent(v) if strings.Contains(v, " ") else strings.Copy(v))
+            sb.Append("\n")
+        }
+        for k in SqlKeywords().Items() {
+            sb.Append(k)
+            sb.Append("\n")
+        }
+        for f in SqlFunctions().Items() {
+            sb.Append(values.Down(f))
+            sb.Append("\n")
+        }
+        self.Words().SetText(sb.Text(), -1)
+    }
+
+    fn StatementToRun(self) String {
+        var a = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+        var b = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+        const selection = sinty.TextSelection(self.Buffer())
+        a = selection.Start
+        b = selection.End
+        if selection.Any return sit.TextBufferRangeText(self.Buffer(), a, b, true)
+        return sit.TextBufferText(self.Buffer())
+    }
+
+    fn ShowMessage(self, text String, error bool) void {
+        self.Message().SetLabel(text)
+        self.Message().SetVisible(text != "")
+        if error {
+            self.Message().AddCssClass("error")
+        } else {
+            self.Message().RemoveCssClass("error")
+        }
+    }
+
+    fn Format(self) void {
+        self.Buffer().SetText(SqlFormat(sit.TextBufferText(self.Buffer())), -1)
+    }
+}
+
+fn NoSqlEditor() SqlEditor { SqlEditor { native = .None cell = cells.NullCell<sqlEditorData>() } }
+
+fn sqlEditorFields() sqlEditorData {
+
+    sqlEditorData {
+        buffer = .None
+        viewValue = .None
+        words = .None
+        provider = .None
+        message = .None
+        db = NoDatabase()
+        runRequestedEvent = cells.NewSignal<String>()
+    }
+}
+
+fn freshSqlEditor() SqlEditor {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    SqlEditor { native = .Some(base) cell = cells.NewCell(sqlEditorFields()) }
+}
+
+fn NewSqlEditor(db Database, settings appcore.Settings) SqlEditor {
+    const made = freshSqlEditor()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(8)
+    made.SetDb(db.Clone())
+    made.SetBuffer(sit.NewTextBuffer(.None))
+    const lm bool = 0
+    const lang Option<String> = .Some("sql")
+    if !lang.IsNone() {
+        sinty.SetSourceBufferLanguage(made.Buffer(), cells.OrEmpty(cells.CopyOption(lang)))
+    }
+    sinty.SetSourceBufferHighlighted(made.Buffer(), true)
+    made.SetView(sinty.NewSourceViewWithBuffer(made.Buffer()).View)
+    sinty.SourceViewFrom(made.View()).SetToolbarTopPadding(8)
+    sinty.SourceViewFrom(made.View()).SetShowLineNumbers(true)
+    sinty.SourceViewFrom(made.View()).SetHighlightCurrentLine(true)
+    sinty.SourceViewFrom(made.View()).SetAutoIndent(true)
+    sinty.SourceViewFrom(made.View()).SetTabWidth(4)
+    sinty.SourceViewFrom(made.View()).SetInsertSpaces(true)
+    made.View().SetMonospace(true)
+    made.View().AddCssClass("db-sql-view")
+    made.ApplyScheme(settings)
+    if !settings.IsNull() {
+        const owner = made.Clone()
+        const settings2 = settings.Clone()
+        discard settings.OnChanged("sql-color-scheme", fn(key String) void capture($owner, $settings2) {
+            owner.ApplyScheme(settings2)
+        })
+    }
+    const owner = made.Clone()
+    const settings2 = settings.Clone()
+    discard values.Must(sit.SettingsGetDefault()).OnNotify("sit-application-prefer-dark-theme", fn() void capture($owner, $settings2) {
+        owner.ApplyScheme(settings2)
+    })
+    const scroll = sit.NewScrolledWindow()
+    scroll.SetVexpand(true)
+    scroll.SetChild(made.View())
+    scroll.AddCssClass("db-sql-frame")
+    made.base().Append(scroll)
+    made.SetMessage(sit.NewLabel(""))
+    made.Message().AddCssClass("db-message")
+    made.Message().SetHalign(sit.Align.Start)
+    made.Message().SetXalign(0)
+    made.Message().SetWrap(true)
+    made.Message().SetSelectable(true)
+    made.Message().SetVisible(false)
+    made.base().Append(made.Message())
+    made.SetWords(sit.NewTextBuffer(.None))
+    made.RefreshWords()
+    sinty.AddSourceWords(sinty.SourceViewFrom(made.View()), i18n.TrIn("singularity-database", "Tables and Fields"), 2, [made.Words(), made.Buffer()])
+    const keys = sit.NewEventControllerKey()
+    keys.SetPropagationPhase(sit.PropagationPhase.Capture)
+    const owner2 = made.Clone()
+    discard keys.OnKeyPressed(fn(kv u32, kc u32, st u32) bool capture($owner2) {
+        if (kv == sit.KeyReturn() || kv == sit.KeyKP_Enter()) && (st & sit.ModifierTypeControlMask()) != 0 {
+            owner2.EmitRunRequested(owner2.StatementToRun())
+            return true
+        }
+        if kv == sit.KeyF5() {
+            owner2.EmitRunRequested(owner2.StatementToRun())
+            return true
+        }
+        return false
+    })
+    made.View().AddController(keys)
+    made
+}

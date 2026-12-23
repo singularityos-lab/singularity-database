@@ -1,0 +1,285 @@
+package main
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import sit.gio
+import std.format
+import std.text as strings
+import texts
+
+struct databaseSearchProviderData {
+    app weakDatabaseApp
+    descriptions cells.Map<String, String>
+}
+
+struct DatabaseSearchProvider implements cells.Handle<DatabaseSearchProvider> {
+    cell cells.Cell<databaseSearchProviderData>
+
+    fn Clone(self) DatabaseSearchProvider { DatabaseSearchProvider { cell = self.cell.Clone() } }
+
+    fn Same(self, other DatabaseSearchProvider) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn App(self) DatabaseApp { cells.Read(self.cell, fn(data databaseSearchProviderData) DatabaseApp { data.app.Get() }) }
+
+    fn SetApp(self, value DatabaseApp) void { self.cell.Edit(fn(&data databaseSearchProviderData) void capture(value) { data.app = value.Weak() }) }
+
+    fn Descriptions(self) cells.Map<String, String> { cells.Read(self.cell, fn(data databaseSearchProviderData) cells.Map<String, String> { data.descriptions.Clone() }) }
+
+    fn SetDescriptions(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data databaseSearchProviderData) void capture(value) { data.descriptions = value.Clone() }) }
+
+    fn GetInitialResults(self, terms cells.List<String>) cells.List<String> {
+        const needles = DatabaseSearchProviderNormalize(terms)
+        if needles.Size() == 0 return cells.Texts()
+        var ids = cells.Texts()
+        self.Descriptions().Clear()
+        for path in DatabaseSearchProviderRecentDatabases().Items() {
+            var db = NoDatabase()
+            const opened = DatabaseOpen(path, false) else { continue }
+            db = opened.Clone()
+            const dbname = db.DisplayName()
+            const kinds = cells.TextsOf(["table", "query", "form", "report"])
+            const items = cells.Handles<cells.List<String>>()
+            items.Add(db.TableNames())
+            items.Add(db.ViewNames())
+            items.Add(db.ObjectNames("form:"))
+            items.Add(db.ObjectNames("report:"))
+            const lists = items.Clone()
+            for k in range(0, 4, 1) {
+                for n in lists.At(k).Items() {
+                    if !DatabaseSearchProviderAllIn(n, needles) continue
+                    const id = path + "\t" + kinds.At(k) + "\t" + n
+                    self.Descriptions().Set(strings.Copy(id), DialogsKindLabel(kinds.At(k)) + ", " + dbname)
+                    ids.Add(strings.Copy(id))
+                    if ids.Size() >= DatabaseSearchProviderMaxResults() return ids.Copy()
+                }
+            }
+            for t in db.TableNames().Items() {
+                var failure2 Option<values.Fault> = .None
+                var failure2Continue = false
+                while true {
+                    const got = db.LoadTable(t) else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    const def = got.Clone()
+                    var conds = cells.Texts()
+                    for f in def.Fields().Items() {
+                        if !f.FieldType().IsText() continue
+                        var all = cells.Texts()
+                        for n in needles.Items() {
+                            all.Add("instr(casefold(" + SqlQuoteIdent(f.Name()) + "), " + SqlQuoteString(n) + ") > 0")
+                        }
+                        conds.Add("(" + cells.Join(" AND ", all) + ")")
+                    }
+                    if conds.Size() == 0 {
+                        failure2Continue = true
+                        break
+                    }
+                    const got2 = db.Query("SELECT rowid, * FROM " + SqlQuoteIdent(t) + " WHERE " + cells.Join(" OR ", conds) + " LIMIT 3", cells.NullList<DbValue>(), -1) else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    const rs = got2.Clone()
+                    for r in rs.Rows().Items() {
+                        var title = ""
+                        var i = 1
+                        while i < rs.Columns().Size() && title == "" {
+                            const f2 = def.Find(rs.Columns().At(i))
+                            if !f2.IsNull() && f2.FieldType().IsText() && !r.Get(i).IsNullValue() {
+                                title = r.Get(i).ToString()
+                            }
+                            i += 1
+                        }
+                        const id = path + "\trecord\t" + t + "\t" + format.I64(r.Get(0).AsInt()) + "\t" + values.Replaced(values.Replaced(title, "\t", " "), "\n", " ")
+                        self.Descriptions().Set(strings.Copy(id), i18n.Fill2(i18n.TrIn("singularity-database", "Record in %s, %s"), t, dbname))
+                        ids.Add(strings.Copy(id))
+                        if ids.Size() >= DatabaseSearchProviderMaxResults() return ids.Copy()
+                    }
+                    break
+                }
+                if failure2Continue {
+                    continue
+                }
+            }
+            db.Close()
+        }
+        return ids.Copy()
+    }
+
+    fn GetResultMetas(self, ids texts.List) sinty.SearchMetas {
+        var metas = sinty.NewSearchMetas()
+        for index in range(0, ids.Len(), 1) {
+            const id = ids.At(index)
+            const p = cells.Split(id, "\t", 0)
+            if p.Size() < 3 { continue }
+            var name = p.At(4) if p.At(1) == "record" && p.Size() >= 5 else p.At(2)
+            if name == "" { name = i18n.Fill1(i18n.TrIn("singularity-database", "Record %s"), (p.At(3) if p.Size() >= 4 else "")) }
+            const known = self.Descriptions().Get(id)
+            const kind = p.At(1)
+            var icon = "x-office-database"
+            if kind == "form" { icon = "x-office-addressbook" }
+            if kind == "report" { icon = "x-office-document" }
+            if kind == "query" { icon = "system-search" }
+            metas.Add(sinty.SearchMeta {
+                Id = strings.Copy(id)
+                Name = name
+                Description = cells.OrEmpty(known) if !known.IsNone() else gio.PathBasename(p.At(0))
+                Icon = icon
+                Score = 0.0
+            })
+        }
+        metas
+    }
+
+    fn ActivateResult(self, id String, _terms cells.List<String>, _timestamp u32) void {
+        const p = cells.Split(id, "\t", 0)
+        if p.Size() < 3 return
+        self.App().ShowWindow()
+        var win = DatabaseWindowOf(self.App().base().Native.GetActiveWindow())
+        if win.IsNull() return
+        if win.Db().IsNull() || win.Db().Path() != p.At(0) {
+            self.App().OpenFile(platform.FileForPath(p.At(0)), win)
+            win = DatabaseWindowOf(self.App().base().Native.GetActiveWindow())
+        }
+        if win.IsNull() || win.Db().IsNull() return
+        if p.At(1) == "record" {
+            win.OpenObject("table", p.At(2), .None)
+            const page = win.FindPage("table", p.At(2)).AsTablePage()
+            if !page.IsNull() && !page.Src().IsNull() && p.Size() >= 4 {
+                const idx = page.Src().IndexOfRowid(numeric.ParseInt64(p.At(3)))
+                if idx >= 0 {
+                    page.Sheet().SelectRecord(idx)
+                }
+            }
+        } else {
+            win.OpenObject(p.At(1), p.At(2), .None)
+        }
+        win.base().Present()
+        return
+    }
+
+    fn LaunchSearch(self, _terms cells.List<String>, _timestamp u32) void {
+        self.App().ShowWindow()
+    }
+}
+
+fn NoDatabaseSearchProvider() DatabaseSearchProvider { DatabaseSearchProvider { cell = cells.NullCell<databaseSearchProviderData>() } }
+
+fn databaseSearchProviderFields() databaseSearchProviderData {
+
+    databaseSearchProviderData {
+        app = NoDatabaseApp().Weak()
+        descriptions = cells.TextTable()
+    }
+}
+
+fn freshDatabaseSearchProvider() DatabaseSearchProvider {
+    DatabaseSearchProvider { cell = cells.NewCell(databaseSearchProviderFields()) }
+}
+
+fn NewDatabaseSearchProvider(app DatabaseApp) DatabaseSearchProvider {
+    const made = freshDatabaseSearchProvider()
+    made.SetApp(app.Clone())
+    made
+}
+
+fn DatabaseSearchProviderMaxResults() i32 { 20 }
+
+fn DatabaseSearchProviderNormalize(terms cells.List<String>) cells.List<String> {
+    var outTerms = cells.Texts()
+    for t in terms.Items() {
+        const s = platform.CaseFold(cells.Strip(t))
+        if s != "" {
+            outTerms.Add(strings.Copy(s))
+        }
+    }
+    return outTerms.Copy()
+}
+
+fn DatabaseSearchProviderAllIn(hay String, needles cells.List<String>) bool {
+    const h = platform.CaseFold(hay)
+    for n in needles.Items() {
+        if !strings.Contains(h, n) return false
+    }
+    return true
+}
+
+fn DatabaseSearchProviderRecentDatabases() cells.List<String> {
+    const list = cells.Texts()
+    const items = cells.NewList<sit.RecentInfo>(fn(value sit.RecentInfo) sit.RecentInfo { value }, fn(left sit.RecentInfo, right sit.RecentInfo) bool { false })
+    const found = values.Must(sit.RecentManagerGetDefault()).GetItems()
+    const each = cells.NewList<sit.RecentInfo>(fn(value sit.RecentInfo) sit.RecentInfo { value })
+    for at in range(0, found.Len()) {
+        const taken = found.At(at, fn(value sit.RecentInfo) sit.RecentInfo { value }) else { break }
+        each.Add(taken)
+    }
+    for info in each.Items() {
+        const uri = info.GetUri()
+        if !strings.StartsWith(uri, "file:") continue
+        const p = platform.FileForUri(uri).GetPath()
+        if !p.IsNone() && DatabaseAppIsDatabaseFile(cells.OrEmpty(p)) && values.FileExists(cells.OrEmpty(p)) {
+            items.Add(info)
+        }
+    }
+    items.Sort(fn(a sit.RecentInfo, b sit.RecentInfo) i32 {
+        platform.DateTimeFromUnixLocal(b.Modified).Compare(platform.DateTimeFromUnixLocal(a.Modified))
+    })
+    for i in items.Items() {
+        if list.Size() >= 8 break
+        list.Add(cells.OrEmpty(platform.FileForUri(i.GetUri()).GetPath()))
+    }
+    return list
+}
+
+@threadlocal
+var searchProvider Option<DatabaseSearchProvider> = .None
+
+fn currentSearchProvider(app DatabaseApp) DatabaseSearchProvider {
+    const kept = searchProvider.With(fn(held Option<DatabaseSearchProvider>) Option<DatabaseSearchProvider> {
+        match held {
+            Some(provider): .Some(provider.Clone())
+            None: .None
+        }
+    })
+    match kept {
+        Some(provider): { return provider }
+        None: {}
+    }
+    const made = NewDatabaseSearchProvider(app)
+    searchProvider.Edit(fn(&held Option<DatabaseSearchProvider>) void capture(made) { held = .Some(made.Clone()) })
+    made
+}
+
+fn listOf(plain texts.List) cells.List<String> {
+    const made = cells.Texts()
+    for i in range(0, plain.Len(), 1) { made.Add(plain.At(i)) }
+    made
+}
+
+/// Answers one call of the desktop search.
+fn AnswerSearch(app DatabaseApp, call sinty.SearchCall) void {
+    const provider = currentSearchProvider(app)
+    const method = strings.Copy(call.Method)
+    if method == "GetInitialResultSet" || method == "GetSubsearchResultSet" {
+        sinty.ReplySearchResults(call, values.PlainTexts(provider.GetInitialResults(listOf(call.Terms))))
+        return
+    }
+    if method == "GetResultMetas" {
+        var metas = provider.GetResultMetas(call.Ids)
+        sinty.ReplySearchMetas(call, &metas)
+        return
+    }
+    if method == "ActivateResult" { provider.ActivateResult(call.Id, listOf(call.Terms), 0) }
+    if method == "LaunchSearch" { provider.LaunchSearch(listOf(call.Terms), 0) }
+    sinty.ReplySearchDone(call)
+}

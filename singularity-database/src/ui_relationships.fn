@@ -1,0 +1,1547 @@
+package main
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.drawing
+import sinty.fibers
+import sinty.i18n
+import sinty.jsondoc
+import sinty.numeric
+import sinty.platform
+import sinty.printing
+import sinty.values
+import sit
+import std.text as strings
+
+struct diagramCanvasLinkCreated {
+    fromBox String
+    fromField String
+    toBox String
+    toField String
+}
+
+struct diagramCanvasLinkMenu {
+    index i32
+    x f64
+    y f64
+}
+
+struct diagramCanvasBoxMenu {
+    id String
+    x f64
+    y f64
+}
+
+struct diagramCanvasFieldActivated {
+    id String
+    field String
+}
+
+struct diagramCanvasBackgroundMenu {
+    x f64
+    y f64
+}
+
+struct diagramBoxData {
+    id String
+    title String
+    fields cells.List<String>
+    keys cells.List<String>
+    x f64
+    y f64
+    w f64
+}
+
+struct DiagramBox implements cells.Handle<DiagramBox> {
+    cell cells.Cell<diagramBoxData>
+
+    fn Clone(self) DiagramBox { DiagramBox { cell = self.cell.Clone() } }
+
+    fn Same(self, other DiagramBox) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data diagramBoxData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data diagramBoxData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Title(self) String { cells.Read(self.cell, fn(data diagramBoxData) String { strings.Copy(data.title) }) }
+
+    fn SetTitle(self, value String) void { self.cell.Edit(fn(&data diagramBoxData) void capture(value) { data.title = strings.Copy(value) }) }
+
+    fn Fields(self) cells.List<String> { cells.Read(self.cell, fn(data diagramBoxData) cells.List<String> { data.fields.Clone() }) }
+
+    fn SetFields(self, value cells.List<String>) void { self.cell.Edit(fn(&data diagramBoxData) void capture(value) { data.fields = value.Clone() }) }
+
+    fn Keys(self) cells.List<String> { cells.Read(self.cell, fn(data diagramBoxData) cells.List<String> { data.keys.Clone() }) }
+
+    fn SetKeys(self, value cells.List<String>) void { self.cell.Edit(fn(&data diagramBoxData) void capture(value) { data.keys = value.Clone() }) }
+
+    fn X(self) f64 { cells.Read(self.cell, fn(data diagramBoxData) f64 { data.x }) }
+
+    fn SetX(self, value f64) void { self.cell.Edit(fn(&data diagramBoxData) void capture(value) { data.x = value }) }
+
+    fn Y(self) f64 { cells.Read(self.cell, fn(data diagramBoxData) f64 { data.y }) }
+
+    fn SetY(self, value f64) void { self.cell.Edit(fn(&data diagramBoxData) void capture(value) { data.y = value }) }
+
+    fn W(self) f64 { cells.Read(self.cell, fn(data diagramBoxData) f64 { data.w }) }
+
+    fn SetW(self, value f64) void { self.cell.Edit(fn(&data diagramBoxData) void capture(value) { data.w = value }) }
+
+    fn Height(self) f64 {
+        return DiagramCanvasHeadH() + f64.From(self.Fields().Size()) * DiagramCanvasRowH() + 8.0
+    }
+
+    fn IsKey(self, f String) bool {
+        for k in self.Keys().Items() {
+            if platform.CaseFold(k) == platform.CaseFold(f) return true
+        }
+        return false
+    }
+
+    fn FieldIndex(self, f String) i32 {
+        for i in range(0, self.Fields().Size(), 1) {
+            if platform.CaseFold(self.Fields().At(i)) == platform.CaseFold(f) return i
+        }
+        return -1
+    }
+}
+
+fn NoDiagramBox() DiagramBox { DiagramBox { cell = cells.NullCell<diagramBoxData>() } }
+
+fn diagramBoxFields() diagramBoxData {
+
+    diagramBoxData {
+        id = ""
+        title = ""
+        fields = cells.Texts()
+        keys = cells.Texts()
+        x = 0.0
+        y = 0.0
+        w = 210.0
+    }
+}
+
+fn freshDiagramBox() DiagramBox {
+
+    DiagramBox { cell = cells.NewCell(diagramBoxFields()) }
+}
+
+fn NewDiagramBox(id String, title String) DiagramBox {
+    const made = freshDiagramBox()
+    made.SetIdValue(strings.Copy(id))
+    made.SetTitle(strings.Copy(title))
+    made
+}
+
+struct diagramLinkData {
+    fromBox String
+    fromField String
+    toBox String
+    toField String
+    fromMark String
+    toMark String
+    dashed bool
+    badge String
+    data RelHolder
+}
+
+struct DiagramLink implements cells.Handle<DiagramLink> {
+    cell cells.Cell<diagramLinkData>
+
+    fn Clone(self) DiagramLink { DiagramLink { cell = self.cell.Clone() } }
+
+    fn Same(self, other DiagramLink) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn FromBox(self) String { cells.Read(self.cell, fn(data diagramLinkData) String { strings.Copy(data.fromBox) }) }
+
+    fn SetFromBox(self, value String) void { self.cell.Edit(fn(&data diagramLinkData) void capture(value) { data.fromBox = strings.Copy(value) }) }
+
+    fn FromField(self) String { cells.Read(self.cell, fn(data diagramLinkData) String { strings.Copy(data.fromField) }) }
+
+    fn SetFromField(self, value String) void { self.cell.Edit(fn(&data diagramLinkData) void capture(value) { data.fromField = strings.Copy(value) }) }
+
+    fn ToBox(self) String { cells.Read(self.cell, fn(data diagramLinkData) String { strings.Copy(data.toBox) }) }
+
+    fn SetToBox(self, value String) void { self.cell.Edit(fn(&data diagramLinkData) void capture(value) { data.toBox = strings.Copy(value) }) }
+
+    fn ToField(self) String { cells.Read(self.cell, fn(data diagramLinkData) String { strings.Copy(data.toField) }) }
+
+    fn SetToField(self, value String) void { self.cell.Edit(fn(&data diagramLinkData) void capture(value) { data.toField = strings.Copy(value) }) }
+
+    fn FromMark(self) String { cells.Read(self.cell, fn(data diagramLinkData) String { strings.Copy(data.fromMark) }) }
+
+    fn SetFromMark(self, value String) void { self.cell.Edit(fn(&data diagramLinkData) void capture(value) { data.fromMark = strings.Copy(value) }) }
+
+    fn ToMark(self) String { cells.Read(self.cell, fn(data diagramLinkData) String { strings.Copy(data.toMark) }) }
+
+    fn SetToMark(self, value String) void { self.cell.Edit(fn(&data diagramLinkData) void capture(value) { data.toMark = strings.Copy(value) }) }
+
+    fn Dashed(self) bool { cells.Read(self.cell, fn(data diagramLinkData) bool { data.dashed }) }
+
+    fn SetDashed(self, value bool) void { self.cell.Edit(fn(&data diagramLinkData) void capture(value) { data.dashed = value }) }
+
+    fn Badge(self) String { cells.Read(self.cell, fn(data diagramLinkData) String { strings.Copy(data.badge) }) }
+
+    fn SetBadge(self, value String) void { self.cell.Edit(fn(&data diagramLinkData) void capture(value) { data.badge = strings.Copy(value) }) }
+
+    fn Data(self) RelHolder { cells.Read(self.cell, fn(data diagramLinkData) RelHolder { data.data.Clone() }) }
+
+    fn SetData(self, value RelHolder) void { self.cell.Edit(fn(&data diagramLinkData) void capture(value) { data.data = value.Clone() }) }
+}
+
+fn NoDiagramLink() DiagramLink { DiagramLink { cell = cells.NullCell<diagramLinkData>() } }
+
+fn diagramLinkFields() diagramLinkData {
+
+    diagramLinkData {
+        fromBox = ""
+        fromField = ""
+        toBox = ""
+        toField = ""
+        fromMark = ""
+        toMark = ""
+        dashed = false
+        badge = ""
+        data = NoRelHolder()
+    }
+}
+
+fn freshDiagramLink() DiagramLink {
+
+    DiagramLink { cell = cells.NewCell(diagramLinkFields()) }
+}
+
+fn NewDiagramLink(fromBox String, fromField String, toBox String, toField String) DiagramLink {
+    const made = freshDiagramLink()
+    made.SetFromBox(strings.Copy(fromBox))
+    made.SetFromField(strings.Copy(fromField))
+    made.SetToBox(strings.Copy(toBox))
+    made.SetToField(strings.Copy(toField))
+    made
+}
+
+struct diagramCanvasData {
+    boxes cells.List<DiagramBox>
+    links cells.List<DiagramLink>
+    selectedLink i32
+    selectedBox String
+    dragBox DiagramBox
+    dragOx f64
+    dragOy f64
+    linkBox DiagramBox
+    linkField i32
+    pointerX f64
+    pointerY f64
+    linking bool
+    layout drawing.TextLayout
+    fg sit.Rgba
+    accent sit.Rgba
+    dark bool
+    linkCreatedEvent cells.Signal<diagramCanvasLinkCreated>
+    linkActivatedEvent cells.Signal<i32>
+    linkMenuEvent cells.Signal<diagramCanvasLinkMenu>
+    boxMenuEvent cells.Signal<diagramCanvasBoxMenu>
+    boxMovedEvent cells.Signal<String>
+    fieldActivatedEvent cells.Signal<diagramCanvasFieldActivated>
+    linkDeleteEvent cells.Signal<i32>
+    backgroundMenuEvent cells.Signal<diagramCanvasBackgroundMenu>
+}
+
+struct DiagramCanvas implements cells.Handle<DiagramCanvas> {
+    base sit.WidgetRef
+    cell cells.Cell<diagramCanvasData>
+
+    fn Clone(self) DiagramCanvas { DiagramCanvas { base = self.base cell = self.cell.Clone() } }
+
+    fn Same(self, other DiagramCanvas) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Boxes(self) cells.List<DiagramBox> { cells.Read(self.cell, fn(data diagramCanvasData) cells.List<DiagramBox> { data.boxes.Clone() }) }
+
+    fn SetBoxes(self, value cells.List<DiagramBox>) void { self.cell.Edit(fn(&data diagramCanvasData) void capture(value) { data.boxes = value.Clone() }) }
+
+    fn Links(self) cells.List<DiagramLink> { cells.Read(self.cell, fn(data diagramCanvasData) cells.List<DiagramLink> { data.links.Clone() }) }
+
+    fn SetLinks(self, value cells.List<DiagramLink>) void { self.cell.Edit(fn(&data diagramCanvasData) void capture(value) { data.links = value.Clone() }) }
+
+    fn SelectedLink(self) i32 { cells.Read(self.cell, fn(data diagramCanvasData) i32 { data.selectedLink }) }
+
+    fn SetSelectedLink(self, value i32) void { self.cell.Edit(fn(&data diagramCanvasData) void capture(value) { data.selectedLink = value }) }
+
+    fn SelectedBox(self) String { cells.Read(self.cell, fn(data diagramCanvasData) String { strings.Copy(data.selectedBox) }) }
+
+    fn SetSelectedBox(self, value String) void { self.cell.Edit(fn(&data diagramCanvasData) void capture(value) { data.selectedBox = strings.Copy(value) }) }
+
+    fn DragBox(self) DiagramBox { cells.Read(self.cell, fn(data diagramCanvasData) DiagramBox { data.dragBox.Clone() }) }
+
+    fn SetDragBox(self, value DiagramBox) void { self.cell.Edit(fn(&data diagramCanvasData) void capture(value) { data.dragBox = value.Clone() }) }
+
+    fn DragOx(self) f64 { cells.Read(self.cell, fn(data diagramCanvasData) f64 { data.dragOx }) }
+
+    fn SetDragOx(self, value f64) void { self.cell.Edit(fn(&data diagramCanvasData) void capture(value) { data.dragOx = value }) }
+
+    fn DragOy(self) f64 { cells.Read(self.cell, fn(data diagramCanvasData) f64 { data.dragOy }) }
+
+    fn SetDragOy(self, value f64) void { self.cell.Edit(fn(&data diagramCanvasData) void capture(value) { data.dragOy = value }) }
+
+    fn LinkBox(self) DiagramBox { cells.Read(self.cell, fn(data diagramCanvasData) DiagramBox { data.linkBox.Clone() }) }
+
+    fn SetLinkBox(self, value DiagramBox) void { self.cell.Edit(fn(&data diagramCanvasData) void capture(value) { data.linkBox = value.Clone() }) }
+
+    fn LinkField(self) i32 { cells.Read(self.cell, fn(data diagramCanvasData) i32 { data.linkField }) }
+
+    fn SetLinkField(self, value i32) void { self.cell.Edit(fn(&data diagramCanvasData) void capture(value) { data.linkField = value }) }
+
+    fn PointerX(self) f64 { cells.Read(self.cell, fn(data diagramCanvasData) f64 { data.pointerX }) }
+
+    fn SetPointerX(self, value f64) void { self.cell.Edit(fn(&data diagramCanvasData) void capture(value) { data.pointerX = value }) }
+
+    fn PointerY(self) f64 { cells.Read(self.cell, fn(data diagramCanvasData) f64 { data.pointerY }) }
+
+    fn SetPointerY(self, value f64) void { self.cell.Edit(fn(&data diagramCanvasData) void capture(value) { data.pointerY = value }) }
+
+    fn Linking(self) bool { cells.Read(self.cell, fn(data diagramCanvasData) bool { data.linking }) }
+
+    fn SetLinking(self, value bool) void { self.cell.Edit(fn(&data diagramCanvasData) void capture(value) { data.linking = value }) }
+
+    fn Layout(self) drawing.TextLayout { cells.Read(self.cell, fn(data diagramCanvasData) drawing.TextLayout { data.layout.Clone() }) }
+
+    fn SetLayout(self, value drawing.TextLayout) void { self.cell.Edit(fn(&data diagramCanvasData) void capture(value) { data.layout = value.Clone() }) }
+
+    fn Fg(self) sit.Rgba { cells.Read(self.cell, fn(data diagramCanvasData) sit.Rgba { data.fg }) }
+
+    fn SetFg(self, value sit.Rgba) void { self.cell.Edit(fn(&data diagramCanvasData) void capture(value) { data.fg = value }) }
+
+    fn Accent(self) sit.Rgba { cells.Read(self.cell, fn(data diagramCanvasData) sit.Rgba { data.accent }) }
+
+    fn SetAccent(self, value sit.Rgba) void { self.cell.Edit(fn(&data diagramCanvasData) void capture(value) { data.accent = value }) }
+
+    fn Dark(self) bool { cells.Read(self.cell, fn(data diagramCanvasData) bool { data.dark }) }
+
+    fn SetDark(self, value bool) void { self.cell.Edit(fn(&data diagramCanvasData) void capture(value) { data.dark = value }) }
+
+    fn OnLinkCreated(self, $handler fn(String, String, String, String) void) u64 { cells.Read(self.cell, fn(data diagramCanvasData) cells.Signal<diagramCanvasLinkCreated> { data.linkCreatedEvent.Clone() }).Connect(fn(value diagramCanvasLinkCreated) void capture($handler) { handler(value.fromBox, value.fromField, value.toBox, value.toField) }) }
+
+    fn EmitLinkCreated(self, fromBox String, fromField String, toBox String, toField String) void { cells.Read(self.cell, fn(data diagramCanvasData) cells.Signal<diagramCanvasLinkCreated> { data.linkCreatedEvent.Clone() }).Emit(diagramCanvasLinkCreated { fromBox = strings.Copy(fromBox) fromField = strings.Copy(fromField) toBox = strings.Copy(toBox) toField = strings.Copy(toField) }) }
+
+    fn ForgetLinkCreated(self, id u64) void { cells.Read(self.cell, fn(data diagramCanvasData) cells.Signal<diagramCanvasLinkCreated> { data.linkCreatedEvent.Clone() }).Disconnect(id) }
+
+    fn OnLinkActivated(self, $handler fn(i32) void) u64 { cells.Read(self.cell, fn(data diagramCanvasData) cells.Signal<i32> { data.linkActivatedEvent.Clone() }).Connect($handler) }
+
+    fn EmitLinkActivated(self, index i32) void { cells.Read(self.cell, fn(data diagramCanvasData) cells.Signal<i32> { data.linkActivatedEvent.Clone() }).Emit(index) }
+
+    fn ForgetLinkActivated(self, id u64) void { cells.Read(self.cell, fn(data diagramCanvasData) cells.Signal<i32> { data.linkActivatedEvent.Clone() }).Disconnect(id) }
+
+    fn OnLinkMenu(self, $handler fn(i32, f64, f64) void) u64 { cells.Read(self.cell, fn(data diagramCanvasData) cells.Signal<diagramCanvasLinkMenu> { data.linkMenuEvent.Clone() }).Connect(fn(value diagramCanvasLinkMenu) void capture($handler) { handler(value.index, value.x, value.y) }) }
+
+    fn EmitLinkMenu(self, index i32, x f64, y f64) void { cells.Read(self.cell, fn(data diagramCanvasData) cells.Signal<diagramCanvasLinkMenu> { data.linkMenuEvent.Clone() }).Emit(diagramCanvasLinkMenu { index = index x = x y = y }) }
+
+    fn ForgetLinkMenu(self, id u64) void { cells.Read(self.cell, fn(data diagramCanvasData) cells.Signal<diagramCanvasLinkMenu> { data.linkMenuEvent.Clone() }).Disconnect(id) }
+
+    fn OnBoxMenu(self, $handler fn(String, f64, f64) void) u64 { cells.Read(self.cell, fn(data diagramCanvasData) cells.Signal<diagramCanvasBoxMenu> { data.boxMenuEvent.Clone() }).Connect(fn(value diagramCanvasBoxMenu) void capture($handler) { handler(value.id, value.x, value.y) }) }
+
+    fn EmitBoxMenu(self, id String, x f64, y f64) void { cells.Read(self.cell, fn(data diagramCanvasData) cells.Signal<diagramCanvasBoxMenu> { data.boxMenuEvent.Clone() }).Emit(diagramCanvasBoxMenu { id = strings.Copy(id) x = x y = y }) }
+
+    fn ForgetBoxMenu(self, id u64) void { cells.Read(self.cell, fn(data diagramCanvasData) cells.Signal<diagramCanvasBoxMenu> { data.boxMenuEvent.Clone() }).Disconnect(id) }
+
+    fn OnBoxMoved(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data diagramCanvasData) cells.Signal<String> { data.boxMovedEvent.Clone() }).Connect($handler) }
+
+    fn EmitBoxMoved(self, id String) void { cells.Read(self.cell, fn(data diagramCanvasData) cells.Signal<String> { data.boxMovedEvent.Clone() }).Emit(id) }
+
+    fn ForgetBoxMoved(self, id u64) void { cells.Read(self.cell, fn(data diagramCanvasData) cells.Signal<String> { data.boxMovedEvent.Clone() }).Disconnect(id) }
+
+    fn OnFieldActivated(self, $handler fn(String, String) void) u64 { cells.Read(self.cell, fn(data diagramCanvasData) cells.Signal<diagramCanvasFieldActivated> { data.fieldActivatedEvent.Clone() }).Connect(fn(value diagramCanvasFieldActivated) void capture($handler) { handler(value.id, value.field) }) }
+
+    fn EmitFieldActivated(self, id String, field String) void { cells.Read(self.cell, fn(data diagramCanvasData) cells.Signal<diagramCanvasFieldActivated> { data.fieldActivatedEvent.Clone() }).Emit(diagramCanvasFieldActivated { id = strings.Copy(id) field = strings.Copy(field) }) }
+
+    fn ForgetFieldActivated(self, id u64) void { cells.Read(self.cell, fn(data diagramCanvasData) cells.Signal<diagramCanvasFieldActivated> { data.fieldActivatedEvent.Clone() }).Disconnect(id) }
+
+    fn OnLinkDelete(self, $handler fn(i32) void) u64 { cells.Read(self.cell, fn(data diagramCanvasData) cells.Signal<i32> { data.linkDeleteEvent.Clone() }).Connect($handler) }
+
+    fn EmitLinkDelete(self, index i32) void { cells.Read(self.cell, fn(data diagramCanvasData) cells.Signal<i32> { data.linkDeleteEvent.Clone() }).Emit(index) }
+
+    fn ForgetLinkDelete(self, id u64) void { cells.Read(self.cell, fn(data diagramCanvasData) cells.Signal<i32> { data.linkDeleteEvent.Clone() }).Disconnect(id) }
+
+    fn OnBackgroundMenu(self, $handler fn(f64, f64) void) u64 { cells.Read(self.cell, fn(data diagramCanvasData) cells.Signal<diagramCanvasBackgroundMenu> { data.backgroundMenuEvent.Clone() }).Connect(fn(value diagramCanvasBackgroundMenu) void capture($handler) { handler(value.x, value.y) }) }
+
+    fn EmitBackgroundMenu(self, x f64, y f64) void { cells.Read(self.cell, fn(data diagramCanvasData) cells.Signal<diagramCanvasBackgroundMenu> { data.backgroundMenuEvent.Clone() }).Emit(diagramCanvasBackgroundMenu { x = x y = y }) }
+
+    fn ForgetBackgroundMenu(self, id u64) void { cells.Read(self.cell, fn(data diagramCanvasData) cells.Signal<diagramCanvasBackgroundMenu> { data.backgroundMenuEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data diagramCanvasData) cells.Signal<diagramCanvasLinkCreated> { data.linkCreatedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data diagramCanvasData) cells.Signal<i32> { data.linkActivatedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data diagramCanvasData) cells.Signal<diagramCanvasLinkMenu> { data.linkMenuEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data diagramCanvasData) cells.Signal<diagramCanvasBoxMenu> { data.boxMenuEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data diagramCanvasData) cells.Signal<String> { data.boxMovedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data diagramCanvasData) cells.Signal<diagramCanvasFieldActivated> { data.fieldActivatedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data diagramCanvasData) cells.Signal<i32> { data.linkDeleteEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data diagramCanvasData) cells.Signal<diagramCanvasBackgroundMenu> { data.backgroundMenuEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Find(self, id String) DiagramBox {
+        for b in self.Boxes().Items() {
+            if b.IdValue() == id return b.Clone()
+        }
+        return NoDiagramBox()
+    }
+
+    fn UpdateSize(self) void {
+        var w = 400.0
+        var h = 300.0
+        for b in self.Boxes().Items() {
+            w = numeric.Max(w, b.X() + b.W() + 40.0)
+            h = numeric.Max(h, b.Y() + b.Height() + 40.0)
+        }
+        self.base.SetSizeRequest(values.IntOfF64(w), values.IntOfF64(h))
+        self.base.QueueDraw()
+    }
+
+    fn AutoLayout(self, onlyNew bool) void {
+        var x = 24.0
+        var y = 24.0
+        var rowH = 0.0
+        const avail = numeric.Max(700.0, f64.From(self.base.GetWidth()) if self.base.GetWidth() > 0 else 1000.0)
+        for b in self.Boxes().Items() {
+            if onlyNew && (b.X() > 0.0 || b.Y() > 0.0) continue
+            if x + b.W() > avail && x > 24.0 {
+                x = 24.0
+                y += rowH + 40.0
+                rowH = 0.0
+            }
+            b.SetX(x)
+            b.SetY(y)
+            x += b.W() + 110.0
+            rowH = numeric.Max(rowH, b.Height())
+        }
+        self.UpdateSize()
+    }
+
+    fn LayoutLevels(self, levels cells.Map<String, i32>) void {
+        var maxLevel = 0
+        for v in levels.Values().Items() {
+            maxLevel = numeric.MaxInt(maxLevel, v)
+        }
+        var x = 24.0
+        for lv in range(0, maxLevel + 1, 1) {
+            var y = 24.0
+            var w = 0.0
+            for b in self.Boxes().Items() {
+                const l = values.ValueOr<i32>(levels.Get(b.IdValue()), 0) if levels.Has(b.IdValue()) else 0
+                if l != lv continue
+                b.SetX(x)
+                b.SetY(y)
+                y += b.Height() + 36.0
+                w = numeric.Max(w, b.W())
+            }
+            if w > 0.0 {
+                x += w + 150.0
+            }
+        }
+        self.UpdateSize()
+    }
+
+    fn Colors(self) void {
+        self.SetFg(self.base.GetColor())
+        self.SetDark((self.Fg().Red + self.Fg().Green + self.Fg().Blue) / 3.0 > 0.5)
+        if !self.base {
+            self.SetAccent(sit.Rgba { Red = 0.20999999344348907 Green = 0.5199999809265137 Blue = 0.8899999856948853 Alpha = 1.0 })
+        }
+    }
+
+    fn Text(self, cr sit.Canvas, s String, x f64, y f64, w f64, bold bool, alpha f64, color Option<sit.Rgba>) void {
+        self.Layout().SetText(s)
+        self.Layout().SetWidth(values.IntOfF64(w * f64.From(1024)))
+        self.Layout().SetEllipsize(sit.EllipsizeMode.End)
+        const attrs = drawing.NewTextAttributes()
+        if bold {
+            attrs.Insert(drawing.WeightAttribute(sit.FontWeight.Bold))
+        }
+        self.Layout().SetAttributes(attrs)
+        const found = color
+        DiagramCanvasRgba(cr, values.Must(found if !found.IsNone() else .Some(self.Fg())), alpha)
+        cr.MoveTo(x, y)
+        self.Layout().Show(cr)
+    }
+
+    fn Anchor(self, b DiagramBox, field String, other DiagramBox, &x f64, &y f64, &dir f64) bool {
+        const i = b.FieldIndex(field)
+        y = b.Y() + DiagramCanvasHeadH() + f64.From(i if i >= 0 else 0) * DiagramCanvasRowH() + DiagramCanvasRowH() / 2.0 + 4.0
+        const right = other.X() + other.W() / 2.0 > b.X() + b.W() / 2.0
+        x = b.X() + b.W() if right else b.X()
+        dir = 1.0 if right else -1.0
+        return i >= 0
+    }
+
+    fn LinkPoints(self, l DiagramLink, &x1 f64, &y1 f64, &x2 f64, &y2 f64, &d1 f64, &d2 f64) void {
+        const a = self.Find(l.FromBox())
+        const b = self.Find(l.ToBox())
+        d2 = 0.0
+        d1 = (d2 * 1.0)
+        y2 = (d1 * 1.0)
+        x2 = (y2 * 1.0)
+        y1 = (x2 * 1.0)
+        x1 = (y1 * 1.0)
+        if a.IsNull() || b.IsNull() return
+        discard self.Anchor(a, l.FromField(), b, &x1, &y1, &d1)
+        discard self.Anchor(b, l.ToField(), a, &x2, &y2, &d2)
+        if a.Same(b) {
+            x1 = a.X() + a.W()
+            x2 = a.X() + a.W()
+            d1 = 1.0
+            d2 = 1.0
+        }
+    }
+
+    fn Snapshot(self, snapshot sit.Snapshot) void {
+        self.Colors()
+        if self.Layout().IsNull() {
+            self.SetLayout(self.base.CreatePangoLayout(""))
+        }
+        const w = f64.From(self.base.GetWidth())
+        const h = f64.From(self.base.GetHeight())
+        const owner = self.Clone()
+        snapshot.AppendCairo(0.0, 0.0, w, h, fn(cr sit.Canvas) void capture(owner) { owner.Paint(cr) })
+    }
+
+    fn Extents(self, &w f64, &h f64) void {
+        w = 0.0
+        h = 0.0
+        for b in self.Boxes().Items() {
+            w = numeric.Max(w, b.X() + b.W() + 20.0)
+            h = numeric.Max(h, b.Y() + b.Height() + 20.0)
+        }
+    }
+
+    fn PaintForPrint(self, cr sit.Canvas) void {
+        const savedLayout = self.Layout()
+        const savedFg = self.Fg()
+        const savedDark = self.Dark()
+        const savedBox = self.SelectedBox()
+        const savedLink = self.SelectedLink()
+        const savedLinking = self.Linking()
+        self.SetFg(sit.Rgba { Red = 0.10000000149011612 Green = 0.11999999731779099 Blue = 0.1599999964237213 Alpha = 1.0 })
+        self.SetDark(false)
+        self.SetSelectedBox("")
+        self.SetSelectedLink(-1)
+        self.SetLinking(false)
+        if !self.base {
+            self.SetAccent(sit.Rgba { Red = 0.20999999344348907 Green = 0.5199999809265137 Blue = 0.8899999856948853 Alpha = 1.0 })
+        }
+        self.SetLayout(drawing.NewTextLayout(cr))
+        self.Layout().SetFont(drawing.ParseFontSpec("Sans 10"))
+        self.Paint(cr)
+        self.SetLayout(savedLayout.Clone())
+        self.SetFg(savedFg)
+        self.SetDark(savedDark)
+        self.SetSelectedBox(strings.Copy(savedBox))
+        self.SetSelectedLink(savedLink)
+        self.SetLinking(savedLinking)
+    }
+
+    fn Paint(self, cr sit.Canvas) void {
+        var i = 0
+        while i < self.Links().Size() {
+            const l = self.Links().At(i)
+            var x1 = 0.0
+            var y1 = 0.0
+            var x2 = 0.0
+            var y2 = 0.0
+            var d1 = 0.0
+            var d2 = 0.0
+            self.LinkPoints(l, &x1, &y1, &x2, &y2, &d1, &d2)
+            const k = numeric.Max(40.0, numeric.Abs(x2 - x1) / 2.0)
+            cr.MoveTo(x1, y1)
+            cr.CurveTo(x1 + d1 * k, y1, x2 + d2 * k, y2, x2, y2)
+            if i == self.SelectedLink() {
+                DiagramCanvasRgba(cr, self.Accent(), 1.0)
+            } else {
+                DiagramCanvasRgba(cr, self.Fg(), 0.55)
+            }
+            cr.SetLineWidth(3.0 if i == self.SelectedLink() else 2.0)
+            if l.Dashed() {
+                drawing.SetDash(cr, cells.RealsOf([6.0, 4.0]), 0.0)
+            }
+            cr.Stroke()
+            cr.SetSolid()
+            if l.FromMark() != "" {
+                self.Text(cr, l.FromMark(), x1 + d1 * 6.0 - f64.From(12 if d1 < 0.0 else 0), y1 - 20.0, 20.0, true, 0.8, .None)
+            }
+            if l.ToMark() != "" {
+                self.Text(cr, l.ToMark(), x2 + d2 * 6.0 - f64.From(12 if d2 < 0.0 else 0), y2 - 20.0, 20.0, true, 0.8, .None)
+            }
+            if l.Badge() != "" {
+                const mx = (x1 + x2) / 2.0
+                const my = (y1 + y2) / 2.0
+                self.Layout().SetText(l.Badge())
+                self.Layout().SetWidth(-1)
+                const attrs = drawing.NewTextAttributes()
+                attrs.Insert(drawing.ScaleAttribute(0.82))
+                self.Layout().SetAttributes(attrs)
+                var lw = 0
+                var lh = 0
+                const size = self.Layout().PixelSize()
+                lw = size.Width
+                lh = size.Height
+                cr.SetSourceRgb(0.16 if self.Dark() else 1.0, 0.165 if self.Dark() else 1.0, 0.18 if self.Dark() else 1.0)
+                DiagramCanvasRounded(cr, mx - f64.From(lw) / 2.0 - 7.0, my - f64.From(lh) / 2.0 - 2.0, f64.From(lw + 14), f64.From(lh + 4), f64.From(lh + 4) / 2.0)
+                cr.FillPreserve()
+                DiagramCanvasRgba(cr, self.Accent(), 0.8)
+                cr.SetLineWidth(1.0)
+                cr.Stroke()
+                DiagramCanvasRgba(cr, self.Accent(), 1.0)
+                cr.MoveTo(mx - f64.From(lw) / 2.0, my - f64.From(lh) / 2.0)
+                self.Layout().Show(cr)
+                self.Layout().SetAttributes(drawing.NoTextAttributes())
+            }
+            i += 1
+        }
+        for b in self.Boxes().Items() {
+            self.DrawBox(cr, b)
+        }
+        if self.Linking() && !self.LinkBox().IsNull() {
+            const x1 = self.LinkBox().X() + self.LinkBox().W() if self.PointerX() > self.LinkBox().X() + self.LinkBox().W() / 2.0 else self.LinkBox().X()
+            const y1 = self.LinkBox().Y() + DiagramCanvasHeadH() + f64.From(self.LinkField()) * DiagramCanvasRowH() + DiagramCanvasRowH() / 2.0 + 4.0
+            DiagramCanvasRgba(cr, self.Accent(), 1.0)
+            cr.SetLineWidth(2.0)
+            drawing.SetDash(cr, cells.RealsOf([4.0, 4.0]), 0.0)
+            cr.MoveTo(x1, y1)
+            cr.LineTo(self.PointerX(), self.PointerY())
+            cr.Stroke()
+            cr.SetSolid()
+        }
+    }
+
+    fn DrawBox(self, cr sit.Canvas, b DiagramBox) void {
+        const bh = b.Height()
+        cr.SetSourceRgba(0.0, 0.0, 0.0, 0.35 if self.Dark() else 0.1)
+        DiagramCanvasRounded(cr, b.X() + 1.0, b.Y() + 3.0, b.W(), bh, 12.0)
+        cr.Fill()
+        cr.SetSourceRgb(0.17 if self.Dark() else 1.0, 0.175 if self.Dark() else 1.0, 0.19 if self.Dark() else 1.0)
+        DiagramCanvasRounded(cr, b.X(), b.Y(), b.W(), bh, 12.0)
+        cr.Fill()
+        DiagramCanvasRgba(cr, self.Accent(), 0.35 if b.IdValue() == self.SelectedBox() else (0.22 if self.Dark() else 0.14))
+        cr.Save()
+        DiagramCanvasRounded(cr, b.X(), b.Y(), b.W(), bh, 12.0)
+        cr.Clip()
+        cr.Rectangle(b.X(), b.Y(), b.W(), DiagramCanvasHeadH())
+        cr.Fill()
+        cr.Restore()
+        DiagramCanvasRgba(cr, self.Fg(), 0.5 if b.IdValue() == self.SelectedBox() else 0.15)
+        cr.SetLineWidth(1.0)
+        DiagramCanvasRounded(cr, b.X() + 0.5, b.Y() + 0.5, b.W() - 1.0, bh - 1.0, 12.0)
+        cr.Stroke()
+        self.Text(cr, b.Title(), b.X() + 12.0, b.Y() + 7.0, b.W() - 24.0, true, 1.0, .None)
+        var i = 0
+        while i < b.Fields().Size() {
+            const fy = b.Y() + DiagramCanvasHeadH() + 4.0 + f64.From(i) * DiagramCanvasRowH()
+            const key = b.IsKey(b.Fields().At(i))
+            if self.Linking() && self.LinkBox().Same(b) && self.LinkField() == i {
+                DiagramCanvasRgba(cr, self.Accent(), 0.2)
+                cr.Rectangle(b.X() + 4.0, fy, b.W() - 8.0, DiagramCanvasRowH())
+                cr.Fill()
+            }
+            if key {
+                DiagramCanvasRgba(cr, self.Accent(), 1.0)
+                cr.Arc(b.X() + 14.0, fy + DiagramCanvasRowH() / 2.0, 3.5, 0.0, 2.0 * numeric.Pi())
+                cr.Fill()
+            }
+            self.Text(cr, b.Fields().At(i), b.X() + 24.0, fy + 2.0, b.W() - 32.0, key, 1.0 if key else 0.85, .None)
+            i += 1
+        }
+    }
+
+    fn BoxAt(self, x f64, y f64) DiagramBox {
+        for i in range(self.Boxes().Size() - 1, 0 - 1, -1) {
+            const b = self.Boxes().At(i)
+            if x >= b.X() && x <= b.X() + b.W() && y >= b.Y() && y <= b.Y() + b.Height() return b.Clone()
+        }
+        return NoDiagramBox()
+    }
+
+    fn FieldAt(self, b DiagramBox, y f64) i32 {
+        const i = values.IntOfF64((y - b.Y() - DiagramCanvasHeadH() - 4.0) / DiagramCanvasRowH())
+        return i if y > b.Y() + DiagramCanvasHeadH() && i >= 0 && i < b.Fields().Size() else -1
+    }
+
+    fn LinkAt(self, x f64, y f64) i32 {
+        for i in range(self.Links().Size() - 1, 0 - 1, -1) {
+            var x1 = 0.0
+            var y1 = 0.0
+            var x2 = 0.0
+            var y2 = 0.0
+            var d1 = 0.0
+            var d2 = 0.0
+            self.LinkPoints(self.Links().At(i), &x1, &y1, &x2, &y2, &d1, &d2)
+            const k = numeric.Max(40.0, numeric.Abs(x2 - x1) / 2.0)
+            for s in range(0, 40 + 1, 1) {
+                const t = f64.From(s) / 40.0
+                const u = 1.0 - t
+                const px = u * u * u * x1 + 3.0 * u * u * t * (x1 + d1 * k) + 3.0 * u * t * t * (x2 + d2 * k) + t * t * t * x2
+                const py = u * u * u * y1 + 3.0 * u * u * t * y1 + 3.0 * u * t * t * y2 + t * t * t * y2
+                if numeric.Abs(px - x) < 6.0 && numeric.Abs(py - y) < 6.0 return i
+            }
+        }
+        return -1
+    }
+
+    fn OnBegin(self, x f64, y f64) void {
+        discard self.base.GrabFocus()
+        const b = self.BoxAt(x, y)
+        self.SetLinking(false)
+        self.SetDragBox(NoDiagramBox())
+        self.SetLinkBox(NoDiagramBox())
+        if b.IsNull() return
+        self.SetSelectedBox(b.IdValue())
+        const f = self.FieldAt(b, y)
+        if f >= 0 {
+            self.SetLinkBox(b.Clone())
+            self.SetLinkField(f)
+        } else {
+            self.SetDragBox(b.Clone())
+            self.SetDragOx(x - b.X())
+            self.SetDragOy(y - b.Y())
+            discard self.Boxes().Remove(b)
+            self.Boxes().Add(b.Clone())
+        }
+        self.base.QueueDraw()
+    }
+
+    fn OnUpdate(self, drag sit.GestureDrag, dx f64, dy f64) void {
+        var sx = 0.0
+        var sy = 0.0
+        const start = drag.GetStartPoint() else { return }
+        sx = start[0]
+        sy = start[1]
+        self.SetPointerX(sx + dx)
+        self.SetPointerY(sy + dy)
+        if !self.DragBox().IsNull() {
+            self.DragBox().SetX(numeric.Max(0.0, self.PointerX() - self.DragOx()))
+            self.DragBox().SetY(numeric.Max(0.0, self.PointerY() - self.DragOy()))
+            self.base.QueueDraw()
+            return
+        }
+        if !self.LinkBox().IsNull() && numeric.Abs(dx) + numeric.Abs(dy) > 6.0 {
+            self.SetLinking(true)
+            self.base.QueueDraw()
+        }
+    }
+
+    fn OnEnd(self, dx f64, dy f64) void {
+        if !self.DragBox().IsNull() {
+            const id = self.DragBox().IdValue()
+            self.SetDragBox(NoDiagramBox())
+            self.UpdateSize()
+            self.EmitBoxMoved(id)
+            return
+        }
+        if self.Linking() && !self.LinkBox().IsNull() {
+            const target = self.BoxAt(self.PointerX(), self.PointerY())
+            if !target.IsNull() {
+                const f = self.FieldAt(target, self.PointerY())
+                if f >= 0 && !(target.Same(self.LinkBox()) && f == self.LinkField()) {
+                    self.EmitLinkCreated(self.LinkBox().IdValue(), self.LinkBox().Fields().At(self.LinkField()), target.IdValue(), target.Fields().At(f))
+                }
+            }
+        }
+        self.SetLinking(false)
+        self.SetLinkBox(NoDiagramBox())
+        self.base.QueueDraw()
+    }
+
+    fn OnClick(self, g sit.GestureClick, n i32, x f64, y f64) void {
+        discard self.base.GrabFocus()
+        const button = g.GetCurrentButton()
+        const b = self.BoxAt(x, y)
+        if !b.IsNull() {
+            self.SetSelectedLink(-1)
+            if button == 3 {
+                self.EmitBoxMenu(b.IdValue(), x, y)
+                return
+            }
+            if n == 2 {
+                const f = self.FieldAt(b, y)
+                if f >= 0 {
+                    self.EmitFieldActivated(b.IdValue(), b.Fields().At(f))
+                }
+            }
+            self.base.QueueDraw()
+            return
+        }
+        const l = self.LinkAt(x, y)
+        self.SetSelectedLink(l)
+        self.SetSelectedBox("")
+        self.base.QueueDraw()
+        if l >= 0 {
+            if button == 3 {
+                self.EmitLinkMenu(l, x, y)
+            } else {
+                if n == 2 {
+                    self.EmitLinkActivated(l)
+                }
+            }
+        } else {
+            if button == 3 {
+                self.EmitBackgroundMenu(x, y)
+            }
+        }
+    }
+}
+
+fn NoDiagramCanvas() DiagramCanvas { DiagramCanvas { base = sit.NoWidget() cell = cells.NullCell<diagramCanvasData>() } }
+
+fn diagramCanvasFields() diagramCanvasData {
+
+    diagramCanvasData {
+        boxes = cells.Handles<DiagramBox>()
+        links = cells.Handles<DiagramLink>()
+        selectedLink = -1
+        selectedBox = ""
+        dragBox = NoDiagramBox()
+        dragOx = 0.0
+        dragOy = 0.0
+        linkBox = NoDiagramBox()
+        linkField = -1
+        pointerX = 0.0
+        pointerY = 0.0
+        linking = false
+        layout = drawing.NoTextLayout()
+        fg = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+        accent = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+        dark = false
+        linkCreatedEvent = cells.NewSignal<diagramCanvasLinkCreated>()
+        linkActivatedEvent = cells.NewSignal<i32>()
+        linkMenuEvent = cells.NewSignal<diagramCanvasLinkMenu>()
+        boxMenuEvent = cells.NewSignal<diagramCanvasBoxMenu>()
+        boxMovedEvent = cells.NewSignal<String>()
+        fieldActivatedEvent = cells.NewSignal<diagramCanvasFieldActivated>()
+        linkDeleteEvent = cells.NewSignal<i32>()
+        backgroundMenuEvent = cells.NewSignal<diagramCanvasBackgroundMenu>()
+    }
+}
+
+fn freshDiagramCanvas() DiagramCanvas {
+    const base = sit.NewCustomWidget("widget").AsWidget()
+    DiagramCanvas { base = base cell = cells.NewCell(diagramCanvasFields()) }
+}
+
+fn NewDiagramCanvas() DiagramCanvas {
+    const made = freshDiagramCanvas()
+    wireDiagramCanvas(made)
+    made.base.SetFocusable(true)
+    made.base.AddCssClass("db-canvas")
+    const drag = sit.NewGestureDrag()
+    const owner = made.Clone()
+    discard drag.OnDragBegin(fn(value1 f64, value2 f64) void capture($owner) { discard owner.OnBegin(value1, value2) })
+    const owner2 = made.Clone()
+    discard drag.OnDragUpdate(fn(value1 f64, value2 f64) void capture($owner2, drag) { discard owner2.OnUpdate(drag, value1, value2) })
+    const owner3 = made.Clone()
+    discard drag.OnDragEnd(fn(value1 f64, value2 f64) void capture($owner3) { discard owner3.OnEnd(value1, value2) })
+    made.base.AddController(drag)
+    const click = sit.NewGestureClick()
+    click.SetButton(0)
+    const sender = click
+    const owner4 = made.Clone()
+    discard click.OnPressed(fn(part0 i32, part1 f64, part2 f64) void capture($owner4, sender) {
+        owner4.OnClick(sender, part0, part1, part2)
+    })
+    made.base.AddController(click)
+    const keys = sit.NewEventControllerKey()
+    const owner5 = made.Clone()
+    discard keys.OnKeyPressed(fn(kv u32, kc u32, st u32) bool capture($owner5) {
+        if (kv == sit.KeyDelete() || kv == sit.KeyBackSpace()) && owner5.SelectedLink() >= 0 {
+            owner5.EmitLinkDelete(owner5.SelectedLink())
+            return true
+        }
+        return false
+    })
+    made.base.AddController(keys)
+    made
+}
+
+fn DiagramCanvasHeadH() f64 { 32.0 }
+
+fn DiagramCanvasRowH() f64 { 22.0 }
+
+fn DiagramCanvasRgba(cr sit.Canvas, c sit.Rgba, a f64) void {
+    cr.SetSourceRgba(c.Red, c.Green, c.Blue, c.Alpha * a)
+}
+
+fn DiagramCanvasRounded(cr sit.Canvas, x f64, y f64, w f64, h f64, r f64) void {
+    cr.NewSubPath()
+    cr.Arc(x + w - r, y + r, r, -numeric.Pi() / 2.0, 0.0)
+    cr.Arc(x + w - r, y + h - r, r, 0.0, numeric.Pi() / 2.0)
+    cr.Arc(x + r, y + h - r, r, numeric.Pi() / 2.0, numeric.Pi())
+    cr.Arc(x + r, y + r, r, numeric.Pi(), 1.5 * numeric.Pi())
+    cr.ClosePath()
+}
+
+struct relationshipsPageData {
+    canvas DiagramCanvas
+    empty Option<sinty.StatusPage>
+    stack Option<sit.Stack>
+}
+
+struct RelationshipsPage implements cells.Handle<RelationshipsPage> {
+    base ObjectPage
+    cell cells.Cell<relationshipsPageData>
+
+    fn Clone(self) RelationshipsPage { RelationshipsPage { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other RelationshipsPage) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Canvas(self) DiagramCanvas { cells.Read(self.cell, fn(data relationshipsPageData) DiagramCanvas { data.canvas.Clone() }) }
+
+    fn SetCanvas(self, value DiagramCanvas) void { self.cell.Edit(fn(&data relationshipsPageData) void capture(value) { data.canvas = value.Clone() }) }
+
+    fn Empty(self) sinty.StatusPage { cells.Read(self.cell, fn(data relationshipsPageData) sinty.StatusPage { values.Must(data.empty) }) }
+
+    fn SetEmpty(self, value sinty.StatusPage) void { self.cell.Edit(fn(&data relationshipsPageData) void capture(value) { data.empty = .Some(value) }) }
+
+    fn Stack(self) sit.Stack { cells.Read(self.cell, fn(data relationshipsPageData) sit.Stack { values.Must(data.stack) }) }
+
+    fn SetStack(self, value sit.Stack) void { self.cell.Edit(fn(&data relationshipsPageData) void capture(value) { data.stack = .Some(value) }) }
+
+    fn Title(self) String {
+        return i18n.TrIn("singularity-database", "Relationships")
+    }
+
+    fn Bubbles(self) cells.List<String> {
+        return cells.TextsOf(["layout"])
+    }
+
+    fn Handles(self, actionValue String) bool {
+        return actionValue == "tidy" || actionValue == "print" || actionValue == "export-pdf"
+    }
+
+    fn RunAction(self, actionValue String, param appcore.Variant) void {
+        if actionValue == "tidy" {
+            self.Arrange(true)
+        }
+        if actionValue == "print" || actionValue == "export-pdf" {
+            self.ExportDiagram(actionValue == "print")
+        }
+    }
+
+    fn ExportDiagram(self, printValue bool) void {
+        const w = values.NewRealVar(0.0)
+        const h = values.NewRealVar(0.0)
+        var result f64 = 0.0
+        var result2 f64 = 0.0
+        self.Canvas().Extents(&result, &result2)
+        w.Set(result)
+        h.Set(result2)
+        w.Set(numeric.Max(w.Get(), 100.0))
+        h.Set(numeric.Max(h.Get(), 100.0))
+        const w2 = w.Clone()
+        const h2 = h.Clone()
+        const owner = self.Clone()
+        const source = printing.NewCallbackSource(i18n.TrIn("singularity-database", "Relationships"), printing.NewPaginateFunc(fn(formatValue printing.PageFormat) i32 {
+            1
+        }), printing.NewRenderPageFunc(fn(cr sit.Canvas, page i32, formatValue printing.PageFormat) void capture($w2, $h2, $owner) {
+            const availW = formatValue.Width() - formatValue.MarginLeft() - formatValue.MarginRight()
+            const availH = formatValue.Height() - formatValue.MarginTop() - formatValue.MarginBottom() - 30.0
+            const s = numeric.Min(1.0, numeric.Min(availW / w2.Get(), availH / h2.Get()))
+            cr.Save()
+            cr.SetSourceRgb(0.1, 0.12, 0.16)
+            const title = drawing.NewTextLayout(cr)
+            title.SetFont(drawing.ParseFontSpec("Sans Bold 14"))
+            title.SetText(owner.base.Win().Db().DisplayName() + ": " + i18n.TrIn("singularity-database", "Relationships"))
+            cr.MoveTo(formatValue.MarginLeft(), formatValue.MarginTop())
+            title.Show(cr)
+            cr.Translate(formatValue.MarginLeft(), formatValue.MarginTop() + 30.0)
+            cr.Scale(s, s)
+            owner.Canvas().PaintForPrint(cr)
+            cr.Restore()
+        }))
+        const owner2 = self.Clone()
+        const source2 = source.Clone()
+        fibers.Start(fn() void capture($owner2, $source2) {
+            discard printing.RunSource(.Some(owner2.base.Win().base().Window), source2.base, printing.NoJobOptions())
+        })
+    }
+
+    fn Arrange(self, persist bool) void {
+        const levels = cells.TextMap<i32>(fn(value i32) i32 { value })
+        const rels = self.base.Db().AllRelationships()
+        for b in self.Canvas().Boxes().Items() {
+            levels.Set(b.IdValue(), 0)
+        }
+        for pass in range(0, self.Canvas().Boxes().Size(), 1) {
+            var changed = false
+            for r in rels.Items() {
+                if r.Table() == r.RefTable() || !levels.Has(r.Table()) || !levels.Has(r.RefTable()) continue
+                const want = values.ValueOr<i32>(levels.Get(r.RefTable()), 0) + 1
+                if values.ValueOr<i32>(levels.Get(r.Table()), 0) < want && want < self.Canvas().Boxes().Size() {
+                    levels.Set(r.Table(), want)
+                    changed = true
+                }
+            }
+            if !changed break
+        }
+        self.Canvas().LayoutLevels(levels)
+        if persist {
+            self.SavePositions()
+        }
+    }
+
+    fn SavePositions(self) void {
+        const b = jsondoc.NewBuilder()
+        b.BeginObject()
+        for box in self.Canvas().Boxes().Items() {
+            b.SetMemberName(box.IdValue())
+            b.BeginArray()
+            b.AddDoubleValue(box.X())
+            b.AddDoubleValue(box.Y())
+            b.EndArray()
+        }
+        b.EndObject()
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.base.Db().SetMeta("layout-relationships", .Some(jsondoc.ToString(b.GetRoot(), false))) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+    }
+
+    fn Reload(self) void {
+        if self.base.Db().IsNull() return
+        const old = cells.TextMap<f64>(fn(value f64) f64 { value })
+        for b in self.Canvas().Boxes().Items() {
+            old.Set(b.IdValue() + "x", b.X())
+            old.Set(b.IdValue() + "y", b.Y())
+        }
+        const saved = MetaParseObject(self.base.Db().GetMeta("layout-relationships"))
+        self.Canvas().Boxes().Clear()
+        self.Canvas().Links().Clear()
+        const tables = self.base.Db().TableNames()
+        var missing = false
+        for t in tables.Items() {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = self.base.Db().LoadTable(t) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const def = got.Clone()
+                const box = NewDiagramBox(t, t)
+                var f = cells.Texts()
+                var k = cells.Texts()
+                for fd in def.Fields().Items() {
+                    f.Add(fd.Name())
+                    if fd.PrimaryKey() {
+                        k.Add(fd.Name())
+                    }
+                }
+                box.SetFields(f.Copy())
+                box.SetKeys(k.Copy())
+                if old.Has(t + "x") {
+                    box.SetX(values.ValueOr<f64>(old.Get(t + "x"), values.Gap()))
+                    box.SetY(values.ValueOr<f64>(old.Get(t + "y"), values.Gap()))
+                } else {
+                    if !saved.IsNull() && saved.HasMember(t) {
+                        const a = saved.GetArrayMember(t)
+                        box.SetX(a.GetDoubleElement(0))
+                        box.SetY(a.GetDoubleElement(1))
+                    } else {
+                        missing = true
+                    }
+                }
+                self.Canvas().Boxes().Add(box.Clone())
+                break
+            }
+        }
+        for r in self.base.Db().AllRelationships().Items() {
+            if r.Columns().Size() == 0 continue
+            const l = NewDiagramLink(r.RefTable(), r.RefColumns().At(0), r.Table(), r.Columns().At(0))
+            l.SetFromMark("1" if r.Enforce() else "")
+            l.SetToMark("∞" if r.Enforce() else "")
+            l.SetDashed(!r.Enforce())
+            if r.OnDelete() == RefAction.Cascade {
+                l.SetBadge(i18n.TrIn("singularity-database", "cascade"))
+            }
+            l.SetData(NewRelHolder(r))
+            self.Canvas().Links().Add(l.Clone())
+        }
+        if missing {
+            if saved.IsNull() && old.Size() == 0 {
+                self.Arrange(false)
+            } else {
+                self.Canvas().AutoLayout(true)
+            }
+        }
+        self.Canvas().UpdateSize()
+        self.Stack().SetVisibleChildName("empty" if tables.Size() == 0 else "diagram")
+    }
+
+    fn OnLinkCreated(self, aTable String, aField String, bTable String, bField String) void {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.base.Db().LoadTable(aTable) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const a = got.Clone()
+            const got2 = self.base.Db().LoadTable(bTable) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const b = got2.Clone()
+            const af = a.Find(aField)
+            const bf = b.Find(bField)
+            var rel = NoRelationship()
+            if bf.PrimaryKey() || bf.Unique() {
+                rel = NewRelationship(aTable, aField, bTable, bField)
+            } else {
+                if af.PrimaryKey() || af.Unique() {
+                    rel = NewRelationship(bTable, bField, aTable, aField)
+                } else {
+                    rel = NewRelationship(bTable, bField, aTable, aField)
+                    rel.SetEnforce(false)
+                }
+            }
+            RelationshipDialogShow(self.base.Win(), rel, false)
+            break
+        }
+        match failure {
+            Some(e): {
+                self.base.Win().ShowError(i18n.TrIn("singularity-database", "Can't Relate the Tables"), e.Message)
+            }
+            None: {}
+        }
+    }
+
+    fn EditLink(self, i i32) void {
+        const holder = self.Canvas().Links().At(i).Data()
+        if holder.IsNull() return
+        RelationshipDialogShow(self.base.Win(), holder.Rel(), true)
+    }
+
+    fn DeleteLink(self, i i32) void {
+        const holder = self.Canvas().Links().At(i).Data()
+        if holder.IsNull() return
+        RelationshipDialogRemove(self.base.Win(), holder.Rel())
+    }
+}
+
+fn NoRelationshipsPage() RelationshipsPage { RelationshipsPage { base = NoObjectPage() cell = cells.NullCell<relationshipsPageData>() } }
+
+fn relationshipsPageFields() relationshipsPageData {
+
+    relationshipsPageData {
+        canvas = NoDiagramCanvas()
+        empty = .None
+        stack = .None
+    }
+}
+
+fn freshRelationshipsPage() RelationshipsPage {
+    const cell0 = cells.NewCell(relationshipsPageFields())
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    RelationshipsPage { base = ObjectPage { native = .Some(base) cell = cells.NewCell(objectPageFields()) sort = .RelationshipsPage(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewRelationshipsPage(win DatabaseWindow) RelationshipsPage {
+    const made = freshRelationshipsPage()
+    const win2 = win.Clone()
+    const kind = "relationships"
+    const name = ""
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.base.SetWin(win2.Clone())
+    made.base.SetKind(strings.Copy(kind))
+    made.base.SetObjectName(strings.Copy(name))
+    made.base.base().AddCssClass("db-content")
+    made.SetStack(sit.NewStack())
+    made.Stack().SetVexpand(true)
+    made.SetCanvas(NewDiagramCanvas())
+    const scroll = sit.NewScrolledWindow()
+    scroll.SetVexpand(true)
+    scroll.SetHexpand(true)
+    scroll.SetChild(made.Canvas().base)
+    const box = sit.NewBox(sit.Orientation.Vertical, 8)
+    box.AddCssClass("db-pane-page")
+    const hint = sit.NewLabel(i18n.TrIn("singularity-database", "Drag a field onto the matching field of another table to relate them. Double-click a line to change it."))
+    hint.AddCssClass("caption")
+    hint.AddCssClass("dim-label")
+    hint.SetHalign(sit.Align.Start)
+    box.Append(hint)
+    box.Append(scroll)
+    discard made.Stack().AddNamed(box, "diagram")
+    made.SetEmpty(sinty.NewStatusPage("", "", ""))
+    made.Empty().SetIconName("network-workgroup")
+    made.Empty().SetTitle(i18n.TrIn("singularity-database", "No Tables Yet"))
+    made.Empty().SetDescription(i18n.TrIn("singularity-database", "Create at least two tables to relate them."))
+    const b = sit.NewButtonWithLabel(i18n.TrIn("singularity-database", "New Table"))
+    b.AddCssClass("suggested-action")
+    b.SetHalign(sit.Align.Center)
+    const win3 = win.Clone()
+    discard b.OnClicked(fn() void capture($win3) {
+        win3.Run("new-table")
+    })
+    made.Empty().SetChild(.Some(b.AsWidget()))
+    discard made.Stack().AddNamed(made.Empty().Root, "empty")
+    made.base.base().Append(made.Stack())
+    const owner = made.Clone()
+    discard made.Canvas().OnLinkCreated(fn(value1 String, value2 String, value3 String, value4 String) void capture($owner) { discard owner.OnLinkCreated(value1, value2, value3, value4) })
+    const owner2 = made.Clone()
+    discard made.Canvas().OnLinkActivated(fn(i i32) void capture($owner2) {
+        owner2.EditLink(i)
+    })
+    const owner3 = made.Clone()
+    discard made.Canvas().OnLinkDelete(fn(i i32) void capture($owner3) {
+        owner3.DeleteLink(i)
+    })
+    const owner6 = made.Clone()
+    discard made.Canvas().OnLinkMenu(fn(i i32, x f64, y f64) void capture($owner6) {
+        const menu = sinty.NewContextMenu(owner6.Canvas().base)
+        const r = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
+        r.X = values.IntOfF64(x)
+        r.Y = values.IntOfF64(y)
+        r.Height = 1
+        r.Width = r.Height
+        menu.Popover.SetPointingTo(.Some(r))
+        const owner4 = owner6.Clone()
+        menu.AddItem(i18n.TrIn("singularity-database", "Edit Relationship…"), "document-edit-symbolic", fn() void capture($owner4, i) {
+            owner4.EditLink(i)
+        })
+        menu.AddSeparator()
+        const owner5 = owner6.Clone()
+        menu.AddStyledItem(i18n.TrIn("singularity-database", "Delete Relationship"), "user-trash-symbolic", "destructive", fn() void capture($owner5, i) {
+            owner5.DeleteLink(i)
+        })
+        DatabaseWindowPopupMenu(menu)
+    })
+    const owner7 = made.Clone()
+    const win6 = win.Clone()
+    discard made.Canvas().OnBoxMenu(fn(id String, x f64, y f64) void capture($owner7, $win6) {
+        const menu = sinty.NewContextMenu(owner7.Canvas().base)
+        const r = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
+        r.X = values.IntOfF64(x)
+        r.Y = values.IntOfF64(y)
+        r.Height = 1
+        r.Width = r.Height
+        menu.Popover.SetPointingTo(.Some(r))
+        const win4 = win6.Clone()
+        const id2 = strings.Copy(id)
+        menu.AddItem(i18n.TrIn("singularity-database", "Open"), "document-open-symbolic", fn() void capture($win4, $id2) {
+            win4.OpenObject("table", id2, .None)
+        })
+        const win5 = win6.Clone()
+        const id3 = strings.Copy(id)
+        menu.AddItem(i18n.TrIn("singularity-database", "Design View"), "document-edit-symbolic", fn() void capture($win5, $id3) {
+            win5.OpenObject("table", id3, .Some("design"))
+        })
+        DatabaseWindowPopupMenu(menu)
+    })
+    const win7 = win.Clone()
+    discard made.Canvas().OnFieldActivated(fn(id String, f String) void capture($win7) {
+        win7.OpenObject("table", id, .Some("design"))
+    })
+    const owner8 = made.Clone()
+    discard made.Canvas().OnBoxMoved(fn(id String) void capture($owner8) {
+        owner8.SavePositions()
+    })
+    const owner10 = made.Clone()
+    discard made.Canvas().OnBackgroundMenu(fn(x f64, y f64) void capture($owner10) {
+        const menu = sinty.NewContextMenu(owner10.Canvas().base)
+        const r = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
+        r.X = values.IntOfF64(x)
+        r.Y = values.IntOfF64(y)
+        r.Height = 1
+        r.Width = r.Height
+        menu.Popover.SetPointingTo(.Some(r))
+        const owner9 = owner10.Clone()
+        menu.AddItem(i18n.TrIn("singularity-database", "Arrange Tables"), "db-layout-symbolic", fn() void capture($owner9) {
+            owner9.Arrange(true)
+        })
+        DatabaseWindowPopupMenu(menu)
+    })
+    made.Reload()
+    made
+}
+
+struct relHolderData {
+    rel Relationship
+}
+
+struct RelHolder implements cells.Handle<RelHolder> {
+    cell cells.Cell<relHolderData>
+
+    fn Clone(self) RelHolder { RelHolder { cell = self.cell.Clone() } }
+
+    fn Same(self, other RelHolder) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Rel(self) Relationship { cells.Read(self.cell, fn(data relHolderData) Relationship { data.rel.Clone() }) }
+
+    fn SetRel(self, value Relationship) void { self.cell.Edit(fn(&data relHolderData) void capture(value) { data.rel = value.Clone() }) }
+}
+
+fn NoRelHolder() RelHolder { RelHolder { cell = cells.NullCell<relHolderData>() } }
+
+fn relHolderFields() relHolderData {
+
+    relHolderData {
+        rel = NoRelationship()
+    }
+}
+
+fn freshRelHolder() RelHolder {
+
+    RelHolder { cell = cells.NewCell(relHolderFields()) }
+}
+
+fn NewRelHolder(r Relationship) RelHolder {
+    const made = freshRelHolder()
+    made.SetRel(r.Clone())
+    made
+}
+
+struct relationshipDialogData {
+    made bool
+}
+
+struct RelationshipDialog implements cells.Handle<RelationshipDialog> {
+    cell cells.Cell<relationshipDialogData>
+
+    fn Clone(self) RelationshipDialog { RelationshipDialog { cell = self.cell.Clone() } }
+
+    fn Same(self, other RelationshipDialog) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoRelationshipDialog() RelationshipDialog { RelationshipDialog { cell = cells.NullCell<relationshipDialogData>() } }
+
+fn relationshipDialogFields() relationshipDialogData {
+
+    relationshipDialogData {
+        made = true
+    }
+}
+
+fn freshRelationshipDialog() RelationshipDialog {
+
+    RelationshipDialog { cell = cells.NewCell(relationshipDialogFields()) }
+}
+
+fn NewRelationshipDialog() RelationshipDialog {
+    const made = freshRelationshipDialog()
+    made
+}
+
+fn RelationshipDialogShow(win DatabaseWindow, rel Relationship, existing bool) void {
+    const db = win.Db()
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-database", "Edit Relationship") if existing else i18n.TrIn("singularity-database", "New Relationship"), 480, 520)
+    const box = DialogsBody(dlg)
+    const g = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-database", "Tables"), i18n.TrIn("singularity-database", "Each record of the related table points to one record of the primary table."))
+    const row = sinty.NewActionRow(i18n.TrIn("singularity-database", "Primary Table"), rel.RefTable() + ", " + cells.Join(", ", rel.RefColumns()))
+    row.SetIconName("db-key-symbolic")
+    g.AddRow(row.AsWidget())
+    const row2 = sinty.NewActionRow(i18n.TrIn("singularity-database", "Related Table"), rel.Table() + ", " + cells.Join(", ", rel.Columns()))
+    row2.SetIconName("db-table-symbolic")
+    g.AddRow(row2.AsWidget())
+    box.Append(g.AsWidget())
+    var parent = NoTableDef()
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = db.LoadTable(rel.RefTable()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        parent = got.Clone()
+        break
+    }
+    var canEnforce = false
+    if !parent.IsNull() && rel.RefColumns().Size() == 1 {
+        const pf = parent.Find(rel.RefColumns().At(0))
+        canEnforce = !pf.IsNull() && (pf.PrimaryKey() && parent.PrimaryKey().Size() == 1 || pf.Unique())
+    }
+    const ig = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-database", "Integrity"), cells.OrEmpty(.None if canEnforce else .Some(i18n.TrIn("singularity-database", "To enforce integrity, the primary table's field must be its key or have no duplicates."))))
+    const enforce = sinty.NewSwitchRow(i18n.TrIn("singularity-database", "Enforce Referential Integrity"), i18n.TrIn("singularity-database", "Related records must point to an existing record"), rel.Enforce() && canEnforce)
+    enforce.Action.Row.SetSensitive(canEnforce)
+    ig.AddRow(enforce.AsWidget())
+    const cup = sinty.NewSwitchRow(i18n.TrIn("singularity-database", "Cascade Update Related Fields"), i18n.TrIn("singularity-database", "Changing a key updates the related records"), rel.OnUpdate() == RefAction.Cascade)
+    ig.AddRow(cup.AsWidget())
+    const delOpts = cells.TextsOf([i18n.TrIn("singularity-database", "Block the Deletion"), i18n.TrIn("singularity-database", "Delete Related Records"), i18n.TrIn("singularity-database", "Clear the Related Field")])
+    const cur = delOpts.At(1) if rel.OnDelete() == RefAction.Cascade else (delOpts.At(2) if rel.OnDelete() == RefAction.SetNull else delOpts.At(0))
+    const cdel = sinty.NewSelectionRow(i18n.TrIn("singularity-database", "When a Record Is Deleted"), values.PlainTexts(delOpts), cur)
+    ig.AddRow(cdel.AsWidget())
+    cup.Action.Row.SetSensitive(enforce.GetActive())
+    cdel.AsWidget().SetSensitive(enforce.GetActive())
+    discard enforce.Switch.OnNotify("active", fn() void capture(cup, enforce, cdel) {
+        cup.Action.Row.SetSensitive(enforce.GetActive())
+        cdel.AsWidget().SetSensitive(enforce.GetActive())
+    })
+    box.Append(ig.AsWidget())
+    const relKey = rel.Key()
+    const rel2 = rel.Clone()
+    const delOpts2 = delOpts.Clone()
+    const db2 = db.Clone()
+    const relKey2 = strings.Copy(relKey)
+    const win2 = win.Clone()
+    discard DialogsFooter(dlg, i18n.TrIn("singularity-database", "Apply") if existing else i18n.TrIn("singularity-database", "Create"), NewApply(fn() bool capture($rel2, enforce, cup, cdel, $delOpts2, $db2, $relKey2, existing, $win2) {
+        var failure2 Option<values.Fault> = .None
+        while true {
+            const nr = rel2.Copy()
+            nr.SetEnforce(enforce.GetActive())
+            nr.SetOnUpdate(RefAction.Cascade if enforce.GetActive() && cup.GetActive() else RefAction.NoAction)
+            nr.SetOnDelete(RefAction.NoAction if !enforce.GetActive() else (RefAction.Cascade if strings.Equal(cdel.CurrentValue(), delOpts2.At(1)) else (RefAction.SetNull if strings.Equal(cdel.CurrentValue(), delOpts2.At(2)) else RefAction.NoAction)))
+            const done = RelationshipDialogApply(db2, relKey2, rel2.Clone() if existing else NoRelationship(), nr) else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure2 {
+            Some(e): {
+                win2.ShowError(i18n.TrIn("singularity-database", "Can't Save the Relationship"), e.Message)
+                return false
+            }
+            None: {}
+        }
+        return true
+    }), false)
+    dlg.OpenDialog()
+}
+
+fn RelationshipDialogApply(db Database, oldKey String, old Relationship, nr Relationship) Result<bool, values.Fault> {
+    const soft = db.SoftRelationships()
+    const keepSoft = cells.Handles<Relationship>()
+    for s in soft.Items() {
+        if s.Key() != oldKey && s.Key() != nr.Key() {
+            keepSoft.Add(s.Clone())
+        }
+    }
+    const got = db.LoadTable(nr.Table()) else fault { return .Err(fault) }
+    const child = got.Clone()
+    const rels = cells.Handles<Relationship>()
+    for r in child.Relationships().Items() {
+        if r.Key() != oldKey && r.Key() != nr.Key() {
+            rels.Add(r.Clone())
+        }
+    }
+    var lookupBacked = false
+    if nr.Columns().Size() == 1 {
+        const f = child.Find(nr.Columns().At(0))
+        if !f.IsNull() && f.FieldType() == FieldType.Lookup && platform.CaseFold(f.LookupTable()) == platform.CaseFold(nr.RefTable()) {
+            lookupBacked = true
+        }
+    }
+    var childChanges = false
+    if nr.Enforce() {
+        rels.Add(nr.Clone())
+        childChanges = true
+    } else {
+        keepSoft.Add(nr.Clone())
+        if lookupBacked {
+            const f = child.Find(nr.Columns().At(0))
+            f.SetFieldType(FieldType.Integer)
+            f.SetLookupTable("")
+            f.SetLookupField("")
+        }
+        childChanges = child.Relationships().Size() != rels.Size() || lookupBacked
+    }
+    if rels.Size() != child.Relationships().Size() || childChanges {
+        child.SetRelationships(rels.Clone())
+        const done = db.AlterTable(child.Name(), child, cells.NullMap<String, String>(), i18n.TrIn("singularity-database", "Change Relationship")) else fault { return .Err(fault) }
+        discard done
+    }
+    const done = db.SaveSoftRelationships(keepSoft) else fault { return .Err(fault) }
+    discard done
+    .Ok(true)
+}
+
+fn RelationshipDialogRemove(win DatabaseWindow, rel Relationship) void {
+    const dlg = sinty.NewConfirmDialog(win.App(), i18n.TrIn("singularity-database", "Delete the Relationship?"), "user-trash", i18n.Fill2(i18n.TrIn("singularity-database", "\"%s\" and \"%s\" stay as they are, but the link between them is removed."), rel.Table(), rel.RefTable()), i18n.TrIn("singularity-database", "Delete"), sinty.ConfirmActionStyle.Destructive)
+    dlg.Dialog.Window.SetTransientFor(win.Clone())
+    const win2 = win.Clone()
+    const rel2 = rel.Clone()
+    discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($win2, $rel2) {
+        if !r.Same(sinty.ConfirmResponse.Primary) return
+        var failure Option<values.Fault> = .None
+        while true {
+            const db = win2.Db()
+            if !rel2.Enforce() {
+                const keep = cells.Handles<Relationship>()
+                for s in db.SoftRelationships().Items() {
+                    if !strings.Equal(s.Key(), rel2.Key()) {
+                        keep.Add(s.Clone())
+                    }
+                }
+                const done = db.SaveSoftRelationships(keep) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                return
+            }
+            const got = db.LoadTable(rel2.Table()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const child = got.Clone()
+            const rels = cells.Handles<Relationship>()
+            for x in child.Relationships().Items() {
+                if !strings.Equal(x.Key(), rel2.Key()) {
+                    rels.Add(x.Clone())
+                }
+            }
+            child.SetRelationships(rels.Clone())
+            if rel2.Columns().Size() == 1 {
+                const f = child.Find(rel2.Columns().At(0))
+                if !f.IsNull() && f.FieldType() == FieldType.Lookup && strings.Equal(platform.CaseFold(f.LookupTable()), platform.CaseFold(rel2.RefTable())) {
+                    f.SetFieldType(FieldType.Integer)
+                    f.SetLookupTable("")
+                    f.SetLookupField("")
+                }
+            }
+            const done = db.AlterTable(child.Name(), child, cells.NullMap<String, String>(), i18n.TrIn("singularity-database", "Delete Relationship")) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(e): {
+                win2.ShowError(i18n.TrIn("singularity-database", "Can't Delete the Relationship"), e.Message)
+            }
+            None: {}
+        }
+    })
+    dlg.Present()
+}
+
+/// Connects what the widget draws and measures to its methods.
+fn wireDiagramCanvas(made DiagramCanvas) void {
+    const host = made.base.AsCustomWidget() else { return }
+    const drawer = made.Clone()
+    host.OnDraw(fn(snapshot sit.Snapshot, _width i32, _height i32) void capture($drawer) { drawer.Snapshot(snapshot) })
+}

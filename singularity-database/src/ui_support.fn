@@ -1,0 +1,330 @@
+package main
+
+import sinty.keychain
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.collections as col
+import sinty.fibers
+import sinty.platform
+import sinty.services
+import sinty.values
+import sit
+import sit.gio as gio
+import std.format
+import std.text as strings
+import texts
+
+struct wireEnd {
+    cut fn() void
+}
+
+struct wiresData {
+    items col.Map<wireEnd>
+}
+
+/// The connections of a view that a later one with the same name replaces.
+struct Wires {
+    cell cells.Cell<wiresData>
+
+    fn Clone(self) Wires { Wires { cell = self.cell.Clone() } }
+
+    /// Keeps how to end a connection and ends the former one with the same name.
+    fn Set(self, name String, $cut fn() void) void {
+        self.Cut(name)
+        self.cell.Edit(fn(&data wiresData) void capture(name, $cut) { data.items.Set(name, wireEnd { cut = cut }) })
+    }
+
+    /// Keeps something to run later in place of the former one with the same name.
+    fn Keep(self, name String, $run fn() void) void {
+        self.cell.Edit(fn(&data wiresData) void capture(name, $run) { data.items.Set(name, wireEnd { cut = run }) })
+    }
+
+    /// Runs what is kept under this name and keeps it.
+    fn Run(self, name String) void {
+        const held = self.cell.Edit(fn(&data wiresData) Option<wireEnd> capture(name) { data.items.Remove(name) }) else { return }
+        runWireEnd(held.cut)
+        self.cell.Edit(fn(&data wiresData) void capture(name, $held) {
+            if !data.items.Has(name) { data.items.Set(name, held) }
+        })
+    }
+
+    /// Ends the connection with this name.
+    fn Cut(self, name String) void {
+        const held = self.cell.Edit(fn(&data wiresData) Option<wireEnd> capture(name) { data.items.Remove(name) }) else { return }
+        runWireEnd(held.cut)
+    }
+}
+
+fn newWires() Wires { Wires { cell = cells.NewCell(wiresData { items = col.NewMap<wireEnd>() }) } }
+
+fn runWireEnd(cut fn() void) void { cut() }
+
+/// A widget that a scrolled window scrolls through its own adjustments.
+fn scrollingWidget() sit.WidgetRef {
+    const made = sit.NewCustomWidget("widget")
+    made.SetScrollable()
+    made.AsWidget()
+}
+
+fn windowKey(window sit.Window) String {
+    const id = window.Id()
+    format.U32(id.Slot) + ":" + format.U32(id.Generation)
+}
+
+@threadlocal
+var databaseWindows col.Map<weakDatabaseWindow> = col.NewMap<weakDatabaseWindow>()
+
+@threadlocal
+var clientWindows col.Map<weakClientWindow> = col.NewMap<weakClientWindow>()
+
+@threadlocal
+var liveDatabases col.Map<DatabaseLive> = col.NewMap<DatabaseLive>()
+
+fn keepDatabaseWindow(made DatabaseWindow) void {
+    const window = made.base().Window
+    const key = windowKey(window)
+    const weak = made.Weak()
+    databaseWindows.Edit(fn(&all col.Map<weakDatabaseWindow>) void capture(key, weak) { all.Set(key, weak.Clone()) })
+    discard window.OnDestroy(fn() void capture($key) {
+        databaseWindows.Edit(fn(&all col.Map<weakDatabaseWindow>) void capture(key) { discard all.Remove(key) })
+        dropLive(key)
+    })
+}
+
+fn keepClientWindow(made ClientWindow) void {
+    const window = made.base().Window
+    const key = windowKey(window)
+    const weak = made.Weak()
+    clientWindows.Edit(fn(&all col.Map<weakClientWindow>) void capture(key, weak) { all.Set(key, weak.Clone()) })
+    discard window.OnDestroy(fn() void capture($key) {
+        clientWindows.Edit(fn(&all col.Map<weakClientWindow>) void capture(key) { discard all.Remove(key) })
+    })
+}
+
+/// The database window behind a window of the application, or the null one.
+fn DatabaseWindowOf(window Option<sit.Window>) DatabaseWindow {
+    const known = window else { return NoDatabaseWindow() }
+    const key = windowKey(known)
+    var found = NoDatabaseWindow()
+    databaseWindows.With(fn(all col.Map<weakDatabaseWindow>) void capture(key, &found) {
+        discard all.Visit(key, fn(kept weakDatabaseWindow) void capture(&found) { found = kept.Get() })
+    })
+    found
+}
+
+/// The connection window behind a window of the application, or the null one.
+fn ClientWindowOf(window Option<sit.Window>) ClientWindow {
+    const known = window else { return NoClientWindow() }
+    const key = windowKey(known)
+    var found = NoClientWindow()
+    clientWindows.With(fn(all col.Map<weakClientWindow>) void capture(key, &found) {
+        discard all.Visit(key, fn(kept weakClientWindow) void capture(&found) { found = kept.Get() })
+    })
+    found
+}
+
+/// The session a window shares its database in, or the null one.
+fn liveOf(window DatabaseWindow) DatabaseLive {
+    const key = windowKey(window.base().Window)
+    var found = NoDatabaseLive()
+    liveDatabases.With(fn(all col.Map<DatabaseLive>) void capture(key, &found) {
+        discard all.Visit(key, fn(kept DatabaseLive) void capture(&found) { found = kept.Clone() })
+    })
+    found
+}
+
+fn keepLive(window DatabaseWindow, live DatabaseLive) void {
+    const key = windowKey(window.base().Window)
+    liveDatabases.Edit(fn(&all col.Map<DatabaseLive>) void capture(key, live) { all.Set(key, live.Clone()) })
+}
+
+fn dropLive(key String) void {
+    const gone = liveDatabases.Edit(fn(&all col.Map<DatabaseLive>) Option<DatabaseLive> capture(key) { all.Remove(key) })
+    discard gone
+}
+
+/// The page of a window that a child of its stack shows, or the null one.
+fn pageOfWidget(pages cells.Map<String, ObjectPage>, child Option<sit.WidgetRef>) ObjectPage {
+    const widget = child else { return NoObjectPage() }
+    const wanted = widget.Id()
+    for page in pages.Values().Items() {
+        const kept = page.base().Id()
+        if kept.Slot == wanted.Slot && kept.Generation == wanted.Generation return page.Clone()
+    }
+    NoObjectPage()
+}
+
+/// The text field of an entry row, or nothing when the widget is another one.
+fn entryOfRow(widget sit.WidgetRef) Option<sit.Entry> {
+    if cells.OrEmpty(sinty.WidgetData(widget, "row-kind")) != "entry" return .None
+    var found Option<sit.Entry> = .None
+    findRowEntry(widget, &found)
+    found
+}
+
+fn findRowEntry(widget sit.WidgetRef, &found Option<sit.Entry>) void {
+    if !found.IsNone() return
+    const entry = widget.AsEntry()
+    if !entry.IsNone() && widget.HasCssClass("preferences-entry") {
+        found = entry
+        return
+    }
+    var child = widget.GetFirstChild()
+    while !child.IsNone() {
+        const next = values.Must(child)
+        findRowEntry(next, &found)
+        child = next.GetNextSibling()
+    }
+}
+
+/// Tells whether the desktop asks applications for dark colours.
+fn prefersDark() bool {
+    const settings = sit.SettingsGetDefault() else { return false }
+    settings.GetBool("sit-application-prefer-dark-theme")
+}
+
+@threadlocal
+var styleProviders col.Map<sit.CssProvider> = col.NewMap<sit.CssProvider>()
+
+/// The style sheet kept for a class name, or nothing.
+fn styleProviderOf(name String) Option<sit.CssProvider> {
+    var found Option<sit.CssProvider> = .None
+    styleProviders.With(fn(all col.Map<sit.CssProvider>) void capture(name, &found) {
+        discard all.Visit(name, fn(kept sit.CssProvider) void capture(&found) { found = .Some(kept) })
+    })
+    found
+}
+
+fn keepStyleProvider(name String, provider sit.CssProvider, widget sit.WidgetRef) void {
+    styleProviders.Edit(fn(&all col.Map<sit.CssProvider>) void capture(name, provider) { all.Set(name, provider) })
+    const key = strings.Copy(name)
+    discard widget.OnDestroy(fn() void capture($key) {
+        styleProviders.Edit(fn(&all col.Map<sit.CssProvider>) void capture(key) { discard all.Remove(key) })
+    })
+}
+
+/// Writes formatted text at the start of an empty buffer and marks bold, italic, underlined and coloured runs with
+/// the tags of the editor.
+fn writeMarkup(buffer sit.TextBuffer, markup String, bold sit.TextTag, italic sit.TextTag, underline sit.TextTag, red sit.TextTag) void {
+    var parsed = sit.ParseMarkup(markup, false)
+    buffer.SetText(parsed.Text, -1)
+    const count = parsed.Attributes.Count()
+    var index u64 = 0
+    while index < count {
+        const run = parsed.Attributes.At(index)
+        index += 1
+        const start = sit.TextBufferIterAtOffset(buffer, charsBefore(parsed.Text, run.Start))
+        const end = sit.TextBufferIterAtOffset(buffer, charsBefore(parsed.Text, run.End))
+        match run.Value {
+            Weight(weight): {
+                if weight >= 600 { sit.TextBufferApplyTag(buffer, bold, start, end) }
+            }
+            Style(style): {
+                if style == "italic" { sit.TextBufferApplyTag(buffer, italic, start, end) }
+            }
+            Underline(line): {
+                if line != "none" { sit.TextBufferApplyTag(buffer, underline, start, end) }
+            }
+            Foreground(_): { sit.TextBufferApplyTag(buffer, red, start, end) }
+            _: {}
+        }
+    }
+}
+
+/// How many characters come before a byte of a text.
+fn charsBefore(text String, at u32) i32 {
+    const size = cells.Length(text)
+    const wanted = i32.From(at) else { return cells.CharCount(text) }
+    cells.CharCount(cells.Substring(text, 0, wanted if wanted < size else size))
+}
+
+fn connectionKey(id String, purpose String) keychain.SecretKey {
+    var key = keychain.NewSecretKey("dev.sinty.database.Connection", "connection", id)
+    key.Attributes.Append("purpose")
+    key.Attributes.Append(strings.Copy(purpose))
+    key
+}
+
+/// The failure of a call to the keyring with the code of the bus error behind it.
+fn keyringFault(problem String) values.Fault {
+    if strings.Contains(problem, "ServiceUnknown") return values.NewFault("GLib.DBusError.SERVICE_UNKNOWN", problem)
+    if strings.Contains(problem, "NameHasNoOwner") return values.NewFault("GLib.DBusError.NAME_HAS_NO_OWNER", problem)
+    if strings.Contains(problem, "Spawn.ExecFailed") return values.NewFault("GLib.DBusError.SPAWN_EXEC_FAILED", problem)
+    if strings.Contains(problem, "Spawn.ServiceNotFound") return values.NewFault("GLib.DBusError.SPAWN_SERVICE_NOT_FOUND", problem)
+    values.NewFault("GLib.IOError.FAILED", problem)
+}
+
+/// Reads the password of a connection and pauses the running work meanwhile.
+fn fetchPassword(id String, purpose String) Result<Option<String>, values.Fault> {
+    const key = connectionKey(id, purpose)
+    const answer = fibers.Await<Result<Option<String>, String>>(fn(done fibers.Answer<Result<Option<String>, String>>) void capture(key) {
+        keychain.FetchSecret(key, fn(result Result<Option<String>, String>) void capture($done) { done.Give($result) })
+    })
+    const found = answer else problem { return .Err(keyringFault(problem)) }
+    .Ok(found)
+}
+
+/// Stores the password of a connection and pauses the running work meanwhile.
+fn savePassword(id String, purpose String, label String, password String) Result<bool, values.Fault> {
+    const key = connectionKey(id, purpose)
+    const answer = fibers.Await<Result<void, String>>(fn(done fibers.Answer<Result<void, String>>) void capture(key, label, password) {
+        keychain.SaveSecret(key, label, password, fn(result Result<void, String>) void capture($done) { done.Give($result) })
+    })
+    match answer {
+        Ok: .Ok(true)
+        Err(problem): .Err(keyringFault(problem))
+    }
+}
+
+/// Forgets the password of a connection and pauses the running work meanwhile.
+fn forgetPassword(id String, purpose String) void {
+    const key = connectionKey(id, purpose)
+    const answer = fibers.Await<Result<bool, String>>(fn(done fibers.Answer<Result<bool, String>>) void capture(key) {
+        keychain.RemoveSecret(key, fn(result Result<bool, String>) void capture($done) { done.Give($result) })
+    })
+    discard answer
+}
+
+/// What a window shares for a file, or nothing.
+fn sharedFile(file platform.File) Option<services.ShareContent> {
+    if file.IsNull() return .None
+    var files = texts.NewList()
+    files.Append(file.GetUri())
+    .Some(services.ShareContentForFiles(files))
+}
+
+/// The media type of a file by its name and content.
+fn mimeOf(name String, content values.Octets) String {
+    const guess = gio.ContentTypeGuess(.Some(strings.Copy(name)), .Some(content.ToBytes()), values.UlongOfI32(content.Size()))
+    strings.Copy(guess.Mime)
+}
+
+/// The file behind an item of the list that a file dialog returns.
+fn fileOfItem(item Option<sit.ModelItem>) platform.File {
+    const known = item else { return platform.NoFile() }
+    match known {
+        Text(place): platform.FileForPath(place)
+        _: platform.NoFile()
+    }
+}
+
+/// The texture of an encoded image.
+fn textureOf(content values.Octets) Result<sit.Texture, values.Fault> {
+    match sit.NewTextureFromBytes(content.ToBytes()) {
+        Ok(texture): .Ok(texture)
+        Err(problem): .Err(values.NewFault("GLib.IOError.INVALID_DATA", problem.Message))
+    }
+}
+
+/// The identifier of a colour scheme for source text when it is installed.
+fn schemeNamed(id String) Option<String> {
+    if !sinty.SourceStyleSchemeIds().Contains(id) return .None
+    .Some(strings.Copy(id))
+}
+
+/// A text, or nothing when it is empty.
+fn filled(value String) Option<String> {
+    if value == "" return .None
+    .Some(strings.Copy(value))
+}

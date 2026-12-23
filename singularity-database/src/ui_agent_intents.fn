@@ -1,0 +1,472 @@
+package main
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.platform
+import sinty.sqlite
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct databaseIntentsData {
+    made bool
+}
+
+struct DatabaseIntents implements cells.Handle<DatabaseIntents> {
+    cell cells.Cell<databaseIntentsData>
+
+    fn Clone(self) DatabaseIntents { DatabaseIntents { cell = self.cell.Clone() } }
+
+    fn Same(self, other DatabaseIntents) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoDatabaseIntents() DatabaseIntents { DatabaseIntents { cell = cells.NullCell<databaseIntentsData>() } }
+
+fn databaseIntentsFields() databaseIntentsData {
+
+    databaseIntentsData {
+        made = true
+    }
+}
+
+fn freshDatabaseIntents() DatabaseIntents {
+
+    DatabaseIntents { cell = cells.NewCell(databaseIntentsFields()) }
+}
+
+fn NewDatabaseIntents() DatabaseIntents {
+    const made = freshDatabaseIntents()
+    made
+}
+
+fn DatabaseIntentsMaxRows() i32 { 1000 }
+
+fn DatabaseIntentsText(args jsondoc.Object, key String) String {
+    return args.GetStringMember(key) if args.HasMember(key) else ""
+}
+
+fn DatabaseIntentsObj(o jsondoc.Object) jsondoc.Node {
+    var node = jsondoc.NewNode(jsondoc.NodeType.Object)
+    node.SetObject(o)
+    return node
+}
+
+fn DatabaseIntentsFindWindow(app DatabaseApp) DatabaseWindow {
+    const active = DatabaseWindowOf(app.base().Native.GetActiveWindow())
+    if !active.IsNull() && !active.Db().IsNull() return active
+    const found = app.base().Native.GetWindows()
+    const each = cells.NewList<sit.Window>(fn(value sit.Window) sit.Window { value })
+    for at in range(0, found.Len()) {
+        const taken = found.At(at, fn(value sit.Window) sit.Window { value }) else { break }
+        each.Add(taken)
+    }
+    for w in each.Items() {
+        const dw = DatabaseWindowOf(.Some(w))
+        if !dw.IsNull() && !dw.Db().IsNull() return dw.Clone()
+    }
+    return NoDatabaseWindow()
+}
+
+fn DatabaseIntentsWindow(app DatabaseApp) Result<DatabaseWindow, values.Fault> {
+    const w = DatabaseIntentsFindWindow(app)
+    if w.IsNull() {
+        return .Err(values.NewFault("GLib.IOError.NOT_FOUND", "no database is open; call db_open first"))
+    }
+    return .Ok(w)
+}
+
+fn DatabaseIntentsToValue(node jsondoc.Node) DbValue {
+    if node.HoldsNull() return NewDbValueNull()
+    if node.GetNodeType() != jsondoc.NodeType.Value return NewDbValueText(jsondoc.ToString(node, false))
+    const t = node.GetValueKind()
+    if t == jsondoc.ValueKind.Int return NewDbValueInt(node.GetInt())
+    if t == jsondoc.ValueKind.Real return NewDbValueReal(node.GetDouble())
+    if t == jsondoc.ValueKind.Bool {
+        return NewDbValueInt(1 if node.GetBoolean() else 0)
+    }
+    return NewDbValueText(cells.OrEmpty(node.GetString()))
+}
+
+fn DatabaseIntentsFromValue(v DbValue) jsondoc.Node {
+    var node = jsondoc.NewNode(jsondoc.NodeType.Value)
+    const subject = v.Kind()
+    match subject {
+        Null: {
+            return jsondoc.NullNode()
+        }
+        Integer: {
+            node.SetInt(v.IntValue())
+        }
+        Real: {
+            node.SetDouble(v.RealValue())
+        }
+        Blob: {
+            node.SetString("<" + format.I32(v.BlobValue().Size() if !v.BlobValue().IsNull() else 0) + " bytes>")
+        }
+        _: {
+            node.SetString(values.ValidText(v.ToString()))
+        }
+    }
+    return node
+}
+
+fn DatabaseIntentsRows(rs ResultSet, limit i32) jsondoc.Node {
+    const list = jsondoc.NewArray()
+    for row in rs.Rows().Items() {
+        if list.GetLength() == values.UintOfI32(limit) break
+        const o = jsondoc.NewObject()
+        var i = 0
+        while i < rs.Columns().Size() {
+            o.SetMember(rs.Columns().At(i), DatabaseIntentsFromValue(row.Get(i)))
+            i += 1
+        }
+        list.AddObjectElement(o)
+    }
+    var node = jsondoc.NewNode(jsondoc.NodeType.Array)
+    node.SetArray(list)
+    return node
+}
+
+fn DatabaseIntentsSchema(db Database) Result<jsondoc.Node, values.Fault> {
+    const tables = jsondoc.NewArray()
+    for name in db.TableNames().Items() {
+        const got = db.LoadTable(name) else fault { return .Err(fault) }
+        const def = got.Clone()
+        const t = jsondoc.NewObject()
+        t.SetStringMember("name", name)
+        if def.Description() != "" {
+            t.SetStringMember("description", def.Description())
+        }
+        const got2 = db.QueryInt("SELECT COUNT(*) FROM " + SqlQuoteIdent(name), cells.NullList<DbValue>()) else fault { return .Err(fault) }
+        t.SetIntMember("rows", got2)
+        const fields = jsondoc.NewArray()
+        for f in def.Fields().Items() {
+            const fo = jsondoc.NewObject()
+            fo.SetStringMember("name", f.Name())
+            fo.SetStringMember("type", f.FieldType().IdValue())
+            if f.PrimaryKey() {
+                fo.SetBooleanMember("primary_key", true)
+            }
+            if f.Required() {
+                fo.SetBooleanMember("required", true)
+            }
+            if f.Unique() {
+                fo.SetBooleanMember("unique", true)
+            }
+            if f.Choices().Size() > 0 {
+                const ch = jsondoc.NewArray()
+                for c in f.Choices().Items() {
+                    ch.AddStringElement(c)
+                }
+                fo.SetArrayMember("choices", ch)
+            }
+            if f.LookupTable() != "" {
+                fo.SetStringMember("lookup", f.LookupTable() + "." + f.LookupField())
+            }
+            fields.AddObjectElement(fo)
+        }
+        t.SetArrayMember("fields", fields)
+        tables.AddObjectElement(t)
+    }
+    const queries = jsondoc.NewArray()
+    for q in db.ViewNames().Items() {
+        const def = db.LoadQuery(q)
+        const qo = jsondoc.NewObject()
+        qo.SetStringMember("name", q)
+        if !def.IsNull() {
+            qo.SetStringMember("sql", def.Sql())
+        }
+        queries.AddObjectElement(qo)
+    }
+    const rels = jsondoc.NewArray()
+    for r in db.AllRelationships().Items() {
+        rels.AddStringElement(r.Table() + "(" + cells.Join(", ", r.Columns()) + ") references " + r.RefTable() + "(" + cells.Join(", ", r.RefColumns()) + ")")
+    }
+    const o = jsondoc.NewObject()
+    o.SetStringMember("file", db.Path())
+    o.SetArrayMember("tables", tables)
+    o.SetArrayMember("queries", queries)
+    o.SetArrayMember("relationships", rels)
+    return .Ok(DatabaseIntentsObj(o))
+}
+
+fn DatabaseIntentsWhereClause(where jsondoc.Object, &valuesValue cells.List<DbValue>) Result<String, values.Fault> {
+    var parts = cells.Texts()
+    var vals = cells.Handles<DbValue>()
+    for colValue in where.GetMembers().Items() {
+        const node = where.GetMember(colValue)
+        if node.HoldsNull() {
+            parts.Add(SqlQuoteIdent(colValue) + " IS NULL")
+        } else {
+            parts.Add(SqlQuoteIdent(colValue) + " = ?")
+            vals.Add(DatabaseIntentsToValue(node))
+        }
+    }
+    if parts.Size() == 0 {
+        return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "where needs at least one column"))
+    }
+    valuesValue = vals.Copy()
+    return .Ok(cells.Join(" AND ", parts))
+}
+
+fn DatabaseIntentsMatching(db Database, table String, args jsondoc.Object) Result<cells.List<i64>, values.Fault> {
+    if args.HasMember("rowid") {
+        const items = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        items.Add(args.GetIntMember("rowid"))
+        return .Ok(items.Clone())
+    }
+    if !args.HasMember("where") {
+        return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "give a rowid or a where object"))
+    }
+    var vals = cells.NullList<DbValue>()
+    const got = DatabaseIntentsWhereClause(args.GetObjectMember("where"), &vals) else fault { return .Err(fault) }
+    const clause = strings.Copy(got)
+    const got2 = db.Query("SELECT rowid FROM " + SqlQuoteIdent(table) + " WHERE " + clause, vals, DatabaseIntentsMaxRows() + 1) else fault { return .Err(fault) }
+    const rs = got2.Clone()
+    if rs.Rows().Size() > DatabaseIntentsMaxRows() {
+        return .Err(values.NewFault("GLib.IOError.FAILED", "more than " + format.I32(DatabaseIntentsMaxRows()) + " rows match; narrow the where"))
+    }
+    var ids = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+    for row in rs.Rows().Items() {
+        ids.Add(row.Get(0).AsInt())
+    }
+    return .Ok(ids.Copy())
+}
+
+fn DatabaseIntentsTableArg(db Database, args jsondoc.Object) Result<String, values.Fault> {
+    const table = DatabaseIntentsText(args, "table")
+    for t in db.TableNames().Items() {
+        if platform.CaseFold(t) == platform.CaseFold(table) return .Ok(strings.Copy(t))
+    }
+    return .Err(values.NewFault("GLib.IOError.NOT_FOUND", "no table " + table))
+}
+
+fn DatabaseIntentsShow(w DatabaseWindow, table String) void {
+    w.OpenObject("table", table, .None)
+}
+
+fn DatabaseIntentsInstall(app DatabaseApp) void {
+    const agent = app.Host()
+    const app2 = app.Clone()
+    appcore.AddIntent(agent, "db_open", "Open a database file, or create one, empty or from a template (contacts, inventory and the others listed when the template is unknown).", "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"template\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"}}}", sinty.IntentRisk.Undoable, fn(args jsondoc.Object) Result<jsondoc.Node, values.Fault> capture($app2) {
+        const path = DatabaseIntentsText(args, "path")
+        const template = DatabaseIntentsText(args, "template")
+        var d = NoDatabase()
+        if path != "" && values.FileExists(path) {
+            const got = DatabaseOpen(path, false) else fault { return .Err(fault) }
+            d = got.Clone()
+        } else {
+            if template != "" {
+                var ids = cells.Texts()
+                for t in TemplatesList().Items() {
+                    ids.Add(t.IdValue())
+                }
+                if !ids.Contains(template) {
+                    return .Err(values.NewFault("GLib.IOError.NOT_FOUND", "no template " + template + ", use one of " + cells.Join(", ", ids)))
+                }
+            }
+            const target = strings.Copy(path) if path != "" else app2.UniquePath(DatabaseIntentsText(args, "name") if DatabaseIntentsText(args, "name") != "" else (strings.Copy(template) if template != "" else i18n.TrIn("singularity-database", "Database")))
+            const got = DatabaseCreate(target) else fault { return .Err(fault) }
+            d = got.Clone()
+            if template != "" {
+                const done = TemplatesBuild(d, template) else fault { return .Err(fault) }
+                discard done
+            }
+        }
+        var w = DatabaseIntentsFindWindow(app2)
+        if w.IsNull() {
+            app.ShowWindow()
+            w = DatabaseWindowOf(app2.base().Native.GetActiveWindow())
+            if w.IsNull() {
+                w = NewDatabaseWindow(app2)
+                w.base().Present()
+            }
+        }
+        w.Load(d)
+        const got = DatabaseIntentsSchema(d) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    })
+    const app3 = app.Clone()
+    appcore.AddIntent(agent, "db_schema", "Describe the open database: tables with fields, types and row counts, views, saved queries and relationships.", "{\"type\":\"object\",\"properties\":{}}", sinty.IntentRisk.Read, fn(args jsondoc.Object) Result<jsondoc.Node, values.Fault> capture($app3) {
+        const got = DatabaseIntentsWindow(app3) else fault { return .Err(fault) }
+        const got2 = DatabaseIntentsSchema(got.Db()) else fault { return .Err(fault) }
+        .Ok(got2.Clone())
+    })
+    const app4 = app.Clone()
+    appcore.AddIntent(agent, "db_query", "Run a read-only SQL query (SELECT or WITH) or a saved query by name, with ? parameters, and return the rows.", "{\"type\":\"object\",\"properties\":{\"sql\":{\"type\":\"string\"},\"query\":{\"type\":\"string\"},\"params\":{\"type\":\"array\"},\"limit\":{\"type\":\"integer\"}}}", sinty.IntentRisk.Read, fn(args jsondoc.Object) Result<jsondoc.Node, values.Fault> capture($app4) {
+        const got = DatabaseIntentsWindow(app4) else fault { return .Err(fault) }
+        const db = got.Db()
+        var sql = DatabaseIntentsText(args, "sql")
+        if sql == "" && DatabaseIntentsText(args, "query") != "" {
+            const q = db.LoadQuery(DatabaseIntentsText(args, "query"))
+            if q.IsNull() {
+                return .Err(values.NewFault("GLib.IOError.NOT_FOUND", "no saved query " + DatabaseIntentsText(args, "query")))
+            }
+            sql = q.Sql()
+        }
+        if cells.Strip(sql) == "" {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "give sql or a saved query name"))
+        }
+        const got2 = db.Prepare(sql) else fault { return .Err(fault) }
+        const stmt = got2.Clone()
+        if StatementReadonly(stmt) == 0 {
+            return .Err(values.NewFault("GLib.IOError.PERMISSION_DENIED", "db_query only reads; use db_insert, db_update or db_delete to change data"))
+        }
+        var vals = cells.Handles<DbValue>()
+        if args.HasMember("params") {
+            for p in args.GetArrayMember("params").GetElements().Items() {
+                vals.Add(DatabaseIntentsToValue(p))
+            }
+        }
+        const limit = values.IntOfI64(values.ClampI64(args.GetIntMember("limit"), 1, i64.From(DatabaseIntentsMaxRows()))) if args.HasMember("limit") else 200
+        const got3 = db.Query(sql, vals, limit + 1) else fault { return .Err(fault) }
+        const rs = got3.Clone()
+        const o = jsondoc.NewObject()
+        const cols = jsondoc.NewArray()
+        for c in rs.Columns().Items() {
+            cols.AddStringElement(c)
+        }
+        o.SetArrayMember("columns", cols)
+        o.SetMember("rows", DatabaseIntentsRows(rs, limit))
+        o.SetBooleanMember("truncated", rs.Rows().Size() > limit)
+        return .Ok(DatabaseIntentsObj(o))
+    })
+    const app5 = app.Clone()
+    appcore.AddIntent(agent, "db_insert", "Add records to a table: rows is a list of {column: value} objects. Undo removes them.", "{\"type\":\"object\",\"properties\":{\"table\":{\"type\":\"string\"},\"rows\":{\"type\":\"array\",\"items\":{\"type\":\"object\"}}},\"required\":[\"table\",\"rows\"]}", sinty.IntentRisk.Undoable, fn(args jsondoc.Object) Result<jsondoc.Node, values.Fault> capture($app5) {
+        const got = DatabaseIntentsWindow(app5) else fault { return .Err(fault) }
+        const w = got.Clone()
+        const db = w.Db()
+        const got2 = DatabaseIntentsTableArg(db, args) else fault { return .Err(fault) }
+        const table = strings.Copy(got2)
+        const ids = jsondoc.NewArray()
+        for node in args.GetArrayMember("rows").GetElements().Items() {
+            if node.GetNodeType() != jsondoc.NodeType.Object {
+                return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "each row is an object of column values"))
+            }
+            const r = node.GetObject()
+            var cols = cells.Texts()
+            var vals = cells.Handles<DbValue>()
+            for c in r.GetMembers().Items() {
+                cols.Add(strings.Copy(c))
+                vals.Add(DatabaseIntentsToValue(r.GetMember(c)))
+            }
+            const got3 = db.InsertRow(table, cols, vals) else fault { return .Err(fault) }
+            ids.AddIntElement(got3)
+        }
+        DatabaseIntentsShow(w, table)
+        const o = jsondoc.NewObject()
+        o.SetStringMember("table", table)
+        o.SetArrayMember("rowids", ids)
+        const got3 = db.QueryInt("SELECT COUNT(*) FROM " + SqlQuoteIdent(table), cells.NullList<DbValue>()) else fault { return .Err(fault) }
+        o.SetIntMember("rows_now", got3)
+        return .Ok(DatabaseIntentsObj(o))
+    })
+    const app6 = app.Clone()
+    appcore.AddIntent(agent, "db_update", "Change records of a table, chosen by rowid or by a where object of column values, setting the columns in set. Each change can be undone.", "{\"type\":\"object\",\"properties\":{\"table\":{\"type\":\"string\"},\"rowid\":{\"type\":\"integer\"},\"where\":{\"type\":\"object\"},\"set\":{\"type\":\"object\"}},\"required\":[\"table\",\"set\"]}", sinty.IntentRisk.Undoable, fn(args jsondoc.Object) Result<jsondoc.Node, values.Fault> capture($app6) {
+        const got = DatabaseIntentsWindow(app6) else fault { return .Err(fault) }
+        const w = got.Clone()
+        const db = w.Db()
+        const got2 = DatabaseIntentsTableArg(db, args) else fault { return .Err(fault) }
+        const table = strings.Copy(got2)
+        const set = args.GetObjectMember("set")
+        if set.GetSize() == 0 {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "set is empty"))
+        }
+        const got3 = DatabaseIntentsMatching(db, table, args) else fault { return .Err(fault) }
+        const ids = got3.Clone()
+        for id in ids.Items() {
+            for c in set.GetMembers().Items() {
+                const done = db.UpdateValue(table, id, c, DatabaseIntentsToValue(set.GetMember(c))) else fault { return .Err(fault) }
+                discard done
+            }
+        }
+        DatabaseIntentsShow(w, table)
+        const o = jsondoc.NewObject()
+        o.SetStringMember("table", table)
+        o.SetIntMember("updated", i64.From(ids.Size()))
+        if ids.Size() > 0 {
+            var marks = cells.Texts()
+            var vals = cells.Handles<DbValue>()
+            for id2 in ids.Items() {
+                marks.Add("?")
+                vals.Add(NewDbValueInt(id2))
+            }
+            const got4 = db.Query("SELECT rowid, * FROM " + SqlQuoteIdent(table) + " WHERE rowid IN (" + cells.Join(",", marks) + ")", vals, 50) else fault { return .Err(fault) }
+            o.SetMember("rows", DatabaseIntentsRows(got4, 50))
+        }
+        return .Ok(DatabaseIntentsObj(o))
+    })
+    const app7 = app.Clone()
+    appcore.AddIntent(agent, "db_delete", "Delete records of a table chosen by rowid or by a where object.", "{\"type\":\"object\",\"properties\":{\"table\":{\"type\":\"string\"},\"rowid\":{\"type\":\"integer\"},\"where\":{\"type\":\"object\"}},\"required\":[\"table\"]}", sinty.IntentRisk.Irreversible, fn(args jsondoc.Object) Result<jsondoc.Node, values.Fault> capture($app7) {
+        const got = DatabaseIntentsWindow(app7) else fault { return .Err(fault) }
+        const w = got.Clone()
+        const db = w.Db()
+        const got2 = DatabaseIntentsTableArg(db, args) else fault { return .Err(fault) }
+        const table = strings.Copy(got2)
+        const got3 = DatabaseIntentsMatching(db, table, args) else fault { return .Err(fault) }
+        const ids = got3.Clone()
+        const got4 = db.DeleteRows(table, ids) else fault { return .Err(fault) }
+        const n = got4
+        DatabaseIntentsShow(w, table)
+        const o = jsondoc.NewObject()
+        o.SetStringMember("table", table)
+        o.SetIntMember("deleted", i64.From(n))
+        return .Ok(DatabaseIntentsObj(o))
+    })
+    const app8 = app.Clone()
+    appcore.AddIntent(agent, "db_create_table", "Create a table with fields {name, type, required, primary_key}; an AutoNumber ID is added when no primary key is given. Types: autonumber, text, long_text, integer, number, currency, percent, date, datetime, time, boolean, choice, email, url, phone.", "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"fields\":{\"type\":\"array\",\"items\":{\"type\":\"object\"}}},\"required\":[\"name\",\"fields\"]}", sinty.IntentRisk.Undoable, fn(args jsondoc.Object) Result<jsondoc.Node, values.Fault> capture($app8) {
+        const got = DatabaseIntentsWindow(app8) else fault { return .Err(fault) }
+        const w = got.Clone()
+        const db = w.Db()
+        const name = cells.Strip(DatabaseIntentsText(args, "name"))
+        if name == "" {
+            return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "the table needs a name"))
+        }
+        if db.ObjectExists(name, .None) {
+            return .Err(values.NewFault("GLib.IOError.EXISTS", name + " already exists"))
+        }
+        const def = NewTableDef(name)
+        var hasKey = false
+        for node in args.GetArrayMember("fields").GetElements().Items() {
+            const fo = node.GetObject()
+            const fname = cells.Strip(fo.GetStringMember("name")) if fo.HasMember("name") else ""
+            if fname == "" {
+                return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "every field needs a name"))
+            }
+            const tid = fo.GetStringMember("type") if fo.HasMember("type") else "text"
+            const typeValue = FieldTypeFromId(tid)
+            if !strings.Equal(typeValue.IdValue(), tid) {
+                return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "unknown field type " + tid))
+            }
+            const f = NewField(fname, typeValue)
+            f.SetRequired(fo.HasMember("required") && fo.GetBooleanMember("required"))
+            f.SetPrimaryKey(fo.HasMember("primary_key") && fo.GetBooleanMember("primary_key"))
+            if f.PrimaryKey() {
+                hasKey = true
+            }
+            def.Fields().Add(f.Clone())
+        }
+        if !hasKey {
+            const id = NewField("ID", FieldType.Autonumber)
+            id.SetPrimaryKey(true)
+            def.Fields().Insert(0, id.Clone())
+        }
+        const done = db.CreateTable(def) else fault { return .Err(fault) }
+        discard done
+        DatabaseIntentsShow(w, name)
+        const got2 = DatabaseIntentsSchema(db) else fault { return .Err(fault) }
+        return .Ok(got2.Clone())
+    })
+}
+
+fn StatementReadonly(stmt sqlite.Statement) i32 {
+    stmt.Readonly()
+}

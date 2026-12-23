@@ -1,0 +1,2367 @@
+package main
+
+import gvariant
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.jsondoc
+import sinty.numeric
+import sinty.platform
+import sinty.streams
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct clientTabData {
+    win weakClientWindow
+    key String
+    tabTitle String
+    tabIcon String
+    noticeEvent cells.Signal<String>
+}
+
+enum clientTabSort {
+    Plain
+    TableTab(cells.Cell<tableTabData>)
+    SqlTab(cells.Cell<sqlTabData>)
+    UsersTab(cells.Cell<usersTabData>)
+    ActivityTab(cells.Cell<activityTabData>)
+    OverviewTab(cells.Cell<overviewTabData>)
+    DefinitionTab(cells.Cell<definitionTabData>)
+}
+
+methods clientTabSort {
+    fn Clone(self) clientTabSort {
+        match self {
+            Plain: .Plain
+            TableTab(held): .TableTab(held.Clone())
+            SqlTab(held): .SqlTab(held.Clone())
+            UsersTab(held): .UsersTab(held.Clone())
+            ActivityTab(held): .ActivityTab(held.Clone())
+            OverviewTab(held): .OverviewTab(held.Clone())
+            DefinitionTab(held): .DefinitionTab(held.Clone())
+        }
+    }
+
+    fn asTableTab(self, node ClientTab) TableTab {
+        match self {
+            TableTab(held): TableTab { base = node.Clone() cell = held.Clone() }
+            _: NoTableTab()
+        }
+    }
+
+    fn isTableTab(self) bool {
+        match self {
+            TableTab(_held): true
+            _: false
+        }
+    }
+
+    fn asSqlTab(self, node ClientTab) SqlTab {
+        match self {
+            SqlTab(held): SqlTab { base = node.Clone() cell = held.Clone() }
+            _: NoSqlTab()
+        }
+    }
+
+    fn isSqlTab(self) bool {
+        match self {
+            SqlTab(_held): true
+            _: false
+        }
+    }
+
+    fn asUsersTab(self, node ClientTab) UsersTab {
+        match self {
+            UsersTab(held): UsersTab { base = node.Clone() cell = held.Clone() }
+            _: NoUsersTab()
+        }
+    }
+
+    fn isUsersTab(self) bool {
+        match self {
+            UsersTab(_held): true
+            _: false
+        }
+    }
+
+    fn asActivityTab(self, node ClientTab) ActivityTab {
+        match self {
+            ActivityTab(held): ActivityTab { base = node.Clone() cell = held.Clone() }
+            _: NoActivityTab()
+        }
+    }
+
+    fn isActivityTab(self) bool {
+        match self {
+            ActivityTab(_held): true
+            _: false
+        }
+    }
+
+    fn asOverviewTab(self, node ClientTab) OverviewTab {
+        match self {
+            OverviewTab(held): OverviewTab { base = node.Clone() cell = held.Clone() }
+            _: NoOverviewTab()
+        }
+    }
+
+    fn isOverviewTab(self) bool {
+        match self {
+            OverviewTab(_held): true
+            _: false
+        }
+    }
+
+    fn asDefinitionTab(self, node ClientTab) DefinitionTab {
+        match self {
+            DefinitionTab(held): DefinitionTab { base = node.Clone() cell = held.Clone() }
+            _: NoDefinitionTab()
+        }
+    }
+
+    fn isDefinitionTab(self) bool {
+        match self {
+            DefinitionTab(_held): true
+            _: false
+        }
+    }
+}
+
+struct ClientTab implements cells.Handle<ClientTab> {
+    native Option<sit.Box>
+    cell cells.Cell<clientTabData>
+    sort clientTabSort
+
+    fn Clone(self) ClientTab { ClientTab { native = self.native cell = self.cell.Clone() sort = self.sort.Clone() } }
+
+    fn Same(self, other ClientTab) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Win(self) ClientWindow { cells.Read(self.cell, fn(data clientTabData) ClientWindow { data.win.Get() }) }
+
+    fn SetWin(self, value ClientWindow) void { self.cell.Edit(fn(&data clientTabData) void capture(value) { data.win = value.Weak() }) }
+
+    fn Key(self) String { cells.Read(self.cell, fn(data clientTabData) String { strings.Copy(data.key) }) }
+
+    fn SetKey(self, value String) void { self.cell.Edit(fn(&data clientTabData) void capture(value) { data.key = strings.Copy(value) }) }
+
+    fn TabTitle(self) String { cells.Read(self.cell, fn(data clientTabData) String { strings.Copy(data.tabTitle) }) }
+
+    fn SetTabTitle(self, value String) void {
+        if self.TabTitle() == value return
+        self.cell.Edit(fn(&data clientTabData) void capture(value) { data.tabTitle = strings.Copy(value) })
+        self.EmitNotice("tab-title")
+    }
+
+    fn TabIcon(self) String { cells.Read(self.cell, fn(data clientTabData) String { strings.Copy(data.tabIcon) }) }
+
+    fn SetTabIcon(self, value String) void { self.cell.Edit(fn(&data clientTabData) void capture(value) { data.tabIcon = strings.Copy(value) }) }
+
+    fn OnNotice(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data clientTabData) cells.Signal<String> { data.noticeEvent.Clone() }).Connect($handler) }
+
+    fn EmitNotice(self, property String) void { cells.Read(self.cell, fn(data clientTabData) cells.Signal<String> { data.noticeEvent.Clone() }).Emit(property) }
+
+    fn ForgetNotice(self, id u64) void { cells.Read(self.cell, fn(data clientTabData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id) }
+
+    /// Calls the handler each time this property is set.
+    fn OnNotify(self, name String, $handler fn() void) u64 {
+        const wanted = strings.Copy(name)
+        self.OnNotice(fn(property String) void capture($handler, $wanted) { if property == wanted { handler() } })
+    }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data clientTabData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id)
+    }
+
+    fn HasChanges(self) bool {
+        if self.IsTableTab() return self.AsTableTab().HasChanges()
+        self.ownHasChanges()
+    }
+
+    fn ownHasChanges(self) bool {
+        return false
+    }
+
+    fn Reload(self) void {
+        if self.IsDefinitionTab() {
+            self.AsDefinitionTab().Reload()
+            return
+        }
+        if self.IsOverviewTab() {
+            self.AsOverviewTab().Reload()
+            return
+        }
+        if self.IsActivityTab() {
+            self.AsActivityTab().Reload()
+            return
+        }
+        if self.IsUsersTab() {
+            self.AsUsersTab().Reload()
+            return
+        }
+        if self.IsTableTab() {
+            self.AsTableTab().Reload()
+            return
+        }
+        self.ownReload()
+    }
+
+    fn ownReload(self) void {
+
+    }
+
+    fn Closed(self) void {
+        if self.IsActivityTab() {
+            self.AsActivityTab().Closed()
+            return
+        }
+        if self.IsSqlTab() {
+            self.AsSqlTab().Closed()
+            return
+        }
+        if self.IsTableTab() {
+            self.AsTableTab().Closed()
+            return
+        }
+        self.ownClosed()
+    }
+
+    fn ownClosed(self) void {
+
+    }
+
+    fn FocusContent(self) void {
+        if self.IsSqlTab() {
+            self.AsSqlTab().FocusContent()
+            return
+        }
+        if self.IsTableTab() {
+            self.AsTableTab().FocusContent()
+            return
+        }
+        self.ownFocusContent()
+    }
+
+    fn ownFocusContent(self) void {
+
+    }
+
+    fn AsTableTab(self) TableTab { self.sort.asTableTab(self) }
+
+    fn IsTableTab(self) bool { self.sort.isTableTab() }
+
+    fn AsSqlTab(self) SqlTab { self.sort.asSqlTab(self) }
+
+    fn IsSqlTab(self) bool { self.sort.isSqlTab() }
+
+    fn AsUsersTab(self) UsersTab { self.sort.asUsersTab(self) }
+
+    fn IsUsersTab(self) bool { self.sort.isUsersTab() }
+
+    fn AsActivityTab(self) ActivityTab { self.sort.asActivityTab(self) }
+
+    fn IsActivityTab(self) bool { self.sort.isActivityTab() }
+
+    fn AsOverviewTab(self) OverviewTab { self.sort.asOverviewTab(self) }
+
+    fn IsOverviewTab(self) bool { self.sort.isOverviewTab() }
+
+    fn AsDefinitionTab(self) DefinitionTab { self.sort.asDefinitionTab(self) }
+
+    fn IsDefinitionTab(self) bool { self.sort.isDefinitionTab() }
+}
+
+fn NoClientTab() ClientTab { ClientTab { native = .None cell = cells.NullCell<clientTabData>() sort = .Plain } }
+
+fn clientTabFields() clientTabData {
+
+    clientTabData {
+        win = NoClientWindow().Weak()
+        key = ""
+        tabTitle = ""
+        tabIcon = "db-table-symbolic"
+        noticeEvent = cells.NewSignal<String>()
+    }
+}
+
+fn ClientTabToolbar() sit.Box {
+    const bar = sit.NewBox(sit.Orientation.Horizontal, 4)
+    bar.AddCssClass("db-toolbar")
+    return bar
+}
+
+fn ClientTabTool(bar sit.Box, icon String, tooltip String, cb ClientWindowCallback) sit.Button {
+    const b = sit.NewButtonFromIconName(icon)
+    b.AddCssClass("flat")
+    b.AddCssClass("db-tool")
+    b.SetTooltipText(tooltip)
+    b.SetValign(sit.Align.Center)
+    const cb2 = cb.Clone()
+    discard b.OnClicked(fn() void capture($cb2) {
+        cb2.Call()
+    })
+    bar.Append(b)
+    return b
+}
+
+fn ClientTabToolText(bar sit.Box, label String, cb ClientWindowCallback, suggested bool) sit.Button {
+    const b = sit.NewButtonWithLabel(label)
+    b.AddCssClass("db-tool-text")
+    if suggested {
+        b.AddCssClass("suggested-action")
+    } else {
+        b.AddCssClass("flat")
+    }
+    b.SetValign(sit.Align.Center)
+    const cb2 = cb.Clone()
+    discard b.OnClicked(fn() void capture($cb2) {
+        cb2.Call()
+    })
+    bar.Append(b)
+    return b
+}
+
+fn ClientTabSeparator(bar sit.Box) void {
+    const s = sit.NewSeparator(sit.Orientation.Vertical)
+    s.SetMarginEnd(4)
+    s.SetMarginStart(s.GetMarginEnd())
+    s.SetMarginBottom(6)
+    s.SetMarginTop(s.GetMarginBottom())
+    bar.Append(s)
+}
+
+fn ClientTabSpacer(bar sit.Box) sit.WidgetRef {
+    const s = sit.NewBox(sit.Orientation.Horizontal, 0)
+    s.SetHexpand(true)
+    bar.Append(s)
+    return s.AsWidget()
+}
+
+struct clientWindowCallbackData {
+    run fn() void
+}
+
+struct ClientWindowCallback implements cells.Handle<ClientWindowCallback> {
+    cell cells.Cell<clientWindowCallbackData>
+
+    fn Clone(self) ClientWindowCallback { ClientWindowCallback { cell = self.cell.Clone() } }
+
+    fn Same(self, other ClientWindowCallback) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data clientWindowCallbackData) void { runClientWindowCallback(data.run) }) }
+}
+
+fn NoClientWindowCallback() ClientWindowCallback { ClientWindowCallback { cell = cells.NullCell<clientWindowCallbackData>() } }
+
+fn NewClientWindowCallback($run fn() void) ClientWindowCallback { ClientWindowCallback { cell = cells.NewCell<clientWindowCallbackData>(clientWindowCallbackData { run = run }) } }
+
+fn runClientWindowCallback(call fn() void) void { call() }
+
+struct weakClientWindow {
+    native Option<sinty.AppWindow>
+    cell cells.Weak<clientWindowData>
+
+    fn Clone(self) weakClientWindow { weakClientWindow { native = self.native cell = self.cell.Clone() } }
+
+    fn Get(self) ClientWindow { ClientWindow { native = self.native cell = self.cell.Get() } }
+}
+
+struct clientWindowData {
+    app DatabaseApp
+    session ClientSession
+    config ConnectionConfig
+    objects cells.List<CatalogObject>
+    columnCache cells.Map<String, cells.List<String>>
+    stack Option<sit.Stack>
+    connectingPage Option<sinty.StatusPage>
+    errorPage Option<sinty.StatusPage>
+    mainBox Option<sit.Box>
+    tabStrip Option<sit.Box>
+    tabStack Option<sit.Stack>
+    tabs cells.List<ClientTab>
+    tabButtons cells.Map<ClientTab, sit.Button>
+    currentTab ClientTab
+    sidebar Option<sinty.AppSidebar>
+    connTitle Option<sit.Label>
+    connDetail Option<sit.Label>
+    connIcon Option<sit.Image>
+    dbDrop Option<sinty.ChoiceButton>
+    schemaDrop Option<sinty.ChoiceButton>
+    dbBox Option<sit.Box>
+    schemaBox Option<sit.Box>
+    objectList Option<sit.Box>
+    filter String
+    collapsed cells.Set<ObjectKind>
+    dbNames cells.List<String>
+    schemaNames cells.List<String>
+    syncingDrops bool
+    connectCancel streams.Cancellable
+    activeCursor Cursor
+    activeCursorClosed ClientWindowCallback
+    serverBubbles cells.List<sit.WidgetRef>
+    rows cells.Map<String, sinty.SidebarRow>
+    pendingPassword Option<String>
+    pendingSshPassword Option<String>
+    schema String
+    catalogChangedEvent cells.Signal<bool>
+}
+
+struct ClientWindow implements cells.Handle<ClientWindow> {
+    native Option<sinty.AppWindow>
+    cell cells.Cell<clientWindowData>
+
+    fn Clone(self) ClientWindow { ClientWindow { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other ClientWindow) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.AppWindow { values.Must(self.native) }
+
+    fn Weak(self) weakClientWindow { weakClientWindow { native = self.native cell = self.cell.Weak() } }
+
+    fn App(self) DatabaseApp { cells.Read(self.cell, fn(data clientWindowData) DatabaseApp { data.app.Clone() }) }
+
+    fn SetApp(self, value DatabaseApp) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.app = value.Clone() }) }
+
+    fn Session(self) ClientSession { cells.Read(self.cell, fn(data clientWindowData) ClientSession { data.session.Clone() }) }
+
+    fn SetSession(self, value ClientSession) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.session = value.Clone() }) }
+
+    fn Config(self) ConnectionConfig { cells.Read(self.cell, fn(data clientWindowData) ConnectionConfig { data.config.Clone() }) }
+
+    fn SetConfig(self, value ConnectionConfig) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.config = value.Clone() }) }
+
+    fn Objects(self) cells.List<CatalogObject> { cells.Read(self.cell, fn(data clientWindowData) cells.List<CatalogObject> { data.objects.Clone() }) }
+
+    fn SetObjects(self, value cells.List<CatalogObject>) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.objects = value.Clone() }) }
+
+    fn ColumnCache(self) cells.Map<String, cells.List<String>> { cells.Read(self.cell, fn(data clientWindowData) cells.Map<String, cells.List<String>> { data.columnCache.Clone() }) }
+
+    fn SetColumnCache(self, value cells.Map<String, cells.List<String>>) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.columnCache = value.Clone() }) }
+
+    fn Stack(self) sit.Stack { cells.Read(self.cell, fn(data clientWindowData) sit.Stack { values.Must(data.stack) }) }
+
+    fn SetStack(self, value sit.Stack) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.stack = .Some(value) }) }
+
+    fn ConnectingPage(self) sinty.StatusPage { cells.Read(self.cell, fn(data clientWindowData) sinty.StatusPage { values.Must(data.connectingPage) }) }
+
+    fn SetConnectingPage(self, value sinty.StatusPage) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.connectingPage = .Some(value) }) }
+
+    fn ErrorPage(self) sinty.StatusPage { cells.Read(self.cell, fn(data clientWindowData) sinty.StatusPage { values.Must(data.errorPage) }) }
+
+    fn SetErrorPage(self, value sinty.StatusPage) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.errorPage = .Some(value) }) }
+
+    fn MainBox(self) sit.Box { cells.Read(self.cell, fn(data clientWindowData) sit.Box { values.Must(data.mainBox) }) }
+
+    fn SetMainBox(self, value sit.Box) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.mainBox = .Some(value) }) }
+
+    fn TabStrip(self) sit.Box { cells.Read(self.cell, fn(data clientWindowData) sit.Box { values.Must(data.tabStrip) }) }
+
+    fn SetTabStrip(self, value sit.Box) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.tabStrip = .Some(value) }) }
+
+    fn TabStack(self) sit.Stack { cells.Read(self.cell, fn(data clientWindowData) sit.Stack { values.Must(data.tabStack) }) }
+
+    fn SetTabStack(self, value sit.Stack) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.tabStack = .Some(value) }) }
+
+    fn Tabs(self) cells.List<ClientTab> { cells.Read(self.cell, fn(data clientWindowData) cells.List<ClientTab> { data.tabs.Clone() }) }
+
+    fn SetTabs(self, value cells.List<ClientTab>) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.tabs = value.Clone() }) }
+
+    fn TabButtons(self) cells.Map<ClientTab, sit.Button> { cells.Read(self.cell, fn(data clientWindowData) cells.Map<ClientTab, sit.Button> { data.tabButtons.Clone() }) }
+
+    fn SetTabButtons(self, value cells.Map<ClientTab, sit.Button>) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.tabButtons = value.Clone() }) }
+
+    fn CurrentTab(self) ClientTab { cells.Read(self.cell, fn(data clientWindowData) ClientTab { data.currentTab.Clone() }) }
+
+    fn SetCurrentTab(self, value ClientTab) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.currentTab = value.Clone() }) }
+
+    fn Sidebar(self) sinty.AppSidebar { cells.Read(self.cell, fn(data clientWindowData) sinty.AppSidebar { values.Must(data.sidebar) }) }
+
+    fn SetSidebar(self, value sinty.AppSidebar) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.sidebar = .Some(value) }) }
+
+    fn ConnTitle(self) sit.Label { cells.Read(self.cell, fn(data clientWindowData) sit.Label { values.Must(data.connTitle) }) }
+
+    fn SetConnTitle(self, value sit.Label) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.connTitle = .Some(value) }) }
+
+    fn ConnDetail(self) sit.Label { cells.Read(self.cell, fn(data clientWindowData) sit.Label { values.Must(data.connDetail) }) }
+
+    fn SetConnDetail(self, value sit.Label) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.connDetail = .Some(value) }) }
+
+    fn ConnIcon(self) sit.Image { cells.Read(self.cell, fn(data clientWindowData) sit.Image { values.Must(data.connIcon) }) }
+
+    fn SetConnIcon(self, value sit.Image) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.connIcon = .Some(value) }) }
+
+    fn DbDrop(self) sinty.ChoiceButton { cells.Read(self.cell, fn(data clientWindowData) sinty.ChoiceButton { values.Must(data.dbDrop) }) }
+
+    fn SetDbDrop(self, value sinty.ChoiceButton) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.dbDrop = .Some(value) }) }
+
+    fn SchemaDrop(self) sinty.ChoiceButton { cells.Read(self.cell, fn(data clientWindowData) sinty.ChoiceButton { values.Must(data.schemaDrop) }) }
+
+    fn SetSchemaDrop(self, value sinty.ChoiceButton) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.schemaDrop = .Some(value) }) }
+
+    fn DbBox(self) sit.Box { cells.Read(self.cell, fn(data clientWindowData) sit.Box { values.Must(data.dbBox) }) }
+
+    fn SetDbBox(self, value sit.Box) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.dbBox = .Some(value) }) }
+
+    fn SchemaBox(self) sit.Box { cells.Read(self.cell, fn(data clientWindowData) sit.Box { values.Must(data.schemaBox) }) }
+
+    fn SetSchemaBox(self, value sit.Box) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.schemaBox = .Some(value) }) }
+
+    fn ObjectList(self) sit.Box { cells.Read(self.cell, fn(data clientWindowData) sit.Box { values.Must(data.objectList) }) }
+
+    fn SetObjectList(self, value sit.Box) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.objectList = .Some(value) }) }
+
+    fn Filter(self) String { cells.Read(self.cell, fn(data clientWindowData) String { strings.Copy(data.filter) }) }
+
+    fn SetFilter(self, value String) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.filter = strings.Copy(value) }) }
+
+    fn Collapsed(self) cells.Set<ObjectKind> { cells.Read(self.cell, fn(data clientWindowData) cells.Set<ObjectKind> { data.collapsed.Clone() }) }
+
+    fn SetCollapsed(self, value cells.Set<ObjectKind>) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.collapsed = value.Clone() }) }
+
+    fn DbNames(self) cells.List<String> { cells.Read(self.cell, fn(data clientWindowData) cells.List<String> { data.dbNames.Clone() }) }
+
+    fn SetDbNames(self, value cells.List<String>) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.dbNames = value.Clone() }) }
+
+    fn SchemaNames(self) cells.List<String> { cells.Read(self.cell, fn(data clientWindowData) cells.List<String> { data.schemaNames.Clone() }) }
+
+    fn SetSchemaNames(self, value cells.List<String>) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.schemaNames = value.Clone() }) }
+
+    fn SyncingDrops(self) bool { cells.Read(self.cell, fn(data clientWindowData) bool { data.syncingDrops }) }
+
+    fn SetSyncingDrops(self, value bool) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.syncingDrops = value }) }
+
+    fn ConnectCancel(self) streams.Cancellable { cells.Read(self.cell, fn(data clientWindowData) streams.Cancellable { data.connectCancel.Clone() }) }
+
+    fn SetConnectCancel(self, value streams.Cancellable) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.connectCancel = value.Clone() }) }
+
+    fn ActiveCursor(self) Cursor { cells.Read(self.cell, fn(data clientWindowData) Cursor { data.activeCursor.Clone() }) }
+
+    fn SetActiveCursor(self, value Cursor) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.activeCursor = value.Clone() }) }
+
+    fn ActiveCursorClosed(self) ClientWindowCallback { cells.Read(self.cell, fn(data clientWindowData) ClientWindowCallback { data.activeCursorClosed.Clone() }) }
+
+    fn SetActiveCursorClosed(self, value ClientWindowCallback) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.activeCursorClosed = value.Clone() }) }
+
+    fn ServerBubbles(self) cells.List<sit.WidgetRef> { cells.Read(self.cell, fn(data clientWindowData) cells.List<sit.WidgetRef> { data.serverBubbles.Clone() }) }
+
+    fn SetServerBubbles(self, value cells.List<sit.WidgetRef>) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.serverBubbles = value.Clone() }) }
+
+    fn Rows(self) cells.Map<String, sinty.SidebarRow> { cells.Read(self.cell, fn(data clientWindowData) cells.Map<String, sinty.SidebarRow> { data.rows.Clone() }) }
+
+    fn SetRows(self, value cells.Map<String, sinty.SidebarRow>) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.rows = value.Clone() }) }
+
+    fn PendingPassword(self) Option<String> { cells.Read(self.cell, fn(data clientWindowData) Option<String> { cells.CopyOption(data.pendingPassword) }) }
+
+    fn SetPendingPassword(self, value Option<String>) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.pendingPassword = cells.CopyOption(value) }) }
+
+    fn PendingSshPassword(self) Option<String> { cells.Read(self.cell, fn(data clientWindowData) Option<String> { cells.CopyOption(data.pendingSshPassword) }) }
+
+    fn SetPendingSshPassword(self, value Option<String>) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.pendingSshPassword = cells.CopyOption(value) }) }
+
+    fn Schema(self) String { cells.Read(self.cell, fn(data clientWindowData) String { strings.Copy(data.schema) }) }
+
+    fn SetSchema(self, value String) void { self.cell.Edit(fn(&data clientWindowData) void capture(value) { data.schema = strings.Copy(value) }) }
+
+    fn OnCatalogChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data clientWindowData) cells.Signal<bool> { data.catalogChangedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitCatalogChanged(self) void { cells.Read(self.cell, fn(data clientWindowData) cells.Signal<bool> { data.catalogChangedEvent.Clone() }).Emit(true) }
+
+    fn ForgetCatalogChanged(self, id u64) void { cells.Read(self.cell, fn(data clientWindowData) cells.Signal<bool> { data.catalogChangedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data clientWindowData) cells.Signal<bool> { data.catalogChangedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Engine(self) Engine {
+        return self.Session().Engine()
+    }
+
+    fn IsSqlite(self) bool {
+        return self.Config().Kind() == EngineKind.Sqlite
+    }
+
+    fn BuildSidebarHead(self) sit.WidgetRef {
+        const box = sit.NewBox(sit.Orientation.Vertical, 8)
+        box.AddCssClass("db-conn-head")
+        const top = sit.NewBox(sit.Orientation.Horizontal, 10)
+        self.SetConnIcon(sit.NewImageFromIconName("db-server-symbolic"))
+        self.ConnIcon().SetPixelSize(20)
+        self.ConnIcon().AddCssClass("db-conn-icon")
+        self.ConnIcon().SetValign(sit.Align.Center)
+        top.Append(self.ConnIcon())
+        const textsValue = sit.NewBox(sit.Orientation.Vertical, 1)
+        textsValue.SetHexpand(true)
+        self.SetConnTitle(sit.NewLabel(self.Config().Name()))
+        self.ConnTitle().AddCssClass("heading")
+        self.ConnTitle().SetXalign(0)
+        self.ConnTitle().SetEllipsize(sit.EllipsizeMode.End)
+        textsValue.Append(self.ConnTitle())
+        self.SetConnDetail(sit.NewLabel(self.Config().Summary()))
+        self.ConnDetail().AddCssClass("caption")
+        self.ConnDetail().AddCssClass("dim-label")
+        self.ConnDetail().SetXalign(0)
+        self.ConnDetail().SetWrap(true)
+        self.ConnDetail().SetLines(2)
+        self.ConnDetail().SetEllipsize(sit.EllipsizeMode.End)
+        textsValue.Append(self.ConnDetail())
+        top.Append(textsValue)
+        box.Append(top)
+        self.SetDbBox(sit.NewBox(sit.Orientation.Horizontal, 6))
+        const dl = sit.NewImageFromIconName("db-server-symbolic")
+        dl.SetTooltipText(i18n.TrIn("singularity-database", "Database"))
+        self.DbBox().Append(dl)
+        self.SetDbDrop(sinty.NewChoiceButtonFromStrings(values.PlainTexts(cells.TextsOf([""]))))
+        self.DbDrop().Button.SetHexpand(true)
+        self.DbDrop().Button.SetTooltipText(i18n.TrIn("singularity-database", "Database"))
+        const owner2 = self.Clone()
+        discard self.DbDrop().Button.OnNotify("selected", fn() void capture($owner2) {
+            if owner2.SyncingDrops() return
+            if owner2.DbDrop().Selected() < values.UintOfI32(owner2.DbNames().Size()) {
+                const owner = owner2.Clone()
+                fibers.Start(fn() void capture($owner) {
+                    owner.SwitchDatabase(owner.DbNames().At(values.IntOfU32(owner.DbDrop().Selected())))
+                })
+            }
+        })
+        self.DbBox().Append(self.DbDrop().AsWidget())
+        box.Append(self.DbBox())
+        self.SetSchemaBox(sit.NewBox(sit.Orientation.Horizontal, 6))
+        const sl = sit.NewImageFromIconName("db-schema-symbolic")
+        sl.SetTooltipText(i18n.TrIn("singularity-database", "Schema"))
+        self.SchemaBox().Append(sl)
+        self.SetSchemaDrop(sinty.NewChoiceButtonFromStrings(values.PlainTexts(cells.TextsOf([""]))))
+        self.SchemaDrop().Button.SetHexpand(true)
+        self.SchemaDrop().Button.SetTooltipText(i18n.TrIn("singularity-database", "Schema"))
+        const owner4 = self.Clone()
+        discard self.SchemaDrop().Button.OnNotify("selected", fn() void capture($owner4) {
+            if owner4.SyncingDrops() return
+            if owner4.SchemaDrop().Selected() < values.UintOfI32(owner4.SchemaNames().Size()) {
+                owner4.SetSchema(owner4.SchemaNames().At(values.IntOfU32(owner4.SchemaDrop().Selected())))
+                owner4.RememberSchema(owner4.Schema())
+                const owner3 = owner4.Clone()
+                fibers.Start(fn() void capture($owner3) {
+                    owner3.LoadCatalog()
+                })
+            }
+        })
+        self.SchemaBox().Append(self.SchemaDrop().AsWidget())
+        box.Append(self.SchemaBox())
+        return box.AsWidget()
+    }
+
+    fn BuildBubbles(self) void {
+        const owner = self.Clone()
+        discard self.base().AddBubbleIcon("go-previous-symbolic", i18n.TrIn("singularity-database", "Disconnect"), fn() void capture($owner) {
+            owner.base().Window.Close()
+        })
+        const owner2 = self.Clone()
+        self.ServerBubbles().Add(self.base().AddBubbleIcon("db-sql-symbolic", i18n.TrIn("singularity-database", "New SQL Editor (Ctrl+T)"), fn() void capture($owner2) {
+            owner2.OpenSql(.None)
+        }).AsWidget())
+        const owner4 = self.Clone()
+        self.ServerBubbles().Add(self.base().AddBubbleIcon("view-refresh-symbolic", i18n.TrIn("singularity-database", "Refresh Objects (F5)"), fn() void capture($owner4) {
+            const owner3 = owner4.Clone()
+            fibers.Start(fn() void capture($owner3) {
+                owner3.LoadCatalog()
+            })
+        }).AsWidget())
+        const owner5 = self.Clone()
+        const users = self.base().AddBubbleIcon("db-users-symbolic", i18n.TrIn("singularity-database", "Users and Privileges"), fn() void capture($owner5) {
+            owner5.OpenUsers()
+        })
+        sinty.SetWidgetData(users, "server-only", "1" if true else "")
+        self.ServerBubbles().Add(users.AsWidget())
+        const owner6 = self.Clone()
+        const act = self.base().AddBubbleIcon("db-activity-symbolic", i18n.TrIn("singularity-database", "Server Activity"), fn() void capture($owner6) {
+            owner6.OpenActivity()
+        })
+        sinty.SetWidgetData(act, "server-only", "1" if true else "")
+        self.ServerBubbles().Add(act.AsWidget())
+        const more = self.base().AddBubbleIcon("view-more-symbolic", i18n.TrIn("singularity-database", "More"), fn() void {
+
+        })
+        const owner7 = self.Clone()
+        discard more.OnClicked(fn() void capture($owner7, more) {
+            owner7.ShowMoreMenu(more.AsWidget())
+        })
+        self.ServerBubbles().Add(more.AsWidget())
+        for b in self.ServerBubbles().Items() {
+            b.SetVisible(false)
+        }
+    }
+
+    fn InstallActions(self) void {
+        const a = sit.NewSimpleAction("new-sql", .None)
+        const owner = self.Clone()
+        const chosen = fn(parameter appcore.Variant) void capture($owner) {
+            if !owner.Session().Engine().IsNull() {
+                owner.OpenSql(.None)
+            }
+        }
+        discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+        values.Must(self.base().Window.AsApplicationWindow()).AddAction(a)
+        const r = sit.NewSimpleAction("refresh-objects", .None)
+        const owner3 = self.Clone()
+        const chosen2 = fn(parameter appcore.Variant) void capture($owner3) {
+            if !owner3.Session().Engine().IsNull() {
+                const owner2 = owner3.Clone()
+                fibers.Start(fn() void capture($owner2) {
+                    owner2.LoadCatalog()
+                })
+            }
+        }
+        discard r.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen2) { chosen2(appcore.VariantFrom(value)) })
+        values.Must(self.base().Window.AsApplicationWindow()).AddAction(r)
+        const c = sit.NewSimpleAction("close-tab", .None)
+        const owner4 = self.Clone()
+        const chosen3 = fn(parameter appcore.Variant) void capture($owner4) {
+            if !owner4.CurrentTab().IsNull() {
+                owner4.RequestCloseTab(owner4.CurrentTab())
+            }
+        }
+        discard c.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen3) { chosen3(appcore.VariantFrom(value)) })
+        values.Must(self.base().Window.AsApplicationWindow()).AddAction(c)
+        const o = sit.NewSimpleAction("open-tab", .Some("s"))
+        const owner5 = self.Clone()
+        const chosen4 = fn(p appcore.Variant) void capture($owner5) {
+            owner5.OpenByKey(p.GetString())
+        }
+        discard o.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen4) { chosen4(appcore.VariantFrom(value)) })
+        values.Must(self.base().Window.AsApplicationWindow()).AddAction(o)
+        self.App().base().SetAccels("win.new-sql", ["<Control>t"])
+        self.App().base().SetAccels("win.refresh-objects", ["F5"])
+        self.App().base().SetAccels("win.close-tab", ["<Control>w"])
+    }
+
+    fn RememberedSchema(self) Option<String> {
+        const root = ClientStoreLoad("state.json")
+        if root.IsNull() || root.GetNodeType() != jsondoc.NodeType.Object || self.Config().IdValue() == "" return .None
+        const o = root.GetObject()
+        const key = self.Config().IdValue() + ":" + (self.Engine().CurrentDatabase() if !self.Session().Engine().IsNull() else "")
+        return .Some(o.GetStringMember(key)) if o.HasMember(key) else .None
+    }
+
+    fn RememberSchema(self, s String) void {
+        if self.Config().IdValue() == "" || self.Session().Engine().IsNull() return
+        var root = ClientStoreLoad("state.json")
+        if root.IsNull() || root.GetNodeType() != jsondoc.NodeType.Object {
+            root = jsondoc.NewNode(jsondoc.NodeType.Object)
+            root.SetObject(jsondoc.NewObject())
+        }
+        root.GetObject().SetStringMember(self.Config().IdValue() + ":" + self.Engine().CurrentDatabase(), s)
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = ClientStoreSave("state.json", root) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+    }
+
+    fn Toast(self, text String) void {
+        self.base().AddLiveToast(sinty.NewLiveToast(text))
+    }
+
+    fn ShowError(self, title String, message String) void {
+        const dlg = sinty.NewConfirmDialog(self.App(), title, "dialog-error", message, i18n.TrIn("singularity-database", "OK"), sinty.ConfirmActionStyle.Suggested)
+        dlg.Dialog.Window.SetTransientFor(self.Clone())
+        dlg.Present()
+    }
+
+    fn Confirm(self, title String, message String, actionValue String, cb ClientWindowCallback, destructive bool) void {
+        const dlg = sinty.NewConfirmDialog(self.App(), title, cells.OrEmpty(.Some("dialog-warning") if destructive else .None), message, actionValue, sinty.ConfirmActionStyle.Destructive if destructive else sinty.ConfirmActionStyle.Suggested)
+        dlg.Dialog.Window.SetTransientFor(self.Clone())
+        const cb2 = cb.Clone()
+        discard dlg.OnResponse(fn(resp sinty.ConfirmResponse) void capture($cb2) {
+            if resp.Same(sinty.ConfirmResponse.Primary) {
+                cb2.Call()
+            }
+        })
+        dlg.Present()
+    }
+
+    fn Ready(self) Result<Engine, values.Fault> {
+        if self.Session().Engine().IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.TrIn("singularity-database", "Not connected.")))
+        }
+        if !self.ActiveCursor().IsNull() {
+            const c = self.ActiveCursor()
+            self.SetActiveCursor(NoCursor())
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = c.CloseAsync() else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                break
+            }
+            if !self.ActiveCursorClosed().IsNull() {
+                self.ActiveCursorClosed().Call()
+            }
+            self.SetActiveCursorClosed(NoClientWindowCallback())
+        }
+        return .Ok(self.Session().Engine())
+    }
+
+    fn HoldCursor(self, c Cursor, onClosed ClientWindowCallback) void {
+        self.SetActiveCursor(c.Clone())
+        self.SetActiveCursorClosed(onClosed.Clone())
+    }
+
+    fn CursorActive(self, c Cursor) bool {
+        return self.ActiveCursor().Same(c)
+    }
+
+    fn ReleaseCursor(self, c Cursor) void {
+        if self.ActiveCursor().Same(c) {
+            self.SetActiveCursor(NoCursor())
+            self.SetActiveCursorClosed(NoClientWindowCallback())
+        }
+    }
+
+    fn Start(self, password Option<String>, sshPassword Option<String>) void {
+        self.SetPendingPassword(cells.CopyOption(password))
+        self.SetPendingSshPassword(cells.CopyOption(sshPassword))
+        self.Stack().SetVisibleChildName("connecting")
+        self.ConnectingPage().SetDescription(self.Config().Summary())
+        self.base().SetSidebarVisible(false)
+        self.SetConnectCancel(streams.NewCancellable())
+        const owner = self.Clone()
+        const password2 = cells.CopyOption(password)
+        const sshPassword2 = cells.CopyOption(sshPassword)
+        fibers.Start(fn() void capture($owner, $password2, $sshPassword2) {
+            owner.DoConnect(password2, sshPassword2)
+        })
+    }
+
+    fn DoConnect(self, password Option<String>, sshPassword Option<String>) void {
+        var pw = cells.CopyOption(password)
+        var spw = cells.CopyOption(sshPassword)
+        if !self.IsSqlite() && pw.IsNone() && self.Config().IdValue() != "" {
+            pw = ConnectionSecretsLookup(self.Config().IdValue(), "db")
+        }
+        if !self.IsSqlite() && spw.IsNone() && self.Config().SshEnabled() && self.Config().SshUsePassword() && self.Config().IdValue() != "" {
+            spw = ConnectionSecretsLookup(self.Config().IdValue(), "ssh")
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.Session().Connect(pw, spw, self.ConnectCancel()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(e): {
+                if EnginesIsCancelled(e) {
+                    self.base().Window.Close()
+                    return
+                }
+                if e.Matches("Singularity.Apps.Database.RemoteError.AUTH") && (pw.IsNone() || cells.IsText(pw, "")) {
+                    self.AskPassword(.None)
+                    return
+                }
+                if e.Matches("Singularity.Apps.Database.RemoteError.AUTH") {
+                    self.AskPassword(.Some(strings.Copy(e.Message)))
+                    return
+                }
+                self.ErrorPage().SetDescription(e.Message)
+                self.Stack().SetVisibleChildName("error")
+                return
+            }
+            None: {}
+        }
+        self.SetPendingPassword(cells.CopyOption(pw))
+        self.SetPendingSshPassword(cells.CopyOption(spw))
+        if self.Config().ReadOnly() {
+            var failure2 Option<values.Fault> = .None
+            while true {
+                if self.Config().Kind() == EngineKind.Postgresql {
+                    const got = self.Engine().Execute("SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                } else {
+                    if self.Config().Kind() == EngineKind.Mysql {
+                        const got = self.Engine().Execute("SET SESSION TRANSACTION READ ONLY", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault {
+                            failure2 = .Some(fault)
+                            break
+                        }
+                    }
+                }
+                break
+            }
+            match failure2 {
+                Some(e): {
+                    values.Warn("read only: " + e.Message)
+                }
+                None: {}
+            }
+        }
+        self.OnConnected()
+    }
+
+    fn AskPassword(self, problem Option<String>) void {
+        const dlg = sinty.NewApplicationDialog(sinty.DefaultApplication(), "", -1, true)
+        dlg.Window.SetTitle(i18n.TrIn("singularity-database", "Password Required"))
+        dlg.Window.SetTransientFor(self.Clone())
+        dlg.Window.SetDefaultSize(420, -1)
+        const box = sit.NewBox(sit.Orientation.Vertical, 12)
+        box.SetMarginEnd(18)
+        box.SetMarginStart(box.GetMarginEnd())
+        box.SetMarginTop(6)
+        box.SetMarginBottom(12)
+        var who = self.Config().User()
+        if who == "" {
+            who = self.Config().Summary()
+        }
+        var note Option<String> = .Some(i18n.Fill1(i18n.TrIn("singularity-database", "Enter the password for %s."), who))
+        if !problem.IsNone() {
+            note = cells.CopyOption(problem)
+        }
+        const g = sinty.NewDescribedPreferencesGroup(self.Config().Name(), cells.OrEmpty(note))
+        const pw = sinty.NewPasswordRow(i18n.TrIn("singularity-database", "Password"), "")
+        g.AddRow(pw.AsWidget())
+        const save = sinty.NewSwitchRow(i18n.TrIn("singularity-database", "Remember Password"), i18n.TrIn("singularity-database", "Kept in the system keyring"), self.Config().IdValue() != "")
+        save.Action.Row.SetVisible(self.Config().IdValue() != "")
+        g.AddRow(save.AsWidget())
+        box.Append(g.AsWidget())
+        dlg.Content.Append(box)
+        const bar = sit.NewBox(sit.Orientation.Horizontal, 8)
+        bar.SetMarginEnd(18)
+        bar.SetMarginStart(bar.GetMarginEnd())
+        bar.SetMarginBottom(16)
+        bar.SetHalign(sit.Align.End)
+        const cancel = sit.NewButtonWithLabel(i18n.TrIn("singularity-database", "Cancel"))
+        const owner = self.Clone()
+        const problem2 = cells.CopyOption(problem)
+        discard cancel.OnClicked(fn() void capture(dlg, $owner, $problem2) {
+            dlg.CloseDialog()
+            owner.ErrorPage().SetDescription(cells.Or(problem2, i18n.TrIn("singularity-database", "A password is needed to connect.")))
+            owner.Stack().SetVisibleChildName("error")
+        })
+        dlg.SetCancelButton(cancel)
+        const ok = sit.NewButtonWithLabel(i18n.TrIn("singularity-database", "Connect"))
+        ok.AddCssClass("suggested-action")
+        const owner3 = self.Clone()
+        discard ok.OnClicked(fn() void capture(pw, save, $owner3, dlg) {
+            const p = pw.Entry.GetText()
+            if save.GetActive() && owner3.Config().IdValue() != "" {
+                const c = owner3.Config().Copy()
+                const c2 = c.Clone()
+                const p2 = strings.Copy(p)
+                const owner2 = owner3.Clone()
+                fibers.Start(fn() void capture($c2, $p2, $owner2) {
+                    const outcome = ConnectionSecretsStore(c2, "db", .Some(strings.Copy(p2)))
+                    var failure Option<values.Fault> = .None
+                    while true {
+                        const done = outcome else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        discard done
+                        break
+                    }
+                    match failure {
+                        Some(e): {
+                            owner2.Toast(ConnectionSecretsUnavailableMessage(e))
+                        }
+                        None: {}
+                    }
+                })
+            }
+            dlg.CloseDialog()
+            owner3.Start(.Some(strings.Copy(p)), owner3.PendingSshPassword())
+        })
+        discard pw.Entry.OnActivate(fn() void capture(ok) {
+            discard ok.Activate()
+        })
+        bar.Append(cancel)
+        bar.Append(ok)
+        dlg.Content.Append(bar)
+        dlg.Window.SetDefaultWidget(ok)
+        dlg.OpenDialog()
+        discard pw.Row.GrabFocus()
+    }
+
+    fn OnConnected(self) void {
+        self.Stack().SetVisibleChildName("main")
+        self.base().SetSidebarVisible(true)
+        for b in self.ServerBubbles().Items() {
+            b.SetVisible(!(self.IsSqlite() && cells.Or(sinty.WidgetData(b, "server-only"), "") == "1"))
+        }
+        var tls = ""
+        const pg = self.Engine().AsPgEngine()
+        if !pg.IsNull() && pg.TlsActive() {
+            tls = i18n.TrIn("singularity-database", "encrypted")
+        }
+        const my = self.Engine().AsMysqlEngine()
+        if !my.IsNull() && my.TlsActive() {
+            tls = i18n.TrIn("singularity-database", "encrypted")
+        }
+        var ver = self.Engine().ServerVersion()
+        const paren = cells.IndexOf(ver, " (", 0)
+        if paren > 0 {
+            ver = cells.Substring(ver, 0, paren)
+        }
+        const maria = cells.IndexOf(ver, "-MariaDB", 0)
+        if maria > 0 {
+            ver = cells.Substring(ver, 0, maria) + " MariaDB"
+        }
+        var bits = cells.TextsOf([strings.Copy(ver)])
+        if tls != "" {
+            bits.Add(strings.Copy(tls))
+        }
+        if self.Config().SshEnabled() {
+            bits.Add(i18n.TrIn("singularity-database", "through SSH"))
+        }
+        if self.Config().ReadOnly() {
+            bits.Add(i18n.TrIn("singularity-database", "read only"))
+        }
+        self.ConnDetail().SetLabel(cells.Join(", ", bits))
+        self.ConnDetail().SetTooltipText(self.Config().Summary())
+        self.ConnIcon().SetFromIconName("x-office-database-symbolic" if self.IsSqlite() else "db-server-symbolic")
+        self.base().SetTitle(self.Config().Name())
+        const owner = self.Clone()
+        fibers.Start(fn() void capture($owner) {
+            owner.LoadDatabases()
+        })
+        self.OpenOverview()
+    }
+
+    fn LoadDatabases(self) void {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Ready() else fault {
+                failure = .Some(fault)
+                break
+            }
+            const e = got.Clone()
+            const got2 = e.ListDatabases(streams.NoCancellable()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const dbs = got2.Clone()
+            self.SetDbNames(dbs.Copy())
+            const cur = e.CurrentDatabase()
+            const got3 = e.ListSchemas(streams.NoCancellable()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const schemas = got3.Clone()
+            self.SetSchemaNames(schemas.Copy())
+            self.SetSyncingDrops(true)
+            var dsafe = cells.Texts()
+            for d in self.DbNames().Items() {
+                dsafe.Add(strings.Copy(d))
+            }
+            self.DbDrop().SetModel(.Some(sit.NewStringList(values.PlainTexts(dsafe))))
+            for i in range(0, self.DbNames().Size(), 1) {
+                if self.DbNames().At(i) == cur {
+                    self.DbDrop().SetSelected(values.UintOfI32(i))
+                }
+            }
+            self.DbBox().SetVisible(!self.IsSqlite() && self.DbNames().Size() > 0)
+            var want Option<String> = .Some("public") if self.Config().Kind() == EngineKind.Postgresql else .Some(strings.Copy(cur) if self.Config().Kind() == EngineKind.Mysql else "main")
+            const remembered = self.RememberedSchema()
+            if self.Config().Kind() == EngineKind.Postgresql && !remembered.IsNone() && self.SchemaNames().Contains(cells.OrEmpty(remembered)) {
+                want = cells.CopyOption(remembered)
+            }
+            if self.Config().Kind() == EngineKind.Mysql {
+                self.SetSchemaNames(cells.TextsOf([strings.Copy(cur)]))
+            }
+            var ssafe = cells.Texts()
+            for s in self.SchemaNames().Items() {
+                ssafe.Add(strings.Copy(s))
+            }
+            self.SchemaDrop().SetModel(.Some(sit.NewStringList(values.PlainTexts(ssafe))))
+            var sel = 0
+            for i in range(0, self.SchemaNames().Size(), 1) {
+                if cells.IsText(want, self.SchemaNames().At(i)) {
+                    sel = i
+                }
+            }
+            if self.SchemaNames().Size() > 0 {
+                self.SchemaDrop().SetSelected(values.UintOfI32(sel))
+            }
+            self.SetSchema(self.SchemaNames().At(sel) if self.SchemaNames().Size() > 0 else "")
+            self.SchemaBox().SetVisible(self.Config().Kind() == EngineKind.Postgresql || self.IsSqlite() && self.SchemaNames().Size() > 1)
+            self.SetSyncingDrops(false)
+            break
+        }
+        match failure {
+            Some(e): {
+                self.SetSyncingDrops(false)
+                self.Toast(i18n.Fill1(i18n.TrIn("singularity-database", "Can't list databases: %s"), e.Message))
+            }
+            None: {}
+        }
+        self.LoadCatalog()
+    }
+
+    fn SwitchDatabase(self, name String) void {
+        if self.Session().Engine().IsNull() || name == self.Engine().CurrentDatabase() return
+        var dirty = false
+        for t in self.Tabs().Items() {
+            if t.HasChanges() {
+                dirty = true
+            }
+        }
+        if dirty {
+            self.Toast(i18n.TrIn("singularity-database", "Apply or discard your pending changes before switching databases."))
+            self.SetSyncingDrops(true)
+            for i in range(0, self.DbNames().Size(), 1) {
+                if self.DbNames().At(i) == self.Engine().CurrentDatabase() {
+                    self.DbDrop().SetSelected(values.UintOfI32(i))
+                }
+            }
+            self.SetSyncingDrops(false)
+            return
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Ready() else fault {
+                failure = .Some(fault)
+                break
+            }
+            const e = got.Clone()
+            const done = e.UseDatabase(name, streams.NoCancellable()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            if self.Config().ReadOnly() && self.Config().Kind() == EngineKind.Postgresql {
+                const got2 = e.Execute("SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                self.ShowError(i18n.TrIn("singularity-database", "Can't Switch Database"), e.Message)
+                return
+            }
+            None: {}
+        }
+        for t2 in self.Tabs().Copy().Items() {
+            if !t2.IsOverviewTab() && !t2.IsActivityTab() && !t2.IsUsersTab() && !t2.IsSqlTab() {
+                self.CloseTab(t2)
+            }
+        }
+        self.ColumnCache().Clear()
+        self.LoadDatabases()
+        for t3 in self.Tabs().Items() {
+            t3.Reload()
+        }
+    }
+
+    fn LoadCatalog(self) void {
+        if self.Session().Engine().IsNull() return
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Ready() else fault {
+                failure = .Some(fault)
+                break
+            }
+            const e = got.Clone()
+            const got2 = e.ListObjects(self.Schema(), streams.NoCancellable()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const list = got2.Clone()
+            self.SetObjects(list.Clone())
+            break
+        }
+        match failure {
+            Some(e): {
+                self.Toast(i18n.Fill1(i18n.TrIn("singularity-database", "Can't read the schema: %s"), e.Message))
+                self.SetObjects(cells.Handles<CatalogObject>())
+            }
+            None: {}
+        }
+        self.RebuildObjects()
+        self.EmitCatalogChanged()
+        const owner = self.Clone()
+        fibers.Start(fn() void capture($owner) {
+            owner.PrefetchColumns()
+        })
+    }
+
+    fn PrefetchColumns(self) void {
+        var n = 0
+        for o in self.Objects().Copy().Items() {
+            if o.Kind() != ObjectKind.Table && o.Kind() != ObjectKind.View continue
+            const k = o.Schema() + "." + o.Name()
+            if self.ColumnCache().Has(k) continue
+            n += 1
+            if n > 150 break
+            if !self.ActiveCursor().IsNull() return
+            var failure Option<values.Fault> = .None
+            while true {
+                if o.Kind() == ObjectKind.Table {
+                    const got = self.Engine().DescribeTable(o.Schema(), o.Name(), streams.NoCancellable()) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const info = got.Clone()
+                    const cols = cells.Texts()
+                    for c in info.Columns().Items() {
+                        cols.Add(c.Name())
+                    }
+                    self.ColumnCache().Set(strings.Copy(k), cols.Clone())
+                }
+                break
+            }
+        }
+        self.EmitCatalogChanged()
+    }
+
+    fn RebuildObjects(self) void {
+        var child Option<sit.WidgetRef> = .None
+        while true {
+            child = self.ObjectList().GetFirstChild()
+            if !(!child.IsNone()) break
+            self.ObjectList().Remove(values.Must(child))
+        }
+        self.Rows().Clear()
+        const items = cells.NewList<ObjectKind>(fn(value ObjectKind) ObjectKind { value }, fn(left ObjectKind, right ObjectKind) bool { left == right })
+        items.Add(ObjectKind.Table)
+        items.Add(ObjectKind.View)
+        items.Add(ObjectKind.MaterializedView)
+        items.Add(ObjectKind.Function)
+        items.Add(ObjectKind.Procedure)
+        items.Add(ObjectKind.Trigger)
+        items.Add(ObjectKind.Sequence)
+        items.Add(ObjectKind.Event)
+        items.Add(ObjectKind.Index)
+        const order = items.Clone()
+        var any = false
+        for k in order.Items() {
+            const items2 = cells.Handles<CatalogObject>()
+            for o in self.Objects().Items() {
+                if o.Kind() != k continue
+                if self.Filter() != "" && !strings.Contains(platform.CaseFold(o.Name()), self.Filter()) && !strings.Contains(platform.CaseFold(o.Parent()), self.Filter()) continue
+                items2.Add(o.Clone())
+            }
+            if items2.Size() == 0 continue
+            any = true
+            const isCollapsed = self.Collapsed().Has(k) && self.Filter() == ""
+            const head = sit.NewButton()
+            head.AddCssClass("flat")
+            head.AddCssClass("db-section-toggle")
+            const hb = sit.NewBox(sit.Orientation.Horizontal, 6)
+            const arrow = sit.NewImageFromIconName("pan-end-symbolic" if isCollapsed else "pan-down-symbolic")
+            arrow.SetPixelSize(12)
+            hb.Append(arrow)
+            const hl = sit.NewLabel(k.Plural())
+            hl.SetXalign(0)
+            hl.SetHexpand(true)
+            hb.Append(hl)
+            const hc = sit.NewLabel(format.I32(items2.Size()))
+            hc.AddCssClass("db-sidebar-badge")
+            hb.Append(hc)
+            head.SetChild(hb)
+            const kk = k
+            const owner = self.Clone()
+            discard head.OnClicked(fn() void capture($owner, kk) {
+                if owner.Collapsed().Has(kk) {
+                    discard owner.Collapsed().Remove(kk)
+                } else {
+                    discard owner.Collapsed().Add(kk)
+                }
+                owner.RebuildObjects()
+            })
+            self.ObjectList().Append(head)
+            if isCollapsed continue
+            for o2 in items2.Items() {
+                const title = o2.Name()
+                const row = sinty.NewSidebarRow(ClientWindowKindIcon(k), title)
+                var badge = ""
+                if o2.RowEstimate() >= 0 && (k == ObjectKind.Table || k == ObjectKind.MaterializedView) {
+                    badge = DatabaseWindowCompactCount(o2.RowEstimate())
+                } else {
+                    if o2.Parent() != "" && k != ObjectKind.Table {
+                        badge = o2.Parent()
+                    }
+                }
+                if badge != "" {
+                    const inner = values.Must(row.Button.GetChild()).AsBox()
+                    if !inner.IsNone() {
+                        const b = sit.NewLabel(badge)
+                        b.AddCssClass("db-sidebar-badge")
+                        b.SetEllipsize(sit.EllipsizeMode.End)
+                        b.SetMaxWidthChars(12)
+                        values.Must(inner).Append(b)
+                    }
+                }
+                var tip = o2.Name() + "\n" + o2.Comment() if o2.Comment() != "" else o2.Name()
+                if o2.Detail() != "" && o2.Detail() != o2.Parent() {
+                    tip += "\n" + o2.Detail()
+                }
+                row.Button.SetTooltipText(tip)
+                const obj = o2.Clone()
+                const owner2 = self.Clone()
+                const obj2 = obj.Clone()
+                discard row.Button.OnClicked(fn() void capture($owner2, $obj2) {
+                    owner2.OpenObject(obj2, .None)
+                })
+                const click = sit.NewGestureClick()
+                click.SetButton(3)
+                const owner3 = self.Clone()
+                const obj3 = obj.Clone()
+                discard click.OnPressed(fn(n i32, x f64, y f64) void capture($owner3, $obj3, row) {
+                    owner3.ObjectMenu(obj3, row.AsWidget(), x, y)
+                })
+                row.Button.AddController(click)
+                const key = ClientWindowObjectKey(o2)
+                self.Rows().Set(strings.Copy(key), row)
+                if !self.CurrentTab().IsNull() && self.CurrentTab().Key() == key {
+                    row.SetActive(true)
+                }
+                self.ObjectList().Append(row.Button)
+            }
+        }
+        if !any {
+            const none = sit.NewLabel(i18n.TrIn("singularity-database", "No objects match.") if self.Filter() != "" else i18n.TrIn("singularity-database", "This schema is empty."))
+            none.AddCssClass("dim-label")
+            none.SetMarginTop(16)
+            self.ObjectList().Append(none)
+        }
+    }
+
+    fn ObjectMenu(self, o CatalogObject, anchor sit.WidgetRef, x f64, y f64) void {
+        const menu = sinty.NewContextMenu(anchor)
+        const r = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
+        r.X = values.IntOfF64(x)
+        r.Y = values.IntOfF64(y)
+        r.Height = 1
+        r.Width = r.Height
+        menu.Popover.SetPointingTo(.Some(r))
+        const data = o.Kind() == ObjectKind.Table || o.Kind() == ObjectKind.View || o.Kind() == ObjectKind.MaterializedView
+        if data {
+            const owner = self.Clone()
+            const o2 = o.Clone()
+            menu.AddItem(i18n.TrIn("singularity-database", "Open Data"), "db-table-symbolic", fn() void capture($owner, $o2) {
+                owner.OpenObject(o2, .Some("data"))
+            })
+            const owner2 = self.Clone()
+            const o3 = o.Clone()
+            menu.AddItem(i18n.TrIn("singularity-database", "Structure"), "db-fields-symbolic", fn() void capture($owner2, $o3) {
+                owner2.OpenObject(o3, .Some("structure"))
+            })
+        }
+        const owner = self.Clone()
+        const o2 = o.Clone()
+        menu.AddItem(i18n.TrIn("singularity-database", "Definition"), "db-sql-symbolic", fn() void capture($owner, $o2) {
+            owner.OpenObject(o2, .Some("ddl"))
+        })
+        menu.AddSeparator()
+        if data {
+            const owner2 = self.Clone()
+            const o3 = o.Clone()
+            menu.AddItem(i18n.TrIn("singularity-database", "New SELECT"), "db-sql-symbolic", fn() void capture($owner2, $o3) {
+                owner2.OpenSql(.Some("SELECT *\nFROM " + owner2.Engine().Qualified(o3.Schema(), o3.Name()) + owner2.Engine().LimitClause(100, 0) + ";"))
+            })
+            const owner3 = self.Clone()
+            const o4 = o.Clone()
+            menu.AddItem(i18n.TrIn("singularity-database", "Export Data…"), "document-send-symbolic", fn() void capture($owner3, $o4) {
+                ClientDialogsExportTable(owner3, o4)
+            })
+        }
+        if o.Kind() == ObjectKind.Table && !self.Config().ReadOnly() {
+            const owner2 = self.Clone()
+            const o3 = o.Clone()
+            menu.AddItem(i18n.TrIn("singularity-database", "Import Data…"), "document-open-symbolic", fn() void capture($owner2, $o3) {
+                ClientDialogsImportInto(owner2, o3)
+            })
+        }
+        const owner2 = self.Clone()
+        const o3 = o.Clone()
+        menu.AddItem(i18n.TrIn("singularity-database", "Copy Name"), "edit-copy-symbolic", fn() void capture($owner2, $o3) {
+            owner2.base().Window.GetClipboard().SetText(owner2.Engine().Qualified(o3.Schema(), o3.Name()))
+        })
+        if !self.Config().ReadOnly() && (o.Kind() == ObjectKind.Table || o.Kind() == ObjectKind.View || o.Kind() == ObjectKind.MaterializedView || o.Kind() == ObjectKind.Index || o.Kind() == ObjectKind.Sequence) {
+            menu.AddSeparator()
+            if o.Kind() == ObjectKind.Table {
+                const owner3 = self.Clone()
+                const o4 = o.Clone()
+                menu.AddStyledItem(i18n.TrIn("singularity-database", "Empty Table…"), "edit-clear-symbolic", "destructive", fn() void capture($owner3, $o4) {
+                    owner3.DropObject(o4, true)
+                })
+            }
+            const owner3 = self.Clone()
+            const o4 = o.Clone()
+            menu.AddStyledItem(i18n.TrIn("singularity-database", "Drop…"), "user-trash-symbolic", "destructive", fn() void capture($owner3, $o4) {
+                owner3.DropObject(o4, false)
+            })
+        }
+        DatabaseWindowPopupMenu(menu)
+    }
+
+    fn DropSql(self, o CatalogObject, truncate bool) String {
+        const q = self.Engine().Qualified(o.Schema(), o.Name())
+        if truncate {
+            return "DELETE FROM " + q if self.IsSqlite() else "TRUNCATE TABLE " + q
+        }
+        const subject = o.Kind()
+        match subject {
+            View: {
+                return "DROP VIEW " + q
+            }
+            MaterializedView: {
+                return "DROP MATERIALIZED VIEW " + q
+            }
+            Sequence: {
+                return "DROP SEQUENCE " + q
+            }
+            Index: {
+                if self.Config().Kind() == EngineKind.Mysql return "DROP INDEX " + self.Engine().QuoteIdent(o.Name()) + " ON " + self.Engine().Qualified(o.Schema(), o.Parent())
+                return "DROP INDEX " + q
+            }
+            _: {
+                return "DROP TABLE " + q
+            }
+        }
+    }
+
+    fn DropObject(self, o CatalogObject, truncate bool) void {
+        const sql = self.DropSql(o, truncate)
+        const title = i18n.Fill1(i18n.TrIn("singularity-database", "Empty %s?"), o.Name()) if truncate else i18n.Fill1(i18n.TrIn("singularity-database", "Drop %s?"), o.Name())
+        const msg = i18n.Fill1(i18n.TrIn("singularity-database", "Runs:\n%s\n\nIrreversible."), sql)
+        const sql3 = strings.Copy(sql)
+        const o3 = o.Clone()
+        const owner2 = self.Clone()
+        self.Confirm(title, msg, i18n.TrIn("singularity-database", "Empty") if truncate else i18n.TrIn("singularity-database", "Drop"), NewClientWindowCallback(fn() void capture($sql3, $o3, truncate, $owner2) {
+            const owner = owner2.Clone()
+            const sql2 = strings.Copy(sql3)
+            const o2 = o3.Clone()
+            fibers.Start(fn() void capture($owner, $sql2, $o2, truncate) {
+                owner.RunDdl(sql2, o2, !truncate)
+            })
+        }), true)
+    }
+
+    fn RunDdl(self, sql String, o CatalogObject, dropped bool) void {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Ready() else fault {
+                failure = .Some(fault)
+                break
+            }
+            const e = got.Clone()
+            const got2 = e.Execute(sql, cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault {
+                failure = .Some(fault)
+                break
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                self.ShowError(i18n.Fill1(i18n.TrIn("singularity-database", "Can't Change %s"), o.Name()), e.Message)
+                return
+            }
+            None: {}
+        }
+        if dropped {
+            const t = self.FindTab(ClientWindowObjectKey(o))
+            if !t.IsNull() {
+                self.CloseTab(t)
+            }
+        } else {
+            const t = self.FindTab(ClientWindowObjectKey(o))
+            if !t.IsNull() {
+                t.Reload()
+            }
+        }
+        self.LoadCatalog()
+    }
+
+    fn ShowNewMenu(self, anchor sit.WidgetRef) void {
+        const menu = sinty.NewContextMenu(anchor)
+        const owner = self.Clone()
+        menu.AddItem(i18n.TrIn("singularity-database", "SQL Editor"), "db-sql-symbolic", fn() void capture($owner) {
+            owner.OpenSql(.None)
+        })
+        if !self.Config().ReadOnly() {
+            const owner2 = self.Clone()
+            menu.AddItem(i18n.TrIn("singularity-database", "Table…"), "db-table-symbolic", fn() void capture($owner2) {
+                ClientDialogsNewTable(owner2)
+            })
+            menu.AddSeparator()
+            const owner3 = self.Clone()
+            menu.AddItem(i18n.TrIn("singularity-database", "Run SQL File…"), "document-open-symbolic", fn() void capture($owner3) {
+                ClientDialogsRunFile(owner3)
+            })
+        }
+        DatabaseWindowPopupMenu(menu)
+    }
+
+    fn ShowMoreMenu(self, anchor sit.WidgetRef) void {
+        const menu = sinty.NewContextMenu(anchor)
+        const owner = self.Clone()
+        menu.AddItem(i18n.TrIn("singularity-database", "Export Schema as SQL…"), "document-send-symbolic", fn() void capture($owner) {
+            ClientDialogsDumpSchema(owner)
+        })
+        if !self.Config().ReadOnly() {
+            const owner2 = self.Clone()
+            menu.AddItem(i18n.TrIn("singularity-database", "Run SQL File…"), "document-open-symbolic", fn() void capture($owner2) {
+                ClientDialogsRunFile(owner2)
+            })
+        }
+        menu.AddSeparator()
+        const owner2 = self.Clone()
+        menu.AddItem(i18n.TrIn("singularity-database", "Edit Connection…"), "document-edit-symbolic", fn() void capture($owner2) {
+            owner2.EditConnection()
+        })
+        const owner4 = self.Clone()
+        menu.AddItem(i18n.TrIn("singularity-database", "Reconnect"), "view-refresh-symbolic", fn() void capture($owner4) {
+            const owner3 = owner4.Clone()
+            fibers.Start(fn() void capture($owner3) {
+                owner3.Reconnect()
+            })
+        })
+        DatabaseWindowPopupMenu(menu)
+    }
+
+    fn Reconnect(self) void {
+        for t in self.Tabs().Items() {
+            if t.HasChanges() {
+                self.Toast(i18n.TrIn("singularity-database", "Apply or discard your pending changes first."))
+                return
+            }
+        }
+        self.SetActiveCursor(NoCursor())
+        self.Session().Disconnect()
+        self.SetSession(NewClientSession(self.Config()))
+        for t2 in self.Tabs().Copy().Items() {
+            self.CloseTab(t2)
+        }
+        self.Start(self.PendingPassword(), self.PendingSshPassword())
+    }
+
+    fn EditConnection(self) void {
+        const found = ConnectionStoreGetDefault().Find(self.Config().IdValue())
+        const existing = found.Clone() if !found.IsNull() else self.Config()
+        const owner2 = self.Clone()
+        ConnectionDialogOpen(self.base().Window, self.App().base().Native, existing, NewConnect(fn(c ConnectionConfig, pw Option<String>, spw Option<String>) void capture($owner2) {
+            owner2.SetConfig(c.Clone())
+            owner2.ConnTitle().SetLabel(c.Name())
+            const owner = owner2.Clone()
+            const pw2 = cells.CopyOption(pw)
+            const spw2 = cells.CopyOption(spw)
+            fibers.Start(fn() void capture($owner, $pw2, $spw2) {
+                owner.ReconnectWith(pw2, spw2)
+            })
+        }))
+    }
+
+    fn ReconnectWith(self, pw Option<String>, spw Option<String>) void {
+        self.SetActiveCursor(NoCursor())
+        self.Session().Disconnect()
+        self.SetSession(NewClientSession(self.Config()))
+        for t in self.Tabs().Copy().Items() {
+            self.CloseTab(t)
+        }
+        self.Start(pw, spw)
+    }
+
+    fn FindTab(self, key String) ClientTab {
+        for t in self.Tabs().Items() {
+            if t.Key() == key return t.Clone()
+        }
+        return NoClientTab()
+    }
+
+    fn OpenByKey(self, key String) void {
+        if key == "overview" {
+            self.OpenOverview()
+            return
+        }
+        if key == "users" {
+            self.OpenUsers()
+            return
+        }
+        if key == "activity" {
+            self.OpenActivity()
+            return
+        }
+        if key == "sql" {
+            self.OpenSql(.None)
+            return
+        }
+        for o in self.Objects().Items() {
+            if ClientWindowObjectKey(o) == key || o.Name() == key {
+                self.OpenObject(o, .None)
+                return
+            }
+        }
+        const parts = cells.Split(key, "@", 2)
+        for o2 in self.Objects().Items() {
+            if o2.Name() == parts.At(0) {
+                self.OpenObject(o2, .Some(parts.At(1)) if parts.Size() > 1 else .None)
+                return
+            }
+        }
+    }
+
+    fn AddTab(self, tab ClientTab) void {
+        self.Tabs().Add(tab.Clone())
+        discard self.TabStack().AddChild(tab.base())
+        const btn = sit.NewButton()
+        btn.AddCssClass("flat")
+        btn.AddCssClass("db-tab")
+        const box = sit.NewBox(sit.Orientation.Horizontal, 6)
+        const icon = sit.NewImageFromIconName(tab.TabIcon())
+        icon.SetPixelSize(14)
+        box.Append(icon)
+        const label = sit.NewLabel(tab.TabTitle())
+        label.SetEllipsize(sit.EllipsizeMode.End)
+        label.SetMaxWidthChars(22)
+        box.Append(label)
+        const tab2 = tab.Clone()
+        discard tab.OnNotify("tab-title", fn() void capture(label, $tab2) {
+            label.SetLabel(tab2.TabTitle())
+        })
+        const closeBtn = sit.NewButtonFromIconName("window-close-symbolic")
+        closeBtn.AddCssClass("flat")
+        closeBtn.AddCssClass("db-tab-close")
+        closeBtn.SetTooltipText(i18n.TrIn("singularity-database", "Close Tab (Ctrl+W)"))
+        const owner = self.Clone()
+        const tab3 = tab.Clone()
+        discard closeBtn.OnClicked(fn() void capture($owner, $tab3) {
+            owner.RequestCloseTab(tab3)
+        })
+        box.Append(closeBtn)
+        btn.SetChild(box)
+        const owner2 = self.Clone()
+        const tab4 = tab.Clone()
+        discard btn.OnClicked(fn() void capture($owner2, $tab4) {
+            owner2.SelectTab(tab4)
+        })
+        const middle = sit.NewGestureClick()
+        middle.SetButton(2)
+        const owner3 = self.Clone()
+        const tab5 = tab.Clone()
+        discard middle.OnPressed(fn(valueValue i32, valueValue2 f64, valueValue3 f64) void capture($owner3, $tab5) {
+            owner3.RequestCloseTab(tab5)
+        })
+        btn.AddController(middle)
+        self.TabButtons().Set(tab.Clone(), btn)
+        self.TabStrip().Append(btn)
+        self.SelectTab(tab)
+    }
+
+    fn SelectTab(self, tab ClientTab) void {
+        self.SetCurrentTab(tab.Clone())
+        self.TabStack().SetVisibleChild(tab.base())
+        const table = self.TabButtons()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            if key.Same(tab) {
+                entry.AddCssClass("active")
+            } else {
+                entry.RemoveCssClass("active")
+            }
+        }
+        const table2 = self.Rows()
+        for key2 in table2.Keys().Items() {
+            const entry2 = table2.At(key2)
+            entry2.SetActive(key2 == tab.Key())
+        }
+        self.base().SetTitle(self.Config().Name() + ": " + tab.TabTitle())
+        tab.FocusContent()
+    }
+
+    fn RequestCloseTab(self, tab ClientTab) void {
+        if tab.HasChanges() {
+            const owner = self.Clone()
+            const tab2 = tab.Clone()
+            self.Confirm(i18n.TrIn("singularity-database", "Discard Changes?"), i18n.Fill1(i18n.TrIn("singularity-database", "%s has changes that were not applied to the database."), tab.TabTitle()), i18n.TrIn("singularity-database", "Discard"), NewClientWindowCallback(fn() void capture($owner, $tab2) {
+                owner.CloseTab(tab2)
+            }), true)
+            return
+        }
+        self.CloseTab(tab)
+    }
+
+    fn CloseTab(self, tab ClientTab) void {
+        const idx = self.Tabs().IndexOf(tab)
+        if idx < 0 return
+        tab.Closed()
+        discard self.Tabs().Remove(tab)
+        const btn = self.TabButtons().Get(tab)
+        if !btn.IsNone() {
+            self.TabStrip().Remove(values.Must(btn))
+        }
+        discard self.TabButtons().Unset(tab)
+        self.TabStack().Remove(tab.base())
+        if self.CurrentTab().Same(tab) {
+            self.SetCurrentTab(NoClientTab())
+            if self.Tabs().Size() > 0 {
+                self.SelectTab(self.Tabs().At(numeric.MinInt(idx, self.Tabs().Size() - 1)))
+            } else {
+                self.OpenOverview()
+            }
+        }
+    }
+
+    fn OpenOverview(self) void {
+        var t = self.FindTab("overview")
+        if t.IsNull() {
+            t = NewOverviewTab(self).base.Clone()
+            self.AddTab(t)
+        } else {
+            self.SelectTab(t)
+        }
+    }
+
+    fn OpenObject(self, o CatalogObject, mode Option<String>) void {
+        const key = ClientWindowObjectKey(o)
+        var t = self.FindTab(key)
+        if t.IsNull() {
+            if o.Kind() == ObjectKind.Table || o.Kind() == ObjectKind.View || o.Kind() == ObjectKind.MaterializedView {
+                t = NewTableTab(self, o, cells.Or(mode, "data")).base.Clone()
+            } else {
+                t = NewDefinitionTab(self, o).base.Clone()
+            }
+            self.AddTab(t)
+        } else {
+            self.SelectTab(t)
+            const tt = t.AsTableTab()
+            if !tt.IsNull() && !mode.IsNone() {
+                tt.ApplyMode(cells.OrEmpty(mode))
+            }
+        }
+    }
+
+    fn OpenSql(self, text Option<String>) void {
+        var n = 1
+        for t in self.Tabs().Items() {
+            if t.IsSqlTab() {
+                n += 1
+            }
+        }
+        const tab = NewSqlTab(self, n)
+        self.AddTab(tab.base)
+        if !text.IsNone() {
+            tab.SetText(cells.OrEmpty(text))
+        }
+    }
+
+    fn OpenUsers(self) void {
+        if self.IsSqlite() return
+        const t = self.FindTab("users")
+        if t.IsNull() {
+            self.AddTab(NewUsersTab(self).base)
+        } else {
+            self.SelectTab(t)
+        }
+    }
+
+    fn OpenActivity(self) void {
+        if self.IsSqlite() return
+        const t = self.FindTab("activity")
+        if t.IsNull() {
+            self.AddTab(NewActivityTab(self).base)
+        } else {
+            self.SelectTab(t)
+        }
+    }
+
+    fn CompletionWords(self) cells.List<String> {
+        const list = cells.Texts()
+        if self.Session().Engine().IsNull() return list
+        for k in self.Engine().Keywords().Items() {
+            list.Add(values.Up(k))
+        }
+        for t in self.Engine().TypeNames().Items() {
+            list.Add(strings.Copy(t))
+        }
+        for o in self.Objects().Items() {
+            list.Add(o.Name())
+            if o.Kind() == ObjectKind.Function || o.Kind() == ObjectKind.Procedure continue
+        }
+        for cols in self.ColumnCache().Values().Items() {
+            list.AddAll(cols)
+        }
+        return list
+    }
+
+    fn OnCloseRequest(self) bool {
+        for t in self.Tabs().Items() {
+            if t.HasChanges() {
+                self.SelectTab(t)
+                const owner = self.Clone()
+                self.Confirm(i18n.TrIn("singularity-database", "Discard Changes?"), i18n.Fill1(i18n.TrIn("singularity-database", "%s has changes that were not applied to the database."), t.TabTitle()), i18n.TrIn("singularity-database", "Disconnect"), NewClientWindowCallback(fn() void capture($owner) {
+                    for x in owner.Tabs().Copy().Items() {
+                        owner.CloseTab(x)
+                    }
+                    owner.base().Window.Close()
+                }), true)
+                return true
+            }
+        }
+        for t2 in self.Tabs().Copy().Items() {
+            t2.Closed()
+        }
+        if !self.ConnectCancel().IsNull() {
+            self.ConnectCancel().Cancel()
+        }
+        const s = self.Session()
+        self.SetActiveCursor(NoCursor())
+        const s2 = s.Clone()
+        fibers.Start(fn() void capture($s2) {
+            s2.Disconnect()
+        })
+        self.App().ConnectionWindowClosed(self)
+        return false
+    }
+}
+
+fn NoClientWindow() ClientWindow { ClientWindow { native = .None cell = cells.NullCell<clientWindowData>() } }
+
+fn clientWindowFields() clientWindowData {
+
+    clientWindowData {
+        app = NoDatabaseApp()
+        session = NoClientSession()
+        config = NoConnectionConfig()
+        objects = cells.Handles<CatalogObject>()
+        columnCache = cells.TextMap<cells.List<String>>(fn(value cells.List<String>) cells.List<String> { value.Clone() })
+        stack = .None
+        connectingPage = .None
+        errorPage = .None
+        mainBox = .None
+        tabStrip = .None
+        tabStack = .None
+        tabs = cells.Handles<ClientTab>()
+        tabButtons = cells.NewMap<ClientTab, sit.Button>(fn(value ClientTab) ClientTab { value.Clone() }, fn(left ClientTab, right ClientTab) bool { left.Same(right) }, fn(value ClientTab) u64 { value.Id() }, fn(value sit.Button) sit.Button { value })
+        currentTab = NoClientTab()
+        sidebar = .None
+        connTitle = .None
+        connDetail = .None
+        connIcon = .None
+        dbDrop = .None
+        schemaDrop = .None
+        dbBox = .None
+        schemaBox = .None
+        objectList = .None
+        filter = ""
+        collapsed = cells.NewSet<ObjectKind>(fn(value ObjectKind) ObjectKind { value }, fn(left ObjectKind, right ObjectKind) bool { left == right }, fn(value ObjectKind) u64 { values.UlongOfI32(value.Value()) })
+        dbNames = cells.Texts()
+        schemaNames = cells.Texts()
+        syncingDrops = false
+        connectCancel = streams.NoCancellable()
+        activeCursor = NoCursor()
+        activeCursorClosed = NoClientWindowCallback()
+        serverBubbles = cells.NewList<sit.WidgetRef>(fn(value sit.WidgetRef) sit.WidgetRef { value }, fn(left sit.WidgetRef, right sit.WidgetRef) bool { false })
+        rows = cells.TextMap<sinty.SidebarRow>(fn(value sinty.SidebarRow) sinty.SidebarRow { value })
+        pendingPassword = .None
+        pendingSshPassword = .None
+        schema = ""
+        catalogChangedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshClientWindow(app DatabaseApp, title String) ClientWindow {
+    const base = app.Host().NewWindow(title, 1280, 820)
+    const made = ClientWindow { native = .Some(base) cell = cells.NewCell(clientWindowFields()) }
+    keepClientWindow(made)
+    made
+}
+
+fn NewClientWindow(app DatabaseApp, config ConnectionConfig) ClientWindow {
+    const made = freshClientWindow(app, config.Name())
+    made.SetApp(app.Clone())
+    made.SetConfig(config.Clone())
+    made.SetSession(NewClientSession(config))
+    made.base().Window.SetDefaultSize(1280, 820)
+    made.base().SetTitle(config.Name())
+    discard made.Collapsed().Add(ObjectKind.Index)
+    discard made.Collapsed().Add(ObjectKind.Trigger)
+    discard made.Collapsed().Add(ObjectKind.Sequence)
+    made.SetStack(sit.NewStack())
+    made.Stack().SetTransitionType(sit.StackTransitionType.Crossfade)
+    made.SetConnectingPage(sinty.NewStatusPage("", "", ""))
+    made.ConnectingPage().SetIconName("db-connection-symbolic")
+    made.ConnectingPage().SetTitle(i18n.TrIn("singularity-database", "Connecting"))
+    made.ConnectingPage().SetDescription(config.Summary())
+    const cbox = sit.NewBox(sit.Orientation.Vertical, 12)
+    cbox.SetHalign(sit.Align.Center)
+    const spin = sit.NewSpinner()
+    spin.SetSpinning(true)
+    spin.SetSizeRequest(spin.GetSizeRequest()[0], 24)
+    spin.SetSizeRequest(spin.GetSizeRequest()[1], spin.GetSizeRequest()[1])
+    cbox.Append(spin)
+    const cancel = sit.NewButtonWithLabel(i18n.TrIn("singularity-database", "Cancel"))
+    cancel.AddCssClass("pill")
+    const owner = made.Clone()
+    discard cancel.OnClicked(fn() void capture($owner) {
+        if !owner.ConnectCancel().IsNull() {
+            owner.ConnectCancel().Cancel()
+        }
+    })
+    cbox.Append(cancel)
+    made.ConnectingPage().SetChild(.Some(cbox.AsWidget()))
+    discard made.Stack().AddNamed(made.ConnectingPage().Root, "connecting")
+    made.SetErrorPage(sinty.NewStatusPage("", "", ""))
+    made.ErrorPage().SetIconName("dialog-error-symbolic")
+    made.ErrorPage().SetTitle(i18n.TrIn("singularity-database", "Can't Connect"))
+    const ebox = sit.NewBox(sit.Orientation.Horizontal, 8)
+    ebox.SetHalign(sit.Align.Center)
+    const editValue = sit.NewButtonWithLabel(i18n.TrIn("singularity-database", "Edit Connection"))
+    editValue.AddCssClass("pill")
+    const owner2 = made.Clone()
+    discard editValue.OnClicked(fn() void capture($owner2) {
+        owner2.EditConnection()
+    })
+    ebox.Append(editValue)
+    const retry = sit.NewButtonWithLabel(i18n.TrIn("singularity-database", "Try Again"))
+    retry.AddCssClass("pill")
+    retry.AddCssClass("suggested-action")
+    const owner3 = made.Clone()
+    discard retry.OnClicked(fn() void capture($owner3) {
+        owner3.Start(owner3.PendingPassword(), owner3.PendingSshPassword())
+    })
+    ebox.Append(retry)
+    made.ErrorPage().SetChild(.Some(ebox.AsWidget()))
+    discard made.Stack().AddNamed(made.ErrorPage().Root, "error")
+    made.SetMainBox(sit.NewBox(sit.Orientation.Vertical, 0))
+    made.SetTabStrip(sit.NewBox(sit.Orientation.Horizontal, 4))
+    made.TabStrip().AddCssClass("db-tab-strip")
+    const stripScroll = sit.NewScrolledWindow()
+    const policy = stripScroll.GetPolicy()
+    stripScroll.SetPolicy(policy.HscrollbarPolicy, sit.PolicyType.Never)
+    const policy2 = stripScroll.GetPolicy()
+    stripScroll.SetPolicy(sit.PolicyType.Automatic, policy2.VscrollbarPolicy)
+    stripScroll.SetChild(made.TabStrip())
+    made.MainBox().Append(stripScroll)
+    made.SetTabStack(sit.NewStack())
+    made.TabStack().SetVexpand(true)
+    made.TabStack().SetHexpand(true)
+    made.MainBox().Append(made.TabStack())
+    discard made.Stack().AddNamed(made.MainBox(), "main")
+    made.SetSidebar(sinty.NewAppSidebar(268))
+    made.Sidebar().Content.Append(made.BuildSidebarHead())
+    made.SetObjectList(sit.NewBox(sit.Orientation.Vertical, 1))
+    made.Sidebar().Content.Append(made.ObjectList())
+    const add = made.Sidebar().AddBubbleIcon("list-add-symbolic", i18n.TrIn("singularity-database", "New"), fn() void {
+
+    })
+    const owner4 = made.Clone()
+    discard add.OnClicked(fn() void capture($owner4, add) {
+        owner4.ShowNewMenu(add.AsWidget())
+    })
+    const owner5 = made.Clone()
+    discard made.Sidebar().AddBubbleSearch(i18n.TrIn("singularity-database", "Filter Objects"), fn(t String) void capture($owner5) {
+        owner5.SetFilter(platform.CaseFold(cells.Strip(t)))
+        owner5.RebuildObjects()
+    })
+    made.base().SetSidebar(made.Sidebar().Root)
+    made.base().SetSidebarVisible(false)
+    made.BuildBubbles()
+    made.base().SetContent(made.Stack())
+    made.InstallActions()
+    const owner6 = made.Clone()
+    discard made.base().Window.OnCloseRequest(fn() bool capture($owner6) { owner6.OnCloseRequest() })
+    made
+}
+
+fn ClientWindowKindIcon(k ObjectKind) String {
+    match k {
+        Table: {
+            return "db-table-symbolic"
+        }
+        View: {
+            return "db-view-symbolic"
+        }
+        MaterializedView: {
+            return "db-view-symbolic"
+        }
+        Index: {
+            return "db-index-symbolic"
+        }
+        Function: {
+            return "db-function-symbolic"
+        }
+        Procedure: {
+            return "db-function-symbolic"
+        }
+        Trigger: {
+            return "db-trigger-symbolic"
+        }
+        Sequence: {
+            return "db-sequence-symbolic"
+        }
+        Event: {
+            return "db-history-symbolic"
+        }
+        _: {
+            return "db-schema-symbolic"
+        }
+    }
+}
+
+fn ClientWindowObjectKey(o CatalogObject) String {
+    return "obj:" + format.I32(o.Kind().Value()) + ":" + o.Schema() + ":" + o.Name()
+}
+
+struct overviewTabData {
+    body Option<sit.Box>
+}
+
+struct OverviewTab implements cells.Handle<OverviewTab> {
+    base ClientTab
+    cell cells.Cell<overviewTabData>
+
+    fn Clone(self) OverviewTab { OverviewTab { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other OverviewTab) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Body(self) sit.Box { cells.Read(self.cell, fn(data overviewTabData) sit.Box { values.Must(data.body) }) }
+
+    fn SetBody(self, value sit.Box) void { self.cell.Edit(fn(&data overviewTabData) void capture(value) { data.body = .Some(value) }) }
+
+    fn Reload(self) void {
+        self.Rebuild()
+    }
+
+    fn Rebuild(self) void {
+        var c Option<sit.WidgetRef> = .None
+        while true {
+            c = self.Body().GetFirstChild()
+            if !(!c.IsNone()) break
+            self.Body().Remove(values.Must(c))
+        }
+        if self.base.Win().Session().Engine().IsNull() return
+        const e = self.base.Win().Engine()
+        const head = sit.NewBox(sit.Orientation.Horizontal, 16)
+        const icon = sit.NewImageFromIconName("x-office-database" if self.base.Win().IsSqlite() else "dev.sinty.database")
+        icon.SetPixelSize(64)
+        head.Append(icon)
+        const textsValue = sit.NewBox(sit.Orientation.Vertical, 4)
+        textsValue.SetValign(sit.Align.Center)
+        const t = sit.NewLabel(self.base.Win().Config().Name())
+        t.AddCssClass("title-1")
+        t.SetXalign(0)
+        textsValue.Append(t)
+        const s = sit.NewLabel(e.ServerVersion() + "  " + self.base.Win().Config().Summary())
+        s.AddCssClass("dim-label")
+        s.SetXalign(0)
+        s.SetWrap(true)
+        s.SetSelectable(true)
+        textsValue.Append(s)
+        head.Append(textsValue)
+        self.Body().Append(head)
+        const stats = sit.NewBox(sit.Orientation.Horizontal, 10)
+        stats.SetHomogeneous(true)
+        const items = cells.NewList<ObjectKind>(fn(value ObjectKind) ObjectKind { value }, fn(left ObjectKind, right ObjectKind) bool { left == right })
+        items.Add(ObjectKind.Table)
+        items.Add(ObjectKind.View)
+        items.Add(ObjectKind.Function)
+        items.Add(ObjectKind.Index)
+        const kinds = items.Clone()
+        for k in kinds.Items() {
+            var n = 0
+            var rowsTotal i64 = 0
+            for o in self.base.Win().Objects().Items() {
+                if o.Kind() == k || k == ObjectKind.View && o.Kind() == ObjectKind.MaterializedView || k == ObjectKind.Function && o.Kind() == ObjectKind.Procedure {
+                    n += 1
+                    if o.RowEstimate() > 0 {
+                        rowsTotal += o.RowEstimate()
+                    }
+                }
+            }
+            const card = sit.NewBox(sit.Orientation.Vertical, 2)
+            card.AddCssClass("db-stat-card")
+            const num = sit.NewLabel(format.I32(n))
+            num.AddCssClass("title-2")
+            num.SetXalign(0)
+            card.Append(num)
+            const lbl = sit.NewLabel(k.Plural())
+            lbl.AddCssClass("dim-label")
+            lbl.SetXalign(0)
+            card.Append(lbl)
+            if k == ObjectKind.Table && rowsTotal > 0 {
+                const rl = sit.NewLabel(i18n.Fill1(i18n.TrNIn("singularity-database", "about %s row", "about %s rows", values.IntOfU64(values.UlongOfI64(rowsTotal))), DatabaseWindowCompactCount(rowsTotal)))
+                rl.AddCssClass("caption")
+                rl.AddCssClass("dim-label")
+                rl.SetXalign(0)
+                card.Append(rl)
+            }
+            stats.Append(card)
+        }
+        self.Body().Append(stats)
+        const g = sinty.NewPreferencesGroup(i18n.TrIn("singularity-database", "Connection"))
+        g.AddRow(sinty.NewActionRow(i18n.TrIn("singularity-database", "Engine"), self.base.Win().Config().Kind().Label()).AsWidget())
+        g.AddRow(sinty.NewActionRow(i18n.TrIn("singularity-database", "Server"), e.ServerVersion()).AsWidget())
+        if !self.base.Win().IsSqlite() {
+            g.AddRow(sinty.NewActionRow(i18n.TrIn("singularity-database", "Database"), e.CurrentDatabase() if e.CurrentDatabase() != "" else i18n.TrIn("singularity-database", "None")).AsWidget())
+            g.AddRow(sinty.NewActionRow(i18n.TrIn("singularity-database", "Schema"), self.base.Win().Schema()).AsWidget())
+            var tls = false
+            const pg = e.AsPgEngine()
+            if !pg.IsNull() {
+                tls = pg.TlsActive()
+            }
+            const my = e.AsMysqlEngine()
+            if !my.IsNull() {
+                tls = my.TlsActive()
+            }
+            g.AddRow(sinty.NewActionRow(i18n.TrIn("singularity-database", "Encryption"), i18n.Fill1(i18n.TrIn("singularity-database", "TLS, %s"), self.base.Win().Config().SslMode().Label()) if tls else i18n.TrIn("singularity-database", "Not encrypted")).AsWidget())
+            if self.base.Win().Config().SshEnabled() {
+                g.AddRow(sinty.NewActionRow(i18n.TrIn("singularity-database", "SSH Tunnel"), self.base.Win().Config().SshUser() + "@" + self.base.Win().Config().SshHost() + ":" + format.I32(self.base.Win().Config().SshPort())).AsWidget())
+            }
+        } else {
+            g.AddRow(sinty.NewActionRow(i18n.TrIn("singularity-database", "File"), self.base.Win().Config().FilePath()).AsWidget())
+        }
+        g.AddRow(sinty.NewActionRow(i18n.TrIn("singularity-database", "Access"), i18n.TrIn("singularity-database", "Read only") if self.base.Win().Config().ReadOnly() else i18n.TrIn("singularity-database", "Read and write")).AsWidget())
+        self.Body().Append(g.AsWidget())
+        const actions = sinty.NewPreferencesGroup(i18n.TrIn("singularity-database", "Start"))
+        const row = sinty.NewActionRow(i18n.TrIn("singularity-database", "New SQL Editor"), i18n.TrIn("singularity-database", "Write queries with completion, run them and compare results in tabs"))
+        row.SetIconName("db-sql-symbolic")
+        const sql = row
+        sql.Row.SetActivatable(true)
+        const owner = self.Clone()
+        discard sql.OnActivated(fn() void capture($owner) {
+            owner.base.Win().OpenSql(.None)
+        })
+        actions.AddRow(sql.AsWidget())
+        if !self.base.Win().IsSqlite() {
+            const row2 = sinty.NewActionRow(i18n.TrIn("singularity-database", "Users and Privileges"), i18n.TrIn("singularity-database", "Accounts, roles and what they can access"))
+            row2.SetIconName("db-users-symbolic")
+            const users = row2
+            users.Row.SetActivatable(true)
+            const owner2 = self.Clone()
+            discard users.OnActivated(fn() void capture($owner2) {
+                owner2.base.Win().OpenUsers()
+            })
+            actions.AddRow(users.AsWidget())
+            const row3 = sinty.NewActionRow(i18n.TrIn("singularity-database", "Server Activity"), i18n.TrIn("singularity-database", "Running sessions and queries, cancel or end them"))
+            row3.SetIconName("db-activity-symbolic")
+            const act = row3
+            act.Row.SetActivatable(true)
+            const owner3 = self.Clone()
+            discard act.OnActivated(fn() void capture($owner3) {
+                owner3.base.Win().OpenActivity()
+            })
+            actions.AddRow(act.AsWidget())
+        }
+        const row2 = sinty.NewActionRow(i18n.TrIn("singularity-database", "Export Schema as SQL"), i18n.TrIn("singularity-database", "Structure and data in one script"))
+        row2.SetIconName("document-send-symbolic")
+        const dump = row2
+        dump.Row.SetActivatable(true)
+        const owner2 = self.Clone()
+        discard dump.OnActivated(fn() void capture($owner2) {
+            ClientDialogsDumpSchema(owner2.base.Win())
+        })
+        actions.AddRow(dump.AsWidget())
+        self.Body().Append(actions.AsWidget())
+    }
+}
+
+fn NoOverviewTab() OverviewTab { OverviewTab { base = NoClientTab() cell = cells.NullCell<overviewTabData>() } }
+
+fn overviewTabFields() overviewTabData {
+
+    overviewTabData {
+        body = .None
+    }
+}
+
+fn freshOverviewTab() OverviewTab {
+    const cell0 = cells.NewCell(overviewTabFields())
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    OverviewTab { base = ClientTab { native = .Some(base) cell = cells.NewCell(clientTabFields()) sort = .OverviewTab(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewOverviewTab(win ClientWindow) OverviewTab {
+    const made = freshOverviewTab()
+    const win2 = win.Clone()
+    const key = "overview"
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.base.SetWin(win2.Clone())
+    made.base.SetKey(strings.Copy(key))
+    made.base.SetTabTitle(i18n.TrIn("singularity-database", "Overview"))
+    made.base.SetTabIcon("db-server-symbolic")
+    const scroll = sit.NewScrolledWindow()
+    const policy = scroll.GetPolicy()
+    scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    scroll.SetVexpand(true)
+    const clamp = sit.NewBox(sit.Orientation.Vertical, 18)
+    clamp.SetMarginTop(28)
+    clamp.SetMarginBottom(28)
+    clamp.SetMarginEnd(32)
+    clamp.SetMarginStart(clamp.GetMarginEnd())
+    clamp.SetHalign(sit.Align.Center)
+    clamp.SetSizeRequest(680, clamp.GetSizeRequest()[1])
+    made.SetBody(clamp)
+    scroll.SetChild(clamp)
+    made.base.base().Append(scroll)
+    const owner = made.Clone()
+    discard win.OnCatalogChanged(fn() void capture($owner) {
+        owner.Rebuild()
+    })
+    made.Rebuild()
+    made
+}
+
+struct definitionTabData {
+    obj CatalogObject
+    buffer Option<sit.TextBuffer>
+    status Option<sit.Label>
+}
+
+struct DefinitionTab implements cells.Handle<DefinitionTab> {
+    base ClientTab
+    cell cells.Cell<definitionTabData>
+
+    fn Clone(self) DefinitionTab { DefinitionTab { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other DefinitionTab) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Obj(self) CatalogObject { cells.Read(self.cell, fn(data definitionTabData) CatalogObject { data.obj.Clone() }) }
+
+    fn SetObj(self, value CatalogObject) void { self.cell.Edit(fn(&data definitionTabData) void capture(value) { data.obj = value.Clone() }) }
+
+    fn Buffer(self) sit.TextBuffer { cells.Read(self.cell, fn(data definitionTabData) sit.TextBuffer { values.Must(data.buffer) }) }
+
+    fn SetBuffer(self, value sit.TextBuffer) void { self.cell.Edit(fn(&data definitionTabData) void capture(value) { data.buffer = .Some(value) }) }
+
+    fn Status(self) sit.Label { cells.Read(self.cell, fn(data definitionTabData) sit.Label { values.Must(data.status) }) }
+
+    fn SetStatus(self, value sit.Label) void { self.cell.Edit(fn(&data definitionTabData) void capture(value) { data.status = .Some(value) }) }
+
+    fn Reload(self) void {
+        const owner = self.Clone()
+        fibers.Start(fn() void capture($owner) {
+            owner.Load()
+        })
+    }
+
+    fn Load(self) void {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.base.Win().Ready() else fault {
+                failure = .Some(fault)
+                break
+            }
+            const e = got.Clone()
+            const got2 = e.ObjectDefinition(self.Obj(), streams.NoCancellable()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const def = strings.Copy(got2)
+            self.Buffer().SetText(strings.Copy(def) if def != "" else i18n.TrIn("singularity-database", "-- The server did not return a definition."), -1)
+            break
+        }
+        match failure {
+            Some(e): {
+                self.Buffer().SetText("-- " + e.Message, -1)
+            }
+            None: {}
+        }
+    }
+}
+
+fn NoDefinitionTab() DefinitionTab { DefinitionTab { base = NoClientTab() cell = cells.NullCell<definitionTabData>() } }
+
+fn definitionTabFields() definitionTabData {
+
+    definitionTabData {
+        obj = NoCatalogObject()
+        buffer = .None
+        status = .None
+    }
+}
+
+fn freshDefinitionTab() DefinitionTab {
+    const cell0 = cells.NewCell(definitionTabFields())
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    DefinitionTab { base = ClientTab { native = .Some(base) cell = cells.NewCell(clientTabFields()) sort = .DefinitionTab(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewDefinitionTab(win ClientWindow, obj CatalogObject) DefinitionTab {
+    const made = freshDefinitionTab()
+    const win2 = win.Clone()
+    const key = ClientWindowObjectKey(obj)
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.base.SetWin(win2.Clone())
+    made.base.SetKey(strings.Copy(key))
+    made.SetObj(obj.Clone())
+    made.base.SetTabTitle(obj.Name())
+    made.base.SetTabIcon("db-sql-symbolic")
+    const bar = ClientTabToolbar()
+    const title = sit.NewLabel(obj.Kind().Label() + "  " + (i18n.Fill1(i18n.TrIn("singularity-database", "on %s"), obj.Parent()) if obj.Parent() != "" else ""))
+    title.AddCssClass("dim-label")
+    title.SetMarginStart(6)
+    bar.Append(title)
+    discard ClientTabSpacer(bar)
+    const owner = made.Clone()
+    discard ClientTabTool(bar, "edit-copy-symbolic", i18n.TrIn("singularity-database", "Copy"), NewClientWindowCallback(fn() void capture($owner) {
+        owner.base.base().GetClipboard().SetText(sit.TextBufferText(owner.Buffer()))
+    }))
+    const win3 = win.Clone()
+    const owner2 = made.Clone()
+    discard ClientTabTool(bar, "db-sql-symbolic", i18n.TrIn("singularity-database", "Open in SQL Editor"), NewClientWindowCallback(fn() void capture($win3, $owner2) {
+        win3.OpenSql(.Some(sit.TextBufferText(owner2.Buffer())))
+    }))
+    const owner3 = made.Clone()
+    discard ClientTabTool(bar, "view-refresh-symbolic", i18n.TrIn("singularity-database", "Reload"), NewClientWindowCallback(fn() void capture($owner3) {
+        owner3.Reload()
+    }))
+    made.base.base().Append(bar)
+    made.SetBuffer(sit.NewTextBuffer(.None))
+    const lang Option<String> = .Some("sql")
+    if !lang.IsNone() {
+        sinty.SetSourceBufferLanguage(made.Buffer(), cells.OrEmpty(cells.CopyOption(lang)))
+    }
+    const viewValue = sinty.NewSourceViewWithBuffer(made.Buffer()).View
+    sinty.SourceViewFrom(viewValue).SetToolbarTopPadding(8)
+    viewValue.SetEditable(false)
+    viewValue.SetMonospace(true)
+    sinty.SourceViewFrom(viewValue).SetShowLineNumbers(true)
+    SqlTabApplyScheme(viewValue.AsWidget(), made.Buffer(), win.App().Settings())
+    const scroll = sit.NewScrolledWindow()
+    scroll.SetVexpand(true)
+    scroll.SetChild(viewValue)
+    made.base.base().Append(scroll)
+    made.SetStatus(sit.NewLabel(""))
+    made.Status().AddCssClass("db-status")
+    made.Status().SetXalign(0)
+    made.base.base().Append(made.Status())
+    made.Reload()
+    made
+}

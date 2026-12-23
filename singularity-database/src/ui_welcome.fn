@@ -1,0 +1,405 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.platform
+import sinty.values
+import sit
+import std.text as strings
+
+struct welcomeViewData {
+    win weakDatabaseWindow
+    recentList Option<sit.Box>
+    recentEmpty Option<sit.Label>
+    connList Option<sit.Box>
+    connTitle Option<sit.Label>
+}
+
+struct WelcomeView implements cells.Handle<WelcomeView> {
+    native Option<sit.Box>
+    cell cells.Cell<welcomeViewData>
+
+    fn Clone(self) WelcomeView { WelcomeView { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other WelcomeView) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Win(self) DatabaseWindow { cells.Read(self.cell, fn(data welcomeViewData) DatabaseWindow { data.win.Get() }) }
+
+    fn SetWin(self, value DatabaseWindow) void { self.cell.Edit(fn(&data welcomeViewData) void capture(value) { data.win = value.Weak() }) }
+
+    fn RecentList(self) sit.Box { cells.Read(self.cell, fn(data welcomeViewData) sit.Box { values.Must(data.recentList) }) }
+
+    fn SetRecentList(self, value sit.Box) void { self.cell.Edit(fn(&data welcomeViewData) void capture(value) { data.recentList = .Some(value) }) }
+
+    fn RecentEmpty(self) sit.Label { cells.Read(self.cell, fn(data welcomeViewData) sit.Label { values.Must(data.recentEmpty) }) }
+
+    fn SetRecentEmpty(self, value sit.Label) void { self.cell.Edit(fn(&data welcomeViewData) void capture(value) { data.recentEmpty = .Some(value) }) }
+
+    fn ConnList(self) sit.Box { cells.Read(self.cell, fn(data welcomeViewData) sit.Box { values.Must(data.connList) }) }
+
+    fn SetConnList(self, value sit.Box) void { self.cell.Edit(fn(&data welcomeViewData) void capture(value) { data.connList = .Some(value) }) }
+
+    fn ConnTitle(self) sit.Label { cells.Read(self.cell, fn(data welcomeViewData) sit.Label { values.Must(data.connTitle) }) }
+
+    fn SetConnTitle(self, value sit.Label) void { self.cell.Edit(fn(&data welcomeViewData) void capture(value) { data.connTitle = .Some(value) }) }
+
+    fn ChooseImport(self) void {
+        const dialog = sit.NewFileDialog()
+        dialog.SetTitle(i18n.TrIn("singularity-database", "Import Data"))
+        const filter = sit.NewFileFilter()
+        filter.SetName(i18n.TrIn("singularity-database", "Data Files"))
+        for s in cells.TextsOf(["csv", "tsv", "txt", "xlsx", "json", "ndjson", "sql", "mdb", "accdb"]).Items() {
+            filter.AddSuffix(s)
+        }
+        const filters = sinty.NewFileFilters()
+        filters.Add(filter)
+        filters.Apply(dialog)
+        const owner = self.Clone()
+        fibers.Start(fn() void capture(dialog, $owner) {
+            const outcome = dialog.Open(.Some(owner.Win()), .None)
+            var failure Option<values.Fault> = .None
+            while true {
+                const file = outcome
+                if file.IsNull() return
+                const p = file.GetPath()
+                if DatabaseAppIsAccessFile(cells.OrEmpty(p)) {
+                    owner.Win().ConvertAccess(cells.OrEmpty(p))
+                } else {
+                    owner.Win().ImportIntoNew(cells.OrEmpty(p))
+                }
+                break
+            }
+        })
+    }
+
+    fn BuildExtra(self) sit.WidgetRef {
+        const wrap = sit.NewBox(sit.Orientation.Vertical, 12)
+        const tTitle = sit.NewLabel(i18n.TrIn("singularity-database", "Templates"))
+        tTitle.AddCssClass("title-2")
+        tTitle.SetHalign(sit.Align.Start)
+        wrap.Append(tTitle)
+        const flow = sit.NewFlowBox()
+        flow.SetSelectionMode(sit.SelectionMode.None)
+        flow.SetMinChildrenPerLine(1)
+        flow.SetMaxChildrenPerLine(2)
+        flow.SetColumnSpacing(10)
+        flow.SetRowSpacing(10)
+        flow.SetHomogeneous(true)
+        for t in TemplatesList().Items() {
+            flow.Append(self.TemplateCard(t.Icon(), t.Title(), t.Description(), t.IdValue()))
+        }
+        wrap.Append(flow)
+        self.SetConnTitle(sit.NewLabel(i18n.TrIn("singularity-database", "Connections")))
+        self.ConnTitle().AddCssClass("title-2")
+        self.ConnTitle().SetHalign(sit.Align.Start)
+        self.ConnTitle().SetMarginTop(12)
+        wrap.Append(self.ConnTitle())
+        self.SetConnList(sit.NewBox(sit.Orientation.Vertical, 0))
+        wrap.Append(self.ConnList())
+        const owner = self.Clone()
+        discard ConnectionStoreGetDefault().OnChanged(fn() void capture($owner) {
+            owner.RefreshConnections()
+        })
+        const rTitle = sit.NewLabel(i18n.TrIn("singularity-database", "Recent"))
+        rTitle.AddCssClass("title-2")
+        rTitle.SetHalign(sit.Align.Start)
+        rTitle.SetMarginTop(12)
+        wrap.Append(rTitle)
+        self.SetRecentList(sit.NewBox(sit.Orientation.Vertical, 0))
+        wrap.Append(self.RecentList())
+        self.SetRecentEmpty(sit.NewLabel(i18n.TrIn("singularity-database", "No recent databases.")))
+        self.RecentEmpty().AddCssClass("dim-label")
+        self.RecentEmpty().SetHalign(sit.Align.Start)
+        wrap.Append(self.RecentEmpty())
+        return wrap.AsWidget()
+    }
+
+    fn TemplateCard(self, icon String, title String, desc String, id String) sit.WidgetRef {
+        const btn = sit.NewButton()
+        btn.AddCssClass("flat")
+        btn.AddCssClass("db-template-card")
+        const box = sit.NewBox(sit.Orientation.Horizontal, 12)
+        const img = sit.NewImageFromIconName(icon)
+        img.SetPixelSize(48)
+        box.Append(img)
+        const textsValue = sit.NewBox(sit.Orientation.Vertical, 2)
+        textsValue.SetValign(sit.Align.Center)
+        const name = sit.NewLabel(title)
+        name.AddCssClass("heading")
+        name.SetHalign(sit.Align.Start)
+        const d = sit.NewLabel(desc)
+        d.AddCssClass("caption")
+        d.AddCssClass("dim-label")
+        d.SetHalign(sit.Align.Start)
+        d.SetXalign(0)
+        d.SetWrap(true)
+        d.SetMaxWidthChars(26)
+        d.SetLines(2)
+        d.SetEllipsize(sit.EllipsizeMode.End)
+        textsValue.Append(name)
+        textsValue.Append(d)
+        box.Append(textsValue)
+        btn.SetChild(box)
+        btn.SetTooltipText(i18n.Fill1(i18n.TrIn("singularity-database", "Create a %s database"), title))
+        const owner = self.Clone()
+        const id2 = strings.Copy(id)
+        discard btn.OnClicked(fn() void capture($owner, $id2) {
+            owner.Win().NewFromTemplate(id2)
+        })
+        return btn.AsWidget()
+    }
+
+    fn RefreshConnections(self) void {
+        var child Option<sit.WidgetRef> = .None
+        while true {
+            child = self.ConnList().GetFirstChild()
+            if !(!child.IsNone()) break
+            self.ConnList().Remove(values.Must(child))
+        }
+        const store = ConnectionStoreGetDefault()
+        for c in store.Items().Items() {
+            const row = sit.NewButton()
+            row.AddCssClass("flat")
+            row.AddCssClass("db-recent-row")
+            const box = sit.NewBox(sit.Orientation.Horizontal, 12)
+            const icon = sit.NewImageFromIconName("x-office-database-symbolic" if c.Kind() == EngineKind.Sqlite else "db-server-symbolic")
+            icon.SetPixelSize(20)
+            box.Append(icon)
+            const textsValue = sit.NewBox(sit.Orientation.Vertical, 2)
+            textsValue.SetHexpand(true)
+            const name = sit.NewLabel(c.Name())
+            name.SetHalign(sit.Align.Start)
+            name.SetEllipsize(sit.EllipsizeMode.End)
+            name.AddCssClass("heading")
+            const detail = sit.NewLabel(c.Kind().Label() + "   " + c.Summary())
+            detail.SetHalign(sit.Align.Start)
+            detail.SetEllipsize(sit.EllipsizeMode.Middle)
+            detail.AddCssClass("caption")
+            detail.AddCssClass("dim-label")
+            textsValue.Append(name)
+            textsValue.Append(detail)
+            box.Append(textsValue)
+            if c.SshEnabled() {
+                const ssh = sit.NewLabel("SSH")
+                ssh.AddCssClass("db-sidebar-badge")
+                ssh.SetValign(sit.Align.Center)
+                box.Append(ssh)
+            }
+            row.SetChild(box)
+            const cfg = c.Clone()
+            const owner = self.Clone()
+            const cfg2 = cfg.Clone()
+            discard row.OnClicked(fn() void capture($owner, $cfg2) {
+                owner.Win().App().OpenConnection(cfg2, .None, .None)
+            })
+            const click = sit.NewGestureClick()
+            click.SetButton(3)
+            const owner2 = self.Clone()
+            const cfg3 = cfg.Clone()
+            discard click.OnPressed(fn(n i32, x f64, y f64) void capture($owner2, $cfg3, row) {
+                owner2.ConnectionMenu(cfg3, row.AsWidget(), x, y)
+            })
+            row.AddController(click)
+            self.ConnList().Append(row)
+        }
+        self.ConnTitle().SetVisible(store.Items().Size() > 0)
+        self.ConnList().SetVisible(store.Items().Size() > 0)
+    }
+
+    fn ConnectionMenu(self, c ConnectionConfig, anchor sit.WidgetRef, x f64, y f64) void {
+        const menu = sinty.NewContextMenu(anchor)
+        const r = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
+        r.X = values.IntOfF64(x)
+        r.Y = values.IntOfF64(y)
+        r.Height = 1
+        r.Width = r.Height
+        menu.Popover.SetPointingTo(.Some(r))
+        const owner = self.Clone()
+        const c2 = c.Clone()
+        menu.AddItem(i18n.TrIn("singularity-database", "Connect"), "db-connection-symbolic", fn() void capture($owner, $c2) {
+            owner.Win().App().OpenConnection(c2, .None, .None)
+        })
+        const owner3 = self.Clone()
+        const c3 = c.Clone()
+        menu.AddItem(i18n.TrIn("singularity-database", "Edit…"), "document-edit-symbolic", fn() void capture($owner3, $c3) {
+            const owner2 = owner3.Clone()
+            ConnectionDialogOpen(owner3.Win().base().Window, owner3.Win().App().base().Native, c3, NewConnect(fn(nc ConnectionConfig, pw Option<String>, spw Option<String>) void capture($owner2) {
+                owner2.Win().App().OpenConnection(nc, pw, spw)
+            }))
+        })
+        const c4 = c.Clone()
+        const owner4 = self.Clone()
+        menu.AddItem(i18n.TrIn("singularity-database", "Duplicate"), "edit-copy-symbolic", fn() void capture($c4, $owner4) {
+            const d = c4.Copy()
+            d.SetIdValue("")
+            d.SetName(i18n.Fill1(i18n.TrIn("singularity-database", "%s Copy"), c4.Name()))
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = ConnectionStoreGetDefault().Put(d) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                break
+            }
+            match failure {
+                Some(e): {
+                    owner4.Win().Toast(e.Message, .None, NoDatabaseWindowCallback())
+                }
+                None: {}
+            }
+        })
+        menu.AddSeparator()
+        const c7 = c.Clone()
+        const owner5 = self.Clone()
+        menu.AddStyledItem(i18n.TrIn("singularity-database", "Remove"), "user-trash-symbolic", "destructive", fn() void capture($c7, $owner5) {
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = ConnectionStoreGetDefault().Remove(c7.IdValue()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                const c5 = c7.Clone()
+                fibers.Start(fn() void capture($c5) {
+                    ConnectionSecretsClear(c5.IdValue(), "db")
+                })
+                const c6 = c7.Clone()
+                fibers.Start(fn() void capture($c6) {
+                    ConnectionSecretsClear(c6.IdValue(), "ssh")
+                })
+                break
+            }
+            match failure {
+                Some(e): {
+                    owner5.Win().Toast(e.Message, .None, NoDatabaseWindowCallback())
+                }
+                None: {}
+            }
+        })
+        DatabaseWindowPopupMenu(menu)
+    }
+
+    fn Refresh(self) void {
+        self.RefreshConnections()
+        var child Option<sit.WidgetRef> = .None
+        while true {
+            child = self.RecentList().GetFirstChild()
+            if !(!child.IsNone()) break
+            self.RecentList().Remove(values.Must(child))
+        }
+        const items = cells.NewList<sit.RecentInfo>(fn(value sit.RecentInfo) sit.RecentInfo { value }, fn(left sit.RecentInfo, right sit.RecentInfo) bool { false })
+        const found = values.Must(sit.RecentManagerGetDefault()).GetItems()
+        const each = cells.NewList<sit.RecentInfo>(fn(value sit.RecentInfo) sit.RecentInfo { value })
+        for at in range(0, found.Len()) {
+            const taken = found.At(at, fn(value sit.RecentInfo) sit.RecentInfo { value }) else { break }
+            each.Add(taken)
+        }
+        for info in each.Items() {
+            const uri = info.GetUri()
+            if !strings.StartsWith(uri, "file:") continue
+            const path = platform.FileForUri(uri).GetPath()
+            if path.IsNone() continue
+            if DatabaseAppIsDatabaseFile(cells.OrEmpty(path)) && info.Exists() {
+                items.Add(info)
+            }
+        }
+        items.Sort(fn(a sit.RecentInfo, b sit.RecentInfo) i32 {
+            platform.DateTimeFromUnixLocal(b.Modified).Compare(platform.DateTimeFromUnixLocal(a.Modified))
+        })
+        var count = 0
+        for info2 in items.Items() {
+            const before = count
+            count += 1
+            if before >= 8 break
+            const file = platform.FileForUri(info2.GetUri())
+            const row = sit.NewButton()
+            row.AddCssClass("flat")
+            row.AddCssClass("db-recent-row")
+            const box = sit.NewBox(sit.Orientation.Horizontal, 12)
+            const icon = sit.NewImageFromIconName("x-office-database-symbolic")
+            icon.SetPixelSize(20)
+            box.Append(icon)
+            const textsValue = sit.NewBox(sit.Orientation.Vertical, 2)
+            textsValue.SetHexpand(true)
+            const name = sit.NewLabel(cells.OrEmpty(file.GetBasename()))
+            name.SetHalign(sit.Align.Start)
+            name.SetEllipsize(sit.EllipsizeMode.Middle)
+            name.AddCssClass("heading")
+            const path = sit.NewLabel(DatabaseWindowFriendlyFolder(cells.Or(file.GetParent().GetPath(), "")))
+            path.SetHalign(sit.Align.Start)
+            path.SetEllipsize(sit.EllipsizeMode.Start)
+            path.AddCssClass("caption")
+            path.AddCssClass("dim-label")
+            textsValue.Append(name)
+            textsValue.Append(path)
+            box.Append(textsValue)
+            row.SetChild(box)
+            const owner = self.Clone()
+            const file2 = file.Clone()
+            discard row.OnClicked(fn() void capture($owner, $file2) {
+                owner.Win().App().OpenFile(file2, owner.Win())
+            })
+            self.RecentList().Append(row)
+        }
+        self.RecentList().SetVisible(count > 0)
+        self.RecentEmpty().SetVisible(count == 0)
+    }
+}
+
+fn NoWelcomeView() WelcomeView { WelcomeView { native = .None cell = cells.NullCell<welcomeViewData>() } }
+
+fn welcomeViewFields() welcomeViewData {
+
+    welcomeViewData {
+        win = NoDatabaseWindow().Weak()
+        recentList = .None
+        recentEmpty = .None
+        connList = .None
+        connTitle = .None
+    }
+}
+
+fn freshWelcomeView() WelcomeView {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    WelcomeView { native = .Some(base) cell = cells.NewCell(welcomeViewFields()) }
+}
+
+fn NewWelcomeView(win DatabaseWindow) WelcomeView {
+    const made = freshWelcomeView()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.SetWin(win.Clone())
+    const wp = sinty.NewWelcomePage("", "", "")
+    wp.Root.SetVexpand(true)
+    wp.SetAppIconName("dev.sinty.database")
+    wp.SetTitle(i18n.TrIn("singularity-database", "Database"))
+    wp.SetSubtitle(i18n.TrIn("singularity-database", "Organize records in tables, ask questions, enter data with forms and print reports"))
+    const win2 = win.Clone()
+    wp.AddAction("x-office-database", i18n.TrIn("singularity-database", "New Database"), i18n.TrIn("singularity-database", "Start from an empty database"), fn() void capture($win2) {
+        win2.App().base().Native.ActivateAction("new", .None)
+    })
+    const win3 = win.Clone()
+    wp.AddAction("document-open", i18n.TrIn("singularity-database", "Open"), i18n.TrIn("singularity-database", "Database, SQLite and Access files"), fn() void capture($win3) {
+        win3.App().ChooseFile(win3)
+    })
+    const owner = made.Clone()
+    wp.AddAction("text-csv", i18n.TrIn("singularity-database", "Import Data"), i18n.TrIn("singularity-database", "Create a database from CSV, Excel, JSON or SQL"), fn() void capture($owner) {
+        owner.ChooseImport()
+    })
+    const win4 = win.Clone()
+    wp.AddAction("network-server", i18n.TrIn("singularity-database", "Connect to Server"), i18n.TrIn("singularity-database", "PostgreSQL, MySQL, MariaDB or a SQLite file"), fn() void capture($win4) {
+        win4.App().NewConnection(win4.base().Window)
+    })
+    wp.SetExtraWidget(made.BuildExtra())
+    made.base().Append(wp.Root)
+    made
+}

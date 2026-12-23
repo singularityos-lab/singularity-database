@@ -1,0 +1,1032 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.streams
+import sinty.values
+import sit
+import sit.gio
+import std.format
+import std.text as strings
+
+struct expressionBuilderDoneData {
+    run fn(String) void
+}
+
+struct ExpressionBuilderDone implements cells.Handle<ExpressionBuilderDone> {
+    cell cells.Cell<expressionBuilderDoneData>
+
+    fn Clone(self) ExpressionBuilderDone { ExpressionBuilderDone { cell = self.cell.Clone() } }
+
+    fn Same(self, other ExpressionBuilderDone) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, expression String) void { self.cell.With(fn(data expressionBuilderDoneData) void capture(expression) { runExpressionBuilderDone(data.run, expression) }) }
+}
+
+fn NoExpressionBuilderDone() ExpressionBuilderDone { ExpressionBuilderDone { cell = cells.NullCell<expressionBuilderDoneData>() } }
+
+fn NewExpressionBuilderDone($run fn(String) void) ExpressionBuilderDone { ExpressionBuilderDone { cell = cells.NewCell<expressionBuilderDoneData>(expressionBuilderDoneData { run = run }) } }
+
+fn runExpressionBuilderDone(call fn(String) void, expression String) void { call(expression) }
+
+struct expressionBuilderData {
+    made bool
+}
+
+struct ExpressionBuilder implements cells.Handle<ExpressionBuilder> {
+    cell cells.Cell<expressionBuilderData>
+
+    fn Clone(self) ExpressionBuilder { ExpressionBuilder { cell = self.cell.Clone() } }
+
+    fn Same(self, other ExpressionBuilder) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoExpressionBuilder() ExpressionBuilder { ExpressionBuilder { cell = cells.NullCell<expressionBuilderData>() } }
+
+fn expressionBuilderFields() expressionBuilderData {
+
+    expressionBuilderData {
+        made = true
+    }
+}
+
+fn freshExpressionBuilder() ExpressionBuilder {
+
+    ExpressionBuilder { cell = cells.NewCell(expressionBuilderFields()) }
+}
+
+fn NewExpressionBuilder() ExpressionBuilder {
+    const made = freshExpressionBuilder()
+    made
+}
+
+fn ExpressionBuilderFunctions() values.Grid<String> {
+    return values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-database", "Text"), "Left([Text], 3)", i18n.TrIn("singularity-database", "Text"), "Right([Text], 3)", i18n.TrIn("singularity-database", "Text"), "Mid([Text], 2, 3)", i18n.TrIn("singularity-database", "Text"), "Len([Text])", i18n.TrIn("singularity-database", "Text"), "InStr([Text], \"x\")", i18n.TrIn("singularity-database", "Text"), "Replace([Text], \"a\", \"b\")", i18n.TrIn("singularity-database", "Text"), "Trim([Text])", i18n.TrIn("singularity-database", "Text"), "UCase([Text])", i18n.TrIn("singularity-database", "Text"), "LCase([Text])", i18n.TrIn("singularity-database", "Text"), "StrConv([Text], 3)", i18n.TrIn("singularity-database", "Text"), "Format([Value], \"#,##0.00\")", i18n.TrIn("singularity-database", "Date and Time"), "Date()", i18n.TrIn("singularity-database", "Date and Time"), "Now()", i18n.TrIn("singularity-database", "Date and Time"), "Year([Date])", i18n.TrIn("singularity-database", "Date and Time"), "Month([Date])", i18n.TrIn("singularity-database", "Date and Time"), "Day([Date])", i18n.TrIn("singularity-database", "Date and Time"), "Weekday([Date])", i18n.TrIn("singularity-database", "Date and Time"), "DateAdd(\"m\", 1, [Date])", i18n.TrIn("singularity-database", "Date and Time"), "DateDiff(\"d\", [Start], [End])", i18n.TrIn("singularity-database", "Date and Time"), "DatePart(\"q\", [Date])", i18n.TrIn("singularity-database", "Date and Time"), "DateSerial(2024, 1, 1)", i18n.TrIn("singularity-database", "Date and Time"), "MonthName(Month([Date]))", i18n.TrIn("singularity-database", "Math"), "Round([Number], 2)", i18n.TrIn("singularity-database", "Math"), "Int([Number])", i18n.TrIn("singularity-database", "Math"), "Abs([Number])", i18n.TrIn("singularity-database", "Math"), "Sqr([Number])", i18n.TrIn("singularity-database", "Program Flow"), "IIf([Value] > 0, \"yes\", \"no\")", i18n.TrIn("singularity-database", "Program Flow"), "Nz([Value], 0)", i18n.TrIn("singularity-database", "Program Flow"), "Switch([A] > 1, \"x\", True, \"y\")", i18n.TrIn("singularity-database", "Program Flow"), "Choose([Index], \"a\", \"b\")", i18n.TrIn("singularity-database", "Inspection"), "IsNull([Value])", i18n.TrIn("singularity-database", "Inspection"), "IsNumeric([Value])", i18n.TrIn("singularity-database", "Inspection"), "IsDate([Value])", i18n.TrIn("singularity-database", "Conversion"), "CStr([Value])", i18n.TrIn("singularity-database", "Conversion"), "CLng([Value])", i18n.TrIn("singularity-database", "Conversion"), "CDbl([Value])", i18n.TrIn("singularity-database", "Conversion"), "CDate([Value])", i18n.TrIn("singularity-database", "Conversion"), "Val([Text])", i18n.TrIn("singularity-database", "Domain Aggregate"), "DLookup(\"[Field]\", \"Table\", \"[ID] = 1\")", i18n.TrIn("singularity-database", "Domain Aggregate"), "DCount(\"*\", \"Table\")", i18n.TrIn("singularity-database", "Domain Aggregate"), "DSum(\"[Field]\", \"Table\")", i18n.TrIn("singularity-database", "Domain Aggregate"), "DAvg(\"[Field]\", \"Table\")", i18n.TrIn("singularity-database", "SQL Aggregate"), "Sum([Field])", i18n.TrIn("singularity-database", "SQL Aggregate"), "Avg([Field])", i18n.TrIn("singularity-database", "SQL Aggregate"), "Count(*)"]), 2)
+}
+
+fn ExpressionBuilderShow(win DatabaseWindow, fieldsOf TableDef, current String, done ExpressionBuilderDone) void {
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-database", "Expression Builder"), 760, 640)
+    const box = DialogsBody(dlg)
+    const buffer = sit.NewTextBuffer(.None)
+    buffer.SetText(strings.Copy(current), -1)
+    const viewValue = sit.NewTextViewWithBuffer(buffer)
+    viewValue.SetMonospace(true)
+    viewValue.SetWrapMode(sit.WrapMode.WordChar)
+    viewValue.SetSizeRequest(viewValue.GetSizeRequest()[0], 90)
+    viewValue.AddCssClass("db-sql-view")
+    const frame = sit.NewScrolledWindow()
+    frame.SetChild(viewValue)
+    frame.AddCssClass("db-sql-frame")
+    box.Append(frame)
+    const status = sit.NewLabel("")
+    status.SetXalign(0)
+    status.SetWrap(true)
+    status.AddCssClass("caption")
+    box.Append(status)
+    const ops = sit.NewBox(sit.Orientation.Horizontal, 4)
+    for op in cells.TextsOf(["+", "-", "*", "/", "&", "=", "<>", ">", "<", "And", "Or", "Not", "Like", "(", ")"]).Items() {
+        const b = sit.NewButtonWithLabel(op)
+        b.AddCssClass("flat")
+        const ins = " " + op + " " if cells.Length(op) > 1 && cells.IsLetter(values.UintOfI8(values.SmallOfU8(cells.ByteAt(op, 0)))) else strings.Copy(op)
+        const ins2 = strings.Copy(ins)
+        discard b.OnClicked(fn() void capture(buffer, $ins2, viewValue) {
+            buffer.InsertAtCursor(ins2, -1)
+            discard viewValue.GrabFocus()
+        })
+        ops.Append(b)
+    }
+    box.Append(ops)
+    const cols = sit.NewBox(sit.Orientation.Horizontal, 12)
+    cols.SetHomogeneous(true)
+    cols.SetSizeRequest(cols.GetSizeRequest()[0], 260)
+    const cats = sit.NewListBox()
+    const items = sit.NewListBox()
+    const s1 = sit.NewScrolledWindow()
+    s1.SetChild(cats)
+    const s2 = sit.NewScrolledWindow()
+    s2.SetChild(items)
+    cols.Append(s1)
+    cols.Append(s2)
+    box.Append(cols)
+    const categories = cells.Texts()
+    if !fieldsOf.IsNull() {
+        categories.Add(i18n.TrIn("singularity-database", "Fields"))
+    }
+    const fnValue = ExpressionBuilderFunctions()
+    var i = 0
+    while i < fnValue.Rows() {
+        if !categories.Contains(fnValue.At(i, 0)) {
+            categories.Add(fnValue.At(i, 0))
+        }
+        i += 1
+    }
+    for c in categories.Items() {
+        const l = sit.NewLabel(c)
+        l.SetXalign(0)
+        l.SetMarginEnd(8)
+        l.SetMarginStart(l.GetMarginEnd())
+        l.SetMarginBottom(4)
+        l.SetMarginTop(l.GetMarginBottom())
+        cats.Append(l)
+    }
+    const categories2 = categories.Clone()
+    const fieldsOf2 = fieldsOf.Clone()
+    const fnValue2 = fnValue.Clone()
+    discard cats.OnRowSelected(fn(row sit.ListBoxRow) void capture(items, $categories2, $fieldsOf2, $fnValue2) {
+        var ch Option<sit.WidgetRef> = .None
+        while true {
+            ch = items.GetFirstChild()
+            if !(!ch.IsNone()) break
+            items.Remove(values.Must(ch))
+        }
+        if row.IsNull() return
+        const cat = categories2.At(row.GetIndex())
+        var valuesValue = cells.Texts()
+        if strings.Equal(cat, i18n.TrIn("singularity-database", "Fields")) && !fieldsOf2.IsNull() {
+            for f in fieldsOf2.Fields().Items() {
+                valuesValue.Add("[" + f.Name() + "]")
+            }
+        } else {
+            var i2 = 0
+            while i2 < fnValue2.Rows() {
+                if strings.Equal(fnValue2.At(i2, 0), cat) {
+                    valuesValue.Add(fnValue2.At(i2, 1))
+                }
+                i2 += 1
+            }
+        }
+        for v in valuesValue.Items() {
+            const l = sit.NewLabel(v)
+            l.SetXalign(0)
+            l.SetMarginEnd(8)
+            l.SetMarginStart(l.GetMarginEnd())
+            l.SetMarginBottom(4)
+            l.SetMarginTop(l.GetMarginBottom())
+            l.AddCssClass("monospace")
+            items.Append(l)
+        }
+    })
+    discard items.OnRowActivated(fn(row sit.ListBoxRow) void capture(buffer, viewValue) {
+        const l = values.Must(row.GetChild()).AsLabel()
+        if l.IsNone() return
+        buffer.InsertAtCursor(values.Must(l).GetLabel(), -1)
+        discard viewValue.GrabFocus()
+    })
+    discard buffer.OnChanged(fn() void capture(buffer, status) {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = ScriptParserParseExpression("Null" if cells.Strip(sit.TextBufferText(buffer)) == "" else sit.TextBufferText(buffer)) else fault {
+                failure = .Some(fault)
+                break
+            }
+            status.SetLabel(i18n.TrIn("singularity-database", "The expression is valid."))
+            status.RemoveCssClass("error")
+            break
+        }
+        match failure {
+            Some(e): {
+                status.SetLabel(e.Message)
+                status.AddCssClass("error")
+            }
+            None: {}
+        }
+    })
+    buffer.EmitChanged()
+    const done2 = done.Clone()
+    discard DialogsFooter(dlg, i18n.TrIn("singularity-database", "OK"), NewApply(fn() bool capture(buffer, $done2) {
+        done2.Call(cells.Strip(sit.TextBufferText(buffer)))
+        return true
+    }), false)
+    dlg.OpenDialog()
+}
+
+struct passwordGivenData {
+    run fn(String) void
+}
+
+struct PasswordGiven implements cells.Handle<PasswordGiven> {
+    cell cells.Cell<passwordGivenData>
+
+    fn Clone(self) PasswordGiven { PasswordGiven { cell = self.cell.Clone() } }
+
+    fn Same(self, other PasswordGiven) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, password String) void { self.cell.With(fn(data passwordGivenData) void capture(password) { runPasswordGiven(data.run, password) }) }
+}
+
+fn NoPasswordGiven() PasswordGiven { PasswordGiven { cell = cells.NullCell<passwordGivenData>() } }
+
+fn NewPasswordGiven($run fn(String) void) PasswordGiven { PasswordGiven { cell = cells.NewCell<passwordGivenData>(passwordGivenData { run = run }) } }
+
+fn runPasswordGiven(call fn(String) void, password String) void { call(password) }
+
+struct toolDialogsData {
+    made bool
+}
+
+struct ToolDialogs implements cells.Handle<ToolDialogs> {
+    cell cells.Cell<toolDialogsData>
+
+    fn Clone(self) ToolDialogs { ToolDialogs { cell = self.cell.Clone() } }
+
+    fn Same(self, other ToolDialogs) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoToolDialogs() ToolDialogs { ToolDialogs { cell = cells.NullCell<toolDialogsData>() } }
+
+fn toolDialogsFields() toolDialogsData {
+
+    toolDialogsData {
+        made = true
+    }
+}
+
+fn freshToolDialogs() ToolDialogs {
+
+    ToolDialogs { cell = cells.NewCell(toolDialogsFields()) }
+}
+
+fn NewToolDialogs() ToolDialogs {
+    const made = freshToolDialogs()
+    made
+}
+
+fn ToolDialogsStartupOptions(win DatabaseWindow) void {
+    const opts = StartupOptionsLoad(win.Db())
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-database", "Current Database Options"), 520, 560)
+    const box = DialogsBody(dlg)
+    const g = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-database", "Application"), i18n.TrIn("singularity-database", "These options are stored in this database and apply to everyone who opens it."))
+    const title = sinty.NewEntryRow(i18n.TrIn("singularity-database", "Application Title"), "")
+    title.Entry.SetText(opts.AppTitle())
+    g.AddRow(title.AsWidget())
+    const forms = values.NewVar<cells.List<String>>(cells.TextsOf([i18n.TrIn("singularity-database", "None")]), fn(value cells.List<String>) cells.List<String> { value.Clone() })
+    for f in win.Db().ObjectNames("form:").Items() {
+        forms.Get().Add(strings.Copy(f))
+    }
+    const form = sinty.NewSelectionRow(i18n.TrIn("singularity-database", "Display Form"), values.PlainTexts(forms.Get()), opts.StartupForm() if opts.StartupForm() != "" else forms.Get().At(0))
+    g.AddRow(form.AsWidget())
+    const nav = sinty.NewSwitchRow(i18n.TrIn("singularity-database", "Hide the Navigation Pane"), i18n.TrIn("singularity-database", "Start with the object list closed"), opts.HideNavigation())
+    g.AddRow(nav.AsWidget())
+    box.Append(g.AsWidget())
+    const g2 = sinty.NewPreferencesGroup(i18n.TrIn("singularity-database", "Sharing"))
+    const locking = sinty.NewSwitchRow(i18n.TrIn("singularity-database", "Record Locking"), i18n.TrIn("singularity-database", "Lock a record while someone edits it"), opts.RecordLocking())
+    g2.AddRow(locking.AsWidget())
+    const refresh = sinty.NewEntryRow(i18n.TrIn("singularity-database", "Refresh Interval in Seconds"), "")
+    refresh.Entry.SetText(format.I32(opts.RefreshSeconds()))
+    g2.AddRow(refresh.AsWidget())
+    const compact = sinty.NewSwitchRow(i18n.TrIn("singularity-database", "Compact on Close"), "", opts.CompactOnClose())
+    g2.AddRow(compact.AsWidget())
+    box.Append(g2.AsWidget())
+    const note = sit.NewLabel(i18n.TrIn("singularity-database", "A macro named AutoExec runs every time the database opens."))
+    note.SetXalign(0)
+    note.SetWrap(true)
+    note.AddCssClass("dim-label")
+    box.Append(note)
+    const opts2 = opts.Clone()
+    const forms2 = forms.Clone()
+    const win2 = win.Clone()
+    discard DialogsFooter(dlg, i18n.TrIn("singularity-database", "Apply"), NewApply(fn() bool capture($opts2, title, form, $forms2, nav, locking, refresh, compact, $win2) {
+        opts2.SetAppTitle(cells.Strip(title.Entry.GetText()))
+        opts2.SetStartupForm("" if strings.Equal(form.CurrentValue(), forms2.Get().At(0)) else form.CurrentValue())
+        opts2.SetHideNavigation(nav.GetActive())
+        opts2.SetRecordLocking(locking.GetActive())
+        opts2.SetRefreshSeconds(numeric.MaxInt(1, numeric.ParseInt(refresh.Entry.GetText())))
+        opts2.SetCompactOnClose(compact.GetActive())
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = opts2.Save(win2.Db()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            win2.ApplySharingOptions()
+            return true
+        }
+        match failure {
+            Some(e): {
+                win2.ShowError(i18n.TrIn("singularity-database", "Can't Save the Options"), e.Message)
+                return false
+            }
+            None: {}
+        }
+    }), false)
+    dlg.OpenDialog()
+}
+
+fn ToolDialogsLinkTables(win DatabaseWindow) void {
+    const conns = ConnectionStoreGetDefault().Items()
+    if conns.Size() == 0 {
+        ToolDialogsLinkFile(win)
+        return
+    }
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-database", "Link Tables"), 460, 480)
+    const box = DialogsBody(dlg)
+    const g = sinty.NewPreferencesGroup(i18n.TrIn("singularity-database", "Source"))
+    const row = sinty.NewActionRow(i18n.TrIn("singularity-database", "Database, Spreadsheet or Text File"), i18n.TrIn("singularity-database", "Tables from another database file, Excel sheets or delimited text"))
+    row.SetIconName("db-table-symbolic")
+    const fileRow = row
+    fileRow.Row.SetActivatable(true)
+    fileRow.AddSuffix(sit.NewImageFromIconName("go-next-symbolic"))
+    const win2 = win.Clone()
+    discard fileRow.OnActivated(fn() void capture(dlg, $win2) {
+        dlg.CloseDialog()
+        ToolDialogsLinkFile(win2)
+    })
+    g.AddRow(fileRow.AsWidget())
+    box.Append(g.AsWidget())
+    const sg = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-database", "Servers"), i18n.TrIn("singularity-database", "Linked server tables are read when the database opens and every change is written back to the server."))
+    for c in conns.Items() {
+        const cfg = c.Clone()
+        const row2 = sinty.NewActionRow(cfg.Name(), cfg.Summary())
+        row2.SetIconName("db-server-symbolic")
+        const row3 = row2
+        row3.Row.SetActivatable(true)
+        row3.AddSuffix(sit.NewImageFromIconName("go-next-symbolic"))
+        const win3 = win.Clone()
+        const cfg2 = cfg.Clone()
+        discard row3.OnActivated(fn() void capture(dlg, $win3, $cfg2) {
+            dlg.CloseDialog()
+            ToolDialogsChooseServerTables(win3, cfg2)
+        })
+        sg.AddRow(row3.AsWidget())
+    }
+    box.Append(sg.AsWidget())
+    DialogsCloseFooter(dlg, i18n.TrIn("singularity-database", "Close"))
+    dlg.OpenDialog()
+}
+
+fn ToolDialogsChooseServerTables(win DatabaseWindow, cfg ConnectionConfig) void {
+    win.Toast(i18n.Fill1(i18n.TrIn("singularity-database", "Connecting to %s"), cfg.Name()), .None, NoDatabaseWindowCallback())
+    const win2 = win.Clone()
+    const cfg2 = cfg.Clone()
+    fibers.Start(fn() void capture($win2, $cfg2) {
+        const outcome = ToolDialogsServerTablesAsync(win2, cfg2)
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = outcome else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(e): {
+                win2.ShowError(i18n.TrIn("singularity-database", "Can't Link"), e.Message)
+            }
+            None: {}
+        }
+    })
+}
+
+fn ToolDialogsServerTablesAsync(win DatabaseWindow, cfg ConnectionConfig) Result<bool, values.Fault> {
+    const got = win.OpenLinkSession(cfg.IdValue()) else fault { return .Err(fault) }
+    const session = got.Clone()
+    const got2 = ServerLinksSchemas(session.Engine(), streams.NoCancellable()) else fault { return .Err(fault) }
+    const schemas = got2.Clone()
+    const schemaOf = values.NewVar<cells.List<String>>(cells.Texts(), fn(value cells.List<String>) cells.List<String> { value.Clone() })
+    const names = values.NewVar<cells.List<String>>(cells.Texts(), fn(value cells.List<String>) cells.List<String> { value.Clone() })
+    for sc in schemas.Items() {
+        const got3 = ServerLinksTables(session.Engine(), sc, streams.NoCancellable()) else fault { return .Err(fault) }
+        for t in got3.Items() {
+            schemaOf.Get().Add(strings.Copy(sc))
+            names.Get().Add(strings.Copy(t))
+        }
+    }
+    if names.Get().Size() == 0 {
+        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill1(i18n.TrIn("singularity-database", "There are no tables on %s."), cfg.Name())))
+    }
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-database", "Link Server Tables"), 460, 560)
+    const box = DialogsBody(dlg)
+    const g = sinty.NewDescribedPreferencesGroup(i18n.Fill1(i18n.TrIn("singularity-database", "Tables on %s"), cfg.Name()), i18n.TrIn("singularity-database", "Tables need a primary key to be edited from here."))
+    const rows = cells.NewList<sinty.SwitchRow>(fn(value sinty.SwitchRow) sinty.SwitchRow { value }, fn(left sinty.SwitchRow, right sinty.SwitchRow) bool { false })
+    for i in range(0, names.Get().Size(), 1) {
+        const exists = win.Db().ObjectExists(names.Get().At(i), .None)
+        const r = sinty.NewSwitchRow(names.Get().At(i), cells.OrEmpty(.Some(i18n.TrIn("singularity-database", "A table with this name already exists")) if exists else (.Some(schemaOf.Get().At(i)) if schemas.Size() > 1 else .None)), false)
+        r.Action.Row.SetSensitive(!exists)
+        g.AddRow(r.AsWidget())
+        rows.Add(r)
+    }
+    box.Append(g.AsWidget())
+    const names2 = names.Clone()
+    const rows2 = rows.Clone()
+    const schemaOf2 = schemaOf.Clone()
+    const win3 = win.Clone()
+    const cfg3 = cfg.Clone()
+    discard DialogsFooter(dlg, i18n.TrIn("singularity-database", "Link"), NewApply(fn() bool capture($names2, $rows2, $schemaOf2, $win3, $cfg3) {
+        const pickSchema = cells.Texts()
+        const pickName = cells.Texts()
+        for i in range(0, names2.Get().Size(), 1) {
+            if !rows2.At(i).GetActive() continue
+            pickSchema.Add(schemaOf2.Get().At(i))
+            pickName.Add(names2.Get().At(i))
+        }
+        const win2 = win3.Clone()
+        const cfg2 = cfg3.Clone()
+        const pickSchema2 = pickSchema.Clone()
+        const pickName2 = pickName.Clone()
+        fibers.Start(fn() void capture($win2, $cfg2, $pickSchema2, $pickName2) {
+            ToolDialogsLinkServerAsync(win2, cfg2, pickSchema2, pickName2)
+        })
+        return true
+    }), false)
+    dlg.OpenDialog()
+    .Ok(true)
+}
+
+fn ToolDialogsLinkServerAsync(win DatabaseWindow, cfg ConnectionConfig, schemas cells.List<String>, names cells.List<String>) void {
+    var done = 0
+    var errors = cells.Texts()
+    for i in range(0, names.Size(), 1) {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = win.OpenLinkSession(cfg.IdValue()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const session = got.Clone()
+            const got2 = ServerLinksFetch(session.Engine(), schemas.At(i), names.At(i), streams.NoCancellable()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const snap = got2.Clone()
+            const done2 = LinksAddServer(win.Db(), cfg.IdValue(), schemas.At(i), names.At(i), names.At(i), snap) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done2
+            done += 1
+            break
+        }
+        match failure {
+            Some(e): {
+                errors.Add(names.At(i) + ": " + e.Message)
+            }
+            None: {}
+        }
+    }
+    win.RebuildSidebar()
+    win.Toast(i18n.Fill1(i18n.TrNIn("singularity-database", "%d table linked", "%d tables linked", done), format.I32(done)), .None, NoDatabaseWindowCallback())
+    if errors.Size() > 0 {
+        DialogsNotes(win, i18n.TrIn("singularity-database", "Some Tables Were Not Linked"), errors)
+    }
+}
+
+fn ToolDialogsLinkFile(win DatabaseWindow) void {
+    const fd = sit.NewFileDialog()
+    fd.SetTitle(i18n.TrIn("singularity-database", "Link Tables"))
+    const filters = sinty.NewFileFilters()
+    const f1 = sit.NewFileFilter()
+    f1.SetName(i18n.TrIn("singularity-database", "Databases, Spreadsheets and Text"))
+    for s in cells.TextsOf(["sdb", "sqlite", "sqlite3", "db", "xlsx", "csv", "tsv", "txt"]).Items() {
+        f1.AddSuffix(s)
+    }
+    filters.Add(f1)
+    filters.Apply(fd)
+    const win2 = win.Clone()
+    fibers.Start(fn() void capture(fd, $win2) {
+        const outcome = fd.Open(.Some(win2.Clone()), .None)
+        var failure Option<values.Fault> = .None
+        while true {
+            const file = outcome
+            if file.IsNull() return
+            const done = ToolDialogsChooseLinkTables(win2, cells.OrEmpty(file.GetPath())) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(e): {
+                if !e.Matches("Sit.DialogError.DISMISSED") {
+                    win2.ShowError(i18n.TrIn("singularity-database", "Can't Link"), e.Message)
+                }
+            }
+            None: {}
+        }
+    })
+}
+
+fn ToolDialogsChooseLinkTables(win DatabaseWindow, path String) Result<bool, values.Fault> {
+    const low = values.Down(path)
+    const fileLink = strings.EndsWith(low, ".xlsx") || strings.EndsWith(low, ".csv") || strings.EndsWith(low, ".tsv") || strings.EndsWith(low, ".txt")
+    const names = values.NewVar<cells.List<String>>(cells.Texts(), fn(value cells.List<String>) cells.List<String> { value.Clone() })
+    if fileLink {
+        if strings.EndsWith(low, ".xlsx") {
+            const got = XlsxLoad(path, true) else fault { return .Err(fault) }
+            for t in got.Items() {
+                names.Get().Add(t.Name())
+            }
+        } else {
+            const b = values.BaseName(path)
+            const dot = values.LastIndexOf(b, ".", 0)
+            names.Get().Add(cells.Substring(b, 0, dot) if dot > 0 else strings.Copy(b))
+        }
+    } else {
+        const got = LinksTablesIn(path) else fault { return .Err(fault) }
+        for t in got.Items() {
+            names.Get().Add(strings.Copy(t))
+        }
+    }
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-database", "Link Tables"), 460, 520)
+    const box = DialogsBody(dlg)
+    const g = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-database", "Tables"), i18n.TrIn("singularity-database", "Linked sheets and text files are read again each time the database opens.") if fileLink else i18n.TrIn("singularity-database", "Linked tables stay in their file; changes are saved there."))
+    const rows = cells.NewList<sinty.SwitchRow>(fn(value sinty.SwitchRow) sinty.SwitchRow { value }, fn(left sinty.SwitchRow, right sinty.SwitchRow) bool { false })
+    for n in names.Get().Items() {
+        const exists = win.Db().ObjectExists(n, .None)
+        const r = sinty.NewSwitchRow(n, cells.OrEmpty(.Some(i18n.TrIn("singularity-database", "A table with this name already exists")) if exists else .None), !exists)
+        r.Action.Row.SetSensitive(!exists)
+        g.AddRow(r.AsWidget())
+        rows.Add(r)
+    }
+    box.Append(g.AsWidget())
+    const names2 = names.Clone()
+    const rows2 = rows.Clone()
+    const win2 = win.Clone()
+    const path2 = strings.Copy(path)
+    discard DialogsFooter(dlg, i18n.TrIn("singularity-database", "Link"), NewApply(fn() bool capture($names2, $rows2, $win2, $path2, fileLink) {
+        var done = 0
+        var errors = cells.Texts()
+        for i in range(0, names2.Get().Size(), 1) {
+            if !rows2.At(i).GetActive() continue
+            var failure Option<values.Fault> = .None
+            while true {
+                const done2 = LinksAdd(win2.Db(), path2, names2.Get().At(i), .Some(names2.Get().At(i)), "file" if fileLink else "database") else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done2
+                done += 1
+                break
+            }
+            match failure {
+                Some(e): {
+                    errors.Add(names2.Get().At(i) + ": " + e.Message)
+                }
+                None: {}
+            }
+        }
+        win2.RebuildSidebar()
+        win2.Toast(i18n.Fill1(i18n.TrNIn("singularity-database", "%d table linked", "%d tables linked", done), format.I32(done)), .None, NoDatabaseWindowCallback())
+        if errors.Size() > 0 {
+            DialogsNotes(win2, i18n.TrIn("singularity-database", "Some Tables Were Not Linked"), errors)
+        }
+        return true
+    }), false)
+    dlg.OpenDialog()
+    .Ok(true)
+}
+
+fn ToolDialogsLinkedTableManager(win DatabaseWindow) void {
+    const links = LinksList(win.Db())
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-database", "Linked Table Manager"), 560, 560)
+    const box = DialogsBody(dlg)
+    if links.Size() == 0 {
+        const sp = sinty.NewStatusPage("", "", "")
+        sp.SetIconName("db-table-symbolic")
+        sp.SetTitle(i18n.TrIn("singularity-database", "No Linked Tables"))
+        sp.SetDescription(i18n.TrIn("singularity-database", "Link tables from another database, a spreadsheet or a text file."))
+        box.Append(sp.Root)
+    }
+    const paths = cells.TextSet().Ordered(cells.CompareTexts)
+    for l in links.Items() {
+        discard paths.Add(l.Path())
+    }
+    for p in paths.Keys().Items() {
+        const path = strings.Copy(p)
+        var server = false
+        for l2 in links.Items() {
+            if l2.Path() == p && l2.Kind() == "server" {
+                server = true
+            }
+        }
+        const cfg = win.FindConnection(p) if server else NoConnectionConfig()
+        const g Option<sinty.PreferencesGroup> = .Some(sinty.NewDescribedPreferencesGroup(cfg.Name() if !cfg.IsNull() else strings.Copy(p), cfg.Summary() if !cfg.IsNull() else i18n.TrIn("singularity-database", "Connection not saved on this computer")) if server else sinty.NewDescribedPreferencesGroup(values.BaseName(p), LinksResolve(win.Db(), p)))
+        for l3 in links.Items() {
+            if l3.Path() != p continue
+            const st = values.ValueOr<LinkDef>(win.Db().Linked().Get(platform.CaseFold(l3.Name())), NoLinkDef())
+            const sub = i18n.TrIn("singularity-database", "Connected") if !st.IsNull() && st.Available() else (st.Error() if !st.IsNull() && st.Error() != "" else i18n.TrIn("singularity-database", "Missing"))
+            const row = sinty.NewActionRow(l3.Name(), sub)
+            row.SetIconName("db-table-symbolic")
+            const row2 = row
+            const rm = sit.NewButtonFromIconName("user-trash-symbolic")
+            rm.AddCssClass("flat")
+            rm.SetValign(sit.Align.Center)
+            rm.SetTooltipText(i18n.TrIn("singularity-database", "Delete Link"))
+            const name = l3.Name()
+            const win2 = win.Clone()
+            const name2 = strings.Copy(name)
+            discard rm.OnClicked(fn() void capture($win2, $name2, dlg) {
+                var failure Option<values.Fault> = .None
+                while true {
+                    const done = LinksRemove(win2.Db(), name2) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done
+                    dlg.CloseDialog()
+                    win2.RebuildSidebar()
+                    ToolDialogsLinkedTableManager(win2)
+                    break
+                }
+                match failure {
+                    Some(e): {
+                        win2.ShowError(i18n.TrIn("singularity-database", "Can't Delete the Link"), e.Message)
+                    }
+                    None: {}
+                }
+            })
+            row2.AddSuffix(rm)
+            values.Must(g).AddRow(row2.AsWidget())
+        }
+        if server {
+            box.Append(values.Must(g).AsWidget())
+            continue
+        }
+        const relink = sit.NewButtonWithLabel(i18n.TrIn("singularity-database", "Relink…"))
+        relink.SetHalign(sit.Align.Start)
+        const win3 = win.Clone()
+        const path3 = strings.Copy(path)
+        discard relink.OnClicked(fn() void capture(dlg, $win3, $path3) {
+            const fd = sit.NewFileDialog()
+            fd.SetTitle(i18n.TrIn("singularity-database", "Choose the New Location"))
+            const win2 = win3.Clone()
+            const path2 = strings.Copy(path3)
+            fibers.Start(fn() void capture(fd, dlg, $win2, $path2) {
+                const outcome = fd.Open(.Some(dlg), .None)
+                var failure Option<values.Fault> = .None
+                while true {
+                    const file = outcome
+                    if file.IsNull() return
+                    const done = LinksRelink(win2.Db(), path2, cells.OrEmpty(file.GetPath())) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done
+                    dlg.CloseDialog()
+                    win2.RebuildSidebar()
+                    ToolDialogsLinkedTableManager(win2)
+                    break
+                }
+                match failure {
+                    Some(e): {
+                        if !e.Matches("Sit.DialogError.DISMISSED") {
+                            win2.ShowError(i18n.TrIn("singularity-database", "Can't Relink"), e.Message)
+                        }
+                    }
+                    None: {}
+                }
+            })
+        })
+        box.Append(values.Must(g).AsWidget())
+        box.Append(relink)
+    }
+    const refresh = sit.NewButtonWithLabel(i18n.TrIn("singularity-database", "Refresh All"))
+    refresh.SetHalign(sit.Align.Start)
+    const win3 = win.Clone()
+    discard refresh.OnClicked(fn() void capture($win3, dlg) {
+        LinksAttachAll(win3.Db())
+        win3.Db().Invalidate()
+        win3.Db().EmitSchemaChanged()
+        dlg.CloseDialog()
+        const win2 = win3.Clone()
+        fibers.Start(fn() void capture($win2) {
+            win2.RefreshServerLinks(.None)
+            ToolDialogsLinkedTableManager(win2)
+        })
+    })
+    box.Append(refresh)
+    DialogsCloseFooter(dlg, i18n.TrIn("singularity-database", "Close"))
+    dlg.OpenDialog()
+}
+
+fn ToolDialogsSplitDatabase(win DatabaseWindow) void {
+    if win.Db().Path() == ":memory:" {
+        win.ShowError(i18n.TrIn("singularity-database", "Can't Split"), i18n.TrIn("singularity-database", "Save the database before splitting it."))
+        return
+    }
+    const dlg = sinty.NewConfirmDialog(win.App(), i18n.TrIn("singularity-database", "Split the Database?"), "dialog-question", i18n.TrIn("singularity-database", "The tables move to a new back end file and this file keeps queries, forms, reports, macros and modules, linked to those tables. Share the back end and give everyone a copy of this front end."), i18n.TrIn("singularity-database", "Split…"), sinty.ConfirmActionStyle.Suggested)
+    dlg.Dialog.Window.SetTransientFor(win.Clone())
+    const win3 = win.Clone()
+    discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($win3) {
+        if !r.Same(sinty.ConfirmResponse.Primary) return
+        const fd = sit.NewFileDialog()
+        fd.SetTitle(i18n.TrIn("singularity-database", "Save the Back End"))
+        fd.SetInitialName(win3.Db().DisplayName() + "_be.sdb")
+        const win2 = win3.Clone()
+        fibers.Start(fn() void capture(fd, $win2) {
+            const outcome = fd.Save(.Some(win2.Clone()), .None)
+            var failure Option<values.Fault> = .None
+            while true {
+                const file = outcome
+                if file.IsNull() return
+                var path = file.GetPath()
+                if !strings.EndsWith(values.Down(cells.OrEmpty(path)), ".sdb") {
+                    path = .Some(cells.OrEmpty(path) + ".sdb")
+                }
+                const got = LinksSplit(win2.Db(), cells.OrEmpty(path)) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                win2.RebuildSidebar()
+                win2.Toast(i18n.Fill1(i18n.TrIn("singularity-database", "Tables moved to \"%s\""), values.BaseName(cells.OrEmpty(path))), .None, NoDatabaseWindowCallback())
+                break
+            }
+            match failure {
+                Some(e): {
+                    if !e.Matches("Sit.DialogError.DISMISSED") {
+                        win2.ShowError(i18n.TrIn("singularity-database", "Can't Split"), e.Message)
+                    }
+                }
+                None: {}
+            }
+        })
+    })
+    dlg.Present()
+}
+
+fn ToolDialogsPassword(win DatabaseWindow) void {
+    const enc = win.Db().IsEncrypted()
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-database", "Change Database Password") if enc else i18n.TrIn("singularity-database", "Encrypt with Password"), 460, 360)
+    const box = DialogsBody(dlg)
+    const g = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-database", "Password"), i18n.TrIn("singularity-database", "Leave both empty to remove the password and store the file unencrypted.") if enc else i18n.TrIn("singularity-database", "Encrypts the whole file. The password cannot be recovered."))
+    const p1 = sinty.NewPasswordRow(i18n.TrIn("singularity-database", "New Password"), "")
+    const p2 = sinty.NewPasswordRow(i18n.TrIn("singularity-database", "Confirm Password"), "")
+    g.AddRow(p1.AsWidget())
+    g.AddRow(p2.AsWidget())
+    box.Append(g.AsWidget())
+    const win2 = win.Clone()
+    discard DialogsFooter(dlg, i18n.TrIn("singularity-database", "Apply") if enc else i18n.TrIn("singularity-database", "Encrypt"), NewApply(fn() bool capture(p1, p2, $win2, enc) {
+        if !strings.Equal(p1.Entry.GetText(), p2.Entry.GetText()) {
+            win2.ShowError(i18n.TrIn("singularity-database", "Passwords Do Not Match"), i18n.TrIn("singularity-database", "Type the same password twice."))
+            return false
+        }
+        if p1.Entry.GetText() == "" && !enc return false
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = win2.Db().ApplyPassword(.None if p1.Entry.GetText() == "" else .Some(p1.Entry.GetText())) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            win2.Toast(i18n.TrIn("singularity-database", "Password removed") if p1.Entry.GetText() == "" else i18n.TrIn("singularity-database", "Database encrypted"), .None, NoDatabaseWindowCallback())
+            return true
+        }
+        match failure {
+            Some(e): {
+                win2.ShowError(i18n.TrIn("singularity-database", "Can't Change the Password"), e.Message)
+                return false
+            }
+            None: {}
+        }
+    }), false)
+    dlg.OpenDialog()
+}
+
+fn ToolDialogsAskPassword(app DatabaseApp, parent Option<sit.Window>, path String, cancelled DatabaseWindowCallback, given PasswordGiven, problem Option<String>) void {
+    const dlg = sinty.NewApplicationDialog(sinty.DefaultApplication(), "", -1, true)
+    dlg.Window.SetTitle(i18n.TrIn("singularity-database", "Password Required"))
+    dlg.Window.SetTransientFor(values.Must(parent))
+    dlg.Window.SetDefaultSize(420, -1)
+    const box = sit.NewBox(sit.Orientation.Vertical, 12)
+    box.SetMarginEnd(18)
+    box.SetMarginStart(box.GetMarginEnd())
+    box.SetMarginTop(6)
+    const g = sinty.NewDescribedPreferencesGroup(values.BaseName(path), cells.Or(problem, i18n.TrIn("singularity-database", "This database is encrypted.")))
+    const pw = sinty.NewPasswordRow(i18n.TrIn("singularity-database", "Password"), "")
+    g.AddRow(pw.AsWidget())
+    box.Append(g.AsWidget())
+    dlg.Content.Append(box)
+    const given2 = given.Clone()
+    discard DialogsFooter(dlg, i18n.TrIn("singularity-database", "Open"), NewApply(fn() bool capture(pw, $given2) {
+        given2.Call(pw.Entry.GetText())
+        return true
+    }), false)
+    dlg.OpenDialog()
+}
+
+fn ToolDialogsDocumenter(win DatabaseWindow) void {
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-database", "Database Documenter"), 460, 520)
+    const box = DialogsBody(dlg)
+    const g = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-database", "Document"), i18n.TrIn("singularity-database", "Choose the objects to describe in the report."))
+    const kinds = cells.TextsOf(["table", "query", "form", "report", "macro", "module"])
+    const labels = cells.TextsOf([i18n.TrIn("singularity-database", "Tables"), i18n.TrIn("singularity-database", "Queries"), i18n.TrIn("singularity-database", "Forms"), i18n.TrIn("singularity-database", "Reports"), i18n.TrIn("singularity-database", "Macros"), i18n.TrIn("singularity-database", "Modules")])
+    const rows = cells.NewList<sinty.SwitchRow>(fn(value sinty.SwitchRow) sinty.SwitchRow { value }, fn(left sinty.SwitchRow, right sinty.SwitchRow) bool { false })
+    for i in range(0, kinds.Size(), 1) {
+        const r = sinty.NewSwitchRow(labels.At(i), "", true)
+        g.AddRow(r.AsWidget())
+        rows.Add(r)
+    }
+    box.Append(g.AsWidget())
+    const kinds2 = kinds.Clone()
+    const rows2 = rows.Clone()
+    const win2 = win.Clone()
+    discard DialogsFooter(dlg, i18n.TrIn("singularity-database", "Create"), NewApply(fn() bool capture($kinds2, $rows2, $win2) {
+        var chosen = cells.Texts()
+        for i in range(0, kinds2.Size(), 1) {
+            if rows2.At(i).GetActive() {
+                chosen.Add(kinds2.At(i))
+            }
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            var doc = NoDatabase()
+            const got = DocumenterBuild(win2.Db(), chosen, &doc) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const def = got.Clone()
+            const got2 = ReportEngineOpenSource(doc, def) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const src = got2.Clone()
+            const pages = NewReportRenderer().Layout(def, src)
+            win2.ShowPages(i18n.TrIn("singularity-database", "Database Documenter"), pages, def)
+            return true
+        }
+        match failure {
+            Some(e): {
+                win2.ShowError(i18n.TrIn("singularity-database", "Can't Document"), e.Message)
+                return false
+            }
+            None: {}
+        }
+    }), false)
+    dlg.OpenDialog()
+}
+
+fn ToolDialogsAnalyzer(win DatabaseWindow) void {
+    const items = PerformanceAnalyzerRun(win.Db())
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-database", "Analyze Performance"), 620, 600)
+    const box = DialogsBody(dlg)
+    if items.Size() == 0 {
+        const sp = sinty.NewStatusPage("", "", "")
+        sp.SetIconName("emblem-ok-symbolic")
+        sp.SetTitle(i18n.TrIn("singularity-database", "Nothing to Improve"))
+        sp.SetDescription(i18n.TrIn("singularity-database", "The analyzer found no suggestions for this database."))
+        box.Append(sp.Root)
+    }
+    const sev = cells.TextsOf(["recommendation", "idea"])
+    const titles = cells.TextsOf([i18n.TrIn("singularity-database", "Recommendations"), i18n.TrIn("singularity-database", "Ideas")])
+    for s in range(0, 2, 1) {
+        var g Option<sinty.PreferencesGroup> = .None
+        for it in items.Items() {
+            if it.Severity() != sev.At(s) continue
+            if g.IsNone() {
+                g = .Some(sinty.NewPreferencesGroup(titles.At(s)))
+            }
+            const row = sinty.NewActionRow(it.ObjectName() if it.ObjectName() != "" else win.Db().DisplayName(), it.Message())
+            row.SetIconName("dialog-warning-symbolic" if s == 0 else "dialog-information-symbolic")
+            const row2 = row
+            if it.FixSql() != "" {
+                const fix = sit.NewButtonWithLabel(i18n.TrIn("singularity-database", "Optimize"))
+                fix.SetValign(sit.Align.Center)
+                const sql = it.FixSql()
+                const target = it.ObjectName()
+                const win3 = win.Clone()
+                const target2 = strings.Copy(target)
+                const sql3 = strings.Copy(sql)
+                discard fix.OnClicked(fn() void capture($win3, $target2, $sql3, fix) {
+                    var failure Option<values.Fault> = .None
+                    while true {
+                        const win2 = win3.Clone()
+                        const sql2 = strings.Copy(sql3)
+                        const done = win3.Db().DesignChange(i18n.TrIn("singularity-database", "Add Index"), cells.TextsOf([strings.Copy(target2)]), NewDesignOp(fn() Result<bool, values.Fault> capture($win2, $sql2) {
+                            const done = win2.Db().Exec(sql2) else fault { return .Err(fault) }
+                            discard done
+                            .Ok(true)
+                        }), cells.NullList<String>()) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        discard done
+                        fix.SetSensitive(false)
+                        fix.SetLabel(i18n.TrIn("singularity-database", "Done"))
+                        break
+                    }
+                    match failure {
+                        Some(e): {
+                            win3.ShowError(i18n.TrIn("singularity-database", "Can't Optimize"), e.Message)
+                        }
+                        None: {}
+                    }
+                })
+                row2.AddSuffix(fix)
+            }
+            values.Must(g).AddRow(row2.AsWidget())
+        }
+        if !g.IsNone() {
+            box.Append(values.Must(g).AsWidget())
+        }
+    }
+    DialogsCloseFooter(dlg, i18n.TrIn("singularity-database", "Close"))
+    dlg.OpenDialog()
+}
+
+fn ToolDialogsDependencies(win DatabaseWindow, kind String, name String) void {
+    const deps = NewDependencies(win.Db())
+    const dlg = DialogsMake(win, i18n.Fill1(i18n.TrIn("singularity-database", "Object Dependencies: %s"), name), 520, 560)
+    const box = DialogsBody(dlg)
+    const uses = deps.UsedBy(kind, name)
+    const depend = deps.DependingOn(kind, name)
+    const g1 = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-database", "Objects That Depend on Me"), cells.OrEmpty(.Some(i18n.TrIn("singularity-database", "No other object uses it.")) if depend.Size() == 0 else .None))
+    for o in depend.Items() {
+        g1.AddRow(ToolDialogsDepRow(win, dlg, o))
+    }
+    const g2 = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-database", "Objects That I Depend On"), cells.OrEmpty(.Some(i18n.TrIn("singularity-database", "It does not use other objects.")) if uses.Size() == 0 else .None))
+    for o2 in uses.Items() {
+        g2.AddRow(ToolDialogsDepRow(win, dlg, o2))
+    }
+    box.Append(g1.AsWidget())
+    box.Append(g2.AsWidget())
+    DialogsCloseFooter(dlg, i18n.TrIn("singularity-database", "Close"))
+    dlg.OpenDialog()
+}
+
+fn ToolDialogsDepRow(win DatabaseWindow, dlg sinty.AppDialog, o DbObjectRef) sit.WidgetRef {
+    const icon = "db-table-symbolic" if o.Kind() == "table" else ("db-query-symbolic" if o.Kind() == "query" else ("db-form-symbolic" if o.Kind() == "form" else ("db-report-symbolic" if o.Kind() == "report" else "db-run-symbolic")))
+    const row = sinty.NewActionRow(o.Name(), DialogsKindLabel(o.Kind()))
+    row.SetIconName(icon)
+    const row2 = row
+    const open = sit.NewButtonFromIconName("document-open-symbolic")
+    open.AddCssClass("flat")
+    open.SetValign(sit.Align.Center)
+    open.SetTooltipText(i18n.TrIn("singularity-database", "Open"))
+    const win2 = win.Clone()
+    const o2 = o.Clone()
+    discard open.OnClicked(fn() void capture(dlg, $win2, $o2) {
+        dlg.CloseDialog()
+        win2.OpenObject(o2.Kind(), o2.Name(), .None)
+    })
+    row2.AddSuffix(open)
+    return row2.AsWidget()
+}
+
+fn ToolDialogsCompactAndRepair(win DatabaseWindow) void {
+    if win.Db().Path() == ":memory:" return
+    const before = ToolDialogsFileSize(win.Db().Path())
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = win.Db().CompactAndRepair() else fault {
+            failure = .Some(fault)
+            break
+        }
+        const notes = got.Clone()
+        LinksAttachAll(win.Db())
+        win.LoadRuntime()
+        const after = ToolDialogsFileSize(win.Db().Path())
+        win.RebuildSidebar()
+        if notes.Size() > 0 {
+            DialogsNotes(win, i18n.TrIn("singularity-database", "Compact and Repair"), notes)
+        } else {
+            win.Toast(i18n.Fill2(i18n.TrIn("singularity-database", "Database compacted: %s to %s"), gio.FormatSize(values.UlongOfI64(before)), gio.FormatSize(values.UlongOfI64(after))), .None, NoDatabaseWindowCallback())
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            win.ShowError(i18n.TrIn("singularity-database", "Can't Compact and Repair"), e.Message)
+        }
+        None: {}
+    }
+}
+
+fn ToolDialogsFileSize(path String) i64 {
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.QueryInfo(platform.FileForPath(path), true) else fault {
+            failure = .Some(fault)
+            break
+        }
+        return got.GetSize()
+    }
+    match failure {
+        Some(e): {
+            return 0
+        }
+        None: {}
+    }
+    panic("not reached")
+}

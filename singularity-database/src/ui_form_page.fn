@@ -1,0 +1,2057 @@
+package main
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct fieldControlData {
+    field Field
+    widget sit.WidgetRef
+    loading bool
+    changedEvent cells.Signal<bool>
+}
+
+enum fieldControlSort {
+    Plain
+    TextControl(cells.Cell<textControlData>)
+    LabelControl(cells.Cell<labelControlData>)
+    MultilineControl(cells.Cell<multilineControlData>)
+    CheckControl(cells.Cell<checkControlData>)
+    ChoiceControl(cells.Cell<choiceControlData>)
+    DateControl(cells.Cell<dateControlData>)
+    AttachmentControl(cells.Cell<attachmentControlData>)
+    UnboundControl(cells.Cell<unboundControlData>)
+    CalcControl(cells.Cell<calcControlData>)
+    ComboControl(cells.Cell<comboControlData>)
+    OptionGroupControl(cells.Cell<optionGroupControlData>)
+    ToggleControl(cells.Cell<toggleControlData>)
+    CheckListControl(cells.Cell<checkListControlData>)
+    RichTextControl(cells.Cell<richTextControlData>)
+}
+
+methods fieldControlSort {
+    fn Clone(self) fieldControlSort {
+        match self {
+            Plain: .Plain
+            TextControl(held): .TextControl(held.Clone())
+            LabelControl(held): .LabelControl(held.Clone())
+            MultilineControl(held): .MultilineControl(held.Clone())
+            CheckControl(held): .CheckControl(held.Clone())
+            ChoiceControl(held): .ChoiceControl(held.Clone())
+            DateControl(held): .DateControl(held.Clone())
+            AttachmentControl(held): .AttachmentControl(held.Clone())
+            UnboundControl(held): .UnboundControl(held.Clone())
+            CalcControl(held): .CalcControl(held.Clone())
+            ComboControl(held): .ComboControl(held.Clone())
+            OptionGroupControl(held): .OptionGroupControl(held.Clone())
+            ToggleControl(held): .ToggleControl(held.Clone())
+            CheckListControl(held): .CheckListControl(held.Clone())
+            RichTextControl(held): .RichTextControl(held.Clone())
+        }
+    }
+
+    fn asTextControl(self, node FieldControl) TextControl {
+        match self {
+            TextControl(held): TextControl { base = node.Clone() cell = held.Clone() }
+            _: NoTextControl()
+        }
+    }
+
+    fn isTextControl(self) bool {
+        match self {
+            TextControl(_held): true
+            _: false
+        }
+    }
+
+    fn asLabelControl(self, node FieldControl) LabelControl {
+        match self {
+            LabelControl(held): LabelControl { base = node.Clone() cell = held.Clone() }
+            _: NoLabelControl()
+        }
+    }
+
+    fn isLabelControl(self) bool {
+        match self {
+            LabelControl(_held): true
+            _: false
+        }
+    }
+
+    fn asMultilineControl(self, node FieldControl) MultilineControl {
+        match self {
+            MultilineControl(held): MultilineControl { base = node.Clone() cell = held.Clone() }
+            _: NoMultilineControl()
+        }
+    }
+
+    fn isMultilineControl(self) bool {
+        match self {
+            MultilineControl(_held): true
+            _: false
+        }
+    }
+
+    fn asCheckControl(self, node FieldControl) CheckControl {
+        match self {
+            CheckControl(held): CheckControl { base = node.Clone() cell = held.Clone() }
+            _: NoCheckControl()
+        }
+    }
+
+    fn isCheckControl(self) bool {
+        match self {
+            CheckControl(_held): true
+            _: false
+        }
+    }
+
+    fn asChoiceControl(self, node FieldControl) ChoiceControl {
+        match self {
+            ChoiceControl(held): ChoiceControl { base = node.Clone() cell = held.Clone() }
+            _: NoChoiceControl()
+        }
+    }
+
+    fn isChoiceControl(self) bool {
+        match self {
+            ChoiceControl(_held): true
+            _: false
+        }
+    }
+
+    fn asDateControl(self, node FieldControl) DateControl {
+        match self {
+            DateControl(held): DateControl { base = node.Clone() cell = held.Clone() }
+            _: NoDateControl()
+        }
+    }
+
+    fn isDateControl(self) bool {
+        match self {
+            DateControl(_held): true
+            _: false
+        }
+    }
+
+    fn asAttachmentControl(self, node FieldControl) AttachmentControl {
+        match self {
+            AttachmentControl(held): AttachmentControl { base = node.Clone() cell = held.Clone() }
+            _: NoAttachmentControl()
+        }
+    }
+
+    fn isAttachmentControl(self) bool {
+        match self {
+            AttachmentControl(_held): true
+            _: false
+        }
+    }
+
+    fn asUnboundControl(self, node FieldControl) UnboundControl {
+        match self {
+            UnboundControl(held): UnboundControl { base = node.Clone() cell = held.Clone() }
+            _: NoUnboundControl()
+        }
+    }
+
+    fn isUnboundControl(self) bool {
+        match self {
+            UnboundControl(_held): true
+            _: false
+        }
+    }
+
+    fn asCalcControl(self, node FieldControl) CalcControl {
+        match self {
+            CalcControl(held): CalcControl { base = node.Clone() cell = held.Clone() }
+            _: NoCalcControl()
+        }
+    }
+
+    fn isCalcControl(self) bool {
+        match self {
+            CalcControl(_held): true
+            _: false
+        }
+    }
+
+    fn asComboControl(self, node FieldControl) ComboControl {
+        match self {
+            ComboControl(held): ComboControl { base = node.Clone() cell = held.Clone() }
+            _: NoComboControl()
+        }
+    }
+
+    fn isComboControl(self) bool {
+        match self {
+            ComboControl(_held): true
+            _: false
+        }
+    }
+
+    fn asOptionGroupControl(self, node FieldControl) OptionGroupControl {
+        match self {
+            OptionGroupControl(held): OptionGroupControl { base = node.Clone() cell = held.Clone() }
+            _: NoOptionGroupControl()
+        }
+    }
+
+    fn isOptionGroupControl(self) bool {
+        match self {
+            OptionGroupControl(_held): true
+            _: false
+        }
+    }
+
+    fn asToggleControl(self, node FieldControl) ToggleControl {
+        match self {
+            ToggleControl(held): ToggleControl { base = node.Clone() cell = held.Clone() }
+            _: NoToggleControl()
+        }
+    }
+
+    fn isToggleControl(self) bool {
+        match self {
+            ToggleControl(_held): true
+            _: false
+        }
+    }
+
+    fn asCheckListControl(self, node FieldControl) CheckListControl {
+        match self {
+            CheckListControl(held): CheckListControl { base = node.Clone() cell = held.Clone() }
+            _: NoCheckListControl()
+        }
+    }
+
+    fn isCheckListControl(self) bool {
+        match self {
+            CheckListControl(_held): true
+            _: false
+        }
+    }
+
+    fn asRichTextControl(self, node FieldControl) RichTextControl {
+        match self {
+            RichTextControl(held): RichTextControl { base = node.Clone() cell = held.Clone() }
+            _: NoRichTextControl()
+        }
+    }
+
+    fn isRichTextControl(self) bool {
+        match self {
+            RichTextControl(_held): true
+            _: false
+        }
+    }
+}
+
+struct FieldControl implements cells.Handle<FieldControl> {
+    cell cells.Cell<fieldControlData>
+    sort fieldControlSort
+
+    fn Clone(self) FieldControl { FieldControl { cell = self.cell.Clone() sort = self.sort.Clone() } }
+
+    fn Same(self, other FieldControl) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Field(self) Field { cells.Read(self.cell, fn(data fieldControlData) Field { data.field.Clone() }) }
+
+    fn SetField(self, value Field) void { self.cell.Edit(fn(&data fieldControlData) void capture(value) { data.field = value.Clone() }) }
+
+    fn WidgetValue(self) sit.WidgetRef { cells.Read(self.cell, fn(data fieldControlData) sit.WidgetRef { data.widget }) }
+
+    fn SetWidgetValue(self, value sit.WidgetRef) void { self.cell.Edit(fn(&data fieldControlData) void capture(value) { data.widget = value }) }
+
+    fn Loading(self) bool { cells.Read(self.cell, fn(data fieldControlData) bool { data.loading }) }
+
+    fn SetLoading(self, value bool) void { self.cell.Edit(fn(&data fieldControlData) void capture(value) { data.loading = value }) }
+
+    fn OnChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data fieldControlData) cells.Signal<bool> { data.changedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitChanged(self) void { cells.Read(self.cell, fn(data fieldControlData) cells.Signal<bool> { data.changedEvent.Clone() }).Emit(true) }
+
+    fn ForgetChanged(self, id u64) void { cells.Read(self.cell, fn(data fieldControlData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data fieldControlData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn GetValue(self) Result<DbValue, values.Fault> {
+        if self.IsRichTextControl() return self.AsRichTextControl().GetValue()
+        if self.IsCheckListControl() return self.AsCheckListControl().GetValue()
+        if self.IsToggleControl() return self.AsToggleControl().GetValue()
+        if self.IsOptionGroupControl() return self.AsOptionGroupControl().GetValue()
+        if self.IsComboControl() return self.AsComboControl().GetValue()
+        if self.IsCalcControl() return self.AsCalcControl().GetValue()
+        if self.IsUnboundControl() return self.AsUnboundControl().GetValue()
+        if self.IsAttachmentControl() return self.AsAttachmentControl().GetValue()
+        if self.IsDateControl() return self.AsDateControl().GetValue()
+        if self.IsChoiceControl() return self.AsChoiceControl().GetValue()
+        if self.IsCheckControl() return self.AsCheckControl().GetValue()
+        if self.IsMultilineControl() return self.AsMultilineControl().GetValue()
+        if self.IsLabelControl() return self.AsLabelControl().GetValue()
+        if self.IsTextControl() return self.AsTextControl().GetValue()
+        panic("abstract")
+    }
+
+    fn SetValue(self, v DbValue) void {
+        if self.IsRichTextControl() {
+            self.AsRichTextControl().SetValue(v)
+            return
+        }
+        if self.IsCheckListControl() {
+            self.AsCheckListControl().SetValue(v)
+            return
+        }
+        if self.IsToggleControl() {
+            self.AsToggleControl().SetValue(v)
+            return
+        }
+        if self.IsOptionGroupControl() {
+            self.AsOptionGroupControl().SetValue(v)
+            return
+        }
+        if self.IsComboControl() {
+            self.AsComboControl().SetValue(v)
+            return
+        }
+        if self.IsCalcControl() {
+            self.AsCalcControl().ApplyValue(v)
+            return
+        }
+        if self.IsUnboundControl() {
+            self.AsUnboundControl().SetValue(v)
+            return
+        }
+        if self.IsAttachmentControl() {
+            self.AsAttachmentControl().ApplyValue(v)
+            return
+        }
+        if self.IsDateControl() {
+            self.AsDateControl().SetValue(v)
+            return
+        }
+        if self.IsChoiceControl() {
+            self.AsChoiceControl().SetValue(v)
+            return
+        }
+        if self.IsCheckControl() {
+            self.AsCheckControl().SetValue(v)
+            return
+        }
+        if self.IsMultilineControl() {
+            self.AsMultilineControl().SetValue(v)
+            return
+        }
+        if self.IsLabelControl() {
+            self.AsLabelControl().ApplyValue(v)
+            return
+        }
+        if self.IsTextControl() {
+            self.AsTextControl().SetValue(v)
+            return
+        }
+        panic("abstract")
+    }
+
+    fn SetEditable(self, on bool) void {
+        if self.IsRichTextControl() {
+            self.AsRichTextControl().SetEditable(on)
+            return
+        }
+        if self.IsUnboundControl() {
+            self.AsUnboundControl().SetEditable(on)
+            return
+        }
+        if self.IsDateControl() {
+            self.AsDateControl().SetEditable(on)
+            return
+        }
+        if self.IsMultilineControl() {
+            self.AsMultilineControl().SetEditable(on)
+            return
+        }
+        if self.IsTextControl() {
+            self.AsTextControl().SetEditable(on)
+            return
+        }
+        self.ownSetEditable(on)
+    }
+
+    fn ownSetEditable(self, on bool) void {
+        self.WidgetValue().SetSensitive(on)
+    }
+
+    fn EmitChanged(self) void {
+        if !self.Loading() {
+            self.EmitChanged()
+        }
+    }
+
+    fn AsTextControl(self) TextControl { self.sort.asTextControl(self) }
+
+    fn IsTextControl(self) bool { self.sort.isTextControl() }
+
+    fn AsLabelControl(self) LabelControl { self.sort.asLabelControl(self) }
+
+    fn IsLabelControl(self) bool { self.sort.isLabelControl() }
+
+    fn AsMultilineControl(self) MultilineControl { self.sort.asMultilineControl(self) }
+
+    fn IsMultilineControl(self) bool { self.sort.isMultilineControl() }
+
+    fn AsCheckControl(self) CheckControl { self.sort.asCheckControl(self) }
+
+    fn IsCheckControl(self) bool { self.sort.isCheckControl() }
+
+    fn AsChoiceControl(self) ChoiceControl { self.sort.asChoiceControl(self) }
+
+    fn IsChoiceControl(self) bool { self.sort.isChoiceControl() }
+
+    fn AsDateControl(self) DateControl { self.sort.asDateControl(self) }
+
+    fn IsDateControl(self) bool { self.sort.isDateControl() }
+
+    fn AsAttachmentControl(self) AttachmentControl { self.sort.asAttachmentControl(self) }
+
+    fn IsAttachmentControl(self) bool { self.sort.isAttachmentControl() }
+
+    fn AsUnboundControl(self) UnboundControl { self.sort.asUnboundControl(self) }
+
+    fn IsUnboundControl(self) bool { self.sort.isUnboundControl() }
+
+    fn AsCalcControl(self) CalcControl { self.sort.asCalcControl(self) }
+
+    fn IsCalcControl(self) bool { self.sort.isCalcControl() }
+
+    fn AsComboControl(self) ComboControl { self.sort.asComboControl(self) }
+
+    fn IsComboControl(self) bool { self.sort.isComboControl() }
+
+    fn AsOptionGroupControl(self) OptionGroupControl { self.sort.asOptionGroupControl(self) }
+
+    fn IsOptionGroupControl(self) bool { self.sort.isOptionGroupControl() }
+
+    fn AsToggleControl(self) ToggleControl { self.sort.asToggleControl(self) }
+
+    fn IsToggleControl(self) bool { self.sort.isToggleControl() }
+
+    fn AsCheckListControl(self) CheckListControl { self.sort.asCheckListControl(self) }
+
+    fn IsCheckListControl(self) bool { self.sort.isCheckListControl() }
+
+    fn AsRichTextControl(self) RichTextControl { self.sort.asRichTextControl(self) }
+
+    fn IsRichTextControl(self) bool { self.sort.isRichTextControl() }
+}
+
+fn NoFieldControl() FieldControl { FieldControl { cell = cells.NullCell<fieldControlData>() sort = .Plain } }
+
+fn fieldControlFields() fieldControlData {
+
+    fieldControlData {
+        field = NoField()
+        widget = sit.NoWidget()
+        loading = false
+        changedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn FieldControlCreate(win DatabaseWindow, src RecordSource, f Field, kind ControlKind) FieldControl {
+    const k = ControlKindForField(f) if kind == ControlKind.Auto else kind
+    match k {
+        Multiline: {
+            return NewMultilineControl(f).base.Clone()
+        }
+        Check: {
+            return NewCheckControl(f).base.Clone()
+        }
+        Choice: {
+            return NewChoiceControl(f, src).base.Clone()
+        }
+        Lookup: {
+            return NewChoiceControl(f, src).base.Clone()
+        }
+        Date: {
+            return NewDateControl(f).base.Clone()
+        }
+        Attachment: {
+            return NewAttachmentControl(win, src, f).base.Clone()
+        }
+        Label: {
+            return NewLabelControl(f, src).base.Clone()
+        }
+        _: {
+            return NewTextControl(f).base.Clone()
+        }
+    }
+}
+
+struct textControlData {
+    entry Option<sit.Entry>
+}
+
+struct TextControl implements cells.Handle<TextControl> {
+    base FieldControl
+    cell cells.Cell<textControlData>
+
+    fn Clone(self) TextControl { TextControl { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other TextControl) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Entry(self) sit.Entry { cells.Read(self.cell, fn(data textControlData) sit.Entry { values.Must(data.entry) }) }
+
+    fn SetEntry(self, value sit.Entry) void { self.cell.Edit(fn(&data textControlData) void capture(value) { data.entry = .Some(value) }) }
+
+    fn GetValue(self) Result<DbValue, values.Fault> {
+        const got = CodecParse(self.base.Field(), self.Entry().GetText()) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn SetValue(self, v DbValue) void {
+        self.base.SetLoading(true)
+        self.Entry().SetText(CodecEditText(self.base.Field(), v))
+        self.base.SetLoading(false)
+    }
+
+    fn SetEditable(self, on bool) void {
+        self.Entry().SetEditable(on)
+        self.Entry().SetCanFocus(on)
+    }
+}
+
+fn NoTextControl() TextControl { TextControl { base = NoFieldControl() cell = cells.NullCell<textControlData>() } }
+
+fn textControlFields() textControlData {
+
+    textControlData {
+        entry = .None
+    }
+}
+
+fn freshTextControl() TextControl {
+    const cell0 = cells.NewCell(textControlFields())
+    TextControl { base = FieldControl { cell = cells.NewCell(fieldControlFields()) sort = .TextControl(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewTextControl(f Field) TextControl {
+    const made = freshTextControl()
+    made.base.SetField(f.Clone())
+    made.SetEntry(sit.NewEntry())
+    made.Entry().SetHexpand(true)
+    if f.FieldType().IsNumeric() {
+        made.Entry().EditableSetAlignment(1.0)
+    }
+    if f.FieldType() == FieldType.Autonumber {
+        made.Entry().SetPlaceholderText(i18n.TrIn("singularity-database", "Automatic"))
+    }
+    const owner = made.Clone()
+    discard made.Entry().OnChanged(fn() void capture($owner) {
+        owner.base.EmitChanged()
+    })
+    made.base.SetWidgetValue(made.Entry().AsWidget())
+    made
+}
+
+struct labelControlData {
+    label Option<sit.Label>
+    src RecordSource
+    value DbValue
+}
+
+struct LabelControl implements cells.Handle<LabelControl> {
+    base FieldControl
+    cell cells.Cell<labelControlData>
+
+    fn Clone(self) LabelControl { LabelControl { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other LabelControl) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Label(self) sit.Label { cells.Read(self.cell, fn(data labelControlData) sit.Label { values.Must(data.label) }) }
+
+    fn SetLabel(self, value sit.Label) void { self.cell.Edit(fn(&data labelControlData) void capture(value) { data.label = .Some(value) }) }
+
+    fn Src(self) RecordSource { cells.Read(self.cell, fn(data labelControlData) RecordSource { data.src.Clone() }) }
+
+    fn SetSrc(self, value RecordSource) void { self.cell.Edit(fn(&data labelControlData) void capture(value) { data.src = value.Clone() }) }
+
+    fn Value(self) DbValue { cells.Read(self.cell, fn(data labelControlData) DbValue { data.value.Clone() }) }
+
+    fn SetValue(self, value DbValue) void { self.cell.Edit(fn(&data labelControlData) void capture(value) { data.value = value.Clone() }) }
+
+    fn GetValue(self) Result<DbValue, values.Fault> {
+        return .Ok(self.Value())
+    }
+
+    fn ApplyValue(self, v DbValue) void {
+        self.SetValue(v.Clone())
+        self.Label().SetLabel(self.Src().Display(self.base.Field(), v))
+    }
+}
+
+fn NoLabelControl() LabelControl { LabelControl { base = NoFieldControl() cell = cells.NullCell<labelControlData>() } }
+
+fn labelControlFields() labelControlData {
+
+    labelControlData {
+        label = .None
+        src = NoRecordSource()
+        value = NewDbValueNull()
+    }
+}
+
+fn freshLabelControl() LabelControl {
+    const cell0 = cells.NewCell(labelControlFields())
+    LabelControl { base = FieldControl { cell = cells.NewCell(fieldControlFields()) sort = .LabelControl(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewLabelControl(f Field, src RecordSource) LabelControl {
+    const made = freshLabelControl()
+    made.base.SetField(f.Clone())
+    made.SetSrc(src.Clone())
+    made.SetLabel(sit.NewLabel(""))
+    made.Label().SetHalign(sit.Align.Start)
+    made.Label().SetXalign(0)
+    made.Label().SetWrap(true)
+    made.Label().SetSelectable(true)
+    made.base.SetWidgetValue(made.Label().AsWidget())
+    made
+}
+
+struct multilineControlData {
+    viewValue Option<sit.TextView>
+}
+
+struct MultilineControl implements cells.Handle<MultilineControl> {
+    base FieldControl
+    cell cells.Cell<multilineControlData>
+
+    fn Clone(self) MultilineControl { MultilineControl { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other MultilineControl) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn View(self) sit.TextView { cells.Read(self.cell, fn(data multilineControlData) sit.TextView { values.Must(data.viewValue) }) }
+
+    fn SetView(self, value sit.TextView) void { self.cell.Edit(fn(&data multilineControlData) void capture(value) { data.viewValue = .Some(value) }) }
+
+    fn GetValue(self) Result<DbValue, values.Fault> {
+        const got = CodecParse(self.base.Field(), sit.TextBufferText(self.View().GetBuffer())) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn SetValue(self, v DbValue) void {
+        self.base.SetLoading(true)
+        self.View().GetBuffer().SetText("" if v.IsNullValue() else v.ToString(), -1)
+        self.base.SetLoading(false)
+    }
+
+    fn SetEditable(self, on bool) void {
+        self.View().SetEditable(on)
+    }
+}
+
+fn NoMultilineControl() MultilineControl { MultilineControl { base = NoFieldControl() cell = cells.NullCell<multilineControlData>() } }
+
+fn multilineControlFields() multilineControlData {
+
+    multilineControlData {
+        viewValue = .None
+    }
+}
+
+fn freshMultilineControl() MultilineControl {
+    const cell0 = cells.NewCell(multilineControlFields())
+    MultilineControl { base = FieldControl { cell = cells.NewCell(fieldControlFields()) sort = .MultilineControl(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewMultilineControl(f Field) MultilineControl {
+    const made = freshMultilineControl()
+    made.base.SetField(f.Clone())
+    made.SetView(sit.NewTextView())
+    made.View().SetWrapMode(sit.WrapMode.WordChar)
+    made.View().SetRightMargin(6)
+    made.View().SetLeftMargin(made.View().GetRightMargin())
+    made.View().SetBottomMargin(made.View().GetLeftMargin())
+    made.View().SetTopMargin(made.View().GetBottomMargin())
+    const owner = made.Clone()
+    discard made.View().GetBuffer().OnChanged(fn() void capture($owner) {
+        owner.base.EmitChanged()
+    })
+    const scroll = sit.NewScrolledWindow()
+    const policy = scroll.GetPolicy()
+    scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    scroll.SetVexpand(true)
+    scroll.SetChild(made.View())
+    scroll.AddCssClass("db-form-multiline")
+    made.base.SetWidgetValue(scroll.AsWidget())
+    made
+}
+
+struct checkControlData {
+    check Option<sit.CheckButton>
+}
+
+struct CheckControl implements cells.Handle<CheckControl> {
+    base FieldControl
+    cell cells.Cell<checkControlData>
+
+    fn Clone(self) CheckControl { CheckControl { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other CheckControl) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Check(self) sit.CheckButton { cells.Read(self.cell, fn(data checkControlData) sit.CheckButton { values.Must(data.check) }) }
+
+    fn SetCheck(self, value sit.CheckButton) void { self.cell.Edit(fn(&data checkControlData) void capture(value) { data.check = .Some(value) }) }
+
+    fn GetValue(self) Result<DbValue, values.Fault> {
+        return .Ok(NewDbValueBool(self.Check().GetActive()))
+    }
+
+    fn SetValue(self, v DbValue) void {
+        self.base.SetLoading(true)
+        self.Check().SetActive(v.AsBool())
+        self.base.SetLoading(false)
+    }
+}
+
+fn NoCheckControl() CheckControl { CheckControl { base = NoFieldControl() cell = cells.NullCell<checkControlData>() } }
+
+fn checkControlFields() checkControlData {
+
+    checkControlData {
+        check = .None
+    }
+}
+
+fn freshCheckControl() CheckControl {
+    const cell0 = cells.NewCell(checkControlFields())
+    CheckControl { base = FieldControl { cell = cells.NewCell(fieldControlFields()) sort = .CheckControl(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewCheckControl(f Field) CheckControl {
+    const made = freshCheckControl()
+    made.base.SetField(f.Clone())
+    made.SetCheck(sit.NewCheckButtonWithLabel(i18n.TrIn("singularity-database", "Yes")))
+    const owner = made.Clone()
+    discard made.Check().OnToggled(fn() void capture($owner) {
+        owner.base.EmitChanged()
+    })
+    made.base.SetWidgetValue(made.Check().AsWidget())
+    made
+}
+
+struct choiceControlData {
+    dd Option<sinty.ChoiceButton>
+    values cells.List<DbValue>
+}
+
+struct ChoiceControl implements cells.Handle<ChoiceControl> {
+    base FieldControl
+    cell cells.Cell<choiceControlData>
+
+    fn Clone(self) ChoiceControl { ChoiceControl { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other ChoiceControl) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Dd(self) sinty.ChoiceButton { cells.Read(self.cell, fn(data choiceControlData) sinty.ChoiceButton { values.Must(data.dd) }) }
+
+    fn SetDd(self, value sinty.ChoiceButton) void { self.cell.Edit(fn(&data choiceControlData) void capture(value) { data.dd = .Some(value) }) }
+
+    fn Values(self) cells.List<DbValue> { cells.Read(self.cell, fn(data choiceControlData) cells.List<DbValue> { data.values.Clone() }) }
+
+    fn SetValues(self, value cells.List<DbValue>) void { self.cell.Edit(fn(&data choiceControlData) void capture(value) { data.values = value.Clone() }) }
+
+    fn GetValue(self) Result<DbValue, values.Fault> {
+        const i = self.Dd().Selected()
+        if i >= values.UintOfI32(self.Values().Size()) return .Ok(NewDbValueNull())
+        return .Ok(self.Values().At(values.IntOfU32(i)))
+    }
+
+    fn SetValue(self, v DbValue) void {
+        self.base.SetLoading(true)
+        self.Dd().SetSelected(0)
+        var i = 1
+        while i < self.Values().Size() {
+            const same = platform.CaseFold(self.Values().At(i).ToString()) == platform.CaseFold(v.ToString()) if self.base.Field().FieldType() == FieldType.Choice else self.Values().At(i).Equals(v)
+            if !v.IsNullValue() && same {
+                self.Dd().SetSelected(values.UintOfI32(i))
+                break
+            }
+            i += 1
+        }
+        self.base.SetLoading(false)
+    }
+}
+
+fn NoChoiceControl() ChoiceControl { ChoiceControl { base = NoFieldControl() cell = cells.NullCell<choiceControlData>() } }
+
+fn choiceControlFields() choiceControlData {
+
+    choiceControlData {
+        dd = .None
+        values = cells.Handles<DbValue>()
+    }
+}
+
+fn freshChoiceControl() ChoiceControl {
+    const cell0 = cells.NewCell(choiceControlFields())
+    ChoiceControl { base = FieldControl { cell = cells.NewCell(fieldControlFields()) sort = .ChoiceControl(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewChoiceControl(f Field, src RecordSource) ChoiceControl {
+    const made = freshChoiceControl()
+    made.base.SetField(f.Clone())
+    var labels = cells.TextsOf([i18n.TrIn("singularity-database", "(Empty)")])
+    made.Values().Add(NewDbValueNull())
+    if f.FieldType() == FieldType.Choice {
+        for c in f.Choices().Items() {
+            labels.Add(strings.Copy(c))
+            made.Values().Add(NewDbValueText(c))
+        }
+    } else {
+        if f.FieldType() == FieldType.Lookup {
+            for r in src.LookupChoices(f, 2000).Items() {
+                labels.Add(r.Get(1).ToString())
+                made.Values().Add(r.Get(0))
+            }
+        }
+    }
+    made.SetDd(sinty.NewChoiceButtonFromStrings(values.PlainTexts(labels)))
+    made.Dd().SetEnableSearch(labels.Size() > 12)
+
+    made.Dd().Button.SetHexpand(true)
+    const owner = made.Clone()
+    discard made.Dd().Button.OnNotify("selected", fn() void capture($owner) {
+        owner.base.EmitChanged()
+    })
+    made.base.SetWidgetValue(made.Dd().AsWidget())
+    made
+}
+
+struct dateControlData {
+    entry Option<sit.Entry>
+    cal Option<sit.Calendar>
+    pop Option<sit.Popover>
+}
+
+struct DateControl implements cells.Handle<DateControl> {
+    base FieldControl
+    cell cells.Cell<dateControlData>
+
+    fn Clone(self) DateControl { DateControl { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other DateControl) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Entry(self) sit.Entry { cells.Read(self.cell, fn(data dateControlData) sit.Entry { values.Must(data.entry) }) }
+
+    fn SetEntry(self, value sit.Entry) void { self.cell.Edit(fn(&data dateControlData) void capture(value) { data.entry = .Some(value) }) }
+
+    fn Cal(self) sit.Calendar { cells.Read(self.cell, fn(data dateControlData) sit.Calendar { values.Must(data.cal) }) }
+
+    fn SetCal(self, value sit.Calendar) void { self.cell.Edit(fn(&data dateControlData) void capture(value) { data.cal = .Some(value) }) }
+
+    fn Pop(self) sit.Popover { cells.Read(self.cell, fn(data dateControlData) sit.Popover { values.Must(data.pop) }) }
+
+    fn SetPop(self, value sit.Popover) void { self.cell.Edit(fn(&data dateControlData) void capture(value) { data.pop = .Some(value) }) }
+
+    fn GetValue(self) Result<DbValue, values.Fault> {
+        const got = CodecParse(self.base.Field(), self.Entry().GetText()) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn SetValue(self, v DbValue) void {
+        self.base.SetLoading(true)
+        self.Entry().SetText(CodecEditText(self.base.Field(), v))
+        self.base.SetLoading(false)
+    }
+
+    fn SetEditable(self, on bool) void {
+        self.base.WidgetValue().SetSensitive(on)
+    }
+}
+
+fn NoDateControl() DateControl { DateControl { base = NoFieldControl() cell = cells.NullCell<dateControlData>() } }
+
+fn dateControlFields() dateControlData {
+
+    dateControlData {
+        entry = .None
+        cal = .None
+        pop = .None
+    }
+}
+
+fn freshDateControl() DateControl {
+    const cell0 = cells.NewCell(dateControlFields())
+    DateControl { base = FieldControl { cell = cells.NewCell(fieldControlFields()) sort = .DateControl(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewDateControl(f Field) DateControl {
+    const made = freshDateControl()
+    made.base.SetField(f.Clone())
+    const box = sit.NewBox(sit.Orientation.Horizontal, 4)
+    made.SetEntry(sit.NewEntry())
+    made.Entry().SetHexpand(true)
+    made.Entry().SetPlaceholderText(i18n.TrIn("singularity-database", "DD/MM/YYYY") if LocaleGet().DayFirst() else i18n.TrIn("singularity-database", "MM/DD/YYYY"))
+    const owner = made.Clone()
+    discard made.Entry().OnChanged(fn() void capture($owner) {
+        owner.base.EmitChanged()
+    })
+    box.Append(made.Entry())
+    const btn = sit.NewButtonFromIconName("x-office-calendar-symbolic")
+    btn.SetTooltipText(i18n.TrIn("singularity-database", "Choose Date"))
+    made.SetCal(sit.NewCalendar())
+    made.SetPop(sit.NewPopover())
+    made.Pop().SetChild(made.Cal())
+    made.Pop().SetParent(btn)
+    const owner2 = made.Clone()
+    discard btn.OnClicked(fn() void capture($owner2) {
+        var iso Option<String> = .None
+        var result String = ""
+        const outcome = CodecParseDate(owner2.Entry().GetText(), &result)
+        iso = .Some(strings.Copy(result))
+        if outcome {
+            const dt = platform.DateTimeLocal(numeric.ParseInt(cells.Substring(cells.OrEmpty(iso), 0, 4)), numeric.ParseInt(cells.Substring(cells.OrEmpty(iso), 5, 2)), numeric.ParseInt(cells.Substring(cells.OrEmpty(iso), 8, 2)), 0, 0, 0.0)
+            if !dt.IsNull() {
+                const day = dt
+                owner2.Cal().SelectDay(day.GetYear(), day.GetMonth(), day.GetDayOfMonth())
+            }
+        }
+        owner2.Pop().Popup()
+    })
+    const owner3 = made.Clone()
+    discard made.Cal().OnDaySelected(fn() void capture($owner3) {
+        var time = ""
+        var cur Option<String> = .Some("")
+        var holds = owner3.base.Field().FieldType() == FieldType.Datetime
+        if holds {
+            var result String = ""
+            const outcome = CodecParseDatetime(owner3.Entry().GetText(), &result)
+            cur = .Some(strings.Copy(result))
+            holds = outcome
+        }
+        if holds {
+            time = cells.Substring(cells.OrEmpty(cur), 10, -1)
+        }
+        const place = owner3.Cal()
+        const v = NewDbValueText(platform.DateTimeLocal(place.GetYear(), place.GetMonth() + 1, place.GetDay(), 0, 0, 0.0).Format("%Y-%m-%d") + time)
+        owner3.Entry().SetText(CodecEditText(owner3.base.Field(), v))
+        owner3.Pop().Popdown()
+    })
+    box.Append(btn)
+    made.base.SetWidgetValue(box.AsWidget())
+    made
+}
+
+struct attachmentControlData {
+    button Option<sit.Button>
+    label Option<sit.Label>
+    image Option<sit.Image>
+    value DbValue
+    rowid i64
+}
+
+struct AttachmentControl implements cells.Handle<AttachmentControl> {
+    base FieldControl
+    cell cells.Cell<attachmentControlData>
+
+    fn Clone(self) AttachmentControl { AttachmentControl { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other AttachmentControl) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Button(self) sit.Button { cells.Read(self.cell, fn(data attachmentControlData) sit.Button { values.Must(data.button) }) }
+
+    fn SetButton(self, value sit.Button) void { self.cell.Edit(fn(&data attachmentControlData) void capture(value) { data.button = .Some(value) }) }
+
+    fn Label(self) sit.Label { cells.Read(self.cell, fn(data attachmentControlData) sit.Label { values.Must(data.label) }) }
+
+    fn SetLabel(self, value sit.Label) void { self.cell.Edit(fn(&data attachmentControlData) void capture(value) { data.label = .Some(value) }) }
+
+    fn Image(self) sit.Image { cells.Read(self.cell, fn(data attachmentControlData) sit.Image { values.Must(data.image) }) }
+
+    fn SetImage(self, value sit.Image) void { self.cell.Edit(fn(&data attachmentControlData) void capture(value) { data.image = .Some(value) }) }
+
+    fn Value(self) DbValue { cells.Read(self.cell, fn(data attachmentControlData) DbValue { data.value.Clone() }) }
+
+    fn SetValue(self, value DbValue) void { self.cell.Edit(fn(&data attachmentControlData) void capture(value) { data.value = value.Clone() }) }
+
+    fn Rowid(self) i64 { cells.Read(self.cell, fn(data attachmentControlData) i64 { data.rowid }) }
+
+    fn SetRowid(self, value i64) void { self.cell.Edit(fn(&data attachmentControlData) void capture(value) { data.rowid = value }) }
+
+    fn GetValue(self) Result<DbValue, values.Fault> {
+        return .Ok(self.Value())
+    }
+
+    fn ApplyValue(self, v DbValue) void {
+        self.SetValue(v.Clone())
+        if v.Kind() == ValueKind.Blob {
+            self.Label().SetLabel(AttachmentDescribe(v.BlobValue()))
+            var n Option<String> = .None
+            var m Option<String> = .None
+            var content = values.NoOctets()
+            var result String = ""
+            var result2 String = ""
+            const outcome = AttachmentUnpack(v.BlobValue(), &result, &result2, &content)
+            n = .Some(strings.Copy(result))
+            m = .Some(strings.Copy(result2))
+            if outcome && strings.StartsWith(cells.OrEmpty(m), "image/") {
+                var failure Option<values.Fault> = .None
+                while true {
+                    const texture = textureOf(content)
+                    const got = texture else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    self.Image().SetFromPaintable(got)
+                    self.Image().SetPixelSize(64)
+                    return
+                }
+            }
+            self.Image().SetFromIconName("mail-attachment-symbolic")
+            self.Image().SetPixelSize(32)
+        } else {
+            self.Label().SetLabel(i18n.TrIn("singularity-database", "No File"))
+            self.Image().SetFromIconName("mail-attachment-symbolic")
+            self.Image().SetPixelSize(32)
+        }
+    }
+}
+
+fn NoAttachmentControl() AttachmentControl { AttachmentControl { base = NoFieldControl() cell = cells.NullCell<attachmentControlData>() } }
+
+fn attachmentControlFields() attachmentControlData {
+
+    attachmentControlData {
+        button = .None
+        label = .None
+        image = .None
+        value = NewDbValueNull()
+        rowid = -1
+    }
+}
+
+fn freshAttachmentControl() AttachmentControl {
+    const cell0 = cells.NewCell(attachmentControlFields())
+    AttachmentControl { base = FieldControl { cell = cells.NewCell(fieldControlFields()) sort = .AttachmentControl(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewAttachmentControl(win DatabaseWindow, src RecordSource, f Field) AttachmentControl {
+    const made = freshAttachmentControl()
+    made.base.SetField(f.Clone())
+    made.SetButton(sit.NewButton())
+    const box = sit.NewBox(sit.Orientation.Horizontal, 10)
+    made.SetImage(sit.NewImageFromIconName("mail-attachment-symbolic"))
+    made.Image().SetPixelSize(32)
+    box.Append(made.Image())
+    made.SetLabel(sit.NewLabel(i18n.TrIn("singularity-database", "No File")))
+    made.Label().SetEllipsize(sit.EllipsizeMode.Middle)
+    made.Label().SetHalign(sit.Align.Start)
+    box.Append(made.Label())
+    made.Button().SetChild(box)
+    const owner = made.Clone()
+    const win2 = win.Clone()
+    const src2 = src.Clone()
+    discard made.Button().OnClicked(fn() void capture($owner, $win2, $src2) {
+        if owner.Rowid() < 0 {
+            win2.Toast(i18n.TrIn("singularity-database", "Save the record first, then add the attachment."), .None, NoDatabaseWindowCallback())
+            return
+        }
+        DialogsAttachment(win2, src2, owner.Rowid(), owner.base.Field())
+    })
+    made.base.SetWidgetValue(made.Button().AsWidget())
+    made
+}
+
+struct recordEditorData {
+    win DatabaseWindow
+    src RecordSource
+    controls cells.List<FieldControl>
+    rowid i64
+    original Row
+}
+
+struct RecordEditor implements cells.Handle<RecordEditor> {
+    native Option<sit.Box>
+    cell cells.Cell<recordEditorData>
+
+    fn Clone(self) RecordEditor { RecordEditor { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other RecordEditor) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Win(self) DatabaseWindow { cells.Read(self.cell, fn(data recordEditorData) DatabaseWindow { data.win.Clone() }) }
+
+    fn SetWin(self, value DatabaseWindow) void { self.cell.Edit(fn(&data recordEditorData) void capture(value) { data.win = value.Clone() }) }
+
+    fn Src(self) RecordSource { cells.Read(self.cell, fn(data recordEditorData) RecordSource { data.src.Clone() }) }
+
+    fn SetSrc(self, value RecordSource) void { self.cell.Edit(fn(&data recordEditorData) void capture(value) { data.src = value.Clone() }) }
+
+    fn Controls(self) cells.List<FieldControl> { cells.Read(self.cell, fn(data recordEditorData) cells.List<FieldControl> { data.controls.Clone() }) }
+
+    fn SetControls(self, value cells.List<FieldControl>) void { self.cell.Edit(fn(&data recordEditorData) void capture(value) { data.controls = value.Clone() }) }
+
+    fn Rowid(self) i64 { cells.Read(self.cell, fn(data recordEditorData) i64 { data.rowid }) }
+
+    fn SetRowid(self, value i64) void { self.cell.Edit(fn(&data recordEditorData) void capture(value) { data.rowid = value }) }
+
+    fn Original(self) Row { cells.Read(self.cell, fn(data recordEditorData) Row { data.original.Clone() }) }
+
+    fn SetOriginal(self, value Row) void { self.cell.Edit(fn(&data recordEditorData) void capture(value) { data.original = value.Clone() }) }
+
+    fn LoadRowid(self, id i64) void {
+        self.SetRowid(id)
+        var failure Option<values.Fault> = .None
+        while true {
+            const items = cells.Handles<DbValue>()
+            items.Add(NewDbValueInt(id))
+            const got = self.Src().Db().Query("SELECT * FROM " + SqlQuoteIdent(self.Src().Source()) + " WHERE rowid = ?", items, -1) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const rs = got.Clone()
+            if rs.Rows().Size() == 0 return
+            self.SetOriginal(rs.Rows().At(0))
+            var i = 0
+            while i < self.Controls().Size() {
+                self.Controls().At(i).SetValue(self.Original().Get(rs.IndexOf(self.Controls().At(i).Field().Name())))
+                const ac = self.Controls().At(i).AsAttachmentControl()
+                if !ac.IsNull() {
+                    ac.SetRowid(id)
+                }
+                i += 1
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                self.Win().ShowError(i18n.TrIn("singularity-database", "Can't Load Record"), e.Message)
+            }
+            None: {}
+        }
+    }
+
+    fn LoadNew(self) void {
+        self.SetRowid(-1)
+        for c in self.Controls().Items() {
+            const f = c.Field()
+            var v = NewDbValueNull()
+            if f.DefaultValue() != "" && f.FieldType() != FieldType.Autonumber {
+                var d = f.DefaultValue()
+                if d == "Date()" || d == "Now()" {
+                    d = platform.DateTimeNowLocal().Format("%Y-%m-%d %H:%M:%S" if d == "Now()" else "%Y-%m-%d")
+                }
+                var failure Option<values.Fault> = .None
+                while true {
+                    const got = CodecParse(f, d) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    v = got.Clone()
+                    break
+                }
+            }
+            c.SetValue(v)
+        }
+    }
+
+    fn Save(self) bool {
+        var cols = cells.Texts()
+        var vals = cells.Handles<DbValue>()
+        var failure Option<values.Fault> = .None
+        while true {
+            for c in self.Controls().Items() {
+                if c.Field().FieldType() == FieldType.Autonumber || c.Field().FieldType() == FieldType.Attachment continue
+                const got = c.GetValue() else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const v = got.Clone()
+                if self.Rowid() >= 0 && !self.Original().IsNull() {
+                    const o = self.Original().Get(self.Src().Def().IndexOf(c.Field().Name()))
+                    if o.Kind() == v.Kind() && o.Equals(v) continue
+                    const done = self.Src().Db().UpdateValue(self.Src().Source(), self.Rowid(), c.Field().Name(), v) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done
+                } else {
+                    if !v.IsNullValue() {
+                        cols.Add(c.Field().Name())
+                        vals.Add(v.Clone())
+                    }
+                }
+            }
+            if !failure.IsNone() break
+            if self.Rowid() < 0 {
+                const got = self.Src().Db().InsertRow(self.Src().Source(), cols, vals) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                self.SetRowid(got)
+            }
+            self.Src().Invalidate()
+            return true
+        }
+        match failure {
+            Some(e): {
+                self.Win().ShowError(i18n.TrIn("singularity-database", "Can't Save the Record"), e.Message)
+                return false
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+}
+
+fn NoRecordEditor() RecordEditor { RecordEditor { native = .None cell = cells.NullCell<recordEditorData>() } }
+
+fn recordEditorFields() recordEditorData {
+
+    recordEditorData {
+        win = NoDatabaseWindow()
+        src = NoRecordSource()
+        controls = cells.Handles<FieldControl>()
+        rowid = -1
+        original = NoRow()
+    }
+}
+
+fn freshRecordEditor() RecordEditor {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    RecordEditor { native = .Some(base) cell = cells.NewCell(recordEditorFields()) }
+}
+
+fn NewRecordEditor(win DatabaseWindow, src RecordSource) RecordEditor {
+    const made = freshRecordEditor()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(12)
+    made.SetWin(win.Clone())
+    made.SetSrc(src.Clone())
+    const grid = sit.NewGrid()
+    grid.SetColumnSpacing(16)
+    grid.SetRowSpacing(10)
+    var r = 0
+    for f in src.Def().Fields().Items() {
+        const l = sit.NewLabel(f.Name())
+        l.AddCssClass("db-form-label")
+        l.SetHalign(sit.Align.End)
+        l.SetValign(sit.Align.Start if f.FieldType() == FieldType.LongText else sit.Align.Center)
+        l.SetMarginTop(6 if f.FieldType() == FieldType.LongText else 0)
+        grid.Attach(l, 0, r, 1, 1)
+        const c = FieldControlCreate(win, src, f, ControlKind.Auto)
+        if f.FieldType() == FieldType.LongText {
+            const place = c.WidgetValue()
+            place.SetSizeRequest(place.GetSizeRequest()[0], 110)
+        }
+        c.SetEditable(f.FieldType() != FieldType.Autonumber)
+        c.WidgetValue().SetHexpand(true)
+        grid.Attach(c.WidgetValue(), 1, r, 1, 1)
+        made.Controls().Add(c.Clone())
+        r += 1
+    }
+    made.base().Append(grid)
+    made
+}
+
+struct weakFormPage {
+    base weakObjectPage
+    cell cells.Weak<formPageData>
+
+    fn Clone(self) weakFormPage { weakFormPage { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Get(self) FormPage { FormPage { base = self.base.Get() cell = self.cell.Get() } }
+}
+
+struct formPageData {
+    def FormDef
+    unsaved bool
+    savedJson String
+    stack Option<sit.Stack>
+    formBox Option<sit.Box>
+    viewValue FormView
+    designer FormDesigner
+    lastSearch String
+    pendingWhere String
+    pendingArgs String
+    pendingMode i32
+}
+
+struct FormPage implements cells.Handle<FormPage> {
+    base ObjectPage
+    cell cells.Cell<formPageData>
+
+    fn Clone(self) FormPage { FormPage { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other FormPage) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Weak(self) weakFormPage { weakFormPage { base = self.base.Weak() cell = self.cell.Weak() } }
+
+    fn Def(self) FormDef { cells.Read(self.cell, fn(data formPageData) FormDef { data.def.Clone() }) }
+
+    fn SetDef(self, value FormDef) void { self.cell.Edit(fn(&data formPageData) void capture(value) { data.def = value.Clone() }) }
+
+    fn Unsaved(self) bool { cells.Read(self.cell, fn(data formPageData) bool { data.unsaved }) }
+
+    fn SetUnsaved(self, value bool) void { self.cell.Edit(fn(&data formPageData) void capture(value) { data.unsaved = value }) }
+
+    fn SavedJson(self) String { cells.Read(self.cell, fn(data formPageData) String { strings.Copy(data.savedJson) }) }
+
+    fn SetSavedJson(self, value String) void { self.cell.Edit(fn(&data formPageData) void capture(value) { data.savedJson = strings.Copy(value) }) }
+
+    fn Stack(self) sit.Stack { cells.Read(self.cell, fn(data formPageData) sit.Stack { values.Must(data.stack) }) }
+
+    fn SetStack(self, value sit.Stack) void { self.cell.Edit(fn(&data formPageData) void capture(value) { data.stack = .Some(value) }) }
+
+    fn FormBox(self) sit.Box { cells.Read(self.cell, fn(data formPageData) sit.Box { values.Must(data.formBox) }) }
+
+    fn SetFormBox(self, value sit.Box) void { self.cell.Edit(fn(&data formPageData) void capture(value) { data.formBox = .Some(value) }) }
+
+    fn View(self) FormView { cells.Read(self.cell, fn(data formPageData) FormView { data.viewValue.Clone() }) }
+
+    fn SetView(self, value FormView) void { self.cell.Edit(fn(&data formPageData) void capture(value) { data.viewValue = value.Clone() }) }
+
+    fn Designer(self) FormDesigner { cells.Read(self.cell, fn(data formPageData) FormDesigner { data.designer.Clone() }) }
+
+    fn SetDesigner(self, value FormDesigner) void { self.cell.Edit(fn(&data formPageData) void capture(value) { data.designer = value.Clone() }) }
+
+    fn LastSearch(self) String { cells.Read(self.cell, fn(data formPageData) String { strings.Copy(data.lastSearch) }) }
+
+    fn SetLastSearch(self, value String) void { self.cell.Edit(fn(&data formPageData) void capture(value) { data.lastSearch = strings.Copy(value) }) }
+
+    fn PendingWhere(self) String { cells.Read(self.cell, fn(data formPageData) String { strings.Copy(data.pendingWhere) }) }
+
+    fn SetPendingWhere(self, value String) void { self.cell.Edit(fn(&data formPageData) void capture(value) { data.pendingWhere = strings.Copy(value) }) }
+
+    fn PendingArgs(self) String { cells.Read(self.cell, fn(data formPageData) String { strings.Copy(data.pendingArgs) }) }
+
+    fn SetPendingArgs(self, value String) void { self.cell.Edit(fn(&data formPageData) void capture(value) { data.pendingArgs = strings.Copy(value) }) }
+
+    fn PendingMode(self) i32 { cells.Read(self.cell, fn(data formPageData) i32 { data.pendingMode }) }
+
+    fn SetPendingMode(self, value i32) void { self.cell.Edit(fn(&data formPageData) void capture(value) { data.pendingMode = value }) }
+
+    fn ScriptObject(self) ScriptObject {
+        return self.View().Me().base.Clone() if !self.View().IsNull() else NoScriptObject()
+    }
+
+    fn ActiveControlObject(self) ScriptObject {
+        if self.View().IsNull() return NoScriptObject()
+        const focus = self.base.Win().base().Window.GetFocus()
+        for b in self.View().Bindings().Items() {
+            if !focus.IsNone() && (focus.Same(b.WidgetValue()) || values.Must(focus).IsAncestor(b.WidgetValue())) return NewControlObject(self.View(), b).base.Clone()
+        }
+        return NoScriptObject()
+    }
+
+    fn OpenWith(self, where String, dataMode i32, openArgs String, datasheet bool) void {
+        self.SetPendingWhere(strings.Copy(where))
+        self.SetPendingArgs(strings.Copy(openArgs))
+        self.SetPendingMode(dataMode)
+        if datasheet && self.base.Mode() != "datasheet" {
+            self.ChangeMode("datasheet")
+            self.base.Win().SyncBubbles()
+            return
+        }
+        self.BuildForm()
+    }
+
+    fn GoToRecord(self, index i64) void {
+        if !self.View().IsNull() {
+            self.View().Go(index)
+        }
+    }
+
+    fn FocusControl(self, name String) void {
+        if self.View().IsNull() return
+        const b = self.View().Binding(name)
+        if !b.IsNull() {
+            self.View().FocusBinding(b)
+        }
+    }
+
+    fn ScriptCommand(self, cmd String, args cells.List<SValue>) void {
+        if self.View().IsNull() return
+        if cmd == "requery" {
+            if args.Size() > 0 && !args.At(0).IsMissingValue() && args.At(0).ToText() != "" {
+                const b = self.View().Binding(args.At(0).ToText())
+                if !b.IsNull() {
+                    self.View().RequeryControl(b)
+                }
+                return
+            }
+            self.View().Requery()
+        }
+        if cmd == "refresh" || cmd == "refreshrecord" {
+            self.View().LoadRecord()
+        }
+        if cmd == "showallrecords" {
+            self.View().SetFilterOn(false)
+            self.View().SetWhereArg("")
+            self.View().ApplyFilter()
+        }
+        if cmd == "saverecord" {
+            discard self.View().CommitRecord()
+        }
+        if cmd == "deleterecord" {
+            self.View().DeleteCurrent()
+        }
+        if cmd == "undorecord" {
+            self.View().SetRecordDirty(false)
+            self.View().LoadRecord()
+        }
+        if cmd == "applyfilter" {
+            var where = args.At(1).ToText() if args.Size() > 1 && !args.At(1).IsMissingValue() else ""
+            if where == "" && args.Size() > 0 && !args.At(0).IsMissingValue() {
+                const q = SavedQueriesLoad(self.base.Win().Db(), args.At(0).ToText())
+                if !q.IsNull() {
+                    where = QueryWhereExtract(q.Sql())
+                }
+            }
+            self.View().SetFilter(strings.Copy(where))
+            self.View().SetFilterOn(where != "")
+            self.View().ApplyFilter()
+        }
+        if cmd == "findrecord" {
+            if args.Size() > 0 {
+                self.Search(args.At(0).ToText())
+            }
+        }
+        if cmd == "setproperty" {
+            if args.Size() < 3 return
+            const b = self.View().Binding(args.At(0).ToText())
+            if b.IsNull() return
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = NewControlObject(self.View(), b).SetMember(FormPagePropertyName(args.At(1)), cells.Handles<SValue>(), args.At(2)) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                break
+            }
+            match failure {
+                Some(e): {
+                    self.base.Win().ShowError(i18n.TrIn("singularity-database", "Can't Set the Property"), e.Message)
+                }
+                None: {}
+            }
+        }
+        if cmd == "runcommand" {
+            var code = 0
+            var failure Option<values.Fault> = .None
+            while true {
+                var chosen i32 = 0
+                if args.Size() > 0 {
+                    const got = args.At(0).ToInt() else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    chosen = values.IntOfI64(got)
+                } else {
+                    chosen = 0
+                }
+                code = chosen
+                break
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("Singularity.Apps.Database.ScriptError") {
+                    } else {
+                    }
+                }
+                None: {}
+            }
+            if code == 97 {
+                discard self.View().CommitRecord()
+            }
+            if code == 223 {
+                self.View().DeleteCurrent()
+            }
+            if code == 28 {
+                self.View().GoNew()
+            }
+            if code == 292 {
+                self.View().LoadRecord()
+            }
+            if code == 505 || code == 18 {
+                self.View().Requery()
+            }
+            if code == 145 {
+                self.RunAction("filter-by-form", appcore.NoVariant())
+            }
+            if code == 144 {
+                self.ScriptCommand("showallrecords", cells.Handles<SValue>())
+            }
+            if code == 340 {
+                self.RunAction("print", appcore.NoVariant())
+            }
+            if code == 58 {
+                self.base.Win().CloseObject("form", self.base.ObjectName())
+            }
+        }
+    }
+
+    fn BeforeClose(self) bool {
+        if !self.View().IsNull() {
+            if !self.View().CommitRecord() return false
+            if self.View().FireForm("Unload") return false
+            discard self.View().FireForm("Close")
+        }
+        return true
+    }
+
+    fn Modes(self) cells.List<String> {
+        return cells.TextsOf(["form", "datasheet", "design"])
+    }
+
+    fn ModeLabel(self, m String) String {
+        if m == "datasheet" return i18n.TrIn("singularity-database", "Datasheet")
+        return self.base.ownModeLabel(m)
+    }
+
+    fn ChangeMode(self, m String) void {
+        if m == self.base.Mode() return
+        if m == "design" {
+            if !self.View().IsNull() && !self.View().CommitRecord() return
+            if self.Designer().IsNull() {
+                self.SetDesigner(NewFormDesigner(self))
+                discard self.Stack().AddNamed(self.Designer().base(), "design")
+                const owner = self.Clone()
+                discard self.Designer().OnChanged(fn() void capture($owner) {
+                    owner.base.Win().SyncBubbles()
+                    owner.base.EmitTitleChanged()
+                })
+            }
+            self.Designer().Load(self.Def())
+            self.Stack().SetVisibleChildName("design")
+        } else {
+            if !self.Designer().IsNull() && self.base.Mode() == "design" {
+                self.SetDef(self.Designer().Current())
+            } else {
+                if !self.View().IsNull() && !self.View().CommitRecord() return
+            }
+            self.base.SetMode(strings.Copy(m))
+            self.BuildForm()
+            self.Stack().SetVisibleChildName("form")
+        }
+        self.base.ownChangeMode(m)
+    }
+
+    fn Dirty(self) bool {
+        if !self.Designer().IsNull() && self.base.Mode() == "design" return self.Designer().Current().ToJson() != self.SavedJson()
+        return self.Def().ToJson() != self.SavedJson()
+    }
+
+    fn Save(self) bool {
+        if !self.Designer().IsNull() && self.base.Mode() == "design" {
+            self.SetDef(self.Designer().Current())
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.base.Win().Db().SaveObjectMeta(i18n.TrIn("singularity-database", "Save Form"), "form:", self.base.ObjectName(), .Some(self.Def().ToJson()), .None) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            self.SetSavedJson(self.Def().ToJson())
+            if !self.base.Win().Runtime().IsNull() && cells.Strip(self.Def().Code()) != "" {
+                var failure2 Option<values.Fault> = .None
+                while true {
+                    const got = self.base.Win().Runtime().LoadModule(self.Def().Code(), "Form_" + self.Def().Name()) else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    break
+                }
+                match failure2 {
+                    Some(e): {
+                        self.base.Win().Toast(i18n.Fill1(i18n.TrIn("singularity-database", "The form code has errors: %s"), e.Message), .None, NoDatabaseWindowCallback())
+                    }
+                    None: {}
+                }
+            }
+            self.base.Win().Toast(i18n.TrIn("singularity-database", "Form saved"), .None, NoDatabaseWindowCallback())
+            self.base.EmitTitleChanged()
+            return true
+        }
+        match failure {
+            Some(e): {
+                self.base.Win().ShowError(i18n.TrIn("singularity-database", "Can't Save the Form"), e.Message)
+                return false
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn Reload(self) void {
+        if self.Dirty() return
+        const fresh = FormDefFromJson(self.base.ObjectName(), self.base.Win().Db().GetMeta("form:" + self.base.ObjectName()))
+        if fresh.IsNull() return
+        self.SetDef(fresh.Clone())
+        self.SetSavedJson(self.Def().ToJson())
+        if self.base.Mode() != "design" {
+            if !self.View().IsNull() && self.View().RecordDirty() return
+            self.BuildForm()
+        } else {
+            if !self.Designer().IsNull() {
+                self.Designer().Load(self.Def())
+            }
+        }
+    }
+
+    fn Title(self) String {
+        return self.base.ObjectName() + (" *" if self.Dirty() else "")
+    }
+
+    fn Bubbles(self) cells.List<String> {
+        if self.base.Mode() == "design" return cells.TextsOf(["add-field", "layout"])
+        return cells.TextsOf(["search", "filter", "print", "pdf"])
+    }
+
+    fn Handles(self, actionValue String) bool {
+        if self.base.Mode() == "design" return actionValue == "add-field" || actionValue == "tidy" || actionValue == "undo" || actionValue == "redo" || actionValue == "design-add" || actionValue == "design-calc" || actionValue == "view-code"
+        const src = self.View().Src() if !self.View().IsNull() else NoRecordSource()
+        if actionValue == "new-record" || actionValue == "delete-record" return !src.IsNull() && src.Editable()
+        if actionValue == "save-record" || actionValue == "first-record" || actionValue == "prev-record" || actionValue == "next-record" || actionValue == "last-record" || actionValue == "goto" || actionValue == "print" || actionValue == "export-pdf" || actionValue == "sort-asc" || actionValue == "sort-desc" || actionValue == "clear-filters" || actionValue == "filter-selection" || actionValue == "filter" || actionValue == "filter-by-form" || actionValue == "refresh-records" {
+            return !src.IsNull()
+        }
+        return false
+    }
+
+    fn RunAction(self, actionValue String, param appcore.Variant) void {
+        if self.base.Mode() == "design" {
+            self.Designer().RunAction(actionValue, param)
+            return
+        }
+        if self.View().IsNull() return
+        const src = self.View().Src()
+        if actionValue == "new-record" {
+            self.View().GoNew()
+        }
+        if actionValue == "delete-record" {
+            self.View().DeleteCurrent()
+        }
+        if actionValue == "save-record" {
+            discard self.View().CommitRecord()
+        }
+        if actionValue == "first-record" {
+            self.View().Go(0)
+        }
+        if actionValue == "prev-record" {
+            self.View().Go(self.View().Position() - 1)
+        }
+        if actionValue == "next-record" {
+            self.View().Go(self.View().Position() + 1)
+        }
+        if actionValue == "last-record" {
+            self.View().Go(src.Count() - 1)
+        }
+        if actionValue == "refresh-records" {
+            self.View().Requery()
+        }
+        if actionValue == "goto" {
+        }
+        if actionValue == "sort-asc" || actionValue == "sort-desc" {
+            const focus = self.base.Win().base().Window.GetFocus()
+            for b in self.View().Bindings().Items() {
+                if !b.Fc().IsNull() && b.C().IsBound() && !focus.IsNone() && (focus.Same(b.Fc().WidgetValue()) || values.Must(focus).IsAncestor(b.Fc().WidgetValue())) {
+                    self.View().SetOrderBy("[" + b.C().Field() + "]" + (" DESC" if actionValue == "sort-desc" else ""))
+                    self.View().ApplyFilter()
+                    break
+                }
+            }
+        }
+        if actionValue == "clear-filters" {
+            self.View().SetOrderBy(self.Def().Sort())
+            self.View().SetFilterOn(false)
+            self.View().SetWhereArg("")
+            src.State().SetSearch("")
+            self.View().ApplyFilter()
+        }
+        if actionValue == "filter-selection" {
+            const focus = self.base.Win().base().Window.GetFocus()
+            for b in self.View().Bindings().Items() {
+                if !b.Fc().IsNull() && b.C().IsBound() && !focus.IsNone() && (focus.Same(b.Fc().WidgetValue()) || values.Must(focus).IsAncestor(b.Fc().WidgetValue())) {
+                    var failure Option<values.Fault> = .None
+                    while true {
+                        const got = b.Fc().GetValue() else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        const v = got.Clone()
+                        self.View().SetFilter("[" + b.C().Field() + "] Is Null" if v.IsNullValue() else "[" + b.C().Field() + "] = " + ("'" + values.Replaced(cells.OrEmpty(v.TextValue()), "'", "''") + "'" if v.Kind() == ValueKind.Text else v.ToString()))
+                        self.View().SetFilterOn(true)
+                        self.View().ApplyFilter()
+                        break
+                    }
+                    break
+                }
+            }
+        }
+        if actionValue == "filter" || actionValue == "filter-by-form" {
+            const owner = self.Clone()
+            FilterByFormShow(self.base.Win(), src.Def(), self.View().Filter() if self.View().FilterOn() else "", NewFilterByFormApply(fn(where String) void capture($owner) {
+                owner.View().SetFilter(strings.Copy(where))
+                owner.View().SetFilterOn(where != "")
+                owner.View().ApplyFilter()
+            }))
+        }
+        if actionValue == "print" || actionValue == "export-pdf" {
+            const r = ReportDesignFromForm(self.Def(), src.Def())
+            r.SetState(src.State().Copy())
+            if actionValue == "print" {
+                ReportPrinterPrintSource(self.base.Win(), r, src)
+            } else {
+                ReportPrinterExportPdf(self.base.Win(), r, src)
+            }
+        }
+    }
+
+    fn Search(self, text String) void {
+        if self.View().IsNull() || self.View().Src().IsNull() return
+        self.SetLastSearch(strings.Copy(text))
+        if !self.View().CommitRecord() return
+        self.View().Src().State().SetSearch(strings.Copy(text))
+        self.View().Src().Invalidate()
+        self.View().Go(0)
+    }
+
+    fn SearchText(self) String {
+        return self.LastSearch()
+    }
+
+    fn BuildForm(self) void {
+        var child Option<sit.WidgetRef> = .None
+        while true {
+            child = self.FormBox().GetFirstChild()
+            if !(!child.IsNone()) break
+            self.FormBox().Remove(values.Must(child))
+        }
+        self.SetView(NewFormView(self.base.Win(), self.Def(), NoFormView()))
+        self.View().base().SetVexpand(true)
+        if self.base.Mode() == "datasheet" {
+            self.View().SetViewOverride("datasheet")
+        }
+        if self.PendingWhere() != "" {
+            self.View().SetWhereArg(self.PendingWhere())
+        }
+        self.View().SetOpenArgs(self.PendingArgs())
+        if self.PendingMode() == 2 {
+            self.View().SetReadOnlyMode(true)
+        }
+        const owner = self.Clone()
+        discard self.View().OnStateChanged(fn() void capture($owner) {
+            owner.base.Win().SyncBubbles()
+        })
+        self.FormBox().Append(self.View().base())
+        self.View().Rebuild()
+        if self.PendingMode() == 0 && !self.View().Src().IsNull() && self.View().Src().Editable() {
+            self.View().GoNew()
+        }
+        self.SetPendingMode(-1)
+    }
+}
+
+fn NoFormPage() FormPage { FormPage { base = NoObjectPage() cell = cells.NullCell<formPageData>() } }
+
+fn formPageFields() formPageData {
+
+    formPageData {
+        def = NoFormDef()
+        unsaved = false
+        savedJson = ""
+        stack = .None
+        formBox = .None
+        viewValue = NoFormView()
+        designer = NoFormDesigner()
+        lastSearch = ""
+        pendingWhere = ""
+        pendingArgs = ""
+        pendingMode = -1
+    }
+}
+
+fn freshFormPage() FormPage {
+    const cell0 = cells.NewCell(formPageFields())
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    FormPage { base = ObjectPage { native = .Some(base) cell = cells.NewCell(objectPageFields()) sort = .FormPage(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewFormPage(win DatabaseWindow, name String) Result<FormPage, values.Fault> {
+    const made = freshFormPage()
+    const win2 = win.Clone()
+    const kind = "form"
+    const name2 = strings.Copy(name)
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.base.SetWin(win2.Clone())
+    made.base.SetKind(strings.Copy(kind))
+    made.base.SetObjectName(strings.Copy(name2))
+    made.SetDef(FormDefFromJson(name, win.Db().GetMeta("form:" + name)))
+    if made.Def().IsNull() {
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.NOT_FOUND", i18n.Fill1(i18n.TrIn("singularity-database", "The form \"%s\" could not be read."), name)))
+    }
+    made.SetSavedJson(made.Def().ToJson())
+    made.base.base().AddCssClass("db-content")
+    made.SetStack(sit.NewStack())
+    made.Stack().SetTransitionType(sit.StackTransitionType.Crossfade)
+    made.Stack().SetVexpand(true)
+    made.SetFormBox(sit.NewBox(sit.Orientation.Vertical, 0))
+    discard made.Stack().AddNamed(made.FormBox(), "form")
+    made.base.base().Append(made.Stack())
+    made.base.SetMode("datasheet" if made.Def().DefaultView() == "datasheet" else "form")
+    made.BuildForm()
+    .Ok(made)
+}
+
+fn FormPagePropertyName(v SValue) String {
+    if v.Kind() == SKind.Int {
+        const subject = v.I()
+        if subject == 0 return "Enabled"
+        if subject == 1 return "Visible"
+        if subject == 2 return "Locked"
+        if subject == 4 return "Left"
+        if subject == 5 return "Top"
+        if subject == 6 return "Width"
+        if subject == 7 return "Height"
+        if subject == 8 return "ForeColor"
+        if subject == 9 return "BackColor"
+        if subject == 10 return "Caption"
+        return "Value"
+    }
+    return v.ToText()
+}
+
+struct filterByFormApplyData {
+    run fn(String) void
+}
+
+struct FilterByFormApply implements cells.Handle<FilterByFormApply> {
+    cell cells.Cell<filterByFormApplyData>
+
+    fn Clone(self) FilterByFormApply { FilterByFormApply { cell = self.cell.Clone() } }
+
+    fn Same(self, other FilterByFormApply) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, where String) void { self.cell.With(fn(data filterByFormApplyData) void capture(where) { runFilterByFormApply(data.run, where) }) }
+}
+
+fn NoFilterByFormApply() FilterByFormApply { FilterByFormApply { cell = cells.NullCell<filterByFormApplyData>() } }
+
+fn NewFilterByFormApply($run fn(String) void) FilterByFormApply { FilterByFormApply { cell = cells.NewCell<filterByFormApplyData>(filterByFormApplyData { run = run }) } }
+
+fn runFilterByFormApply(call fn(String) void, where String) void { call(where) }
+
+struct filterByFormCallbackData {
+    run fn() void
+}
+
+struct FilterByFormCallback implements cells.Handle<FilterByFormCallback> {
+    cell cells.Cell<filterByFormCallbackData>
+
+    fn Clone(self) FilterByFormCallback { FilterByFormCallback { cell = self.cell.Clone() } }
+
+    fn Same(self, other FilterByFormCallback) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data filterByFormCallbackData) void { runFilterByFormCallback(data.run) }) }
+}
+
+fn NoFilterByFormCallback() FilterByFormCallback { FilterByFormCallback { cell = cells.NullCell<filterByFormCallbackData>() } }
+
+fn NewFilterByFormCallback($run fn() void) FilterByFormCallback { FilterByFormCallback { cell = cells.NewCell<filterByFormCallbackData>(filterByFormCallbackData { run = run }) } }
+
+fn runFilterByFormCallback(call fn() void) void { call() }
+
+struct filterByFormData {
+    made bool
+}
+
+struct FilterByForm implements cells.Handle<FilterByForm> {
+    cell cells.Cell<filterByFormData>
+
+    fn Clone(self) FilterByForm { FilterByForm { cell = self.cell.Clone() } }
+
+    fn Same(self, other FilterByForm) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoFilterByForm() FilterByForm { FilterByForm { cell = cells.NullCell<filterByFormData>() } }
+
+fn filterByFormFields() filterByFormData {
+
+    filterByFormData {
+        made = true
+    }
+}
+
+fn freshFilterByForm() FilterByForm {
+
+    FilterByForm { cell = cells.NewCell(filterByFormFields()) }
+}
+
+fn NewFilterByForm() FilterByForm {
+    const made = freshFilterByForm()
+    made
+}
+
+fn FilterByFormShow(win DatabaseWindow, def TableDef, current String, apply FilterByFormApply) void {
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-database", "Filter by Form"), 560, 640)
+    const box = DialogsBody(dlg)
+    const note = sit.NewLabel(i18n.TrIn("singularity-database", "Type criteria under the fields, like >100, Like \"A*\", Between #1/1/2024# And #3/31/2024#. Each Or page is an alternative."))
+    note.SetWrap(true)
+    note.SetXalign(0)
+    note.AddCssClass("dim-label")
+    box.Append(note)
+    const switcher = sinty.NewBubbleSwitcher()
+    const stack = sit.NewStack()
+    box.Append(switcher.Root)
+    box.Append(stack)
+    const pages = cells.Handles<cells.Map<String, sinty.EntryRow>>()
+    const addPage = values.NewVar<FilterByFormCallback>(NoFilterByFormCallback(), fn(value FilterByFormCallback) FilterByFormCallback { value.Clone() })
+    const pages2 = pages.Clone()
+    const def2 = def.Clone()
+    const switcher2 = switcher.Clone()
+    addPage.Set(NewFilterByFormCallback(fn() void capture($pages2, $def2, stack, $switcher2) {
+        const n = pages2.Size()
+        const g = sinty.NewPreferencesGroup(i18n.TrIn("singularity-database", "Look For") if n == 0 else i18n.TrIn("singularity-database", "Or"))
+        const map = cells.TextMap<sinty.EntryRow>(fn(value sinty.EntryRow) sinty.EntryRow { value })
+        for f in def2.Fields().Items() {
+            if f.FieldType() == FieldType.Attachment continue
+            const row = sinty.NewEntryRow(f.Label(), "")
+            g.AddRow(row.AsWidget())
+            map.Set(f.Name(), row)
+        }
+        pages2.Add(map.Clone())
+        const id = "p" + format.I32(n)
+        discard stack.AddNamed(g.AsWidget(), id)
+        switcher2.AddOption(id, i18n.TrIn("singularity-database", "Look For") if n == 0 else i18n.Fill1(i18n.TrIn("singularity-database", "Or %d"), format.I32(n)))
+        switcher2.SetActive(id)
+        stack.SetVisibleChildName(id)
+    }))
+    discard switcher.OnSelected(fn(id String) void capture(stack) {
+        stack.SetVisibleChildName(id)
+    })
+    addPage.Get().Call()
+    const more = sit.NewButtonWithLabel(i18n.TrIn("singularity-database", "Add Or"))
+    more.SetHalign(sit.Align.Start)
+    const addPage2 = addPage.Clone()
+    discard more.OnClicked(fn() void capture($addPage2) {
+        addPage2.Get().Call()
+    })
+    box.Append(more)
+    const pages3 = pages.Clone()
+    const def3 = def.Clone()
+    const apply2 = apply.Clone()
+    discard DialogsFooter(dlg, i18n.TrIn("singularity-database", "Apply Filter"), NewApply(fn() bool capture($pages3, $def3, $apply2) {
+        var ors = cells.Texts()
+        for map in pages3.Items() {
+            var ands = cells.Texts()
+            for key in map.Keys().Items() {
+                const entry = map.At(key)
+                const t = cells.Strip(entry.Entry.GetText())
+                if t == "" continue
+                const f = def3.Find(key)
+                const colValue = "[" + key + "]"
+                ands.Add("(" + FilterByFormCriteriaAccess(colValue, t, f) + ")")
+            }
+            if ands.Size() > 0 {
+                ors.Add("(" + cells.Join(" And ", ands) + ")")
+            }
+        }
+        apply2.Call(cells.Join(" Or ", ors))
+        return true
+    }), false)
+    dlg.OpenDialog()
+}
+
+fn FilterByFormCriteriaAccess(colValue String, text String, f Field) String {
+    const t = cells.Strip(text)
+    const low = values.Down(t)
+    const ops = cells.TextsOf(["<=", ">=", "<>", "=", "<", ">"])
+    for op in ops.Items() {
+        if strings.StartsWith(t, op) return colValue + " " + t
+    }
+    if strings.StartsWith(low, "between ") || strings.StartsWith(low, "like ") || strings.StartsWith(low, "in ") || strings.StartsWith(low, "in(") || strings.StartsWith(low, "is ") || strings.StartsWith(low, "not ") return colValue + " " + t
+    if strings.Contains(t, "*") || strings.Contains(t, "?") return colValue + " Like \"" + values.Replaced(t, "\"", "") + "\""
+    var d = 0.0
+    var isnum = !f.IsNull() && f.FieldType().IsNumeric()
+    if isnum {
+        isnum = CodecParseNumber(t, &d)
+    }
+    if isnum return colValue + " = " + DbValueFormatReal(d)
+    if strings.StartsWith(t, "#") || strings.StartsWith(t, "\"") || strings.StartsWith(t, "'") return colValue + " = " + t
+    if !f.IsNull() && f.FieldType().IsTemporal() {
+        var iso Option<String> = .Some("")
+        var result String = ""
+        const outcome = CodecParseDate(t, &result)
+        iso = .Some(strings.Copy(result))
+        if outcome return colValue + " = '" + cells.OrEmpty(iso) + "'"
+    }
+    if !f.IsNull() && f.FieldType() == FieldType.Boolean {
+        return colValue + " = " + ("True" if NewDbValueText(t).AsBool() else "False")
+    }
+    return colValue + " = \"" + values.Replaced(t, "\"", "\"\"") + "\""
+}

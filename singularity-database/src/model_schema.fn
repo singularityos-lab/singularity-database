@@ -1,4 +1,4 @@
-package database
+package main
 
 import sinty.cells
 import sinty.i18n
@@ -168,7 +168,9 @@ methods FieldType {
         if self.Value() == FieldType.Autonumber.Value() return "db-key-symbolic"
         if self.Value() == FieldType.Text.Value() return "db-type-text-symbolic"
         if self.Value() == FieldType.LongText.Value() return "db-type-longtext-symbolic"
-        if self.Value() == FieldType.Integer.Value() || self.Value() == FieldType.Number.Value() return "db-type-number-symbolic"
+        if self.Value() == FieldType.Integer.Value() || self.Value() == FieldType.Number.Value() {
+            return "db-type-number-symbolic"
+        }
         if self.Value() == FieldType.Currency.Value() return "db-type-currency-symbolic"
         if self.Value() == FieldType.Percent.Value() return "db-type-percent-symbolic"
         if self.Value() == FieldType.Date.Value() || self.Value() == FieldType.Datetime.Value() || self.Value() == FieldType.Time.Value() {
@@ -185,7 +187,9 @@ methods FieldType {
     }
 
     fn DeclaredType(self) String {
-        if self.Value() == FieldType.Autonumber.Value() || self.Value() == FieldType.Integer.Value() return "INTEGER"
+        if self.Value() == FieldType.Autonumber.Value() || self.Value() == FieldType.Integer.Value() {
+            return "INTEGER"
+        }
         if self.Value() == FieldType.Text.Value() || self.Value() == FieldType.Choice.Value() return "TEXT"
         if self.Value() == FieldType.LongText.Value() return "LONG TEXT"
         if self.Value() == FieldType.Number.Value() return "REAL"

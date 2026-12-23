@@ -25,6 +25,14 @@ dependency sinty.streams 0.1.0 path ../../libsinty-own/repo/streams
 dependency sinty.sqlite 0.1.0 path ../../libsinty-own/repo/sqlite
 dependency sinty.i18n 0.1.6 path ../../libsinty-own/repo/i18n
 dependency sinty.numeric 0.1.4 path ../../libsinty-own/repo/numeric
+dependency sinty.appcore 0.1.0 path ../../libsinty-own/repo/appcore
+dependency sinty.printing 0.1.0 path ../../libsinty-own/repo/printing
+dependency sinty.collab 0.1.0 path ../../libsinty-own/repo/collab
+dependency sinty.live 0.1.0 path ../../libsinty-own/repo/live
+dependency sinty.services 0.1.23 path ../../libsinty-own/repo/services
+dependency sinty.keychain 0.2.0 path ../../libsinty-own/repo/keychain
 dependency sit 1.0.0 path ../../libsinty-own/sit/foundation/sit
 dependency sit.gio 1.0.0 path ../../libsinty-own/sit/foundation/gio
 dependency reals ^0.1.4 registry foundation
+dependency texts ^0.1.15 registry foundation
+dependency gvariant ^0.1.0 registry foundation

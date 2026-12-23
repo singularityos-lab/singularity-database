@@ -1,0 +1,415 @@
+package main
+
+import sinty.cells
+import sinty.collab
+import sinty.fibers
+import sinty.i18n
+import sinty.jsondoc
+import sinty.live
+import sinty.values
+import sit
+import std.text as strings
+
+struct databaseCollabBusData {
+    app weakDatabaseApp
+}
+
+struct DatabaseCollabBus implements cells.Handle<DatabaseCollabBus> {
+    cell cells.Cell<databaseCollabBusData>
+
+    fn Clone(self) DatabaseCollabBus { DatabaseCollabBus { cell = self.cell.Clone() } }
+
+    fn Same(self, other DatabaseCollabBus) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn App(self) DatabaseApp { cells.Read(self.cell, fn(data databaseCollabBusData) DatabaseApp { data.app.Get() }) }
+
+    fn SetApp(self, value DatabaseApp) void { self.cell.Edit(fn(&data databaseCollabBusData) void capture(value) { data.app = value.Weak() }) }
+
+    fn Receive(self, title String, payload String, from String) Result<bool, values.Fault> {
+        return .Err(values.NewFault("GLib.IOError.NOT_SUPPORTED", "databases are shared in a session"))
+    }
+
+    fn Join(self, session String, title String, snapshot String, role String, from String) Result<bool, values.Fault> {
+        const w = NewDatabaseWindow(self.App())
+        w.base().Present()
+        DatabaseLiveJoin(w, session, title, snapshot, from)
+        .Ok(true)
+    }
+}
+
+fn NoDatabaseCollabBus() DatabaseCollabBus { DatabaseCollabBus { cell = cells.NullCell<databaseCollabBusData>() } }
+
+fn databaseCollabBusFields() databaseCollabBusData {
+
+    databaseCollabBusData {
+        app = NoDatabaseApp().Weak()
+    }
+}
+
+fn freshDatabaseCollabBus() DatabaseCollabBus {
+
+    DatabaseCollabBus { cell = cells.NewCell(databaseCollabBusFields()) }
+}
+
+fn NewDatabaseCollabBus(app DatabaseApp) DatabaseCollabBus {
+    const made = freshDatabaseCollabBus()
+    made.SetApp(app.Clone())
+    made
+}
+
+struct databaseLiveData {
+    win weakDatabaseWindow
+    session live.LiveSession
+    applying bool
+    dataId u64
+    designId u64
+    watched Database
+}
+
+struct DatabaseLive implements cells.Handle<DatabaseLive> {
+    cell cells.Cell<databaseLiveData>
+
+    fn Clone(self) DatabaseLive { DatabaseLive { cell = self.cell.Clone() } }
+
+    fn Same(self, other DatabaseLive) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Win(self) DatabaseWindow { cells.Read(self.cell, fn(data databaseLiveData) DatabaseWindow { data.win.Get() }) }
+
+    fn SetWin(self, value DatabaseWindow) void { self.cell.Edit(fn(&data databaseLiveData) void capture(value) { data.win = value.Weak() }) }
+
+    fn Session(self) live.LiveSession { cells.Read(self.cell, fn(data databaseLiveData) live.LiveSession { data.session.Clone() }) }
+
+    fn SetSession(self, value live.LiveSession) void { self.cell.Edit(fn(&data databaseLiveData) void capture(value) { data.session = value.Clone() }) }
+
+    fn Applying(self) bool { cells.Read(self.cell, fn(data databaseLiveData) bool { data.applying }) }
+
+    fn SetApplying(self, value bool) void { self.cell.Edit(fn(&data databaseLiveData) void capture(value) { data.applying = value }) }
+
+    fn DataId(self) u64 { cells.Read(self.cell, fn(data databaseLiveData) u64 { data.dataId }) }
+
+    fn SetDataId(self, value u64) void { self.cell.Edit(fn(&data databaseLiveData) void capture(value) { data.dataId = value }) }
+
+    fn DesignId(self) u64 { cells.Read(self.cell, fn(data databaseLiveData) u64 { data.designId }) }
+
+    fn SetDesignId(self, value u64) void { self.cell.Edit(fn(&data databaseLiveData) void capture(value) { data.designId = value }) }
+
+    fn Watched(self) Database { cells.Read(self.cell, fn(data databaseLiveData) Database { data.watched.Clone() }) }
+
+    fn SetWatched(self, value Database) void { self.cell.Edit(fn(&data databaseLiveData) void capture(value) { data.watched = value.Clone() }) }
+
+    fn State(self) jsondoc.Object {
+        if self.Win().Db().IsNull() return jsondoc.NoObject()
+        var failure Option<values.Fault> = .None
+        while true {
+            const o = jsondoc.NewObject()
+            const got = self.Win().Db().ExportCopy() else fault {
+                failure = .Some(fault)
+                break
+            }
+            o.SetStringMember("db", values.EncodeBase64(got))
+            return o
+        }
+        match failure {
+            Some(e): {
+                values.Warn("database: " + e.Message)
+                return jsondoc.NoObject()
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn Watch(self) void {
+        if !self.Watched().IsNull() {
+            if self.DataId() != 0 {
+                self.Watched().DisconnectHandler(self.DataId())
+            }
+            if self.DesignId() != 0 {
+                self.Watched().DisconnectHandler(self.DesignId())
+            }
+        }
+        self.SetWatched(self.Win().Db())
+        self.SetDesignId(0)
+        self.SetDataId(self.DesignId())
+        if self.Watched().IsNull() return
+        const owner = self.Clone()
+        self.SetDataId(self.Watched().OnDataRecorded(fn(stmts cells.List<String>) void capture($owner) {
+            if owner.Applying() return
+            const o = jsondoc.NewObject()
+            o.SetStringMember("t", "sql")
+            const arr = jsondoc.NewArray()
+            for st in stmts.Items() {
+                arr.AddStringElement(st)
+            }
+            o.SetArrayMember("stmts", arr)
+            owner.Session().Send(o)
+        }))
+        const owner2 = self.Clone()
+        self.SetDesignId(self.Watched().OnDesignRecorded(fn() void capture($owner2) {
+            if owner2.Applying() return
+            const st = owner2.State()
+            if st.IsNull() return
+            st.SetStringMember("t", "db")
+            owner2.Session().Send(st)
+        }))
+    }
+
+    fn OnMessage(self, o jsondoc.Object) void {
+        const t = o.GetStringMember("t") if o.HasMember("t") else ""
+        if self.Win().Db().IsNull() return
+        if t == "sql" {
+            var stmts = cells.Texts()
+            for n in o.GetArrayMember("stmts").GetElements().Items() {
+                stmts.Add(cells.OrEmpty(n.GetString()))
+            }
+            self.SetApplying(true)
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = self.Win().Db().ApplyRemoteSql(stmts) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                break
+            }
+            match failure {
+                Some(e): {
+                    values.Warn("database: remote change skipped: " + e.Message)
+                }
+                None: {}
+            }
+            self.SetApplying(false)
+        } else {
+            if t == "db" {
+                self.Replace(o.GetStringMember("db"))
+            }
+        }
+    }
+
+    fn Replace(self, encoded String) void {
+        const path = self.Win().Db().Path()
+        self.SetApplying(true)
+        var failure Option<values.Fault> = .None
+        while true {
+            self.Win().Db().Close()
+            const done = values.WriteFile(path, values.DecodeBase64(encoded)) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            const got = DatabaseOpen(path, false) else fault {
+                failure = .Some(fault)
+                break
+            }
+            self.Win().Load(got)
+            self.Watch()
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("database: " + e.Message)
+            }
+            None: {}
+        }
+        self.SetApplying(false)
+    }
+}
+
+fn NoDatabaseLive() DatabaseLive { DatabaseLive { cell = cells.NullCell<databaseLiveData>() } }
+
+fn databaseLiveFields() databaseLiveData {
+
+    databaseLiveData {
+        win = NoDatabaseWindow().Weak()
+        session = live.NoLiveSession()
+        applying = false
+        dataId = 0
+        designId = 0
+        watched = NoDatabase()
+    }
+}
+
+fn freshDatabaseLive() DatabaseLive {
+
+    DatabaseLive { cell = cells.NewCell(databaseLiveFields()) }
+}
+
+fn NewDatabaseLive(win DatabaseWindow) DatabaseLive {
+    const made = freshDatabaseLive()
+    made.SetWin(win.Clone())
+    made.SetSession(live.NewLiveSession(values.RealName(), "database-live", "/database"))
+    const owner = made.Clone()
+    discard made.Session().OnMessage(fn(value1 jsondoc.Object) void capture($owner) { discard owner.OnMessage(value1) })
+    const owner2 = made.Clone()
+    discard made.Session().OnStateRequested(fn() void capture($owner2) {
+        const st = owner2.State()
+        if !st.IsNull() {
+            owner2.Session().PublishState(st)
+        }
+    })
+    const win2 = win.Clone()
+    discard made.Session().OnPeerJoined(fn(p live.LivePeer) void capture($win2) {
+        win2.NotifyLive(i18n.Fill1(i18n.TrIn("singularity-database", "%s joined"), p.Name()))
+    })
+    const win3 = win.Clone()
+    discard made.Session().OnPeerLeft(fn(p live.LivePeer) void capture($win3) {
+        win3.NotifyLive(i18n.Fill1(i18n.TrIn("singularity-database", "%s left"), p.Name()))
+    })
+    const win4 = win.Clone()
+    discard made.Session().OnEnded(fn(reason String) void capture($win4) {
+        win4.NotifyLive(reason)
+        DatabaseLiveStop(win4)
+    })
+    made
+}
+
+fn DatabaseLiveOf(win DatabaseWindow) DatabaseLive {
+    return liveOf(win)
+}
+
+fn DatabaseLiveSupported(win DatabaseWindow) bool {
+    return collab.ClientInstalled() && !win.Db().IsNull() && !win.Db().IsSdb() && win.Db().Path() != ":memory:"
+}
+
+fn DatabaseLiveShare(win DatabaseWindow, anchor sit.WidgetRef) void {
+    if !DatabaseLiveSupported(win) return
+    const win2 = win.Clone()
+    const win3 = win.Clone()
+    collab.ClientPick(anchor, true, collab.NewPersonPicked(fn(person collab.Person) void capture($win2, anchor) {
+        DatabaseLiveHost(win2, anchor, person)
+    }), collab.NewLinkWanted(fn() void capture($win3, anchor) {
+        DatabaseLiveHost(win3, anchor, collab.NoPerson())
+    }))
+}
+
+fn DatabaseLiveHost(win DatabaseWindow, anchor sit.WidgetRef, person collab.Person) void {
+    const liveValue = values.NewVar<DatabaseLive>(DatabaseLiveOf(win), fn(value DatabaseLive) DatabaseLive { value.Clone() })
+    const fresh = liveValue.Get().IsNull()
+    if fresh {
+        liveValue.Set(NewDatabaseLive(win))
+        keepLive(win, liveValue.Get())
+    }
+    const st = liveValue.Get().State()
+    if st.IsNull() return
+    if person.IsNull() {
+        const liveValue2 = liveValue.Clone()
+        const st2 = st.Clone()
+        const win2 = win.Clone()
+        fibers.Start(fn() void capture($liveValue2, $st2, $win2, anchor, fresh) {
+            const outcome = liveValue2.Get().Session().CollabLink(st2, "Database", win2.Db().DisplayName())
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = outcome else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                collab.ClientShowLink(anchor, got)
+                if fresh {
+                    liveValue2.Get().Watch()
+                }
+                break
+            }
+            match failure {
+                Some(e): {
+                    win2.NotifyLive(e.Message)
+                    if fresh {
+                        DatabaseLiveStop(win2)
+                    }
+                }
+                None: {}
+            }
+        })
+        return
+    }
+    const liveValue2 = liveValue.Clone()
+    const st2 = st.Clone()
+    const person2 = person.Clone()
+    const win2 = win.Clone()
+    fibers.Start(fn() void capture($liveValue2, $st2, $person2, $win2, fresh) {
+        const outcome = liveValue2.Get().Session().HostCollab(st2, person2, "Database", win2.Db().DisplayName())
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = outcome else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            if fresh {
+                liveValue2.Get().Watch()
+            }
+            win2.NotifyLive(i18n.Fill1(i18n.TrIn("singularity-database", "Invitation sent to %s"), person2.Name()))
+            break
+        }
+        match failure {
+            Some(e): {
+                win2.NotifyLive(e.Message)
+                if fresh {
+                    DatabaseLiveStop(win2)
+                }
+            }
+            None: {}
+        }
+    })
+}
+
+fn DatabaseLiveJoin(win DatabaseWindow, sessionId String, title String, snapshot String, from String) void {
+    const liveValue = NewDatabaseLive(win)
+    keepLive(win, liveValue)
+    const title2 = strings.Copy(title)
+    const win2 = win.Clone()
+    const liveValue2 = liveValue.Clone()
+    const from2 = strings.Copy(from)
+    discard liveValue.Session().OnWelcome(fn(stateValue jsondoc.Object) void capture($title2, $win2, $liveValue2, $from2) {
+        const dir = values.JoinPath([values.UserDataDirectory(), "singularity", "database", "shared"])
+        discard values.MakeDirectories(dir)
+        const name = values.Replaced(strings.Copy(title2) if title2 != "" else i18n.TrIn("singularity-database", "Shared Database"), "/", "-")
+        const path = values.JoinPath([strings.Copy(dir), strings.Copy(name) if strings.EndsWith(name, ".db") else name + ".db"])
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = values.WriteFile(path, values.DecodeBase64(stateValue.GetStringMember("db"))) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            const got = DatabaseOpen(path, false) else fault {
+                failure = .Some(fault)
+                break
+            }
+            win2.Load(got)
+            liveValue2.Watch()
+            win2.NotifyLive(i18n.Fill1(i18n.TrIn("singularity-database", "You are working with %s"), from2))
+            break
+        }
+        match failure {
+            Some(e): {
+                win2.NotifyLive(e.Message)
+                DatabaseLiveStop(win2)
+            }
+            None: {}
+        }
+    })
+    liveValue.Session().JoinCollab(sessionId, snapshot)
+}
+
+fn DatabaseLiveStop(win DatabaseWindow) void {
+    const liveValue = DatabaseLiveOf(win)
+    if liveValue.IsNull() return
+    dropLive(windowKey(win.base().Window))
+    if !liveValue.Watched().IsNull() {
+        if liveValue.DataId() != 0 {
+            liveValue.Watched().DisconnectHandler(liveValue.DataId())
+        }
+        if liveValue.DesignId() != 0 {
+            liveValue.Watched().DisconnectHandler(liveValue.DesignId())
+        }
+    }
+    liveValue.Session().Leave()
+}

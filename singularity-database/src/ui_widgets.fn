@@ -1,0 +1,454 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.values
+import sit
+import std.text as strings
+
+struct textChangedData {
+    run fn(String) void
+}
+
+struct TextChanged implements cells.Handle<TextChanged> {
+    cell cells.Cell<textChangedData>
+
+    fn Clone(self) TextChanged { TextChanged { cell = self.cell.Clone() } }
+
+    fn Same(self, other TextChanged) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, text String) void { self.cell.With(fn(data textChangedData) void capture(text) { runTextChanged(data.run, text) }) }
+}
+
+fn NoTextChanged() TextChanged { TextChanged { cell = cells.NullCell<textChangedData>() } }
+
+fn NewTextChanged($run fn(String) void) TextChanged { TextChanged { cell = cells.NewCell<textChangedData>(textChangedData { run = run }) } }
+
+fn runTextChanged(call fn(String) void, text String) void { call(text) }
+
+struct boolChangedData {
+    run fn(bool) void
+}
+
+struct BoolChanged implements cells.Handle<BoolChanged> {
+    cell cells.Cell<boolChangedData>
+
+    fn Clone(self) BoolChanged { BoolChanged { cell = self.cell.Clone() } }
+
+    fn Same(self, other BoolChanged) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, valueValue bool) void { self.cell.With(fn(data boolChangedData) void capture(valueValue) { runBoolChanged(data.run, valueValue) }) }
+}
+
+fn NoBoolChanged() BoolChanged { BoolChanged { cell = cells.NullCell<boolChangedData>() } }
+
+fn NewBoolChanged($run fn(bool) void) BoolChanged { BoolChanged { cell = cells.NewCell<boolChangedData>(boolChangedData { run = run }) } }
+
+fn runBoolChanged(call fn(bool) void, valueValue bool) void { call(valueValue) }
+
+struct numberChangedData {
+    run fn(f64) void
+}
+
+struct NumberChanged implements cells.Handle<NumberChanged> {
+    cell cells.Cell<numberChangedData>
+
+    fn Clone(self) NumberChanged { NumberChanged { cell = self.cell.Clone() } }
+
+    fn Same(self, other NumberChanged) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, valueValue f64) void { self.cell.With(fn(data numberChangedData) void capture(valueValue) { runNumberChanged(data.run, valueValue) }) }
+}
+
+fn NoNumberChanged() NumberChanged { NumberChanged { cell = cells.NullCell<numberChangedData>() } }
+
+fn NewNumberChanged($run fn(f64) void) NumberChanged { NumberChanged { cell = cells.NewCell<numberChangedData>(numberChangedData { run = run }) } }
+
+fn runNumberChanged(call fn(f64) void, valueValue f64) void { call(valueValue) }
+
+struct choiceChangedData {
+    run fn(i32, String) void
+}
+
+struct ChoiceChanged implements cells.Handle<ChoiceChanged> {
+    cell cells.Cell<choiceChangedData>
+
+    fn Clone(self) ChoiceChanged { ChoiceChanged { cell = self.cell.Clone() } }
+
+    fn Same(self, other ChoiceChanged) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, index i32, valueValue String) void { self.cell.With(fn(data choiceChangedData) void capture(index, valueValue) { runChoiceChanged(data.run, index, valueValue) }) }
+}
+
+fn NoChoiceChanged() ChoiceChanged { ChoiceChanged { cell = cells.NullCell<choiceChangedData>() } }
+
+fn NewChoiceChanged($run fn(i32, String) void) ChoiceChanged { ChoiceChanged { cell = cells.NewCell<choiceChangedData>(choiceChangedData { run = run }) } }
+
+fn runChoiceChanged(call fn(i32, String) void, index i32, valueValue String) void { call(index, valueValue) }
+
+struct clickedData {
+    run fn() void
+}
+
+struct Clicked implements cells.Handle<Clicked> {
+    cell cells.Cell<clickedData>
+
+    fn Clone(self) Clicked { Clicked { cell = self.cell.Clone() } }
+
+    fn Same(self, other Clicked) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data clickedData) void { runClicked(data.run) }) }
+}
+
+fn NoClicked() Clicked { Clicked { cell = cells.NullCell<clickedData>() } }
+
+fn NewClicked($run fn() void) Clicked { Clicked { cell = cells.NewCell<clickedData>(clickedData { run = run }) } }
+
+fn runClicked(call fn() void) void { call() }
+
+struct propertySheetData {
+    grid Option<sit.Grid>
+    row i32
+}
+
+struct PropertySheet implements cells.Handle<PropertySheet> {
+    native Option<sit.Box>
+    cell cells.Cell<propertySheetData>
+
+    fn Clone(self) PropertySheet { PropertySheet { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other PropertySheet) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Grid(self) sit.Grid { cells.Read(self.cell, fn(data propertySheetData) sit.Grid { values.Must(data.grid) }) }
+
+    fn SetGrid(self, value sit.Grid) void { self.cell.Edit(fn(&data propertySheetData) void capture(value) { data.grid = .Some(value) }) }
+
+    fn Row(self) i32 { cells.Read(self.cell, fn(data propertySheetData) i32 { data.row }) }
+
+    fn SetRow(self, value i32) void { self.cell.Edit(fn(&data propertySheetData) void capture(value) { data.row = value }) }
+
+    fn Clear(self) void {
+        var c Option<sit.WidgetRef> = .None
+        while true {
+            c = self.Grid().GetFirstChild()
+            if !(!c.IsNone()) break
+            self.Grid().Remove(values.Must(c))
+        }
+        self.SetRow(0)
+    }
+
+    fn Section(self, title String, subtitle Option<String>) sit.Box {
+        const box = sit.NewBox(sit.Orientation.Horizontal, 6)
+        box.AddCssClass("db-sheet-section")
+        if self.Row() > 0 {
+            box.SetMarginTop(14)
+        }
+        const l = sit.NewLabel(title)
+        l.AddCssClass("db-sheet-title")
+        l.SetHalign(sit.Align.Start)
+        l.SetHexpand(true)
+        l.SetXalign(0)
+        box.Append(l)
+        const before = self.Row()
+        self.SetRow(self.Row() + 1)
+        self.Grid().Attach(box, 0, before, 2, 1)
+        if !subtitle.IsNone() && !cells.IsText(subtitle, "") {
+            const s = sit.NewLabel(cells.OrEmpty(subtitle))
+            s.AddCssClass("caption")
+            s.AddCssClass("dim-label")
+            s.SetHalign(sit.Align.Start)
+            s.SetXalign(0)
+            s.SetWrap(true)
+            s.SetMaxWidthChars(40)
+            s.SetMarginBottom(2)
+            const before2 = self.Row()
+            self.SetRow(self.Row() + 1)
+            self.Grid().Attach(s, 0, before2, 2, 1)
+        }
+        return box
+    }
+
+    fn SectionButton(self, section sit.Box, label String, cb Clicked) sit.Button {
+        const b = sit.NewButtonWithLabel(label)
+        b.AddCssClass("db-small-button")
+        b.SetValign(sit.Align.Center)
+        const cb2 = cb.Clone()
+        discard b.OnClicked(fn() void capture($cb2) {
+            cb2.Call()
+        })
+        section.Append(b)
+        return b
+    }
+
+    fn LabelFor(self, text String) sit.Label {
+        const l = sit.NewLabel(text)
+        l.AddCssClass("db-sheet-label")
+        l.SetHalign(sit.Align.Start)
+        l.SetXalign(0)
+        l.SetValign(sit.Align.Center)
+        l.SetEllipsize(sit.EllipsizeMode.End)
+        l.SetWidthChars(12)
+        l.SetMaxWidthChars(16)
+        return l
+    }
+
+    fn AddWidget(self, label Option<String>, w sit.WidgetRef) void {
+        w.SetHexpand(true)
+        if label.IsNone() {
+            const before = self.Row()
+            self.SetRow(self.Row() + 1)
+            self.Grid().Attach(w, 0, before, 2, 1)
+            return
+        }
+        const l = self.LabelFor(cells.OrEmpty(label))
+        l.SetTooltipText(cells.OrEmpty(label))
+        self.Grid().Attach(l, 0, self.Row(), 1, 1)
+        const before = self.Row()
+        self.SetRow(self.Row() + 1)
+        self.Grid().Attach(w, 1, before, 1, 1)
+    }
+
+    fn AddEntry(self, label String, valueValue String, cb TextChanged, placeholder String) sit.Entry {
+        const e = sit.NewEntry()
+        e.SetText(valueValue)
+        e.SetPlaceholderText(placeholder)
+        const cb2 = cb.Clone()
+        discard e.OnChanged(fn() void capture(e, $cb2) {
+            cb2.Call(e.GetText())
+        })
+        self.AddWidget(.Some(strings.Copy(label)), e.AsWidget())
+        return e
+    }
+
+    fn AddSwitch(self, label String, active bool, cb BoolChanged) sit.Switch {
+        const s = sit.NewSwitch()
+        s.SetActive(active)
+        s.SetHalign(sit.Align.Start)
+        s.SetValign(sit.Align.Center)
+        const cb2 = cb.Clone()
+        discard s.OnNotify("active", fn() void capture(s, $cb2) {
+            cb2.Call(s.GetActive())
+        })
+        const box = sit.NewBox(sit.Orientation.Horizontal, 0)
+        box.Append(s)
+        self.AddWidget(.Some(strings.Copy(label)), box.AsWidget())
+        return s
+    }
+
+    fn AddCheck(self, label String, active bool, cb BoolChanged) sit.CheckButton {
+        const c = sit.NewCheckButtonWithLabel(label)
+        c.SetActive(active)
+        const cb2 = cb.Clone()
+        discard c.OnToggled(fn() void capture(c, $cb2) {
+            cb2.Call(c.GetActive())
+        })
+        self.AddWidget(.None, c.AsWidget())
+        return c
+    }
+
+    fn AddSpin(self, label String, min f64, max f64, step f64, valueValue f64, cb NumberChanged, digits i32) sit.SpinButton {
+        const s = sit.NewSpinButtonWithRange(min, max, step)
+        s.SetDigits(values.UintOfI32(digits))
+        s.SetValue(valueValue)
+        const cb2 = cb.Clone()
+        discard s.OnValueChanged(fn() void capture(s, $cb2) {
+            cb2.Call(s.GetValue())
+        })
+        self.AddWidget(.Some(strings.Copy(label)), s.AsWidget())
+        return s
+    }
+
+    fn AddChoice(self, label String, items cells.List<String>, selected i32, cb ChoiceChanged) sinty.ChoiceButton {
+        var safe = cells.Texts()
+        for it in items.Items() {
+            safe.Add(strings.Copy(it))
+        }
+        const d = sinty.NewChoiceButtonFromStrings(values.PlainTexts(safe))
+        if selected >= 0 && selected < items.Size() {
+            d.SetSelected(values.UintOfI32(selected))
+        }
+        d.SetEnableSearch(items.Size() > 12)
+
+        const copy = items.Copy()
+        const copy2 = copy.Clone()
+        const cb2 = cb.Clone()
+        discard d.Button.OnNotify("selected", fn() void capture(d, $copy2, $cb2) {
+            if d.Selected() < values.UintOfI32(copy2.Size()) {
+                cb2.Call(values.IntOfU32(d.Selected()), copy2.At(values.IntOfU32(d.Selected())))
+            }
+        })
+        self.AddWidget(.Some(strings.Copy(label)), d.AsWidget())
+        return d
+    }
+
+    fn AddValue(self, label String, valueValue String) sit.Label {
+        const v = sit.NewLabel(valueValue)
+        v.SetHalign(sit.Align.Start)
+        v.SetXalign(0)
+        v.SetSelectable(true)
+        v.SetWrap(true)
+        v.AddCssClass("db-sheet-value")
+        self.AddWidget(.Some(strings.Copy(label)), v.AsWidget())
+        return v
+    }
+
+    fn AddNote(self, text String) sit.Label {
+        const l = sit.NewLabel(text)
+        l.AddCssClass("caption")
+        l.AddCssClass("dim-label")
+        l.SetHalign(sit.Align.Start)
+        l.SetXalign(0)
+        l.SetWrap(true)
+        l.SetMaxWidthChars(40)
+        self.AddWidget(.None, l.AsWidget())
+        return l
+    }
+
+    fn AddItem(self, icon String, title String, subtitle String, actionLabel Option<String>, actionValue Clicked) sit.Box {
+        const box = sit.NewBox(sit.Orientation.Horizontal, 8)
+        box.AddCssClass("db-sheet-item")
+        const img = sit.NewImageFromIconName(icon)
+        img.SetValign(sit.Align.Center)
+        box.Append(img)
+        const textsValue = sit.NewBox(sit.Orientation.Vertical, 0)
+        textsValue.SetHexpand(true)
+        const t = sit.NewLabel(title)
+        t.SetHalign(sit.Align.Start)
+        t.SetXalign(0)
+        t.SetEllipsize(sit.EllipsizeMode.End)
+        textsValue.Append(t)
+        if subtitle != "" {
+            const s = sit.NewLabel(subtitle)
+            s.AddCssClass("caption")
+            s.AddCssClass("dim-label")
+            s.SetHalign(sit.Align.Start)
+            s.SetXalign(0)
+            s.SetEllipsize(sit.EllipsizeMode.End)
+            textsValue.Append(s)
+        }
+        box.Append(textsValue)
+        if !actionLabel.IsNone() {
+            const b = sit.NewButtonFromIconName(cells.OrEmpty(actionLabel))
+            b.AddCssClass("flat")
+            b.AddCssClass("db-small-button")
+            b.SetValign(sit.Align.Center)
+            const actionValue2 = actionValue.Clone()
+            discard b.OnClicked(fn() void capture($actionValue2) {
+                actionValue2.Call()
+            })
+            box.Append(b)
+        }
+        self.AddWidget(.None, box.AsWidget())
+        return box
+    }
+}
+
+fn NoPropertySheet() PropertySheet { PropertySheet { native = .None cell = cells.NullCell<propertySheetData>() } }
+
+fn propertySheetFields() propertySheetData {
+
+    propertySheetData {
+        grid = .None
+        row = 0
+    }
+}
+
+fn freshPropertySheet() PropertySheet {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    PropertySheet { native = .Some(base) cell = cells.NewCell(propertySheetFields()) }
+}
+
+fn NewPropertySheet() PropertySheet {
+    const made = freshPropertySheet()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.base().AddCssClass("db-sheet")
+    made.base().AddCssClass("db-dense")
+    made.SetGrid(sit.NewGrid())
+    made.Grid().SetColumnSpacing(12)
+    made.Grid().SetRowSpacing(4)
+    made.base().Append(made.Grid())
+    made
+}
+
+struct statusStripData {
+    label Option<sit.Label>
+}
+
+struct StatusStrip implements cells.Handle<StatusStrip> {
+    native Option<sit.Box>
+    cell cells.Cell<statusStripData>
+
+    fn Clone(self) StatusStrip { StatusStrip { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other StatusStrip) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Label(self) sit.Label { cells.Read(self.cell, fn(data statusStripData) sit.Label { values.Must(data.label) }) }
+
+    fn SetLabel(self, value sit.Label) void { self.cell.Edit(fn(&data statusStripData) void capture(value) { data.label = .Some(value) }) }
+
+    fn SetText(self, text String) void {
+        self.Label().SetLabel(text)
+    }
+}
+
+fn NoStatusStrip() StatusStrip { StatusStrip { native = .None cell = cells.NullCell<statusStripData>() } }
+
+fn statusStripFields() statusStripData {
+
+    statusStripData {
+        label = .None
+    }
+}
+
+fn freshStatusStrip() StatusStrip {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    StatusStrip { native = .Some(base) cell = cells.NewCell(statusStripFields()) }
+}
+
+fn NewStatusStrip() StatusStrip {
+    const made = freshStatusStrip()
+    made.base().SetOrientation(sit.Orientation.Horizontal)
+    made.base().SetSpacing(6)
+    made.base().AddCssClass("db-record-bar")
+    made.SetLabel(sit.NewLabel(""))
+    made.Label().AddCssClass("db-status")
+    made.Label().AddCssClass("dim-label")
+    made.Label().SetHexpand(true)
+    made.Label().SetHalign(sit.Align.Start)
+    made.Label().SetEllipsize(sit.EllipsizeMode.End)
+    made.base().Append(made.Label())
+    made
+}

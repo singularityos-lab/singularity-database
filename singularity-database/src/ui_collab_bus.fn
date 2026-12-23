@@ -1,0 +1,25 @@
+package main
+
+import sinty
+
+fn CollabBusXml() String {
+    "<node><interface name='dev.sinty.Collab.Database1'>" +
+        "<method name='Receive'><arg type='s' name='title' direction='in'/><arg type='s' name='payload' direction='in'/>" +
+        "<arg type='s' name='from' direction='in'/></method>" +
+        "<method name='Join'><arg type='s' name='session' direction='in'/><arg type='s' name='title' direction='in'/>" +
+        "<arg type='s' name='snapshot' direction='in'/><arg type='s' name='role' direction='in'/>" +
+        "<arg type='s' name='from' direction='in'/></method></interface></node>"
+}
+
+/// Answers dev.sinty.Collab.Database1.
+fn AnswerCollab(app DatabaseApp, $call sinty.Call) void {
+    if call.Invocation.Method == "Join" {
+        const given = call.Parameters.Copy()
+        const window = NewDatabaseWindow(app)
+        window.Present()
+        DatabaseLiveJoin(window, given.At(0).Text(), given.At(1).Text(), given.At(2).Text(), given.At(4).Text())
+        call.Invocation.ReturnEmpty()
+        return
+    }
+    call.Invocation.Fail("org.gtk.GDBus.UnmappedGError.Quark._g_2dio_2derror_2dquark.Code15", "databases are shared in a session")
+}

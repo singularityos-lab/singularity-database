@@ -1,0 +1,939 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct coverPictureData {
+    texture Option<sit.Texture>
+}
+
+struct CoverPicture implements cells.Handle<CoverPicture> {
+    base sit.WidgetRef
+    cell cells.Cell<coverPictureData>
+
+    fn Clone(self) CoverPicture { CoverPicture { base = self.base cell = self.cell.Clone() } }
+
+    fn Same(self, other CoverPicture) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Texture(self) sit.Texture { cells.Read(self.cell, fn(data coverPictureData) sit.Texture { values.Must(data.texture) }) }
+
+    fn SetTexture(self, value sit.Texture) void { self.cell.Edit(fn(&data coverPictureData) void capture(value) { data.texture = .Some(value) }) }
+
+    fn Measure(self, o sit.Orientation, forSize i32, &minimum i32, &natural i32, &mb i32, &nb i32) void {
+        minimum = 120 if o == sit.Orientation.Vertical else 40
+        natural = 120 if o == sit.Orientation.Vertical else 200
+        nb = -1
+        mb = (nb + 0)
+    }
+
+    fn Snapshot(self, snap sit.Snapshot) void {
+        const w = f64.From(self.base.GetWidth())
+        const h = f64.From(self.base.GetHeight())
+        const tw = f64.From(self.Texture().GetWidth())
+        const th = f64.From(self.Texture().GetHeight())
+        const scale = values.Single(numeric.Max(values.Single(w / tw), values.Single(h / th)))
+        const dw = values.Single(tw * scale)
+        const dh = values.Single(th * scale)
+        const rect Option<sit.WidgetBounds> = .Some(sit.WidgetBounds { X = 0.0 Y = 0.0 Width = w Height = h })
+        const rr = sit.WidgetBounds { X = 0.0 Y = 0.0 Width = 0.0 Height = 0.0 }
+        const outline = rect
+        const radius = 10.0
+        snap.PushRoundedClip(outline.X, outline.Y, outline.Width, outline.Height, radius)
+        const area = sit.WidgetBounds { X = values.Single(values.Single(w - dw) / 2.0) Y = values.Single(values.Single(h - dh) / 2.0) Width = dw Height = dh }
+        snap.AppendScaledTexture(self.Texture(), sit.CanvasFilter.Bilinear, area.X, area.Y, area.Width, area.Height)
+        snap.Pop()
+    }
+}
+
+fn NoCoverPicture() CoverPicture { CoverPicture { base = sit.NoWidget() cell = cells.NullCell<coverPictureData>() } }
+
+fn coverPictureFields() coverPictureData {
+
+    coverPictureData {
+        texture = .None
+    }
+}
+
+fn freshCoverPicture() CoverPicture {
+    const base = sit.NewCustomWidget("widget").AsWidget()
+    CoverPicture { base = base cell = cells.NewCell(coverPictureFields()) }
+}
+
+fn NewCoverPicture(texture sit.Texture) CoverPicture {
+    const made = freshCoverPicture()
+    wireCoverPicture(made)
+    made.SetTexture(texture)
+    made.base.SetOverflow(sit.Overflow.Hidden)
+    made.base.SetHexpand(true)
+    made
+}
+
+struct boardCardData {
+    rowid i64
+}
+
+struct BoardCard implements cells.Handle<BoardCard> {
+    native Option<sit.Button>
+    cell cells.Cell<boardCardData>
+
+    fn Clone(self) BoardCard { BoardCard { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other BoardCard) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Button { values.Must(self.native) }
+
+    fn Rowid(self) i64 { cells.Read(self.cell, fn(data boardCardData) i64 { data.rowid }) }
+
+    fn SetRowid(self, value i64) void { self.cell.Edit(fn(&data boardCardData) void capture(value) { data.rowid = value }) }
+}
+
+fn NoBoardCard() BoardCard { BoardCard { native = .None cell = cells.NullCell<boardCardData>() } }
+
+fn boardCardFields() boardCardData {
+
+    boardCardData {
+        rowid = 0
+    }
+}
+
+fn freshBoardCard() BoardCard {
+    const base = sit.NewButton()
+    BoardCard { native = .Some(base) cell = cells.NewCell(boardCardFields()) }
+}
+
+fn NewBoardCard(page TablePage, src RecordSource, viewValue ViewDef, row Row, withImage bool) BoardCard {
+    const made = freshBoardCard()
+    made.SetRowid(row.Rowid())
+    made.base().AddCssClass("flat")
+    made.base().AddCssClass("db-card")
+    const box = sit.NewBox(sit.Orientation.Vertical, 6)
+    if withImage && viewValue.ImageField() != "" {
+        const f = src.Def().Find(viewValue.ImageField())
+        if !f.IsNull() {
+            const v = row.Get(src.Def().IndexOf(f.Name()))
+            var cover Option<sit.WidgetRef> = .None
+            var tex Option<sit.Texture> = .None
+            if v.Kind() == ValueKind.Blob {
+                var n Option<String> = .None
+                var m Option<String> = .None
+                var content = values.NoOctets()
+                var result String = ""
+                var result2 String = ""
+                const outcome = AttachmentUnpack(v.BlobValue(), &result, &result2, &content)
+                n = .Some(strings.Copy(result))
+                m = .Some(strings.Copy(result2))
+                if !outcome {
+                    content = v.BlobValue()
+                }
+                var failure Option<values.Fault> = .None
+                while true {
+                    const texture = textureOf(content)
+                    const got = texture else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    tex = .Some(got)
+                    break
+                }
+            }
+            if !tex.IsNone() {
+                const pic = NewCoverPicture(values.Must(tex))
+                pic.base.AddCssClass("db-card-image")
+                cover = .Some(pic.base.AsWidget())
+            } else {
+                const img = sit.NewImageFromIconName("image-x-generic")
+                img.SetPixelSize(64)
+                img.SetSizeRequest(img.GetSizeRequest()[0], 120)
+                img.SetOpacity(0.5)
+                cover = .Some(img.AsWidget())
+            }
+            box.Append(values.Must(cover))
+        }
+    }
+    const tf = src.Def().Find(viewValue.TitleField())
+    var title = src.Display(tf, row.Get(src.Def().IndexOf(tf.Name()))) if !tf.IsNull() else ""
+    if title == "" {
+        title = i18n.TrIn("singularity-database", "Untitled")
+    }
+    const t = sit.NewLabel(title)
+    t.AddCssClass("db-card-title")
+    t.SetHalign(sit.Align.Start)
+    t.SetXalign(0)
+    t.SetEllipsize(sit.EllipsizeMode.End)
+    t.SetMaxWidthChars(30)
+    box.Append(t)
+    for name in viewValue.CardFields().Items() {
+        const f = src.Def().Find(name)
+        if f.IsNull() || f.Name() == viewValue.TitleField() || f.FieldType() == FieldType.Attachment continue
+        const v = row.Get(src.Def().IndexOf(f.Name()))
+        if v.IsNullValue() continue
+        const line = sit.NewBox(sit.Orientation.Horizontal, 6)
+        const icon = sit.NewImageFromIconName(f.FieldType().IconName())
+        icon.SetPixelSize(12)
+        icon.SetOpacity(0.55)
+        icon.SetTooltipText(f.Name())
+        line.Append(icon)
+        const text = src.Display(f, v)
+        const l = sit.NewLabel(values.Replaced(text, "\n", " "))
+        l.AddCssClass("db-card-field")
+        l.SetHalign(sit.Align.Start)
+        l.SetEllipsize(sit.EllipsizeMode.End)
+        l.SetMaxWidthChars(34)
+        if f.FieldType() == FieldType.Choice {
+            var r = 0.0
+            var g = 0.0
+            var b = 0.0
+            DatasheetViewChoiceColor(text, &r, &g, &b)
+            const css = sit.NewCssProvider()
+            css.LoadFromString("label { background-color: rgba(" + format.I32(values.IntOfF64(r * 255.0)) + "," + format.I32(values.IntOfF64(g * 255.0)) + "," + format.I32(values.IntOfF64(b * 255.0)) + ",0.22); border-radius: 99px; padding: 0 8px; }")
+            l.AddStyleProvider(css, sit.StyleProviderPriorityApplication())
+        }
+        line.Append(l)
+        box.Append(line)
+    }
+    made.base().SetChild(box)
+    const src2 = src.Clone()
+    const page2 = page.Clone()
+    const owner = made.Clone()
+    discard made.base().OnClicked(fn() void capture($src2, $page2, $owner) {
+        if src2.Editable() {
+            DialogsRecordEditor(page2.base.Win(), src2, owner.Rowid())
+        }
+    })
+    made
+}
+
+struct galleryBoardData {
+    page TablePage
+    src RecordSource
+    viewValue ViewDef
+    flow Option<sit.FlowBox>
+    stack Option<sit.Stack>
+}
+
+struct GalleryBoard implements cells.Handle<GalleryBoard> {
+    native Option<sit.Box>
+    cell cells.Cell<galleryBoardData>
+
+    fn Clone(self) GalleryBoard { GalleryBoard { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other GalleryBoard) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Page(self) TablePage { cells.Read(self.cell, fn(data galleryBoardData) TablePage { data.page.Clone() }) }
+
+    fn SetPage(self, value TablePage) void { self.cell.Edit(fn(&data galleryBoardData) void capture(value) { data.page = value.Clone() }) }
+
+    fn Src(self) RecordSource { cells.Read(self.cell, fn(data galleryBoardData) RecordSource { data.src.Clone() }) }
+
+    fn SetSrc(self, value RecordSource) void { self.cell.Edit(fn(&data galleryBoardData) void capture(value) { data.src = value.Clone() }) }
+
+    fn View(self) ViewDef { cells.Read(self.cell, fn(data galleryBoardData) ViewDef { data.viewValue.Clone() }) }
+
+    fn SetView(self, value ViewDef) void { self.cell.Edit(fn(&data galleryBoardData) void capture(value) { data.viewValue = value.Clone() }) }
+
+    fn Flow(self) sit.FlowBox { cells.Read(self.cell, fn(data galleryBoardData) sit.FlowBox { values.Must(data.flow) }) }
+
+    fn SetFlow(self, value sit.FlowBox) void { self.cell.Edit(fn(&data galleryBoardData) void capture(value) { data.flow = .Some(value) }) }
+
+    fn Stack(self) sit.Stack { cells.Read(self.cell, fn(data galleryBoardData) sit.Stack { values.Must(data.stack) }) }
+
+    fn SetStack(self, value sit.Stack) void { self.cell.Edit(fn(&data galleryBoardData) void capture(value) { data.stack = .Some(value) }) }
+
+    fn Rebuild(self) void {
+        var c Option<sit.WidgetRef> = .None
+        while true {
+            c = self.Flow().GetFirstChild()
+            if !(!c.IsNone()) break
+            self.Flow().Remove(values.Must(c))
+        }
+        const n = values.MinLong(self.Src().Count(), 2000)
+        var i i64 = 0
+        while i < n {
+            const row = self.Src().Row(i)
+            if row.IsNull() {
+                i = i + 1
+                continue
+            }
+            const card = NewBoardCard(self.Page(), self.Src(), self.View(), row, true)
+            const place = card.base()
+            place.SetSizeRequest(240, place.GetSizeRequest()[1])
+            self.Flow().Append(card.base())
+            i = i + 1
+        }
+        self.Stack().SetVisibleChildName("cards" if n > 0 else "empty")
+    }
+}
+
+fn NoGalleryBoard() GalleryBoard { GalleryBoard { native = .None cell = cells.NullCell<galleryBoardData>() } }
+
+fn galleryBoardFields() galleryBoardData {
+
+    galleryBoardData {
+        page = NoTablePage()
+        src = NoRecordSource()
+        viewValue = NoViewDef()
+        flow = .None
+        stack = .None
+    }
+}
+
+fn freshGalleryBoard() GalleryBoard {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    GalleryBoard { native = .Some(base) cell = cells.NewCell(galleryBoardFields()) }
+}
+
+fn NewGalleryBoard(page TablePage, src RecordSource, viewValue ViewDef) GalleryBoard {
+    const made = freshGalleryBoard()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.SetPage(page.Clone())
+    made.SetSrc(src.Clone())
+    made.SetView(viewValue.Clone())
+    made.SetStack(sit.NewStack())
+    made.Stack().SetVexpand(true)
+    made.SetFlow(sit.NewFlowBox())
+    made.Flow().SetSelectionMode(sit.SelectionMode.None)
+    made.Flow().SetHomogeneous(true)
+    made.Flow().SetMinChildrenPerLine(1)
+    made.Flow().SetMaxChildrenPerLine(8)
+    made.Flow().SetColumnSpacing(12)
+    made.Flow().SetRowSpacing(12)
+    made.Flow().SetValign(sit.Align.Start)
+    made.Flow().SetMarginEnd(12)
+    made.Flow().SetMarginStart(made.Flow().GetMarginEnd())
+    made.Flow().SetMarginBottom(12)
+    const scroll = sit.NewScrolledWindow()
+    const policy = scroll.GetPolicy()
+    scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    scroll.SetVexpand(true)
+    scroll.SetChild(made.Flow())
+    discard made.Stack().AddNamed(scroll, "cards")
+    const empty = sinty.NewStatusPage("", "", "")
+    empty.SetIconName("x-office-database")
+    empty.SetTitle(i18n.TrIn("singularity-database", "No Records"))
+    empty.SetDescription(i18n.TrIn("singularity-database", "Add a record to see it as a card."))
+    const add = sit.NewButtonWithLabel(i18n.TrIn("singularity-database", "New Record"))
+    add.AddCssClass("suggested-action")
+    add.SetHalign(sit.Align.Center)
+    const page2 = page.Clone()
+    const src2 = src.Clone()
+    discard add.OnClicked(fn() void capture($page2, $src2) {
+        DialogsRecordEditor(page2.base.Win(), src2, -1)
+    })
+    empty.SetChild(.Some(add.AsWidget()))
+    discard made.Stack().AddNamed(empty.Root, "empty")
+    made.base().Append(made.Stack())
+    made.Rebuild()
+    made
+}
+
+struct kanbanBoardData {
+    page TablePage
+    src RecordSource
+    viewValue ViewDef
+    lanes Option<sit.Box>
+}
+
+struct KanbanBoard implements cells.Handle<KanbanBoard> {
+    native Option<sit.Box>
+    cell cells.Cell<kanbanBoardData>
+
+    fn Clone(self) KanbanBoard { KanbanBoard { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other KanbanBoard) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Page(self) TablePage { cells.Read(self.cell, fn(data kanbanBoardData) TablePage { data.page.Clone() }) }
+
+    fn SetPage(self, value TablePage) void { self.cell.Edit(fn(&data kanbanBoardData) void capture(value) { data.page = value.Clone() }) }
+
+    fn Src(self) RecordSource { cells.Read(self.cell, fn(data kanbanBoardData) RecordSource { data.src.Clone() }) }
+
+    fn SetSrc(self, value RecordSource) void { self.cell.Edit(fn(&data kanbanBoardData) void capture(value) { data.src = value.Clone() }) }
+
+    fn View(self) ViewDef { cells.Read(self.cell, fn(data kanbanBoardData) ViewDef { data.viewValue.Clone() }) }
+
+    fn SetView(self, value ViewDef) void { self.cell.Edit(fn(&data kanbanBoardData) void capture(value) { data.viewValue = value.Clone() }) }
+
+    fn Lanes(self) sit.Box { cells.Read(self.cell, fn(data kanbanBoardData) sit.Box { values.Must(data.lanes) }) }
+
+    fn SetLanes(self, value sit.Box) void { self.cell.Edit(fn(&data kanbanBoardData) void capture(value) { data.lanes = .Some(value) }) }
+
+    fn LaneValues(self, f Field) cells.List<DbValue> {
+        const list = cells.Handles<DbValue>()
+        if f.FieldType() == FieldType.Choice {
+            for c in f.Choices().Items() {
+                list.Add(NewDbValueText(c))
+            }
+            list.Add(NewDbValueNull())
+            return list
+        }
+        if f.FieldType() == FieldType.Boolean {
+            list.Add(NewDbValueBool(false))
+            list.Add(NewDbValueBool(true))
+            return list
+        }
+        if f.FieldType() == FieldType.Lookup {
+            for r in self.Src().LookupChoices(f, 60).Items() {
+                list.Add(r.Get(0))
+            }
+            list.Add(NewDbValueNull())
+            return list
+        }
+        var hasNull = false
+        for v in self.Src().DistinctValues(f.Name(), 60).Items() {
+            if v.IsNullValue() {
+                hasNull = true
+            } else {
+                list.Add(v.Clone())
+            }
+        }
+        if hasNull || list.Size() == 0 {
+            list.Add(NewDbValueNull())
+        }
+        return list
+    }
+
+    fn Rebuild(self) void {
+        var c Option<sit.WidgetRef> = .None
+        while true {
+            c = self.Lanes().GetFirstChild()
+            if !(!c.IsNone()) break
+            self.Lanes().Remove(values.Must(c))
+        }
+        const f = self.Src().Def().Find(self.View().GroupField())
+        if f.IsNull() {
+            const sp = sinty.NewStatusPage("", "", "")
+            sp.SetIconName("dialog-information")
+            sp.SetTitle(i18n.TrIn("singularity-database", "Choose a Field to Stack By"))
+            sp.SetDescription(i18n.TrIn("singularity-database", "A choice list or a yes/no field works best for a board."))
+            const b = sit.NewButtonWithLabel(i18n.TrIn("singularity-database", "View Settings…"))
+            b.AddCssClass("suggested-action")
+            b.SetHalign(sit.Align.Center)
+            const owner = self.Clone()
+            discard b.OnClicked(fn() void capture($owner) {
+                DialogsViewSettings(owner.Page().base.Win(), owner.Page(), owner.View())
+            })
+            sp.SetChild(.Some(b.AsWidget()))
+            sp.Root.SetHexpand(true)
+            self.Lanes().Append(sp.Root)
+            return
+        }
+        const valuesValue = self.LaneValues(f)
+        const boxes = cells.NewList<sit.Box>(fn(value sit.Box) sit.Box { value }, fn(left sit.Box, right sit.Box) bool { false })
+        const counts = cells.NewList<sit.Label>(fn(value sit.Label) sit.Label { value }, fn(left sit.Label, right sit.Label) bool { false })
+        for v in valuesValue.Items() {
+            const lane = sit.NewBox(sit.Orientation.Vertical, 8)
+            lane.AddCssClass("db-lane")
+            lane.SetSizeRequest(280, lane.GetSizeRequest()[1])
+            const head = sit.NewBox(sit.Orientation.Horizontal, 6)
+            const label = i18n.TrIn("singularity-database", "(Empty)") if v.IsNullValue() else self.Src().Display(f, v)
+            const title = sit.NewLabel(label)
+            title.AddCssClass("db-lane-title")
+            title.SetHalign(sit.Align.Start)
+            title.SetHexpand(true)
+            title.SetEllipsize(sit.EllipsizeMode.End)
+            head.Append(title)
+            const count = sit.NewLabel("0")
+            count.AddCssClass("dim-label")
+            count.AddCssClass("caption")
+            head.Append(count)
+            const add = sit.NewButtonFromIconName("list-add-symbolic")
+            add.AddCssClass("flat")
+            add.SetTooltipText(i18n.Fill1(i18n.TrIn("singularity-database", "New Record in %s"), label))
+            const laneValue = v.Clone()
+            const owner = self.Clone()
+            const f2 = f.Clone()
+            const laneValue2 = laneValue.Clone()
+            discard add.OnClicked(fn() void capture($owner, $f2, $laneValue2) {
+                var failure Option<values.Fault> = .None
+                while true {
+                    const tf = owner.Src().Def().Find(owner.View().TitleField())
+                    var cols = cells.TextsOf([f2.Name()])
+                    const items = cells.Handles<DbValue>()
+                    items.Add(laneValue2.Clone())
+                    var vals = items.Clone()
+                    if !tf.IsNull() && !tf.Same(f2) && tf.FieldType().IsText() {
+                        cols.Add(tf.Name())
+                        vals.Add(NewDbValueText(i18n.TrIn("singularity-database", "New Record")))
+                    }
+                    const got = owner.Src().AddRow(cols, vals) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const id = got
+                    owner.Rebuild()
+                    DialogsRecordEditor(owner.Page().base.Win(), owner.Src(), id)
+                    break
+                }
+                match failure {
+                    Some(e): {
+                        owner.Page().base.Win().ShowError(i18n.TrIn("singularity-database", "Can't Add Record"), e.Message)
+                    }
+                    None: {}
+                }
+            })
+            add.SetSensitive(self.Src().Editable())
+            head.Append(add)
+            lane.Append(head)
+            const cards = sit.NewBox(sit.Orientation.Vertical, 8)
+            const scroll = sit.NewScrolledWindow()
+            const policy = scroll.GetPolicy()
+            scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+            scroll.SetVexpand(true)
+            scroll.SetChild(cards)
+            lane.Append(scroll)
+            const drop = sit.NewDropTarget(jsondoc.ValueKind.Int, sit.DragActionMove())
+            discard drop.OnEnter(fn(valueValue f64, valueValue2 f64) u32 capture(lane) {
+                lane.AddCssClass("drop-target")
+                return sit.DragActionMove()
+            })
+            discard drop.OnLeave(fn() void capture(lane) {
+                lane.RemoveCssClass("drop-target")
+            })
+            const owner3 = self.Clone()
+            const f3 = f.Clone()
+            const laneValue3 = laneValue.Clone()
+            discard drop.OnDrop(fn(val sit.ContentValue, x f64, y f64) bool capture(lane, $owner3, $f3, $laneValue3) {
+                lane.RemoveCssClass("drop-target")
+                const rowid = values.LongOfU64(val.GetHandle())
+                var failure Option<values.Fault> = .None
+                while true {
+                    const done = owner3.Src().SetValue(rowid, f3.Name(), laneValue3) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done
+                    const owner2 = owner3.Clone()
+                    discard sit.AddIdle(200, fn() bool capture($owner2) {
+                        owner2.Rebuild()
+                        return false
+                    })
+                    break
+                }
+                match failure {
+                    Some(e): {
+                        owner3.Page().base.Win().ShowError(i18n.TrIn("singularity-database", "Can't Move Card"), e.Message)
+                    }
+                    None: {}
+                }
+                return true
+            })
+            if self.Src().Editable() {
+                lane.AddController(drop)
+            }
+            boxes.Add(cards)
+            counts.Add(count)
+            self.Lanes().Append(lane)
+        }
+        const n = values.IntsFilled(valuesValue.Size(), 0)
+        const total = values.MinLong(self.Src().Count(), 3000)
+        const fi = self.Src().Def().IndexOf(f.Name())
+        var i i64 = 0
+        while i < total {
+            const row = self.Src().Row(i)
+            if row.IsNull() {
+                i = i + 1
+                continue
+            }
+            const v2 = row.Get(fi)
+            var lane = -1
+            for k in range(0, valuesValue.Size(), 1) {
+                const lv = valuesValue.At(k)
+                if lv.IsNullValue() && (v2.IsNullValue() || v2.Kind() == ValueKind.Text && cells.IsText(v2.TextValue(), "")) {
+                    lane = k
+                } else {
+                    if !lv.IsNullValue() && !v2.IsNullValue() && (lv.AsBool() == v2.AsBool() if f.FieldType() == FieldType.Boolean else (platform.CaseFold(lv.ToString()) == platform.CaseFold(v2.ToString()) if f.FieldType().IsText() else lv.Equals(v2))) {
+                        lane = k
+                    }
+                }
+                if lane >= 0 break
+            }
+            if lane < 0 {
+                i = i + 1
+                continue
+            }
+            const card = NewBoardCard(self.Page(), self.Src(), self.View(), row, false)
+            if self.Src().Editable() {
+                const ds = sit.NewDragSource()
+                ds.SetActions(sit.DragActionMove())
+                const rid = row.Rowid()
+                discard ds.OnPrepare(fn(x f64, y f64) Option<sit.ContentProvider> {
+                    const gv = sit.ContentValueOfObject("gint64", values.UlongOfI64(rid))
+                    return .Some(sit.NewContentProviderForValue(gv))
+                })
+                const card2 = card.Clone()
+                discard ds.OnDragBegin(fn(d sit.Drag) void capture($card2, ds) {
+                    const paint = sit.NewWidgetPaintable(card2.base())
+                    ds.SetIcon(.Some(paint), 20, 20)
+                })
+                card.base().AddController(ds)
+            }
+            boxes.At(lane).Append(card.base())
+            n.Set(lane, n.At(lane) + 1)
+            i = i + 1
+        }
+        for k in range(0, valuesValue.Size(), 1) {
+            counts.At(k).SetLabel(format.I32(n.At(k)))
+        }
+    }
+}
+
+fn NoKanbanBoard() KanbanBoard { KanbanBoard { native = .None cell = cells.NullCell<kanbanBoardData>() } }
+
+fn kanbanBoardFields() kanbanBoardData {
+
+    kanbanBoardData {
+        page = NoTablePage()
+        src = NoRecordSource()
+        viewValue = NoViewDef()
+        lanes = .None
+    }
+}
+
+fn freshKanbanBoard() KanbanBoard {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    KanbanBoard { native = .Some(base) cell = cells.NewCell(kanbanBoardFields()) }
+}
+
+fn NewKanbanBoard(page TablePage, src RecordSource, viewValue ViewDef) KanbanBoard {
+    const made = freshKanbanBoard()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.SetPage(page.Clone())
+    made.SetSrc(src.Clone())
+    made.SetView(viewValue.Clone())
+    made.SetLanes(sit.NewBox(sit.Orientation.Horizontal, 12))
+    made.Lanes().SetMarginEnd(12)
+    made.Lanes().SetMarginStart(made.Lanes().GetMarginEnd())
+    made.Lanes().SetMarginBottom(12)
+    const scroll = sit.NewScrolledWindow()
+    const policy = scroll.GetPolicy()
+    scroll.SetPolicy(policy.HscrollbarPolicy, sit.PolicyType.Never)
+    scroll.SetVexpand(true)
+    scroll.SetChild(made.Lanes())
+    made.base().Append(scroll)
+    made.Rebuild()
+    made
+}
+
+struct calendarBoardData {
+    page TablePage
+    src RecordSource
+    viewValue ViewDef
+    grid Option<sit.Grid>
+    monthLabel Option<sit.Label>
+    month platform.DateTime
+}
+
+struct CalendarBoard implements cells.Handle<CalendarBoard> {
+    native Option<sit.Box>
+    cell cells.Cell<calendarBoardData>
+
+    fn Clone(self) CalendarBoard { CalendarBoard { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other CalendarBoard) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Page(self) TablePage { cells.Read(self.cell, fn(data calendarBoardData) TablePage { data.page.Clone() }) }
+
+    fn SetPage(self, value TablePage) void { self.cell.Edit(fn(&data calendarBoardData) void capture(value) { data.page = value.Clone() }) }
+
+    fn Src(self) RecordSource { cells.Read(self.cell, fn(data calendarBoardData) RecordSource { data.src.Clone() }) }
+
+    fn SetSrc(self, value RecordSource) void { self.cell.Edit(fn(&data calendarBoardData) void capture(value) { data.src = value.Clone() }) }
+
+    fn View(self) ViewDef { cells.Read(self.cell, fn(data calendarBoardData) ViewDef { data.viewValue.Clone() }) }
+
+    fn SetView(self, value ViewDef) void { self.cell.Edit(fn(&data calendarBoardData) void capture(value) { data.viewValue = value.Clone() }) }
+
+    fn Grid(self) sit.Grid { cells.Read(self.cell, fn(data calendarBoardData) sit.Grid { values.Must(data.grid) }) }
+
+    fn SetGrid(self, value sit.Grid) void { self.cell.Edit(fn(&data calendarBoardData) void capture(value) { data.grid = .Some(value) }) }
+
+    fn MonthLabel(self) sit.Label { cells.Read(self.cell, fn(data calendarBoardData) sit.Label { values.Must(data.monthLabel) }) }
+
+    fn SetMonthLabel(self, value sit.Label) void { self.cell.Edit(fn(&data calendarBoardData) void capture(value) { data.monthLabel = .Some(value) }) }
+
+    fn Month(self) platform.DateTime { cells.Read(self.cell, fn(data calendarBoardData) platform.DateTime { data.month.Clone() }) }
+
+    fn SetMonth(self, value platform.DateTime) void { self.cell.Edit(fn(&data calendarBoardData) void capture(value) { data.month = value.Clone() }) }
+
+    fn Rebuild(self) void {
+        var c Option<sit.WidgetRef> = .None
+        while true {
+            c = self.Grid().GetFirstChild()
+            if !(!c.IsNone()) break
+            self.Grid().Remove(values.Must(c))
+        }
+        self.MonthLabel().SetLabel(self.Month().Format("%B %Y"))
+        const f = self.Src().Def().Find(self.View().DateField())
+        if f.IsNull() {
+            const sp = sinty.NewStatusPage("", "", "")
+            sp.SetIconName("x-office-calendar")
+            sp.SetTitle(i18n.TrIn("singularity-database", "No Date Field"))
+            sp.SetDescription(i18n.TrIn("singularity-database", "Add a date field to the table to place records on the calendar."))
+            sp.Root.SetHexpand(true)
+            sp.Root.SetVexpand(true)
+            self.Grid().Attach(sp.Root, 0, 0, 7, 6)
+            return
+        }
+        const t0 = platform.DateTimeLocal(2024, 1, 1, 0, 0, 0.0)
+        for d in range(0, 7, 1) {
+            const day = t0.AddDays(d)
+            const l = sit.NewLabel(day.Format("%a"))
+            l.AddCssClass("dim-label")
+            l.AddCssClass("caption")
+            self.Grid().Attach(l, d, 0, 1, 1)
+        }
+        const offset = self.Month().GetDayOfWeek() - 1
+        const start = self.Month().AddDays(-offset)
+        const end = start.AddDays(42)
+        const byDay = cells.TextMap<cells.List<Row>>(fn(value cells.List<Row>) cells.List<Row> { value.Clone() })
+        const st = self.Src().State().Copy()
+        const fs = NewFilterSpec(f.Name(), FilterOp.Between, start.Format("%Y-%m-%d"))
+        fs.SetValue2(end.Format("%Y-%m-%d") + " 23:59:59")
+        st.Filters().Add(fs.Clone())
+        st.Sorts().Clear()
+        st.Sorts().Add(NewSortSpec(f.Name(), false))
+        st.SetGroupBy("")
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = NewRecordSource(self.Src().Db(), self.Src().Source(), st) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const ranged = got.Clone()
+            const fi = ranged.Def().IndexOf(f.Name())
+            const n = values.MinLong(ranged.Count(), 2000)
+            var i i64 = 0
+            while i < n {
+                const row = ranged.Row(i)
+                if row.IsNull() {
+                    i = i + 1
+                    continue
+                }
+                const iso = row.Get(fi).ToString()
+                if cells.Length(iso) < 10 {
+                    i = i + 1
+                    continue
+                }
+                const k = cells.Substring(iso, 0, 10)
+                if !byDay.Has(k) {
+                    byDay.Set(strings.Copy(k), cells.Handles<Row>())
+                }
+                values.ValueOr<cells.List<Row>>(byDay.Get(k), cells.NullList<Row>()).Add(row.Clone())
+                i = i + 1
+            }
+            break
+        }
+        const tf = self.Src().Def().Find(self.View().TitleField())
+        const today = platform.DateTimeNowLocal().Format("%Y-%m-%d")
+        for i in range(0, 42, 1) {
+            const day = start.AddDays(i)
+            const k = day.Format("%Y-%m-%d")
+            const cell = sit.NewBox(sit.Orientation.Vertical, 2)
+            cell.AddCssClass("db-calendar-cell")
+            if day.GetMonth() != self.Month().GetMonth() {
+                cell.AddCssClass("other-month")
+            }
+            if k == today {
+                cell.AddCssClass("today")
+            }
+            const num = sit.NewLabel(format.I32(day.GetDayOfMonth()))
+            num.SetHalign(sit.Align.End)
+            num.AddCssClass("caption")
+            cell.Append(num)
+            if byDay.Has(k) {
+                var shown = 0
+                for row in values.ValueOr<cells.List<Row>>(byDay.Get(k), cells.NullList<Row>()).Items() {
+                    if shown == 3 {
+                        const more = sit.NewLabel(i18n.Fill1(i18n.TrIn("singularity-database", "%d more"), format.I32(values.ValueOr<cells.List<Row>>(byDay.Get(k), cells.NullList<Row>()).Size() - 3)))
+                        more.AddCssClass("caption")
+                        more.AddCssClass("dim-label")
+                        more.SetHalign(sit.Align.Start)
+                        cell.Append(more)
+                        break
+                    }
+                    const title = self.Src().Display(tf, row.Get(self.Src().Def().IndexOf(tf.Name()))) if !tf.IsNull() else i18n.TrIn("singularity-database", "Record")
+                    const ev = sit.NewButtonWithLabel(i18n.TrIn("singularity-database", "Untitled") if title == "" else strings.Copy(title))
+                    ev.AddCssClass("flat")
+                    ev.AddCssClass("db-calendar-event")
+                    const lbl = values.Must(ev.GetChild()).AsLabel()
+                    if !lbl.IsNone() {
+                        values.Must(lbl).SetEllipsize(sit.EllipsizeMode.End)
+                        values.Must(lbl).SetHalign(sit.Align.Start)
+                    }
+                    const rid = row.Rowid()
+                    const owner = self.Clone()
+                    discard ev.OnClicked(fn() void capture($owner, rid) {
+                        DialogsRecordEditor(owner.Page().base.Win(), owner.Src(), rid)
+                    })
+                    cell.Append(ev)
+                    shown += 1
+                }
+            }
+            if self.Src().Editable() {
+                const click = sit.NewGestureClick()
+                click.SetPropagationPhase(sit.PropagationPhase.Bubble)
+                const dk = strings.Copy(k)
+                const f2 = f.Clone()
+                const dk2 = strings.Copy(dk)
+                const owner = self.Clone()
+                discard click.OnReleased(fn(n i32, x f64, y f64) void capture($f2, $dk2, $owner) {
+                    if n != 2 return
+                    var failure2 Option<values.Fault> = .None
+                    while true {
+                        const cols = cells.TextsOf([f2.Name()])
+                        const items = cells.Handles<DbValue>()
+                        items.Add(NewDbValueText(dk2 + " 09:00:00" if f2.FieldType() == FieldType.Datetime else strings.Copy(dk2)))
+                        const vals = items.Clone()
+                        const got = owner.Src().AddRow(cols, vals) else fault {
+                            failure2 = .Some(fault)
+                            break
+                        }
+                        const id = got
+                        owner.Rebuild()
+                        DialogsRecordEditor(owner.Page().base.Win(), owner.Src(), id)
+                        break
+                    }
+                    match failure2 {
+                        Some(e): {
+                            owner.Page().base.Win().ShowError(i18n.TrIn("singularity-database", "Can't Add Record"), e.Message)
+                        }
+                        None: {}
+                    }
+                })
+                cell.AddController(click)
+                cell.SetTooltipText(i18n.TrIn("singularity-database", "Double-click to add a record on this day"))
+            }
+            self.Grid().Attach(cell, i % 7, 1 + i / 7, 1, 1)
+        }
+    }
+}
+
+fn NoCalendarBoard() CalendarBoard { CalendarBoard { native = .None cell = cells.NullCell<calendarBoardData>() } }
+
+fn calendarBoardFields() calendarBoardData {
+
+    calendarBoardData {
+        page = NoTablePage()
+        src = NoRecordSource()
+        viewValue = NoViewDef()
+        grid = .None
+        monthLabel = .None
+        month = platform.NoDateTime()
+    }
+}
+
+fn freshCalendarBoard() CalendarBoard {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    CalendarBoard { native = .Some(base) cell = cells.NewCell(calendarBoardFields()) }
+}
+
+fn NewCalendarBoard(page TablePage, src RecordSource, viewValue ViewDef) CalendarBoard {
+    const made = freshCalendarBoard()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(8)
+    made.SetPage(page.Clone())
+    made.SetSrc(src.Clone())
+    made.SetView(viewValue.Clone())
+    const now = platform.DateTimeNowLocal()
+    made.SetMonth(platform.DateTimeLocal(now.GetYear(), now.GetMonth(), 1, 0, 0, 0.0))
+    const head = sit.NewBox(sit.Orientation.Horizontal, 6)
+    head.SetMarginEnd(12)
+    head.SetMarginStart(head.GetMarginEnd())
+    const prev = sit.NewButtonFromIconName("go-previous-symbolic")
+    prev.AddCssClass("flat")
+    prev.SetTooltipText(i18n.TrIn("singularity-database", "Previous Month"))
+    const owner = made.Clone()
+    discard prev.OnClicked(fn() void capture($owner) {
+        owner.SetMonth(owner.Month().AddMonths(-1))
+        owner.Rebuild()
+    })
+    const next = sit.NewButtonFromIconName("go-next-symbolic")
+    next.AddCssClass("flat")
+    next.SetTooltipText(i18n.TrIn("singularity-database", "Next Month"))
+    const owner2 = made.Clone()
+    discard next.OnClicked(fn() void capture($owner2) {
+        owner2.SetMonth(owner2.Month().AddMonths(1))
+        owner2.Rebuild()
+    })
+    const today = sit.NewButtonWithLabel(i18n.TrIn("singularity-database", "Today"))
+    const owner3 = made.Clone()
+    discard today.OnClicked(fn() void capture($owner3) {
+        const t = platform.DateTimeNowLocal()
+        owner3.SetMonth(platform.DateTimeLocal(t.GetYear(), t.GetMonth(), 1, 0, 0, 0.0))
+        owner3.Rebuild()
+    })
+    made.SetMonthLabel(sit.NewLabel(""))
+    made.MonthLabel().AddCssClass("title-3")
+    made.MonthLabel().SetHexpand(true)
+    made.MonthLabel().SetHalign(sit.Align.Start)
+    made.MonthLabel().SetMarginStart(6)
+    head.Append(made.MonthLabel())
+    head.Append(today)
+    head.Append(prev)
+    head.Append(next)
+    made.base().Append(head)
+    made.SetGrid(sit.NewGrid())
+    made.Grid().SetColumnHomogeneous(true)
+    made.Grid().SetRowHomogeneous(true)
+    made.Grid().SetColumnSpacing(6)
+    made.Grid().SetRowSpacing(6)
+    made.Grid().SetVexpand(true)
+    made.Grid().SetMarginEnd(12)
+    made.Grid().SetMarginStart(made.Grid().GetMarginEnd())
+    made.Grid().SetMarginBottom(12)
+    made.base().Append(made.Grid())
+    made.Rebuild()
+    made
+}
+
+/// Connects what the widget draws and measures to its methods.
+fn wireCoverPicture(made CoverPicture) void {
+    const host = made.base.AsCustomWidget() else { return }
+    const drawer = made.Clone()
+    host.OnDraw(fn(snapshot sit.Snapshot, _width i32, _height i32) void capture($drawer) { drawer.Snapshot(snapshot) })
+    const sizer = made.Clone()
+    host.OnMeasure(fn(orientation sit.Orientation, forSize i32) sit.CustomMeasure capture($sizer) {
+        var minimum = 0
+        var natural = 0
+        var low = -1
+        var high = -1
+        sizer.Measure(orientation, forSize, &minimum, &natural, &low, &high)
+        sit.CustomMeasure { Minimum = minimum Natural = natural MinimumBaseline = low NaturalBaseline = high }
+    })
+}

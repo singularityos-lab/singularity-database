@@ -1,4 +1,4 @@
-package database
+package main
 
 import sinty.cells
 import sinty.drawing
@@ -2821,35 +2821,36 @@ fn ReportRendererDrawPage(cr sit.Canvas, page LayoutPage, scale f64) void {
         }
         if subject == ItemKind.Image {
             while true {
-                if it.Image().IsNull() break
-                var failure Option<values.Fault> = .None
-                var failureBreak = false
-                while true {
-                    const loader = drawing.NewPictureLoader()
-                    loader.Write(it.Image())
-                    const done = loader.Close() else fault {
-                        failure = .Some(fault)
+                if !it.Image().IsNull() {
+                    var failure Option<values.Fault> = .None
+                    var failureBreak = false
+                    while true {
+                        const loader = drawing.NewPictureLoader()
+                        loader.Write(it.Image())
+                        const done = loader.Close() else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        discard done
+                        const pb = loader.Picture()
+                        if pb.IsNull() {
+                            failureBreak = true
+                            break
+                        }
+                        const sx = it.W() / f64.From(pb.Width())
+                        const sy = it.H() / f64.From(pb.Height())
+                        const sc = numeric.Min(sx, sy)
+                        cr.Save()
+                        cr.Translate(it.X() + (it.W() - f64.From(pb.Width()) * sc) / 2.0, it.Y() + (it.H() - f64.From(pb.Height()) * sc) / 2.0)
+                        cr.Scale(sc, sc)
+                        cr.SetSourceSurface(ReportRendererSurfaceFromPixbuf(pb).Surface(), 0.0, 0.0)
+                        cr.Paint()
+                        cr.Restore()
                         break
                     }
-                    discard done
-                    const pb = loader.Picture()
-                    if pb.IsNull() {
-                        failureBreak = true
+                    if failureBreak {
                         break
                     }
-                    const sx = it.W() / f64.From(pb.Width())
-                    const sy = it.H() / f64.From(pb.Height())
-                    const sc = numeric.Min(sx, sy)
-                    cr.Save()
-                    cr.Translate(it.X() + (it.W() - f64.From(pb.Width()) * sc) / 2.0, it.Y() + (it.H() - f64.From(pb.Height()) * sc) / 2.0)
-                    cr.Scale(sc, sc)
-                    cr.SetSourceSurface(ReportRendererSurfaceFromPixbuf(pb).Surface(), 0.0, 0.0)
-                    cr.Paint()
-                    cr.Restore()
-                    break
-                }
-                if failureBreak {
-                    break
                 }
                 break
             }
@@ -2873,39 +2874,37 @@ fn ReportRendererDrawPage(cr sit.Canvas, page LayoutPage, scale f64) void {
             }
         }
         if subject == ItemKind.Text {
-            while true {
-                if it.Custom() {
-                    if it.FillColor() != "" {
-                        ReportRendererRgbaHex(cr, it.FillColor(), 1.0, 1.0, 1.0)
-                        cr.Rectangle(it.X(), it.Y(), it.W(), it.H())
-                        cr.Fill()
-                    }
-                    const cl = drawing.NewTextLayout(cr)
-                    cl.SetFont(ReportRendererFontCustom(it, 1.0))
-                    cl.SetWidth(values.IntOfF64(numeric.Max(1.0, it.W()) * f64.From(1024)))
-                    cl.SetWrap(sit.WrapMode.WordChar)
-                    const subject2 = it.Align()
-                    match subject2 {
-                        Right: {
-                            cl.SetAlignment(sit.LayoutAlignment.Right)
-                        }
-                        Center: {
-                            cl.SetAlignment(sit.LayoutAlignment.Center)
-                        }
-                        _: {
-                            cl.SetAlignment(sit.LayoutAlignment.Left)
-                        }
-                    }
-                    if it.Markup() != "" {
-                        cl.SetMarkup(it.Markup())
-                    } else {
-                        cl.SetText(it.Text())
-                    }
-                    ReportRendererRgbaHex(cr, it.Color(), 0.08, 0.09, 0.11)
-                    cr.MoveTo(it.X(), it.Y())
-                    cl.Show(cr)
-                    break
+            if it.Custom() {
+                if it.FillColor() != "" {
+                    ReportRendererRgbaHex(cr, it.FillColor(), 1.0, 1.0, 1.0)
+                    cr.Rectangle(it.X(), it.Y(), it.W(), it.H())
+                    cr.Fill()
                 }
+                const cl = drawing.NewTextLayout(cr)
+                cl.SetFont(ReportRendererFontCustom(it, 1.0))
+                cl.SetWidth(values.IntOfF64(numeric.Max(1.0, it.W()) * f64.From(1024)))
+                cl.SetWrap(sit.WrapMode.WordChar)
+                const subject2 = it.Align()
+                match subject2 {
+                    Right: {
+                        cl.SetAlignment(sit.LayoutAlignment.Right)
+                    }
+                    Center: {
+                        cl.SetAlignment(sit.LayoutAlignment.Center)
+                    }
+                    _: {
+                        cl.SetAlignment(sit.LayoutAlignment.Left)
+                    }
+                }
+                if it.Markup() != "" {
+                    cl.SetMarkup(it.Markup())
+                } else {
+                    cl.SetText(it.Text())
+                }
+                ReportRendererRgbaHex(cr, it.Color(), 0.08, 0.09, 0.11)
+                cr.MoveTo(it.X(), it.Y())
+                cl.Show(cr)
+            } else {
                 const layout = drawing.NewTextLayout(cr)
                 layout.SetFont(ReportRendererFontFor(it.Role(), page.FontScale()))
                 layout.SetWidth(values.IntOfF64(numeric.Max(1.0, it.W()) * f64.From(1024)))
@@ -2938,7 +2937,6 @@ fn ReportRendererDrawPage(cr sit.Canvas, page LayoutPage, scale f64) void {
                 }
                 cr.MoveTo(it.X(), it.Y())
                 layout.Show(cr)
-                break
             }
         }
     }

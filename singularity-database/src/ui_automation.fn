@@ -1,0 +1,668 @@
+package main
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+import sit
+import sit.gio
+import std.text as strings
+
+struct dbHostData {
+    win weakDatabaseWindow
+    immediate cells.Writer
+    printedEvent cells.Signal<String>
+}
+
+struct DbHost implements cells.Handle<DbHost> {
+    base ScriptHost
+    cell cells.Cell<dbHostData>
+
+    fn Clone(self) DbHost { DbHost { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other DbHost) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Win(self) DatabaseWindow { cells.Read(self.cell, fn(data dbHostData) DatabaseWindow { data.win.Get() }) }
+
+    fn SetWin(self, value DatabaseWindow) void { self.cell.Edit(fn(&data dbHostData) void capture(value) { data.win = value.Weak() }) }
+
+    fn Immediate(self) cells.Writer { cells.Read(self.cell, fn(data dbHostData) cells.Writer { data.immediate.Clone() }) }
+
+    fn SetImmediate(self, value cells.Writer) void { self.cell.Edit(fn(&data dbHostData) void capture(value) { data.immediate = value.Clone() }) }
+
+    fn OnPrinted(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data dbHostData) cells.Signal<String> { data.printedEvent.Clone() }).Connect($handler) }
+
+    fn EmitPrinted(self, text String) void { cells.Read(self.cell, fn(data dbHostData) cells.Signal<String> { data.printedEvent.Clone() }).Emit(text) }
+
+    fn ForgetPrinted(self, id u64) void { cells.Read(self.cell, fn(data dbHostData) cells.Signal<String> { data.printedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data dbHostData) cells.Signal<String> { data.printedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn RunModal(self, dlg sinty.AppDialog, &result i32) i32 {
+        const loop = fibers.NewMainLoop()
+        const loop2 = loop.Clone()
+        discard dlg.Window.OnCloseRequest(fn() bool capture($loop2) {
+            if loop2.IsRunning() {
+                loop2.Quit()
+            }
+            return false
+        })
+        dlg.OpenDialog()
+        loop.Run()
+        return result
+    }
+
+    fn MessageBox(self, prompt String, buttons i32, title String) i32 {
+        if self.Win().IsNull() return 1
+        const dlg = sinty.NewApplicationDialog(sinty.DefaultApplication(), "", -1, true)
+        dlg.Window.SetTitle(strings.Copy(title) if title != "" else i18n.TrIn("singularity-database", "Database"))
+        dlg.Window.SetTransientFor(self.Win())
+        dlg.Window.SetDefaultSize(420, -1)
+        const body = sit.NewBox(sit.Orientation.Horizontal, 14)
+        body.SetMarginEnd(20)
+        body.SetMarginStart(body.GetMarginEnd())
+        body.SetMarginTop(8)
+        body.SetMarginBottom(12)
+        const iconKind = buttons & 0x70
+        const icon = "dialog-error" if iconKind == 16 else ("dialog-question" if iconKind == 32 else ("dialog-warning" if iconKind == 48 else ("dialog-information" if iconKind == 64 else "")))
+        if icon != "" {
+            const img = sit.NewImageFromIconName(icon)
+            img.SetPixelSize(48)
+            img.SetValign(sit.Align.Start)
+            body.Append(img)
+        }
+        const label = sit.NewLabel(prompt)
+        label.SetWrap(true)
+        label.SetMaxWidthChars(60)
+        label.SetWidthChars(numeric.MinInt(cells.CharCount(prompt), 40))
+        label.SetXalign(0)
+        label.SetHalign(sit.Align.Start)
+        label.SetSelectable(true)
+        body.Append(label)
+        dlg.Content.Append(body)
+        const bar = sit.NewBox(sit.Orientation.Horizontal, 8)
+        bar.SetHalign(sit.Align.End)
+        bar.SetMarginEnd(18)
+        bar.SetMarginStart(bar.GetMarginEnd())
+        bar.SetMarginBottom(16)
+        const result = values.NewIntVar(2)
+        var labels = cells.NullList<String>()
+        var codes = cells.NullList<i32>()
+        const subject = buttons & 7
+        if subject == 1 {
+            labels = cells.TextsOf([i18n.TrIn("singularity-database", "Cancel"), i18n.TrIn("singularity-database", "OK")])
+            codes = cells.IntsOf([2, 1])
+        }
+        if subject == 2 {
+            labels = cells.TextsOf([i18n.TrIn("singularity-database", "Abort"), i18n.TrIn("singularity-database", "Retry"), i18n.TrIn("singularity-database", "Ignore")])
+            codes = cells.IntsOf([3, 4, 5])
+        }
+        if subject == 3 {
+            labels = cells.TextsOf([i18n.TrIn("singularity-database", "Cancel"), i18n.TrIn("singularity-database", "No"), i18n.TrIn("singularity-database", "Yes")])
+            codes = cells.IntsOf([2, 7, 6])
+        }
+        if subject == 4 {
+            labels = cells.TextsOf([i18n.TrIn("singularity-database", "No"), i18n.TrIn("singularity-database", "Yes")])
+            codes = cells.IntsOf([7, 6])
+        }
+        if subject == 5 {
+            labels = cells.TextsOf([i18n.TrIn("singularity-database", "Cancel"), i18n.TrIn("singularity-database", "Retry")])
+            codes = cells.IntsOf([2, 4])
+        }
+        if subject != 1 && subject != 2 && subject != 3 && subject != 4 && subject != 5 {
+            labels = cells.TextsOf([i18n.TrIn("singularity-database", "OK")])
+            codes = cells.IntsOf([1])
+            result.Set(1)
+        }
+        for i in range(0, labels.Size(), 1) {
+            const b = sit.NewButtonWithLabel(labels.At(i))
+            const code = codes.At(i)
+            if i == labels.Size() - 1 {
+                b.AddCssClass("suggested-action")
+                dlg.Window.SetDefaultWidget(b)
+            }
+            const result2 = result.Clone()
+            discard b.OnClicked(fn() void capture($result2, code, dlg) {
+                result2.Set(code)
+                dlg.CloseDialog()
+            })
+            if labels.At(i) == i18n.TrIn("singularity-database", "Cancel") {
+                dlg.SetCancelButton(b)
+            }
+            bar.Append(b)
+        }
+        dlg.Content.Append(bar)
+        var result2 i32 = result.Get()
+        const outcome = self.RunModal(dlg, &result2)
+        result.Set(result2)
+        return outcome
+    }
+
+    fn InputBox(self, prompt String, title String, defaultValue String) Option<String> {
+        if self.Win().IsNull() return .Some(strings.Copy(defaultValue))
+        const dlg = DialogsMake(self.Win(), strings.Copy(title) if title != "" else i18n.TrIn("singularity-database", "Database"), 420, 260)
+        const box = DialogsBody(dlg)
+        const g = sinty.NewPreferencesGroup(prompt)
+        const e = sinty.NewEntryRow(i18n.TrIn("singularity-database", "Value"), "")
+        e.Entry.SetText(strings.Copy(defaultValue))
+        g.AddRow(e.AsWidget())
+        box.Append(g.AsWidget())
+        const answer = values.NewVar<Option<String>>(.None, fn(value Option<String>) Option<String> { cells.CopyOption(value) })
+        const answer2 = answer.Clone()
+        discard DialogsFooter(dlg, i18n.TrIn("singularity-database", "OK"), NewApply(fn() bool capture($answer2, e) {
+            answer2.Set(.Some(e.Entry.GetText()))
+            return true
+        }), false)
+        var dummy = 0
+        discard self.RunModal(dlg, &dummy)
+        return answer.Get()
+    }
+
+    fn DebugPrint(self, text String) void {
+        self.Immediate().Append(text)
+        self.Immediate().Append("\n")
+        self.EmitPrinted(text)
+    }
+
+    fn FindObject(self, kind String, name String) ScriptObject {
+        if self.Win().IsNull() return NoScriptObject()
+        if kind == "form" {
+            const p = self.Win().FindPage("form", name).AsFormPage()
+            return p.ScriptObject() if !p.IsNull() else NoScriptObject()
+        }
+        if kind == "report" {
+            const r = self.Win().FindPage("report", name).AsReportPage()
+            return r.ScriptObject() if !r.IsNull() else NoScriptObject()
+        }
+        if kind == "active-form" {
+            const cf = self.Win().CurrentPage().AsFormPage()
+            return cf.ScriptObject() if !cf.IsNull() else NoScriptObject()
+        }
+        if kind == "active-control" {
+            const cp = self.Win().CurrentPage().AsFormPage()
+            return cp.ActiveControlObject() if !cp.IsNull() else NoScriptObject()
+        }
+        if kind == "active-report" {
+            const cr = self.Win().CurrentPage().AsReportPage()
+            return cr.ScriptObject() if !cr.IsNull() else NoScriptObject()
+        }
+        return NoScriptObject()
+    }
+
+    fn OpenObjects(self, kind String) cells.List<String> {
+        return self.Win().OpenNames(kind) if !self.Win().IsNull() else cells.Texts()
+    }
+
+    fn RunCommand(self, command String, args cells.List<SValue>, names cells.List<String>) Result<bool, values.Fault> {
+        if self.Win().IsNull() || self.Win().Db().IsNull() return .Ok(true)
+        const subject = values.Down(command)
+        if subject == "openform" {
+            const form = DbHostArg(args, 0)
+            if self.Win().Db().GetMeta("form:" + form).IsNone() {
+                return .Err(ScriptFail(2102, i18n.Fill1(i18n.TrIn("singularity-database", "The form \"%s\" does not exist."), form)))
+            }
+            const viewValue = DbHostNum(args, 1, 0)
+            self.Win().OpenObject("form", form, .Some("design") if viewValue == 1 else .None)
+            const fp = self.Win().FindPage("form", form).AsFormPage()
+            if !fp.IsNull() {
+                var where = DbHostArg(args, 3)
+                const filter = DbHostArg(args, 2)
+                if filter != "" && where == "" {
+                    const q = SavedQueriesLoad(self.Win().Db(), filter)
+                    if !q.IsNull() {
+                        where = QueryWhereExtract(q.Sql())
+                    }
+                }
+                fp.OpenWith(where, DbHostNum(args, 4, -1), DbHostArg(args, 6), viewValue == 3)
+            }
+            return .Ok(true)
+        }
+        if subject == "openreport" {
+            const report = DbHostArg(args, 0)
+            if self.Win().Db().GetMeta("report:" + report).IsNone() {
+                return .Err(ScriptFail(2103, i18n.Fill1(i18n.TrIn("singularity-database", "The report \"%s\" does not exist."), report)))
+            }
+            const rview = DbHostNum(args, 1, 5)
+            self.Win().OpenObject("report", report, .Some("design") if rview == 1 else .None)
+            const rp = self.Win().FindPage("report", report).AsReportPage()
+            if !rp.IsNull() {
+                rp.OpenWith(DbHostArg(args, 3), DbHostArg(args, 5))
+                if rview == 0 {
+                    rp.RunAction("print", appcore.NoVariant())
+                }
+            }
+            return .Ok(true)
+        }
+        if subject == "opentable" {
+            self.Win().OpenObject("table", DbHostArg(args, 0), .Some("design") if DbHostNum(args, 1, 0) == 1 else .None)
+            return .Ok(true)
+        }
+        if subject == "openquery" {
+            const qn = DbHostArg(args, 0)
+            const sq = SavedQueriesLoad(self.Win().Db(), qn)
+            if !sq.IsNull() && !QueryPrepIsSelectLike(sq.Sql()) {
+                var failure Option<values.Fault> = .None
+                while true {
+                    const done = self.Win().RunSavedAction(qn) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done
+                    break
+                }
+                match failure {
+                    Some(e): {
+                        return .Err(ScriptFail(3061, e.Message))
+                    }
+                    None: {}
+                }
+                return .Ok(true)
+            }
+            self.Win().OpenObject("query", qn, .Some("design") if DbHostNum(args, 1, 0) == 1 else .None)
+            return .Ok(true)
+        }
+        if subject == "openqueryaction" {
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = self.Win().RunSavedAction(DbHostArg(args, 0)) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                break
+            }
+            match failure {
+                Some(e): {
+                    return .Err(ScriptFail(3061, e.Message))
+                }
+                None: {}
+            }
+            return .Ok(true)
+        }
+        if subject == "openmodule" {
+            self.Win().OpenObject("module", DbHostArg(args, 0), .None)
+            return .Ok(true)
+        }
+        if subject == "close" || subject == "closewindow" {
+            const k = DbHostKindFor(DbHostNum(args, 0, -1))
+            const n = DbHostArg(args, 1)
+            self.Win().CloseObject(k, n)
+            return .Ok(true)
+        }
+        if subject == "selectobject" {
+            self.Win().OpenObject(DbHostKindFor(DbHostNum(args, 0, 0)), DbHostArg(args, 1), .None)
+            return .Ok(true)
+        }
+        if subject == "browseto" {
+            self.Win().OpenObject(DbHostKindFor(DbHostNum(args, 0, 2)), DbHostArg(args, 1), .None)
+            return .Ok(true)
+        }
+        if subject == "gotorecord" {
+            const target = self.Win().FindPage(DbHostKindFor(DbHostNum(args, 0, 2)) if DbHostKindFor(DbHostNum(args, 0, 2)) != "" else "form", DbHostArg(args, 1)) if DbHostArg(args, 1) != "" else self.Win().CurrentPage()
+            if target.IsNull() return .Ok(true)
+            const rec = DbHostNum(args, 2, 1)
+            const offset = DbHostNum(args, 3, 1)
+            const actions = cells.TextsOf(["prev-record", "next-record", "first-record", "last-record", "goto-record", "new-record"])
+            if rec == 4 {
+                const f = target.AsFormPage()
+                if !f.IsNull() {
+                    f.GoToRecord(i64.From(offset - 1))
+                }
+                return .Ok(true)
+            }
+            if rec >= 0 && rec < actions.Size() && target.Handles(actions.At(rec)) {
+                var i = 0
+                while i < (numeric.MaxInt(1, offset) if rec == 0 || rec == 1 else 1) {
+                    target.RunAction(actions.At(rec), appcore.NoVariant())
+                    i += 1
+                }
+            }
+            return .Ok(true)
+        }
+        if subject == "gotocontrol" {
+            const fc = self.Win().CurrentPage().AsFormPage()
+            if !fc.IsNull() {
+                fc.FocusControl(DbHostArg(args, 0))
+            }
+            return .Ok(true)
+        }
+        if subject == "requery" || subject == "refresh" || subject == "refreshrecord" || subject == "showallrecords" || subject == "saverecord" || subject == "deleterecord" || subject == "undorecord" || subject == "applyfilter" || subject == "findrecord" || subject == "setproperty" || subject == "runcommand" {
+            const page = self.Win().CurrentPage()
+            const formp = page.AsFormPage()
+            if !formp.IsNull() {
+                formp.ScriptCommand(values.Down(command), args)
+                return .Ok(true)
+            }
+            if !page.IsNull() {
+                const c = values.Down(command)
+                if c == "saverecord" && page.Handles("save-record") {
+                    page.RunAction("save-record", appcore.NoVariant())
+                } else {
+                    if c == "deleterecord" && page.Handles("delete-record") {
+                        page.RunAction("delete-record", appcore.NoVariant())
+                    } else {
+                        if c == "showallrecords" && page.Handles("clear-filters") {
+                            page.RunAction("clear-filters", appcore.NoVariant())
+                        } else {
+                            page.Reload()
+                        }
+                    }
+                }
+            }
+            return .Ok(true)
+        }
+        if subject == "datachanged" {
+            self.Win().Db().EmitDataChanged("")
+            return .Ok(true)
+        }
+        if subject == "beep" {
+            self.Win().ErrorBell()
+            return .Ok(true)
+        }
+        if subject == "quit" || subject == "quitaccess" {
+            self.Win().CloseDatabase()
+            return .Ok(true)
+        }
+        if subject == "printobject" {
+            self.Win().Run("print")
+            return .Ok(true)
+        }
+        if subject == "exportwithformatting" || subject == "outputto" {
+            const okind = DbHostKindFor(DbHostNum(args, 0, 3))
+            const oname = DbHostArg(args, 1)
+            const file = DbHostArg(args, 3)
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = self.Win().ExportObjectTo(okind, oname, strings.Copy(file) if file != "" else values.JoinPath([cells.Or(gio.GetUserSpecialDir(gio.UserDirectory.Documents), values.HomeDirectory()), oname + ".pdf"])) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                break
+            }
+            match failure {
+                Some(e): {
+                    return .Err(ScriptFail(2302, e.Message))
+                }
+                None: {}
+            }
+            return .Ok(true)
+        }
+        if subject == "emaildatabaseobject" || subject == "sendobject" {
+            self.Win().ShareObject(DbHostKindFor(DbHostNum(args, 0, 3)), DbHostArg(args, 1))
+            return .Ok(true)
+        }
+        if subject == "transferspreadsheet" || subject == "transfertext" || subject == "importexportspreadsheet" || subject == "importexporttext" {
+            const mode = DbHostNum(args, 0, 0)
+            const tname = DbHostArg(args, 2)
+            const path = DbHostArg(args, 3)
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = self.Win().Transfer(mode == 1, tname, path) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                break
+            }
+            match failure {
+                Some(e): {
+                    return .Err(ScriptFail(3011, e.Message))
+                }
+                None: {}
+            }
+            return .Ok(true)
+        }
+        if subject == "setwarnings" || subject == "echo" || subject == "hourglass" || subject == "maximize" || subject == "minimize" || subject == "restore" || subject == "setoption" || subject == "refreshdatabasewindow" || subject == "navigateto" || subject == "lockNavigationpane" {
+            return .Ok(true)
+        }
+        return .Err(ScriptFail(2046, i18n.Fill1(i18n.TrIn("singularity-database", "The command \"%s\" is not available."), command)))
+    }
+}
+
+fn NoDbHost() DbHost { DbHost { base = NoScriptHost() cell = cells.NullCell<dbHostData>() } }
+
+fn dbHostFields() dbHostData {
+
+    dbHostData {
+        win = NoDatabaseWindow().Weak()
+        immediate = cells.NewWriter()
+        printedEvent = cells.NewSignal<String>()
+    }
+}
+
+fn freshDbHost() DbHost {
+    const cell0 = cells.NewCell(dbHostFields())
+    DbHost { base = ScriptHost { cell = cells.NewCell(scriptHostFields()) sort = .DbHost(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewDbHost(win DatabaseWindow) DbHost {
+    const made = freshDbHost()
+    made.SetWin(win.Clone())
+    made
+}
+
+fn DbHostArg(args cells.List<SValue>, i i32) String {
+    if i >= args.Size() || args.At(i).IsMissingValue() return ""
+    return args.At(i).ToText()
+}
+
+fn DbHostNum(args cells.List<SValue>, i i32, fallback i32) i32 {
+    if i >= args.Size() || args.At(i).IsMissingValue() || args.At(i).IsEmpty() return fallback
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = args.At(i).ToInt() else fault {
+            failure = .Some(fault)
+            break
+        }
+        return values.IntOfI64(got)
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.ScriptError") {
+                const e = raised.Clone()
+                return fallback
+            } else {
+            }
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn DbHostKindFor(typeValue i32) String {
+    if typeValue == 0 return "table"
+    if typeValue == 1 return "query"
+    if typeValue == 2 return "form"
+    if typeValue == 3 return "report"
+    if typeValue == 4 return "macro"
+    if typeValue == 5 return "module"
+    return ""
+}
+
+struct queryWhereData {
+    made bool
+}
+
+struct QueryWhere implements cells.Handle<QueryWhere> {
+    cell cells.Cell<queryWhereData>
+
+    fn Clone(self) QueryWhere { QueryWhere { cell = self.cell.Clone() } }
+
+    fn Same(self, other QueryWhere) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoQueryWhere() QueryWhere { QueryWhere { cell = cells.NullCell<queryWhereData>() } }
+
+fn queryWhereFields() queryWhereData {
+
+    queryWhereData {
+        made = true
+    }
+}
+
+fn freshQueryWhere() QueryWhere {
+
+    QueryWhere { cell = cells.NewCell(queryWhereFields()) }
+}
+
+fn NewQueryWhere() QueryWhere {
+    const made = freshQueryWhere()
+    made
+}
+
+fn QueryWhereExtract(sql String) String {
+    const toks = SqlTokenize(sql, false)
+    var depth = 0
+    var where = -1
+    var end = cells.Length(sql)
+    for i in range(0, toks.Size(), 1) {
+        if toks.At(i).Text() == "(" {
+            depth += 1
+        } else {
+            if toks.At(i).Text() == ")" {
+                depth -= 1
+            } else {
+                if depth == 0 && values.Up(toks.At(i).Text()) == "WHERE" {
+                    where = i
+                } else {
+                    if depth == 0 && where >= 0 && (values.Up(toks.At(i).Text()) == "ORDER" || values.Up(toks.At(i).Text()) == "GROUP") {
+                        end = toks.At(i).Start()
+                        break
+                    }
+                }
+            }
+        }
+    }
+    if where < 0 return ""
+    return cells.Strip(cells.Substring(sql, toks.At(where).End(), end - toks.At(where).End()))
+}
+
+struct doneData {
+    run fn(cells.List<QueryParam>) void
+}
+
+struct Done implements cells.Handle<Done> {
+    cell cells.Cell<doneData>
+
+    fn Clone(self) Done { Done { cell = self.cell.Clone() } }
+
+    fn Same(self, other Done) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, valuesValue cells.List<QueryParam>) void { self.cell.With(fn(data doneData) void capture(valuesValue) { runDone(data.run, valuesValue) }) }
+}
+
+fn NoDone() Done { Done { cell = cells.NullCell<doneData>() } }
+
+fn NewDone($run fn(cells.List<QueryParam>) void) Done { Done { cell = cells.NewCell<doneData>(doneData { run = run }) } }
+
+fn runDone(call fn(cells.List<QueryParam>) void, valuesValue cells.List<QueryParam>) void { call(valuesValue) }
+
+struct paramPromptData {
+    made bool
+}
+
+struct ParamPrompt implements cells.Handle<ParamPrompt> {
+    cell cells.Cell<paramPromptData>
+
+    fn Clone(self) ParamPrompt { ParamPrompt { cell = self.cell.Clone() } }
+
+    fn Same(self, other ParamPrompt) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoParamPrompt() ParamPrompt { ParamPrompt { cell = cells.NullCell<paramPromptData>() } }
+
+fn paramPromptFields() paramPromptData {
+
+    paramPromptData {
+        made = true
+    }
+}
+
+fn freshParamPrompt() ParamPrompt {
+
+    ParamPrompt { cell = cells.NewCell(paramPromptFields()) }
+}
+
+fn NewParamPrompt() ParamPrompt {
+    const made = freshParamPrompt()
+    made
+}
+
+fn ParamPromptResolve(win DatabaseWindow, sql String, done Done) void {
+    const params = QueryPrepFindParameters(win.Db(), sql, cells.NullList<QueryParam>())
+    if params.Size() == 0 {
+        done.Call(params)
+        return
+    }
+    const ask = cells.Handles<QueryParam>()
+    for p in params.Items() {
+        const auto = win.ReferenceValue(p.Name())
+        if !auto.IsNull() {
+            p.SetValue(auto.Clone())
+        } else {
+            ask.Add(p.Clone())
+        }
+    }
+    if ask.Size() == 0 {
+        done.Call(params)
+        return
+    }
+    const dlg = DialogsMake(win, i18n.TrIn("singularity-database", "Enter Parameter Values"), 440, 200 + ask.Size() * 60)
+    const box = DialogsBody(dlg)
+    const g = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-database", "Parameters"), i18n.TrIn("singularity-database", "The query asks for these values."))
+    const rows = cells.NewList<sinty.EntryRow>(fn(value sinty.EntryRow) sinty.EntryRow { value }, fn(left sinty.EntryRow, right sinty.EntryRow) bool { false })
+    for p2 in ask.Items() {
+        const e = sinty.NewEntryRow(p2.Name(), "")
+        if p2.TypeName() != "" {
+            e.Row.SetTooltipText(p2.TypeName())
+        }
+        g.AddRow(e.AsWidget())
+        rows.Add(e)
+    }
+    box.Append(g.AsWidget())
+    const ok = values.NewFlagVar(false)
+    const ok2 = ok.Clone()
+    const done2 = done.Clone()
+    discard dlg.Window.OnCloseRequest(fn() bool capture($ok2, $done2) {
+        if !ok2.Get() {
+            done2.Call(cells.NullList<QueryParam>())
+        }
+        return false
+    })
+    const ask2 = ask.Clone()
+    const rows2 = rows.Clone()
+    const ok3 = ok.Clone()
+    const params2 = params.Clone()
+    const done3 = done.Clone()
+    discard DialogsFooter(dlg, i18n.TrIn("singularity-database", "OK"), NewApply(fn() bool capture($ask2, $rows2, $ok3, $params2, $done3) {
+        for i in range(0, ask2.Size(), 1) {
+            ask2.At(i).SetValue(QueryPrepCoerce(ask2.At(i), rows2.At(i).Entry.GetText()))
+        }
+        ok3.Set(true)
+        done3.Call(params2)
+        return true
+    }), false)
+    dlg.OpenDialog()
+}
