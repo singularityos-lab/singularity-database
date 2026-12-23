@@ -1,0 +1,819 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.sqlite
+import sinty.values
+import sit.gio
+import std.format
+import std.text as strings
+
+enum ImportMode {
+    NewTable
+    Append
+    Replace
+}
+
+methods ImportMode {
+    fn Value(self) i32 {
+        match self {
+            NewTable: 0
+            Append: 1
+            Replace: 2
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn ImportModeOf(value i32) ImportMode {
+    if value == 1 return ImportMode.Append
+    if value == 2 return ImportMode.Replace
+    ImportMode.NewTable
+}
+
+struct importResultData {
+    table String
+    imported i32
+    failed i32
+    notes cells.List<String>
+}
+
+struct ImportResult implements cells.Handle<ImportResult> {
+    cell cells.Cell<importResultData>
+
+    fn Clone(self) ImportResult { ImportResult { cell = self.cell.Clone() } }
+
+    fn Same(self, other ImportResult) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Table(self) String { cells.Read(self.cell, fn(data importResultData) String { strings.Copy(data.table) }) }
+
+    fn SetTable(self, value String) void { self.cell.Edit(fn(&data importResultData) void capture(value) { data.table = strings.Copy(value) }) }
+
+    fn Imported(self) i32 { cells.Read(self.cell, fn(data importResultData) i32 { data.imported }) }
+
+    fn SetImported(self, value i32) void { self.cell.Edit(fn(&data importResultData) void capture(value) { data.imported = value }) }
+
+    fn Failed(self) i32 { cells.Read(self.cell, fn(data importResultData) i32 { data.failed }) }
+
+    fn SetFailed(self, value i32) void { self.cell.Edit(fn(&data importResultData) void capture(value) { data.failed = value }) }
+
+    fn Notes(self) cells.List<String> { cells.Read(self.cell, fn(data importResultData) cells.List<String> { data.notes.Clone() }) }
+
+    fn SetNotes(self, value cells.List<String>) void { self.cell.Edit(fn(&data importResultData) void capture(value) { data.notes = value.Clone() }) }
+}
+
+fn NoImportResult() ImportResult { ImportResult { cell = cells.NullCell<importResultData>() } }
+
+fn importResultFields() importResultData {
+
+    importResultData {
+        table = ""
+        imported = 0
+        failed = 0
+        notes = cells.Texts()
+    }
+}
+
+fn freshImportResult() ImportResult {
+
+    ImportResult { cell = cells.NewCell(importResultFields()) }
+}
+
+fn NewImportResult() ImportResult {
+    const made = freshImportResult()
+    made
+}
+
+struct transferData {
+    made bool
+}
+
+struct Transfer implements cells.Handle<Transfer> {
+    cell cells.Cell<transferData>
+
+    fn Clone(self) Transfer { Transfer { cell = self.cell.Clone() } }
+
+    fn Same(self, other Transfer) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoTransfer() Transfer { Transfer { cell = cells.NullCell<transferData>() } }
+
+fn transferFields() transferData {
+
+    transferData {
+        made = true
+    }
+}
+
+fn freshTransfer() Transfer {
+
+    Transfer { cell = cells.NewCell(transferFields()) }
+}
+
+fn NewTransfer() Transfer {
+    const made = freshTransfer()
+    made
+}
+
+fn TransferImportExtensions() cells.List<String> {
+    return cells.TextsOf(["csv", "tsv", "txt", "xlsx", "json", "ndjson", "xml", "sql", "mdb", "accdb", "form", "report", "macro", "bas", "cls", "sqlite", "sqlite3", "db", "sdb"])
+}
+
+fn TransferInferColumn(dt DataTable, c i32) FieldType {
+    const fixedType Option<FieldType> = .Some(dt.Types().At(c)) if c < dt.Types().Size() else .None
+    if !fixedType.IsNone() return values.Must(fixedType)
+    var ints = 0
+    var realsValue = 0
+    var textsValue = 0
+    var blobs = 0
+    var total = 0
+    const samplesValue = cells.Texts()
+    const limit = numeric.MinInt(dt.Rows().Size(), 2000)
+    for r in range(0, limit, 1) {
+        const v = dt.Rows().At(r).Get(c)
+        if v.IsNullValue() continue
+        total += 1
+        const subject = v.Kind()
+        match subject {
+            Integer: {
+                ints += 1
+            }
+            Real: {
+                realsValue += 1
+            }
+            Blob: {
+                blobs += 1
+            }
+            _: {
+                textsValue += 1
+                samplesValue.Add(cells.OrEmpty(v.TextValue()))
+            }
+        }
+    }
+    if total == 0 return FieldType.Text
+    if blobs == total return FieldType.Attachment
+    if ints == total return FieldType.Integer
+    if ints + realsValue == total return FieldType.Number
+    if textsValue == total {
+        const t = CodecInfer(samplesValue)
+        if t == FieldType.Text {
+            for s in samplesValue.Items() {
+                if cells.CharCount(s) > 255 || strings.Contains(s, "\n") return FieldType.LongText
+            }
+        }
+        return t
+    }
+    const mixed = cells.Texts()
+    for r in range(0, limit, 1) {
+        const v = dt.Rows().At(r).Get(c)
+        if !v.IsNullValue() {
+            mixed.Add(v.ToString())
+        }
+    }
+    const t = CodecInfer(mixed)
+    return t if t == FieldType.Integer || t == FieldType.Number else FieldType.Text
+}
+
+fn TransferTableFor(db Database, dt DataTable, name String, addId bool, overrides cells.List<FieldType>) TableDef {
+    const def = NewTableDef(name)
+    var hasId = false
+    for c in dt.Columns().Items() {
+        if platform.CaseFold(c) == "id" {
+            hasId = true
+        }
+    }
+    if addId && !hasId {
+        const id = def.AddField("ID", FieldType.Autonumber)
+        id.SetPrimaryKey(true)
+    }
+    var c2 = 0
+    while c2 < dt.Columns().Size() {
+        const t = overrides.At(c2) if !overrides.IsNull() && c2 < overrides.Size() else TransferInferColumn(dt, c2)
+        const fname = def.UniqueFieldName(i18n.Fill1(i18n.Tr("Field %d"), format.I32(c2 + 1)) if cells.Strip(dt.Columns().At(c2)) == "" else cells.Strip(dt.Columns().At(c2)))
+        const f = def.AddField(fname, t)
+        if t == FieldType.Currency {
+            f.SetDecimals(2)
+        }
+        c2 += 1
+    }
+    if addId && hasId {
+        const idf = def.Find("ID")
+        if !idf.IsNull() && idf.FieldType() == FieldType.Integer {
+            const seen = cells.LongSet()
+            var unique = true
+            var ci = -1
+            for c3 in range(0, dt.Columns().Size(), 1) {
+                if platform.CaseFold(dt.Columns().At(c3)) == "id" {
+                    ci = c3
+                }
+            }
+            for r in dt.Rows().Items() {
+                const v = r.Get(ci)
+                if v.IsNullValue() || !seen.Add(v.AsInt()) {
+                    unique = false
+                    break
+                }
+            }
+            if unique {
+                idf.SetPrimaryKey(true)
+                idf.SetFieldType(FieldType.Autonumber)
+            }
+        }
+    }
+    return def
+}
+
+fn TransferConvert(f Field, v DbValue, &failed i32) DbValue {
+    if v.IsNullValue() return v.Clone()
+    const subject = f.FieldType()
+    if subject == FieldType.Text || subject == FieldType.LongText || subject == FieldType.Email || subject == FieldType.Url || subject == FieldType.Phone {
+        if v.Kind() == ValueKind.Blob return v.Clone()
+        return NewDbValueText(v.ToString())
+    }
+    if subject == FieldType.Choice return NewDbValueText(v.ToString())
+    if subject == FieldType.Attachment return v.Clone()
+    if subject == FieldType.Boolean return NewDbValueBool(v.AsBool())
+    if subject != FieldType.Text && subject != FieldType.LongText && subject != FieldType.Email && subject != FieldType.Url && subject != FieldType.Phone && subject != FieldType.Choice && subject != FieldType.Attachment && subject != FieldType.Boolean {
+        if v.IsNumber() && f.FieldType().IsNumeric() {
+            if f.FieldType() == FieldType.Integer || f.FieldType() == FieldType.Autonumber return NewDbValueInt(v.AsInt())
+            return NewDbValueReal(v.AsDouble())
+        }
+        if v.IsNumber() && f.FieldType().IsTemporal() {
+            const iso = XlsxSerialToIso(v.AsDouble(), f.FieldType() == FieldType.Datetime, false)
+            return NewDbValueText(iso)
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = CodecParse(f, v.ToString()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const p = got.Clone()
+            return p
+        }
+        match failure {
+            Some(e): {
+                failed += 1
+                return NewDbValueNull()
+            }
+            None: {}
+        }
+    }
+    panic("not reached")
+}
+
+fn TransferImportTable(db Database, dt DataTable, target String, mode ImportMode, addId bool, overrides cells.List<FieldType>) Result<ImportResult, values.Fault> {
+    const result = NewImportResult()
+    result.SetTable(strings.Copy(target))
+    const def = values.NewVar<TableDef>(NoTableDef(), fn(value TableDef) TableDef { value.Clone() })
+    const exists = db.ObjectExists(target, .Some("table"))
+    if mode == ImportMode.NewTable || !exists {
+        const name = db.UniqueObjectName(target) if exists else strings.Copy(target)
+        def.Set(TransferTableFor(db, dt, name, addId, overrides))
+        const done = def.Get().Validate() else fault { return .Err(fault) }
+        discard done
+        result.SetTable(strings.Copy(name))
+        const db2 = db.Clone()
+        const def2 = def.Clone()
+        const dt2 = dt.Clone()
+        const result2 = result.Clone()
+        const done2 = db.DesignChange(i18n.Tr("Import Table"), cells.TextsOf([strings.Copy(name)]), NewDesignOp(fn() Result<bool, values.Fault> capture($db2, $def2, $dt2, $result2) {
+            const done2 = db2.Exec(def2.Get().CreateSql(.None)) else fault { return .Err(fault) }
+            discard done2
+            for s in def2.Get().IndexSql().Items() {
+                const done3 = db2.Exec(s) else fault { return .Err(fault) }
+                discard done3
+            }
+            const done3 = db2.WriteTableMeta(def2.Get()) else fault { return .Err(fault) }
+            discard done3
+            const done4 = TransferFill(db2, def2.Get(), dt2, result2) else fault { return .Err(fault) }
+            discard done4
+            .Ok(true)
+        }), cells.NullList<String>()) else fault { return .Err(fault) }
+        discard done2
+    } else {
+        const got = db.LoadTable(target) else fault { return .Err(fault) }
+        def.Set(got.Clone())
+        const db2 = db.Clone()
+        const def2 = def.Clone()
+        const dt2 = dt.Clone()
+        const result2 = result.Clone()
+        const done = db.DesignChange(i18n.Tr("Replace Records") if mode == ImportMode.Replace else i18n.Tr("Append Records"), cells.TextsOf([def.Get().Name()]), NewDesignOp(fn() Result<bool, values.Fault> capture(mode, $db2, $def2, $dt2, $result2) {
+            if mode == ImportMode.Replace {
+                const done = db2.Exec("DELETE FROM " + SqlQuoteIdent(def2.Get().Name())) else fault { return .Err(fault) }
+                discard done
+            }
+            const done = TransferFill(db2, def2.Get(), dt2, result2) else fault { return .Err(fault) }
+            discard done
+            .Ok(true)
+        }), cells.NullList<String>()) else fault { return .Err(fault) }
+        discard done
+    }
+    db.EmitDataChanged(result.Table())
+    return .Ok(result)
+}
+
+fn TransferFill(db Database, def TableDef, dt DataTable, result ImportResult) Result<bool, values.Fault> {
+    const map = cells.Ints()
+    const targets = cells.Handles<Field>()
+    var c = 0
+    while c < dt.Columns().Size() {
+        const f = def.Find(cells.Strip(dt.Columns().At(c)))
+        if f.IsNull() || f.IsCalculated() {
+            c += 1
+            continue
+        }
+        if f.FieldType() == FieldType.Autonumber && platform.CaseFold(dt.Columns().At(c)) != platform.CaseFold(f.Name()) {
+            c += 1
+            continue
+        }
+        map.Add(c)
+        targets.Add(f.Clone())
+        c += 1
+    }
+    if targets.Size() == 0 {
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("None of the columns match the fields of \"%s\"."), def.Name())))
+    }
+    var q = cells.Texts()
+    var ph = cells.Texts()
+    for f in targets.Items() {
+        q.Add(SqlQuoteIdent(f.Name()))
+        ph.Add("?")
+    }
+    const got = db.Prepare("INSERT INTO " + SqlQuoteIdent(def.Name()) + " (" + cells.Join(", ", q) + ") VALUES (" + cells.Join(", ", ph) + ")") else fault { return .Err(fault) }
+    const stmt = got.Clone()
+    var failed = 0
+    var rowErrors = 0
+    var firstError = ""
+    for r in dt.Rows().Items() {
+        discard stmt.Reset()
+        discard stmt.ClearBindings()
+        for k in range(0, targets.Size(), 1) {
+            DatabaseBind(stmt, k + 1, TransferConvert(targets.At(k), r.Get(map.At(k)), &failed))
+        }
+        const rc = stmt.Step()
+        if rc != sqlite.Done() {
+            rowErrors += 1
+            if firstError == "" {
+                firstError = DatabaseFriendlyConstraint(db.Handle().Errmsg())
+            }
+            continue
+        }
+        result.SetImported(result.Imported() + 1)
+    }
+    result.SetFailed(failed + rowErrors)
+    if failed > 0 {
+        result.Notes().Add(i18n.Fill1(i18n.TrN("%d value could not be converted and was left empty.", "%d values could not be converted and were left empty.", failed), format.I32(failed)))
+    }
+    if rowErrors > 0 {
+        result.Notes().Add(i18n.Fill2(i18n.TrN("%d record was skipped: %s", "%d records were skipped: %s", rowErrors), format.I32(rowErrors), firstError))
+    }
+    .Ok(true)
+}
+
+fn TransferFromSource(rs RecordSource, formatted bool, visibleOnly bool) Result<DataTable, values.Fault> {
+    const dt = NewDataTable(rs.Def().Name())
+    const fields = cells.Handles<Field>()
+    for f in rs.Def().Fields().Items() {
+        if visibleOnly && rs.State().Hidden().Has(f.Name()) continue
+        fields.Add(f.Clone())
+    }
+    var cols = cells.Texts()
+    var types = cells.NewList<FieldType>(fn(value FieldType) FieldType { value }, fn(left FieldType, right FieldType) bool { left == right })
+    for f2 in fields.Items() {
+        cols.Add(f2.Name())
+        types.Add(FieldType.Text if formatted else f2.FieldType())
+    }
+    dt.SetColumns(cols.Copy())
+    dt.SetTypes(types.Copy())
+    const n = rs.Count()
+    var i i64 = 0
+    while i < n {
+        const row = rs.Row(i)
+        if row.IsNull() break
+        const items = cells.Handles<DbValue>()
+        items.Resize(fields.Size(), NoDbValue())
+        const vals = items.Clone()
+        for k in range(0, fields.Size(), 1) {
+            const v = row.Get(rs.Def().IndexOf(fields.At(k).Name()))
+            vals.Set(k, NewDbValueText(rs.Display(fields.At(k), v)) if formatted && !v.IsNullValue() && v.Kind() != ValueKind.Blob else v.Clone())
+        }
+        dt.AddRow(vals)
+        i = i + 1
+    }
+    return .Ok(dt)
+}
+
+fn TransferAllTables(db Database) Result<cells.List<DataTable>, values.Fault> {
+    const list = cells.Handles<DataTable>()
+    for t in db.TableNames().Items() {
+        const got = NewRecordSource(db, t, NoViewState()) else fault { return .Err(fault) }
+        const got2 = TransferFromSource(got, false, false) else fault { return .Err(fault) }
+        list.Add(got2.Clone())
+    }
+    return .Ok(list)
+}
+
+fn TransferMdbType(c MdbColumn, t MdbTable) FieldType {
+    const subject = c.Kind()
+    if subject == MdbColumnType.Boolean return FieldType.Boolean
+    if subject == MdbColumnType.Byte || subject == MdbColumnType.Integer || subject == MdbColumnType.Long {
+        return FieldType.Integer
+    }
+    if subject == MdbColumnType.Money return FieldType.Currency
+    if subject == MdbColumnType.Float || subject == MdbColumnType.Double || subject == MdbColumnType.Numeric {
+        return FieldType.Number
+    }
+    if subject == MdbColumnType.Datetime {
+        const idx = t.Columns().IndexOf(c)
+        for r in t.Rows().Items() {
+            const v = r.Get(idx)
+            if !v.IsNullValue() && !strings.EndsWith(v.ToString(), "00:00:00") return FieldType.Datetime
+        }
+        return FieldType.Date
+    }
+    if subject == MdbColumnType.Memo return FieldType.LongText
+    if subject == MdbColumnType.Ole || subject == MdbColumnType.Binary return FieldType.Attachment
+    return FieldType.Text
+}
+
+fn TransferMdbSkip(c MdbColumn) bool {
+    if c.Kind() == MdbColumnType.Unknown return true
+    return c.Kind() == MdbColumnType.Complex && c.ComplexKind() != MdbComplexKind.Attachment && c.ComplexKind() != MdbComplexKind.MultiValue
+}
+
+fn TransferAttachmentMime(name String, fileType String) String {
+    gio.ContentTypeGetMimeType(gio.ContentTypeGuess(.Some(name if name != "" else "file." + fileType), .None, 0).Mime)
+}
+
+fn TransferImportMdb(db Database, path String, password Option<String>) Result<cells.List<ImportResult>, values.Fault> {
+    const got = MdbFileOpen(path, password) else fault { return .Err(fault) }
+    const mdb = got.Clone()
+    const results = cells.Handles<ImportResult>()
+    const defs = cells.Handles<TableDef>()
+    const names = cells.TextTable()
+    for t in mdb.Tables().Items() {
+        const name = db.UniqueObjectName(t.Name()) if db.ObjectExists(t.Name(), .None) else t.Name()
+        names.Set(platform.CaseFold(t.Name()), strings.Copy(name))
+        const def = NewTableDef(name)
+        var ci = 0
+        while ci < t.Columns().Size() {
+            const c = t.Columns().At(ci)
+            if TransferMdbSkip(c) {
+                ci += 1
+                continue
+            }
+            if c.Kind() == MdbColumnType.Complex {
+                if c.ComplexKind() == MdbComplexKind.Attachment {
+                    discard def.AddField(def.UniqueFieldName(c.Name()), FieldType.Attachment)
+                } else {
+                    const mf = def.AddField(def.UniqueFieldName(c.Name()), FieldType.Choice)
+                    mf.SetMultiValue(true)
+                    const seen = cells.TextSet().Ordered(cells.CompareTexts)
+                    var r = 0
+                    while r < t.Rows().Size() {
+                        for v in mdb.MultiValues(t, r, ci).Items() {
+                            if !v.IsNullValue() {
+                                discard seen.Add(v.ToString())
+                            }
+                        }
+                        r += 1
+                    }
+                    var ch = cells.Texts()
+                    for x in seen.Keys().Items() {
+                        ch.Add(strings.Copy(x))
+                    }
+                    if ch.Size() == 0 {
+                        ch.Add("")
+                    }
+                    mf.SetChoices(ch.Copy())
+                }
+                ci += 1
+                continue
+            }
+            const f = def.AddField(def.UniqueFieldName(c.Name()), TransferMdbType(c, t))
+            if c.Kind() == MdbColumnType.Text && c.Size() > 0 {
+                f.SetMaxLength(c.Size())
+            }
+            if c.Kind() == MdbColumnType.Money {
+                f.SetDecimals(2)
+            }
+            f.SetRequired(!c.Nullable())
+            for pk in t.PrimaryKey().Items() {
+                if platform.CaseFold(pk) == platform.CaseFold(c.Name()) {
+                    f.SetPrimaryKey(true)
+                }
+            }
+            if c.Autonumber() && f.PrimaryKey() && t.PrimaryKey().Size() == 1 && f.FieldType() == FieldType.Integer {
+                f.SetFieldType(FieldType.Autonumber)
+            }
+            ci += 1
+        }
+        defs.Add(def.Clone())
+    }
+    for rel in mdb.Relationships().Items() {
+        const child = names.Get(platform.CaseFold(rel.Table()))
+        const parent = names.Get(platform.CaseFold(rel.RefTable()))
+        if child.IsNone() || parent.IsNone() continue
+        var cdef = NoTableDef()
+        var pdef = NoTableDef()
+        for d in defs.Items() {
+            if cells.IsText(child, d.Name()) {
+                cdef = d.Clone()
+            }
+            if cells.IsText(parent, d.Name()) {
+                pdef = d.Clone()
+            }
+        }
+        if cdef.IsNull() || pdef.IsNull() continue
+        var pkMatch = rel.RefColumns().Size() == pdef.PrimaryKey().Size()
+        for rc in rel.RefColumns().Items() {
+            const pf = pdef.Find(rc)
+            if pf.IsNull() || !pf.PrimaryKey() {
+                pkMatch = false
+            }
+        }
+        if !pkMatch || !rel.Enforce() continue
+        const r = NewRelationship(cdef.Name(), rel.Columns().At(0), pdef.Name(), rel.RefColumns().At(0))
+        r.SetColumns(rel.Columns().Copy())
+        r.SetRefColumns(rel.RefColumns().Copy())
+        r.SetOnUpdate(RefAction.Cascade if rel.CascadeUpdate() else RefAction.NoAction)
+        r.SetOnDelete(RefAction.Cascade if rel.CascadeDelete() else RefAction.NoAction)
+        var ok = true
+        for c in r.Columns().Items() {
+            if cdef.Find(c).IsNull() {
+                ok = false
+            }
+        }
+        if ok {
+            cdef.Relationships().Add(r.Clone())
+        }
+    }
+    var all = cells.Texts()
+    for d in defs.Items() {
+        all.Add(d.Name())
+    }
+    const defs2 = defs.Clone()
+    const mdb2 = mdb.Clone()
+    const db2 = db.Clone()
+    const results2 = results.Clone()
+    const done = db.DesignChange(i18n.Tr("Import Access Database"), all, NewDesignOp(fn() Result<bool, values.Fault> capture($defs2, $mdb2, $db2, $results2) {
+        for i in range(0, defs2.Size(), 1) {
+            const def = defs2.At(i)
+            const t2 = mdb2.Tables().At(i)
+            for f in def.Fields().Items() {
+                if f.MultiValue() && f.Choices().Size() == 1 && f.Choices().At(0) == "" {
+                    f.SetChoices(cells.Texts())
+                }
+            }
+            const done = db2.Exec(def.CreateSql(.None)) else fault { return .Err(fault) }
+            discard done
+            for s in def.IndexSql().Items() {
+                const done2 = db2.Exec(s) else fault { return .Err(fault) }
+                discard done2
+            }
+            const done2 = db2.WriteTableMeta(def) else fault { return .Err(fault) }
+            discard done2
+            const dt = NewDataTable(t2.Name())
+            var cols = cells.Texts()
+            const keep = cells.Ints()
+            var k = 0
+            while k < t2.Columns().Size() {
+                if TransferMdbSkip(t2.Columns().At(k)) {
+                    k += 1
+                    continue
+                }
+                keep.Add(k)
+                cols.Add(def.Fields().At(cols.Size()).Name())
+                k += 1
+            }
+            dt.SetColumns(cols.Copy())
+            var ri = 0
+            while ri < t2.Rows().Size() {
+                const row = t2.Rows().At(ri)
+                const items = cells.Handles<DbValue>()
+                items.Resize(keep.Size(), NoDbValue())
+                const vals = items.Clone()
+                for k2 in range(0, keep.Size(), 1) {
+                    const c = t2.Columns().At(keep.At(k2))
+                    if c.Kind() == MdbColumnType.Complex && c.ComplexKind() == MdbComplexKind.Attachment {
+                        const files = cells.Handles<AttachmentFile>()
+                        for at in mdb2.Attachments(t2, ri, keep.At(k2)).Items() {
+                            files.Add(NewAttachmentFile(at.Name(), TransferAttachmentMime(at.Name(), at.FileType()), at.Data()))
+                        }
+                        vals.Set(k2, NewDbValueBlob(AttachmentPackMany(files)) if files.Size() > 0 else NewDbValueNull())
+                    } else {
+                        if c.Kind() == MdbColumnType.Complex {
+                            var items2 = cells.Texts()
+                            for v in mdb2.MultiValues(t2, ri, keep.At(k2)).Items() {
+                                if !v.IsNullValue() {
+                                    items2.Add(v.ToString())
+                                }
+                            }
+                            vals.Set(k2, MultiValueFromList(items2))
+                        } else {
+                            vals.Set(k2, row.Get(keep.At(k2)))
+                        }
+                    }
+                }
+                dt.AddRow(vals)
+                ri += 1
+            }
+            const result = NewImportResult()
+            result.SetTable(def.Name())
+            const done3 = TransferFill(db2, def, dt, result) else fault { return .Err(fault) }
+            discard done3
+            var skipped = 0
+            for c in t2.Columns().Items() {
+                if c.Kind() == MdbColumnType.Complex && TransferMdbSkip(c) {
+                    skipped += 1
+                }
+            }
+            if skipped > 0 {
+                result.Notes().Add(i18n.Fill1(i18n.TrN("%d version history field was not imported.", "%d version history fields were not imported.", skipped), format.I32(skipped)))
+            }
+            results2.Add(result.Clone())
+        }
+        .Ok(true)
+    }), cells.NullList<String>()) else fault { return .Err(fault) }
+    discard done
+    const noteTarget = results.At(0) if results.Size() > 0 else NewImportResult()
+    if results.Size() == 0 {
+        results.Add(noteTarget.Clone())
+    }
+    TransferImportMdbQueries(db, mdb, names, noteTarget)
+    var objs = cells.Texts()
+    if mdb.FormNames().Size() > 0 {
+        objs.Add(i18n.Fill1(i18n.TrN("%d form", "%d forms", mdb.FormNames().Size()), format.I32(mdb.FormNames().Size())))
+    }
+    if mdb.ReportNames().Size() > 0 {
+        objs.Add(i18n.Fill1(i18n.TrN("%d report", "%d reports", mdb.ReportNames().Size()), format.I32(mdb.ReportNames().Size())))
+    }
+    if mdb.MacroNames().Size() > 0 {
+        objs.Add(i18n.Fill1(i18n.TrN("%d macro", "%d macros", mdb.MacroNames().Size()), format.I32(mdb.MacroNames().Size())))
+    }
+    if mdb.ModuleNames().Size() > 0 {
+        objs.Add(i18n.Fill1(i18n.TrN("%d module", "%d modules", mdb.ModuleNames().Size()), format.I32(mdb.ModuleNames().Size())))
+    }
+    if objs.Size() > 0 {
+        noteTarget.Notes().Add(i18n.Fill1(i18n.Tr("The file also contains %s. Access stores their design in a private binary format; export them from Access with SaveAsText and import the text files to bring them over."), cells.Join(", ", objs)))
+    }
+    return .Ok(results)
+}
+
+fn TransferTranslateAccessQuery(sql String, renames cells.Map<String, String>) String {
+    var s = AccessSqlStatement(sql)
+    if !renames.IsNull() {
+        for key in renames.Keys().Items() {
+            const entry = renames.At(key)
+            if key != platform.CaseFold(entry) {
+                s = values.Replaced(s, SqlQuoteIdent(key), SqlQuoteIdent(entry))
+            }
+        }
+    }
+    return s
+}
+
+fn TransferImportMdbQueries(db Database, mdb MdbFile, names cells.Map<String, String>, result ImportResult) void {
+    var pending = cells.Handles<MdbQuery>()
+    for q in mdb.Queries().Items() {
+        if strings.StartsWith(q.Name(), "~") continue
+        pending.Add(q.Clone())
+    }
+    var imported = 0
+    var failed = cells.Texts()
+    var pass = 0
+    while pass < 4 && pending.Size() > 0 {
+        const next = cells.Handles<MdbQuery>()
+        for q2 in pending.Items() {
+            if cells.Strip(q2.Sql()) == "" {
+                failed.Add(q2.Name())
+                continue
+            }
+            const name = db.UniqueObjectName(q2.Name()) if db.ObjectExists(q2.Name(), .None) || !db.GetMeta("action:" + q2.Name()).IsNone() else q2.Name()
+            var failure Option<values.Fault> = .None
+            var failureContinue = false
+            while true {
+                const sql = q2.Sql() if q2.Kind() == MdbQueryKind.PassThrough else TransferTranslateAccessQuery(q2.Sql(), cells.NullMap<String, String>())
+                const last = pass == 3
+                if q2.Kind() == MdbQueryKind.Select || q2.Kind() == MdbQueryKind.Union {
+                    if !QueryPrepCanBeView(db, sql) && !last {
+                        const probe = QueryPrepFindParameters(db, sql, cells.NullList<QueryParam>())
+                        var missingQuery = false
+                        for p in probe.Items() {
+                            for other in pending.Items() {
+                                if !other.Same(q2) && strings.Contains(sql, SqlQuoteIdent(other.Name())) {
+                                    missingQuery = true
+                                }
+                            }
+                        }
+                        var failure2 Option<values.Fault> = .None
+                        while true {
+                            const got = db.Prepare(sql) else fault {
+                                failure2 = .Some(fault)
+                                break
+                            }
+                            break
+                        }
+                        match failure2 {
+                            Some(e): {
+                                if strings.Contains(e.Message, "no such table") {
+                                    missingQuery = true
+                                }
+                            }
+                            None: {}
+                        }
+                        if missingQuery {
+                            next.Add(q2.Clone())
+                            failureContinue = true
+                            break
+                        }
+                    }
+                }
+                const done = SavedQueriesSave(db, name, sql, "", (q2.Connection() if q2.Connection() != "" else "odbc") if q2.Kind() == MdbQueryKind.PassThrough else "", .None) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                imported += 1
+                break
+            }
+            if failureContinue {
+                continue
+            }
+            match failure {
+                Some(e): {
+                    if pass < 3 {
+                        next.Add(q2.Clone())
+                    } else {
+                        failed.Add(q2.Name())
+                    }
+                }
+                None: {}
+            }
+        }
+        pending = next.Clone()
+        pass += 1
+    }
+    for q2 in pending.Items() {
+        failed.Add(q2.Name())
+    }
+    if imported > 0 {
+        result.Notes().Add(i18n.Fill1(i18n.TrN("%d query was converted.", "%d queries were converted.", imported), format.I32(imported)))
+    }
+    if failed.Size() > 0 {
+        result.Notes().Add(i18n.Fill1(i18n.Tr("These queries could not be converted: %s."), cells.Join(", ", failed)))
+    }
+}
+
+fn TransferImportSqlite(db Database, path String) Result<cells.List<ImportResult>, values.Fault> {
+    const got = DatabaseOpen(path, false) else fault { return .Err(fault) }
+    const src = got.Clone()
+    const results = cells.Handles<ImportResult>()
+    for t in src.TableNames().Items() {
+        const got2 = NewRecordSource(src, t, NoViewState()) else fault { return .Err(fault) }
+        const got3 = TransferFromSource(got2, false, false) else fault { return .Err(fault) }
+        const dt = got3.Clone()
+        const got4 = src.LoadTable(t) else fault { return .Err(fault) }
+        const sdef = got4.Clone()
+        const name = db.UniqueObjectName(t) if db.ObjectExists(t, .None) else strings.Copy(t)
+        sdef.SetName(strings.Copy(name))
+        sdef.Relationships().Clear()
+        for f in sdef.Fields().Items() {
+            if f.FieldType() == FieldType.Lookup {
+                f.SetFieldType(FieldType.Integer)
+                f.SetLookupTable("")
+                f.SetLookupField("")
+            }
+        }
+        const result = NewImportResult()
+        result.SetTable(strings.Copy(name))
+        const db2 = db.Clone()
+        const sdef2 = sdef.Clone()
+        const dt2 = dt.Clone()
+        const result2 = result.Clone()
+        const done = db.DesignChange(i18n.Tr("Import Table"), cells.TextsOf([strings.Copy(name)]), NewDesignOp(fn() Result<bool, values.Fault> capture($db2, $sdef2, $dt2, $result2) {
+            const done = db2.Exec(sdef2.CreateSql(.None)) else fault { return .Err(fault) }
+            discard done
+            const done2 = db2.WriteTableMeta(sdef2) else fault { return .Err(fault) }
+            discard done2
+            const done3 = TransferFill(db2, sdef2, dt2, result2) else fault { return .Err(fault) }
+            discard done3
+            .Ok(true)
+        }), cells.NullList<String>()) else fault { return .Err(fault) }
+        discard done
+        results.Add(result.Clone())
+    }
+    src.Close()
+    return .Ok(results)
+}

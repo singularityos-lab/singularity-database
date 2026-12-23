@@ -1,0 +1,1264 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+enum FieldType {
+    Autonumber
+    Text
+    LongText
+    Integer
+    Number
+    Currency
+    Percent
+    Date
+    Datetime
+    Time
+    Boolean
+    Choice
+    Email
+    Url
+    Phone
+    Attachment
+    Lookup
+}
+
+methods FieldType {
+    fn Value(self) i32 {
+        match self {
+            Autonumber: 0
+            Text: 1
+            LongText: 2
+            Integer: 3
+            Number: 4
+            Currency: 5
+            Percent: 6
+            Date: 7
+            Datetime: 8
+            Time: 9
+            Boolean: 10
+            Choice: 11
+            Email: 12
+            Url: 13
+            Phone: 14
+            Attachment: 15
+            Lookup: 16
+        }
+    }
+
+    fn IdValue(self) String {
+        match self {
+            Autonumber: {
+                return "autonumber"
+            }
+            Text: {
+                return "text"
+            }
+            LongText: {
+                return "long-text"
+            }
+            Integer: {
+                return "integer"
+            }
+            Number: {
+                return "number"
+            }
+            Currency: {
+                return "currency"
+            }
+            Percent: {
+                return "percent"
+            }
+            Date: {
+                return "date"
+            }
+            Datetime: {
+                return "datetime"
+            }
+            Time: {
+                return "time"
+            }
+            Boolean: {
+                return "boolean"
+            }
+            Choice: {
+                return "choice"
+            }
+            Email: {
+                return "email"
+            }
+            Url: {
+                return "url"
+            }
+            Phone: {
+                return "phone"
+            }
+            Attachment: {
+                return "attachment"
+            }
+            Lookup: {
+                return "lookup"
+            }
+        }
+        return "text"
+    }
+
+    fn Label(self) String {
+        match self {
+            Autonumber: {
+                return i18n.Tr("AutoNumber")
+            }
+            Text: {
+                return i18n.Tr("Short Text")
+            }
+            LongText: {
+                return i18n.Tr("Long Text")
+            }
+            Integer: {
+                return i18n.Tr("Whole Number")
+            }
+            Number: {
+                return i18n.Tr("Decimal Number")
+            }
+            Currency: {
+                return i18n.Tr("Currency")
+            }
+            Percent: {
+                return i18n.Tr("Percent")
+            }
+            Date: {
+                return i18n.Tr("Date")
+            }
+            Datetime: {
+                return i18n.Tr("Date and Time")
+            }
+            Time: {
+                return i18n.Tr("Time")
+            }
+            Boolean: {
+                return i18n.Tr("Yes/No")
+            }
+            Choice: {
+                return i18n.Tr("Choice List")
+            }
+            Email: {
+                return i18n.Tr("Email")
+            }
+            Url: {
+                return i18n.Tr("Hyperlink")
+            }
+            Phone: {
+                return i18n.Tr("Phone Number")
+            }
+            Attachment: {
+                return i18n.Tr("Attachment")
+            }
+            Lookup: {
+                return i18n.Tr("Lookup")
+            }
+        }
+        return ""
+    }
+
+    fn IconName(self) String {
+        if self == FieldType.Autonumber return "db-key-symbolic"
+        if self == FieldType.Text return "db-type-text-symbolic"
+        if self == FieldType.LongText return "db-type-longtext-symbolic"
+        if self == FieldType.Integer || self == FieldType.Number return "db-type-number-symbolic"
+        if self == FieldType.Currency return "db-type-currency-symbolic"
+        if self == FieldType.Percent return "db-type-percent-symbolic"
+        if self == FieldType.Date || self == FieldType.Datetime || self == FieldType.Time {
+            return "db-type-date-symbolic"
+        }
+        if self == FieldType.Boolean return "db-type-boolean-symbolic"
+        if self == FieldType.Choice return "db-type-choice-symbolic"
+        if self == FieldType.Email return "db-type-email-symbolic"
+        if self == FieldType.Url return "db-type-link-symbolic"
+        if self == FieldType.Phone return "db-type-phone-symbolic"
+        if self == FieldType.Attachment return "db-type-attachment-symbolic"
+        if self == FieldType.Lookup return "db-relationship-symbolic"
+        return "db-type-text-symbolic"
+    }
+
+    fn DeclaredType(self) String {
+        if self == FieldType.Autonumber || self == FieldType.Integer return "INTEGER"
+        if self == FieldType.Text || self == FieldType.Choice return "TEXT"
+        if self == FieldType.LongText return "LONG TEXT"
+        if self == FieldType.Number return "REAL"
+        if self == FieldType.Currency return "CURRENCY"
+        if self == FieldType.Percent return "PERCENT"
+        if self == FieldType.Date return "DATE"
+        if self == FieldType.Datetime return "DATETIME"
+        if self == FieldType.Time return "TIME"
+        if self == FieldType.Boolean return "BOOLEAN"
+        if self == FieldType.Email return "EMAIL TEXT"
+        if self == FieldType.Url return "URL TEXT"
+        if self == FieldType.Phone return "PHONE TEXT"
+        if self == FieldType.Attachment return "BLOB"
+        if self == FieldType.Lookup return "INTEGER"
+        return "TEXT"
+    }
+
+    fn IsNumeric(self) bool {
+        return self == FieldType.Integer || self == FieldType.Number || self == FieldType.Currency || self == FieldType.Percent || self == FieldType.Autonumber
+    }
+
+    fn IsTemporal(self) bool {
+        return self == FieldType.Date || self == FieldType.Datetime || self == FieldType.Time
+    }
+
+    fn IsText(self) bool {
+        return self == FieldType.Text || self == FieldType.LongText || self == FieldType.Choice || self == FieldType.Email || self == FieldType.Url || self == FieldType.Phone
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn FieldTypeOf(value i32) FieldType {
+    if value == 1 return FieldType.Text
+    if value == 2 return FieldType.LongText
+    if value == 3 return FieldType.Integer
+    if value == 4 return FieldType.Number
+    if value == 5 return FieldType.Currency
+    if value == 6 return FieldType.Percent
+    if value == 7 return FieldType.Date
+    if value == 8 return FieldType.Datetime
+    if value == 9 return FieldType.Time
+    if value == 10 return FieldType.Boolean
+    if value == 11 return FieldType.Choice
+    if value == 12 return FieldType.Email
+    if value == 13 return FieldType.Url
+    if value == 14 return FieldType.Phone
+    if value == 15 return FieldType.Attachment
+    if value == 16 return FieldType.Lookup
+    FieldType.Autonumber
+}
+
+fn FieldTypeFromId(id String) FieldType {
+    for t in FieldTypeAll().Items() {
+        if t.IdValue() == id return t
+    }
+    return FieldType.Text
+}
+
+fn FieldTypeFromDeclared(declared String) FieldType {
+    var d = values.Up(cells.Strip(declared))
+    const paren = cells.IndexOf(d, "(", 0)
+    if paren > 0 {
+        d = cells.Strip(cells.Substring(d, 0, paren))
+    }
+    if d == "" return FieldType.Text
+    if d == "LONG TEXT" || d == "LONGTEXT" || d == "MEMO" || d == "CLOB" || d == "MEDIUMTEXT" {
+        return FieldType.LongText
+    }
+    if d == "CURRENCY" || d == "MONEY" || d == "SMALLMONEY" return FieldType.Currency
+    if d == "PERCENT" return FieldType.Percent
+    if d == "DATE" return FieldType.Date
+    if d == "DATETIME" || d == "TIMESTAMP" return FieldType.Datetime
+    if d == "TIME" return FieldType.Time
+    if d == "BOOLEAN" || d == "BOOL" || d == "BIT" || d == "YESNO" return FieldType.Boolean
+    if d == "EMAIL TEXT" || d == "EMAIL" return FieldType.Email
+    if d == "URL TEXT" || d == "URL" || d == "HYPERLINK" return FieldType.Url
+    if d == "PHONE TEXT" || d == "PHONE" return FieldType.Phone
+    if d == "DECIMAL" || d == "NUMERIC" return FieldType.Number
+    if strings.Contains(d, "INT") return FieldType.Integer
+    if strings.Contains(d, "CHAR") || strings.Contains(d, "TEXT") || strings.Contains(d, "CLOB") return FieldType.Text
+    if strings.Contains(d, "BLOB") || strings.Contains(d, "BINARY") || strings.Contains(d, "IMAGE") return FieldType.Attachment
+    if strings.Contains(d, "REAL") || strings.Contains(d, "FLOA") || strings.Contains(d, "DOUB") return FieldType.Number
+    return FieldType.Number
+}
+
+fn fieldTypeAllMade() cells.List<FieldType> {
+    const items = cells.NewList<FieldType>(fn(value FieldType) FieldType { value }, fn(left FieldType, right FieldType) bool { left == right })
+    items.Add(FieldType.Autonumber)
+    items.Add(FieldType.Text)
+    items.Add(FieldType.LongText)
+    items.Add(FieldType.Integer)
+    items.Add(FieldType.Number)
+    items.Add(FieldType.Currency)
+    items.Add(FieldType.Percent)
+    items.Add(FieldType.Date)
+    items.Add(FieldType.Datetime)
+    items.Add(FieldType.Time)
+    items.Add(FieldType.Boolean)
+    items.Add(FieldType.Choice)
+    items.Add(FieldType.Email)
+    items.Add(FieldType.Url)
+    items.Add(FieldType.Phone)
+    items.Add(FieldType.Attachment)
+    items.Add(FieldType.Lookup)
+    items.Clone()
+}
+
+@threadlocal
+var fieldTypeAllKept cells.List<FieldType> = fieldTypeAllMade()
+
+fn FieldTypeAll() cells.List<FieldType> { fieldTypeAllKept.With(fn(value cells.List<FieldType>) cells.List<FieldType> { value.Clone() }) }
+
+enum RefAction {
+    NoAction
+    Restrict
+    Cascade
+    SetNull
+    SetDefault
+}
+
+methods RefAction {
+    fn Value(self) i32 {
+        match self {
+            NoAction: 0
+            Restrict: 1
+            Cascade: 2
+            SetNull: 3
+            SetDefault: 4
+        }
+    }
+
+    fn Sql(self) String {
+        match self {
+            Restrict: {
+                return "RESTRICT"
+            }
+            Cascade: {
+                return "CASCADE"
+            }
+            SetNull: {
+                return "SET NULL"
+            }
+            SetDefault: {
+                return "SET DEFAULT"
+            }
+            _: {
+                return "NO ACTION"
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn RefActionOf(value i32) RefAction {
+    if value == 1 return RefAction.Restrict
+    if value == 2 return RefAction.Cascade
+    if value == 3 return RefAction.SetNull
+    if value == 4 return RefAction.SetDefault
+    RefAction.NoAction
+}
+
+fn RefActionParse(s String) RefAction {
+    const subject = cells.Strip(values.Up(s))
+    if subject == "RESTRICT" return RefAction.Restrict
+    if subject == "CASCADE" return RefAction.Cascade
+    if subject == "SET NULL" return RefAction.SetNull
+    if subject == "SET DEFAULT" return RefAction.SetDefault
+    return RefAction.NoAction
+}
+
+struct fieldData {
+    name String
+    fieldType FieldType
+    required bool
+    unique bool
+    primaryKey bool
+    defaultValue String
+    description String
+    maxLength i32
+    decimals i32
+    choices cells.List<String>
+    validation String
+    lookupTable String
+    lookupField String
+    lookupDisplay String
+    indexed bool
+    expression String
+    multiValue bool
+    format String
+    inputMask String
+    caption String
+    validationRule String
+    validationText String
+    richText bool
+    tableName String
+}
+
+struct Field implements cells.Handle<Field> {
+    cell cells.Cell<fieldData>
+
+    fn Clone(self) Field { Field { cell = self.cell.Clone() } }
+
+    fn Same(self, other Field) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data fieldData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn FieldType(self) FieldType { cells.Read(self.cell, fn(data fieldData) FieldType { data.fieldType }) }
+
+    fn SetFieldType(self, value FieldType) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.fieldType = value }) }
+
+    fn Required(self) bool { cells.Read(self.cell, fn(data fieldData) bool { data.required }) }
+
+    fn SetRequired(self, value bool) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.required = value }) }
+
+    fn Unique(self) bool { cells.Read(self.cell, fn(data fieldData) bool { data.unique }) }
+
+    fn SetUnique(self, value bool) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.unique = value }) }
+
+    fn PrimaryKey(self) bool { cells.Read(self.cell, fn(data fieldData) bool { data.primaryKey }) }
+
+    fn SetPrimaryKey(self, value bool) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.primaryKey = value }) }
+
+    fn DefaultValue(self) String { cells.Read(self.cell, fn(data fieldData) String { strings.Copy(data.defaultValue) }) }
+
+    fn SetDefaultValue(self, value String) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.defaultValue = strings.Copy(value) }) }
+
+    fn Description(self) String { cells.Read(self.cell, fn(data fieldData) String { strings.Copy(data.description) }) }
+
+    fn SetDescription(self, value String) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.description = strings.Copy(value) }) }
+
+    fn MaxLength(self) i32 { cells.Read(self.cell, fn(data fieldData) i32 { data.maxLength }) }
+
+    fn SetMaxLength(self, value i32) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.maxLength = value }) }
+
+    fn Decimals(self) i32 { cells.Read(self.cell, fn(data fieldData) i32 { data.decimals }) }
+
+    fn SetDecimals(self, value i32) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.decimals = value }) }
+
+    fn Choices(self) cells.List<String> { cells.Read(self.cell, fn(data fieldData) cells.List<String> { data.choices.Clone() }) }
+
+    fn SetChoices(self, value cells.List<String>) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.choices = value.Clone() }) }
+
+    fn Validation(self) String { cells.Read(self.cell, fn(data fieldData) String { strings.Copy(data.validation) }) }
+
+    fn SetValidation(self, value String) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.validation = strings.Copy(value) }) }
+
+    fn LookupTable(self) String { cells.Read(self.cell, fn(data fieldData) String { strings.Copy(data.lookupTable) }) }
+
+    fn SetLookupTable(self, value String) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.lookupTable = strings.Copy(value) }) }
+
+    fn LookupField(self) String { cells.Read(self.cell, fn(data fieldData) String { strings.Copy(data.lookupField) }) }
+
+    fn SetLookupField(self, value String) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.lookupField = strings.Copy(value) }) }
+
+    fn LookupDisplay(self) String { cells.Read(self.cell, fn(data fieldData) String { strings.Copy(data.lookupDisplay) }) }
+
+    fn SetLookupDisplay(self, value String) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.lookupDisplay = strings.Copy(value) }) }
+
+    fn Indexed(self) bool { cells.Read(self.cell, fn(data fieldData) bool { data.indexed }) }
+
+    fn SetIndexed(self, value bool) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.indexed = value }) }
+
+    fn Expression(self) String { cells.Read(self.cell, fn(data fieldData) String { strings.Copy(data.expression) }) }
+
+    fn SetExpression(self, value String) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.expression = strings.Copy(value) }) }
+
+    fn MultiValue(self) bool { cells.Read(self.cell, fn(data fieldData) bool { data.multiValue }) }
+
+    fn SetMultiValue(self, value bool) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.multiValue = value }) }
+
+    fn Format(self) String { cells.Read(self.cell, fn(data fieldData) String { strings.Copy(data.format) }) }
+
+    fn SetFormat(self, value String) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.format = strings.Copy(value) }) }
+
+    fn InputMask(self) String { cells.Read(self.cell, fn(data fieldData) String { strings.Copy(data.inputMask) }) }
+
+    fn SetInputMask(self, value String) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.inputMask = strings.Copy(value) }) }
+
+    fn Caption(self) String { cells.Read(self.cell, fn(data fieldData) String { strings.Copy(data.caption) }) }
+
+    fn SetCaption(self, value String) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.caption = strings.Copy(value) }) }
+
+    fn ValidationRule(self) String { cells.Read(self.cell, fn(data fieldData) String { strings.Copy(data.validationRule) }) }
+
+    fn SetValidationRule(self, value String) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.validationRule = strings.Copy(value) }) }
+
+    fn ValidationText(self) String { cells.Read(self.cell, fn(data fieldData) String { strings.Copy(data.validationText) }) }
+
+    fn SetValidationText(self, value String) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.validationText = strings.Copy(value) }) }
+
+    fn RichText(self) bool { cells.Read(self.cell, fn(data fieldData) bool { data.richText }) }
+
+    fn SetRichText(self, value bool) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.richText = value }) }
+
+    fn TableName(self) String { cells.Read(self.cell, fn(data fieldData) String { strings.Copy(data.tableName) }) }
+
+    fn SetTableName(self, value String) void { self.cell.Edit(fn(&data fieldData) void capture(value) { data.tableName = strings.Copy(value) }) }
+
+    fn IsCalculated(self) bool {
+        return cells.Strip(self.Expression()) != ""
+    }
+
+    fn Label(self) String {
+        return self.Caption() if self.Caption() != "" else self.Name()
+    }
+
+    fn ValidationSql(self) String {
+        const r = cells.Strip(self.ValidationRule())
+        if r == "" return cells.Strip(self.Validation())
+        return AccessRuleToSql(SqlQuoteIdent(self.Name()), r)
+    }
+
+    fn Copy(self) Field {
+        const f = NewField(self.Name(), self.FieldType())
+        f.SetRequired(self.Required())
+        f.SetUnique(self.Unique())
+        f.SetPrimaryKey(self.PrimaryKey())
+        f.SetDefaultValue(self.DefaultValue())
+        f.SetDescription(self.Description())
+        f.SetMaxLength(self.MaxLength())
+        f.SetDecimals(self.Decimals())
+        f.SetChoices(self.Choices().Copy())
+        f.SetValidation(self.Validation())
+        f.SetLookupTable(self.LookupTable())
+        f.SetLookupField(self.LookupField())
+        f.SetLookupDisplay(self.LookupDisplay())
+        f.SetIndexed(self.Indexed())
+        f.SetExpression(self.Expression())
+        f.SetMultiValue(self.MultiValue())
+        f.SetFormat(self.Format())
+        f.SetInputMask(self.InputMask())
+        f.SetCaption(self.Caption())
+        f.SetValidationRule(self.ValidationRule())
+        f.SetValidationText(self.ValidationText())
+        f.SetRichText(self.RichText())
+        f.SetTableName(self.TableName())
+        return f
+    }
+
+    fn DefaultSql(self) String {
+        var d = cells.Strip(self.DefaultValue())
+        if d == "" return ""
+        const u = values.Up(d)
+        if u == "NOW()" || u == "NOW" || u == "CURRENT_TIMESTAMP" {
+            return "(date('now','localtime'))" if self.FieldType() == FieldType.Date else ("(time('now','localtime'))" if self.FieldType() == FieldType.Time else "(datetime('now','localtime'))")
+        }
+        if u == "DATE()" || u == "TODAY" || u == "TODAY()" || u == "CURRENT_DATE" return "(date('now','localtime'))"
+        if u == "TIME()" || u == "CURRENT_TIME" return "(time('now','localtime'))"
+        if u == "NULL" return "NULL"
+        if self.FieldType() == FieldType.Boolean {
+            const v = NewDbValueText(d)
+            return "1" if v.AsBool() else "0"
+        }
+        if strings.StartsWith(d, "(") && strings.EndsWith(d, ")") return d
+        if self.FieldType().IsNumeric() {
+            var x = 0.0
+            if values.TryReal(d, &x) return d
+        }
+        if cells.Length(d) >= 2 && cells.ByteAt(d, 0) == 39 && cells.ByteAt(d, cells.Length(d) - 1) == 39 return d
+        if cells.Length(d) >= 2 && cells.ByteAt(d, 0) == 34 && cells.ByteAt(d, cells.Length(d) - 1) == 34 {
+            d = cells.Substring(d, 1, cells.Length(d) - 2)
+        }
+        return SqlQuoteString(d)
+    }
+
+    fn Declared(self) String {
+        if self.MultiValue() && (self.FieldType() == FieldType.Choice || self.FieldType() == FieldType.Lookup) return "MULTIVALUE TEXT"
+        return self.FieldType().DeclaredType()
+    }
+
+    fn ColumnSql(self, singlePk bool, table String) String {
+        const sb = cells.NewWriterWith(SqlQuoteIdent(self.Name()))
+        sb.Append(" ")
+        sb.Append(self.Declared())
+        if self.IsCalculated() {
+            sb.Append(" GENERATED ALWAYS AS (" + AccessSqlExpression(self.Expression()) + ") VIRTUAL")
+            return sb.Text()
+        }
+        if self.FieldType() == FieldType.Autonumber && singlePk {
+            sb.Append(" PRIMARY KEY AUTOINCREMENT")
+        } else {
+            if self.PrimaryKey() && singlePk {
+                sb.Append(" PRIMARY KEY")
+            }
+        }
+        if self.Required() && !(self.PrimaryKey() && self.FieldType() == FieldType.Autonumber) {
+            sb.Append(" NOT NULL")
+        }
+        if self.Unique() && !self.PrimaryKey() {
+            sb.Append(" UNIQUE")
+        }
+        const def = self.DefaultSql()
+        if def != "" {
+            sb.Append(" DEFAULT ")
+            sb.Append(def)
+        }
+        const q = SqlQuoteIdent(self.Name())
+        var checks = cells.Texts()
+        if self.FieldType() == FieldType.Boolean {
+            checks.Add(q + " IN (0, 1)")
+        }
+        if self.FieldType() == FieldType.Choice && self.Choices().Size() > 0 && !self.MultiValue() {
+            var quoted = cells.Texts()
+            for c in self.Choices().Items() {
+                quoted.Add(SqlQuoteString(c))
+            }
+            checks.Add(q + " IN (" + cells.Join(", ", quoted) + ")")
+        }
+        if self.MaxLength() > 0 && self.FieldType().IsText() {
+            checks.Add("length(" + q + ") <= " + format.I32(self.MaxLength()))
+        }
+        if checks.Size() > 0 {
+            sb.Append(" CHECK (")
+            for i in range(0, checks.Size(), 1) {
+                if i > 0 {
+                    sb.Append(" AND ")
+                }
+                sb.Append("(" + checks.At(i) + ")" if checks.Size() > 1 else checks.At(i))
+            }
+            sb.Append(")")
+        }
+        const vr = self.ValidationSql()
+        if vr != "" {
+            sb.Append(" CONSTRAINT " + SqlQuoteIdent("vr:" + table + "." + self.Name()) + " CHECK (" + vr + ")")
+        }
+        return sb.Text()
+    }
+}
+
+fn NoField() Field { Field { cell = cells.NullCell<fieldData>() } }
+
+fn fieldFields() fieldData {
+
+    fieldData {
+        name = ""
+        fieldType = FieldType.Text
+        required = false
+        unique = false
+        primaryKey = false
+        defaultValue = ""
+        description = ""
+        maxLength = 0
+        decimals = -1
+        choices = cells.Texts()
+        validation = ""
+        lookupTable = ""
+        lookupField = ""
+        lookupDisplay = ""
+        indexed = false
+        expression = ""
+        multiValue = false
+        format = ""
+        inputMask = ""
+        caption = ""
+        validationRule = ""
+        validationText = ""
+        richText = false
+        tableName = ""
+    }
+}
+
+fn freshField() Field {
+
+    Field { cell = cells.NewCell(fieldFields()) }
+}
+
+fn NewField(name String, typeValue FieldType) Field {
+    const made = freshField()
+    made.SetName(strings.Copy(name))
+    made.SetFieldType(typeValue)
+    made
+}
+
+struct indexDefData {
+    name String
+    columns cells.List<String>
+    unique bool
+}
+
+struct IndexDef implements cells.Handle<IndexDef> {
+    cell cells.Cell<indexDefData>
+
+    fn Clone(self) IndexDef { IndexDef { cell = self.cell.Clone() } }
+
+    fn Same(self, other IndexDef) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data indexDefData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data indexDefData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Columns(self) cells.List<String> { cells.Read(self.cell, fn(data indexDefData) cells.List<String> { data.columns.Clone() }) }
+
+    fn SetColumns(self, value cells.List<String>) void { self.cell.Edit(fn(&data indexDefData) void capture(value) { data.columns = value.Clone() }) }
+
+    fn Unique(self) bool { cells.Read(self.cell, fn(data indexDefData) bool { data.unique }) }
+
+    fn SetUnique(self, value bool) void { self.cell.Edit(fn(&data indexDefData) void capture(value) { data.unique = value }) }
+
+    fn Copy(self) IndexDef {
+        return NewIndexDef(self.Name(), self.Columns(), self.Unique())
+    }
+
+    fn CreateSql(self, table String) String {
+        var cols = cells.Texts()
+        for c in self.Columns().Items() {
+            cols.Add(SqlQuoteIdent(c))
+        }
+        return "CREATE " + ("UNIQUE " if self.Unique() else "") + "INDEX " + SqlQuoteIdent(self.Name()) + " ON " + SqlQuoteIdent(table) + " (" + cells.Join(", ", cols) + ")"
+    }
+}
+
+fn NoIndexDef() IndexDef { IndexDef { cell = cells.NullCell<indexDefData>() } }
+
+fn indexDefFields() indexDefData {
+
+    indexDefData {
+        name = ""
+        columns = cells.Texts()
+        unique = false
+    }
+}
+
+fn freshIndexDef() IndexDef {
+
+    IndexDef { cell = cells.NewCell(indexDefFields()) }
+}
+
+fn NewIndexDef(name String, columns cells.List<String>, unique bool) IndexDef {
+    const made = freshIndexDef()
+    made.SetName(strings.Copy(name))
+    made.SetColumns(columns.Copy())
+    made.SetUnique(unique)
+    made
+}
+
+struct relationshipData {
+    name String
+    table String
+    columns cells.List<String>
+    refTable String
+    refColumns cells.List<String>
+    enforce bool
+    onUpdate RefAction
+    onDelete RefAction
+}
+
+struct Relationship implements cells.Handle<Relationship> {
+    cell cells.Cell<relationshipData>
+
+    fn Clone(self) Relationship { Relationship { cell = self.cell.Clone() } }
+
+    fn Same(self, other Relationship) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data relationshipData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data relationshipData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Table(self) String { cells.Read(self.cell, fn(data relationshipData) String { strings.Copy(data.table) }) }
+
+    fn SetTable(self, value String) void { self.cell.Edit(fn(&data relationshipData) void capture(value) { data.table = strings.Copy(value) }) }
+
+    fn Columns(self) cells.List<String> { cells.Read(self.cell, fn(data relationshipData) cells.List<String> { data.columns.Clone() }) }
+
+    fn SetColumns(self, value cells.List<String>) void { self.cell.Edit(fn(&data relationshipData) void capture(value) { data.columns = value.Clone() }) }
+
+    fn RefTable(self) String { cells.Read(self.cell, fn(data relationshipData) String { strings.Copy(data.refTable) }) }
+
+    fn SetRefTable(self, value String) void { self.cell.Edit(fn(&data relationshipData) void capture(value) { data.refTable = strings.Copy(value) }) }
+
+    fn RefColumns(self) cells.List<String> { cells.Read(self.cell, fn(data relationshipData) cells.List<String> { data.refColumns.Clone() }) }
+
+    fn SetRefColumns(self, value cells.List<String>) void { self.cell.Edit(fn(&data relationshipData) void capture(value) { data.refColumns = value.Clone() }) }
+
+    fn Enforce(self) bool { cells.Read(self.cell, fn(data relationshipData) bool { data.enforce }) }
+
+    fn SetEnforce(self, value bool) void { self.cell.Edit(fn(&data relationshipData) void capture(value) { data.enforce = value }) }
+
+    fn OnUpdate(self) RefAction { cells.Read(self.cell, fn(data relationshipData) RefAction { data.onUpdate }) }
+
+    fn SetOnUpdate(self, value RefAction) void { self.cell.Edit(fn(&data relationshipData) void capture(value) { data.onUpdate = value }) }
+
+    fn OnDelete(self) RefAction { cells.Read(self.cell, fn(data relationshipData) RefAction { data.onDelete }) }
+
+    fn SetOnDelete(self, value RefAction) void { self.cell.Edit(fn(&data relationshipData) void capture(value) { data.onDelete = value }) }
+
+    fn Copy(self) Relationship {
+        const r = NewRelationship(self.Table(), "", self.RefTable(), "")
+        r.SetName(self.Name())
+        r.SetColumns(self.Columns().Copy())
+        r.SetRefColumns(self.RefColumns().Copy())
+        r.SetEnforce(self.Enforce())
+        r.SetOnUpdate(self.OnUpdate())
+        r.SetOnDelete(self.OnDelete())
+        return r
+    }
+
+    fn Key(self) String {
+        return platform.CaseFold(self.Table()) + "(" + platform.CaseFold(cells.Join(",", self.Columns())) + ")>" + platform.CaseFold(self.RefTable()) + "(" + platform.CaseFold(cells.Join(",", self.RefColumns())) + ")"
+    }
+
+    fn ConstraintSql(self) String {
+        var a = cells.Texts()
+        var b = cells.Texts()
+        for c in self.Columns().Items() {
+            a.Add(SqlQuoteIdent(c))
+        }
+        for c2 in self.RefColumns().Items() {
+            b.Add(SqlQuoteIdent(c2))
+        }
+        const sb = cells.NewWriter()
+        if self.Name() != "" {
+            sb.Append("CONSTRAINT " + SqlQuoteIdent(self.Name()) + " ")
+        }
+        sb.Append("FOREIGN KEY (" + cells.Join(", ", a) + ") REFERENCES " + SqlQuoteIdent(self.RefTable()) + " (" + cells.Join(", ", b) + ")")
+        if self.OnUpdate() != RefAction.NoAction {
+            sb.Append(" ON UPDATE ")
+            sb.Append(self.OnUpdate().Sql())
+        }
+        if self.OnDelete() != RefAction.NoAction {
+            sb.Append(" ON DELETE ")
+            sb.Append(self.OnDelete().Sql())
+        }
+        return sb.Text()
+    }
+}
+
+fn NoRelationship() Relationship { Relationship { cell = cells.NullCell<relationshipData>() } }
+
+fn relationshipFields() relationshipData {
+
+    relationshipData {
+        name = ""
+        table = ""
+        columns = cells.Texts()
+        refTable = ""
+        refColumns = cells.Texts()
+        enforce = true
+        onUpdate = RefAction.NoAction
+        onDelete = RefAction.NoAction
+    }
+}
+
+fn freshRelationship() Relationship {
+
+    Relationship { cell = cells.NewCell(relationshipFields()) }
+}
+
+fn NewRelationship(table String, column String, refTable String, refColumn String) Relationship {
+    const made = freshRelationship()
+    made.SetTable(strings.Copy(table))
+    made.SetColumns(cells.TextsOf([strings.Copy(column)]))
+    made.SetRefTable(strings.Copy(refTable))
+    made.SetRefColumns(cells.TextsOf([strings.Copy(refColumn)]))
+    made
+}
+
+struct tableDefData {
+    name String
+    description String
+    fields cells.List<Field>
+    indexes cells.List<IndexDef>
+    relationships cells.List<Relationship>
+    withoutRowid bool
+    validationRule String
+    validationText String
+    linkPath String
+    linkTable String
+}
+
+struct TableDef implements cells.Handle<TableDef> {
+    cell cells.Cell<tableDefData>
+
+    fn Clone(self) TableDef { TableDef { cell = self.cell.Clone() } }
+
+    fn Same(self, other TableDef) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data tableDefData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data tableDefData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Description(self) String { cells.Read(self.cell, fn(data tableDefData) String { strings.Copy(data.description) }) }
+
+    fn SetDescription(self, value String) void { self.cell.Edit(fn(&data tableDefData) void capture(value) { data.description = strings.Copy(value) }) }
+
+    fn Fields(self) cells.List<Field> { cells.Read(self.cell, fn(data tableDefData) cells.List<Field> { data.fields.Clone() }) }
+
+    fn SetFields(self, value cells.List<Field>) void { self.cell.Edit(fn(&data tableDefData) void capture(value) { data.fields = value.Clone() }) }
+
+    fn Indexes(self) cells.List<IndexDef> { cells.Read(self.cell, fn(data tableDefData) cells.List<IndexDef> { data.indexes.Clone() }) }
+
+    fn SetIndexes(self, value cells.List<IndexDef>) void { self.cell.Edit(fn(&data tableDefData) void capture(value) { data.indexes = value.Clone() }) }
+
+    fn Relationships(self) cells.List<Relationship> { cells.Read(self.cell, fn(data tableDefData) cells.List<Relationship> { data.relationships.Clone() }) }
+
+    fn SetRelationships(self, value cells.List<Relationship>) void { self.cell.Edit(fn(&data tableDefData) void capture(value) { data.relationships = value.Clone() }) }
+
+    fn WithoutRowid(self) bool { cells.Read(self.cell, fn(data tableDefData) bool { data.withoutRowid }) }
+
+    fn SetWithoutRowid(self, value bool) void { self.cell.Edit(fn(&data tableDefData) void capture(value) { data.withoutRowid = value }) }
+
+    fn ValidationRule(self) String { cells.Read(self.cell, fn(data tableDefData) String { strings.Copy(data.validationRule) }) }
+
+    fn SetValidationRule(self, value String) void { self.cell.Edit(fn(&data tableDefData) void capture(value) { data.validationRule = strings.Copy(value) }) }
+
+    fn ValidationText(self) String { cells.Read(self.cell, fn(data tableDefData) String { strings.Copy(data.validationText) }) }
+
+    fn SetValidationText(self, value String) void { self.cell.Edit(fn(&data tableDefData) void capture(value) { data.validationText = strings.Copy(value) }) }
+
+    fn LinkPath(self) String { cells.Read(self.cell, fn(data tableDefData) String { strings.Copy(data.linkPath) }) }
+
+    fn SetLinkPath(self, value String) void { self.cell.Edit(fn(&data tableDefData) void capture(value) { data.linkPath = strings.Copy(value) }) }
+
+    fn LinkTable(self) String { cells.Read(self.cell, fn(data tableDefData) String { strings.Copy(data.linkTable) }) }
+
+    fn SetLinkTable(self, value String) void { self.cell.Edit(fn(&data tableDefData) void capture(value) { data.linkTable = strings.Copy(value) }) }
+
+    fn Copy(self) TableDef {
+        const t = NewTableDef(self.Name())
+        t.SetDescription(self.Description())
+        t.SetWithoutRowid(self.WithoutRowid())
+        t.SetValidationRule(self.ValidationRule())
+        t.SetValidationText(self.ValidationText())
+        t.SetLinkPath(self.LinkPath())
+        t.SetLinkTable(self.LinkTable())
+        for f in self.Fields().Items() {
+            t.Fields().Add(f.Copy())
+        }
+        for i in self.Indexes().Items() {
+            t.Indexes().Add(i.Copy())
+        }
+        for r in self.Relationships().Items() {
+            t.Relationships().Add(r.Copy())
+        }
+        return t
+    }
+
+    fn Find(self, field String) Field {
+        for f in self.Fields().Items() {
+            if platform.CaseFold(f.Name()) == platform.CaseFold(field) return f
+        }
+        return NoField()
+    }
+
+    fn IndexOf(self, field String) i32 {
+        for i in range(0, self.Fields().Size(), 1) {
+            if platform.CaseFold(self.Fields().At(i).Name()) == platform.CaseFold(field) return i
+        }
+        return -1
+    }
+
+    fn PrimaryKey(self) cells.List<Field> {
+        const list = cells.Handles<Field>()
+        for f in self.Fields().Items() {
+            if f.PrimaryKey() {
+                list.Add(f.Clone())
+            }
+        }
+        return list
+    }
+
+    fn AddField(self, name String, typeValue FieldType) Field {
+        const f = NewField(name, typeValue)
+        self.Fields().Add(f.Clone())
+        return f
+    }
+
+    fn UniqueFieldName(self, baseName String) String {
+        if self.Find(baseName).IsNull() return strings.Copy(baseName)
+        var i = 2
+        while true {
+            const n = baseName + " " + format.I32(i)
+            if self.Find(n).IsNull() return n
+            i += 1
+        }
+        panic("not reached")
+    }
+
+    fn Validate(self) Result<bool, values.Fault> {
+        if cells.Strip(self.Name()) == "" {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("The table needs a name.")))
+        }
+        if strings.StartsWith(self.Name(), "sqlite_") || strings.StartsWith(self.Name(), "_sdb_") {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("Table names cannot start with \"%s\"."), ("sqlite_" if strings.StartsWith(self.Name(), "sqlite_") else "_sdb_"))))
+        }
+        if self.Fields().Size() == 0 {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("The table needs at least one field.")))
+        }
+        const seen = cells.TextSet()
+        var autos = 0
+        for f in self.Fields().Items() {
+            if cells.Strip(f.Name()) == "" {
+                return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Every field needs a name.")))
+            }
+            if !seen.Add(platform.CaseFold(f.Name())) {
+                return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("There are two fields named \"%s\"."), f.Name())))
+            }
+            if f.FieldType() == FieldType.Autonumber {
+                autos += 1
+            }
+            if f.FieldType() == FieldType.Choice && f.Choices().Size() == 0 {
+                return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("The choice field \"%s\" needs at least one choice."), f.Name())))
+            }
+            if f.IsCalculated() && f.PrimaryKey() {
+                return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("The calculated field \"%s\" cannot be a primary key."), f.Name())))
+            }
+            if f.FieldType() == FieldType.Lookup && (f.LookupTable() == "" || f.LookupField() == "") {
+                return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("The lookup field \"%s\" needs a table and a field to look up."), f.Name())))
+            }
+        }
+        if autos > 1 {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("A table can have only one AutoNumber field.")))
+        }
+        const pk = self.PrimaryKey()
+        if autos == 1 {
+            for f2 in self.Fields().Items() {
+                if f2.FieldType() == FieldType.Autonumber && (!f2.PrimaryKey() || pk.Size() > 1) {
+                    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("The AutoNumber field must be the only primary key.")))
+                }
+            }
+        }
+        for idx in self.Indexes().Items() {
+            for c in idx.Columns().Items() {
+                if self.Find(c).IsNull() {
+                    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("The index \"%s\" uses a field that does not exist."), idx.Name())))
+                }
+            }
+        }
+        for r in self.Relationships().Items() {
+            for c in r.Columns().Items() {
+                if self.Find(c).IsNull() {
+                    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("A relationship uses the missing field \"%s\"."), c)))
+                }
+            }
+        }
+        .Ok(true)
+    }
+
+    fn EffectiveRelationships(self) cells.List<Relationship> {
+        const list = cells.Handles<Relationship>()
+        const keys = cells.TextSet()
+        for r in self.Relationships().Items() {
+            list.Add(r.Clone())
+            discard keys.Add(r.Key())
+        }
+        for f in self.Fields().Items() {
+            if f.FieldType() != FieldType.Lookup || f.LookupTable() == "" || f.LookupField() == "" || f.MultiValue() continue
+            const r2 = NewRelationship(self.Name(), f.Name(), f.LookupTable(), f.LookupField())
+            if keys.Add(r2.Key()) {
+                list.Add(r2.Clone())
+            }
+        }
+        return list
+    }
+
+    fn CreateSql(self, asName Option<String>) String {
+        const pk = self.PrimaryKey()
+        const single = pk.Size() == 1
+        const sb = cells.NewWriter()
+        sb.Append("CREATE TABLE " + SqlQuoteIdent(cells.Or(asName, self.Name())) + " (\n")
+        var parts = cells.Texts()
+        for f in self.Fields().Items() {
+            parts.Add("    " + f.ColumnSql(single, cells.Or(asName, self.Name())))
+        }
+        if pk.Size() > 1 {
+            var cols = cells.Texts()
+            for f2 in pk.Items() {
+                cols.Add(SqlQuoteIdent(f2.Name()))
+            }
+            parts.Add("    PRIMARY KEY (" + cells.Join(", ", cols) + ")")
+        }
+        for r in self.EffectiveRelationships().Items() {
+            if r.Enforce() {
+                parts.Add("    " + r.ConstraintSql())
+            }
+        }
+        if cells.Strip(self.ValidationRule()) != "" {
+            parts.Add("    CONSTRAINT " + SqlQuoteIdent("tvr:" + cells.Or(asName, self.Name())) + " CHECK (" + AccessRuleTableSql(self.ValidationRule()) + ")")
+        }
+        sb.Append(cells.Join(",\n", parts))
+        sb.Append("\n)")
+        if self.WithoutRowid() && pk.Size() > 0 {
+            sb.Append(" WITHOUT ROWID")
+        }
+        return sb.Text()
+    }
+
+    fn IndexSql(self) cells.List<String> {
+        var list = cells.Texts()
+        for i in self.Indexes().Items() {
+            list.Add(i.CreateSql(self.Name()))
+        }
+        for f in self.Fields().Items() {
+            if !f.Indexed() || f.PrimaryKey() || f.Unique() || f.IsCalculated() continue
+            var covered = false
+            for i2 in self.Indexes().Items() {
+                if i2.Columns().Size() > 0 && platform.CaseFold(i2.Columns().At(0)) == platform.CaseFold(f.Name()) {
+                    covered = true
+                }
+            }
+            if !covered {
+                list.Add(NewIndexDef("idx_" + self.Name() + "_" + f.Name(), cells.TextsOf([f.Name()]), false).CreateSql(self.Name()))
+            }
+        }
+        return list.Copy()
+    }
+}
+
+fn NoTableDef() TableDef { TableDef { cell = cells.NullCell<tableDefData>() } }
+
+fn tableDefFields() tableDefData {
+
+    tableDefData {
+        name = ""
+        description = ""
+        fields = cells.Handles<Field>()
+        indexes = cells.Handles<IndexDef>()
+        relationships = cells.Handles<Relationship>()
+        withoutRowid = false
+        validationRule = ""
+        validationText = ""
+        linkPath = ""
+        linkTable = ""
+    }
+}
+
+fn freshTableDef() TableDef {
+
+    TableDef { cell = cells.NewCell(tableDefFields()) }
+}
+
+fn NewTableDef(name String) TableDef {
+    const made = freshTableDef()
+    made.SetName(strings.Copy(name))
+    made
+}
+
+struct queryDefData {
+    name String
+    sql String
+    design String
+    description String
+}
+
+struct QueryDef implements cells.Handle<QueryDef> {
+    cell cells.Cell<queryDefData>
+
+    fn Clone(self) QueryDef { QueryDef { cell = self.cell.Clone() } }
+
+    fn Same(self, other QueryDef) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data queryDefData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data queryDefData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Sql(self) String { cells.Read(self.cell, fn(data queryDefData) String { strings.Copy(data.sql) }) }
+
+    fn SetSql(self, value String) void { self.cell.Edit(fn(&data queryDefData) void capture(value) { data.sql = strings.Copy(value) }) }
+
+    fn Design(self) String { cells.Read(self.cell, fn(data queryDefData) String { strings.Copy(data.design) }) }
+
+    fn SetDesign(self, value String) void { self.cell.Edit(fn(&data queryDefData) void capture(value) { data.design = strings.Copy(value) }) }
+
+    fn Description(self) String { cells.Read(self.cell, fn(data queryDefData) String { strings.Copy(data.description) }) }
+
+    fn SetDescription(self, value String) void { self.cell.Edit(fn(&data queryDefData) void capture(value) { data.description = strings.Copy(value) }) }
+}
+
+fn NoQueryDef() QueryDef { QueryDef { cell = cells.NullCell<queryDefData>() } }
+
+fn queryDefFields() queryDefData {
+
+    queryDefData {
+        name = ""
+        sql = ""
+        design = ""
+        description = ""
+    }
+}
+
+fn freshQueryDef() QueryDef {
+
+    QueryDef { cell = cells.NewCell(queryDefFields()) }
+}
+
+fn NewQueryDef(name String, sql String) QueryDef {
+    const made = freshQueryDef()
+    made.SetName(strings.Copy(name))
+    made.SetSql(strings.Copy(sql))
+    made
+}
+
+struct accessRuleData {
+    made bool
+}
+
+struct AccessRule implements cells.Handle<AccessRule> {
+    cell cells.Cell<accessRuleData>
+
+    fn Clone(self) AccessRule { AccessRule { cell = self.cell.Clone() } }
+
+    fn Same(self, other AccessRule) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoAccessRule() AccessRule { AccessRule { cell = cells.NullCell<accessRuleData>() } }
+
+fn accessRuleFields() accessRuleData {
+
+    accessRuleData {
+        made = true
+    }
+}
+
+fn freshAccessRule() AccessRule {
+
+    AccessRule { cell = cells.NewCell(accessRuleFields()) }
+}
+
+fn NewAccessRule() AccessRule {
+    const made = freshAccessRule()
+    made
+}
+
+fn AccessRuleIsShortForm(rule String) bool {
+    const r = cells.Strip(rule)
+    const low = values.Down(r)
+    const starts = cells.TextsOf(["<", ">", "=", "between ", "like ", "in ", "in(", "is ", "not ", "<>"])
+    for st in starts.Items() {
+        if strings.StartsWith(low, st) return true
+    }
+    if low == "is null" || low == "is not null" return true
+    if strings.StartsWith(r, "[") return false
+    var d = 0.0
+    if values.TryReal(r, &d) return true
+    if strings.StartsWith(r, "\"") || strings.StartsWith(r, "'") || strings.StartsWith(r, "#") return true
+    return false
+}
+
+fn AccessRuleToSql(columnSql String, rule String) String {
+    const r = cells.Strip(rule)
+    if AccessRuleIsShortForm(r) return AccessRuleStable(CriteriaToSql(columnSql, r))
+    return AccessRuleStable(AccessSqlExpression(r))
+}
+
+fn AccessRuleTableSql(rule String) String {
+    return AccessRuleStable(AccessSqlExpression(cells.Strip(rule)))
+}
+
+fn AccessRuleStable(sql String) String {
+    return values.Replaced(values.Replaced(values.Replaced(values.Replaced(sql, "datetime('now','localtime')", "acc_check_now()"), "date('now','localtime')", "acc_check_today()"), "acc_date()", "acc_check_today()"), "acc_now()", "acc_check_now()")
+}

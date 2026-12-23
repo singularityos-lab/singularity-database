@@ -1,0 +1,722 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sinty.xmldoc
+import std.format
+import std.text as strings
+
+struct xlsxData {
+    zip ZipReader
+    shared cells.List<String>
+    dateStyles cells.List<bool>
+    timeOnlyStyles cells.List<bool>
+    date1904 bool
+}
+
+struct Xlsx implements cells.Handle<Xlsx> {
+    cell cells.Cell<xlsxData>
+
+    fn Clone(self) Xlsx { Xlsx { cell = self.cell.Clone() } }
+
+    fn Same(self, other Xlsx) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Zip(self) ZipReader { cells.Read(self.cell, fn(data xlsxData) ZipReader { data.zip.Clone() }) }
+
+    fn SetZip(self, value ZipReader) void { self.cell.Edit(fn(&data xlsxData) void capture(value) { data.zip = value.Clone() }) }
+
+    fn Shared(self) cells.List<String> { cells.Read(self.cell, fn(data xlsxData) cells.List<String> { data.shared.Clone() }) }
+
+    fn SetShared(self, value cells.List<String>) void { self.cell.Edit(fn(&data xlsxData) void capture(value) { data.shared = value.Clone() }) }
+
+    fn DateStyles(self) cells.List<bool> { cells.Read(self.cell, fn(data xlsxData) cells.List<bool> { data.dateStyles.Clone() }) }
+
+    fn SetDateStyles(self, value cells.List<bool>) void { self.cell.Edit(fn(&data xlsxData) void capture(value) { data.dateStyles = value.Clone() }) }
+
+    fn TimeOnlyStyles(self) cells.List<bool> { cells.Read(self.cell, fn(data xlsxData) cells.List<bool> { data.timeOnlyStyles.Clone() }) }
+
+    fn SetTimeOnlyStyles(self, value cells.List<bool>) void { self.cell.Edit(fn(&data xlsxData) void capture(value) { data.timeOnlyStyles = value.Clone() }) }
+
+    fn Date1904(self) bool { cells.Read(self.cell, fn(data xlsxData) bool { data.date1904 }) }
+
+    fn SetDate1904(self, value bool) void { self.cell.Edit(fn(&data xlsxData) void capture(value) { data.date1904 = value }) }
+
+    fn Rels(self, path String) Result<cells.Map<String, String>, values.Fault> {
+        const map = cells.TextTable()
+        const dir = values.DirectoryName(path)
+        const rel = ("" if dir == "." else dir + "/") + "_rels/" + values.BaseName(path) + ".rels"
+        const got = self.Zip().ReadText(rel) else fault { return .Err(fault) }
+        const doc = XlsxParse(got)
+        if doc.IsNull() return .Ok(map)
+        var c = doc.Root().Children()
+        while !c.IsNull() {
+            if c.Kind() != xmldoc.ElementNode() {
+                c = c.Next()
+                continue
+            }
+            map.Set(XlsxAttr(c, "Id", ""), XlsxResolve("" if dir == "." else strings.Copy(dir), XlsxAttr(c, "Target", "")))
+            c = c.Next()
+        }
+        return .Ok(map)
+    }
+
+    fn ReadStyles(self) Result<bool, values.Fault> {
+        const got = self.Zip().ReadText("xl/styles.xml") else fault { return .Err(fault) }
+        const doc = XlsxParse(got)
+        if doc.IsNull() return .Ok(true)
+        const formats = cells.IntMap<String>(fn(value String) String { strings.Copy(value) })
+        const nf = XlsxChild(doc.Root(), "numFmts")
+        var n = nf.Children() if !nf.IsNull() else xmldoc.NoNode()
+        while !n.IsNull() {
+            if n.Kind() == xmldoc.ElementNode() {
+                formats.Set(numeric.ParseInt(XlsxAttr(n, "numFmtId", "")), XlsxAttr(n, "formatCode", ""))
+            }
+            n = n.Next()
+        }
+        var dates = cells.Flags()
+        var times = cells.Flags()
+        const xfs = XlsxChild(doc.Root(), "cellXfs")
+        var xf = xfs.Children() if !xfs.IsNull() else xmldoc.NoNode()
+        while !xf.IsNull() {
+            if xf.Kind() != xmldoc.ElementNode() {
+                xf = xf.Next()
+                continue
+            }
+            const id = numeric.ParseInt(XlsxAttr(xf, "numFmtId", "0"))
+            var d = false
+            var t = false
+            if formats.Has(id) {
+                d = XlsxIsDateFormat(cells.OrEmpty(formats.Get(id)))
+                t = XlsxIsTimeOnly(cells.OrEmpty(formats.Get(id)))
+            } else {
+                d = id >= 14 && id <= 22 || id >= 45 && id <= 47 || id >= 27 && id <= 36 || id >= 50 && id <= 58
+                t = id >= 18 && id <= 21 || id >= 45 && id <= 47
+            }
+            dates.Add(d)
+            times.Add(t)
+            xf = xf.Next()
+        }
+        self.SetDateStyles(dates.Copy())
+        self.SetTimeOnlyStyles(times.Copy())
+        .Ok(true)
+    }
+
+    fn ReadShared(self) Result<bool, values.Fault> {
+        const got = self.Zip().ReadText("xl/sharedStrings.xml") else fault { return .Err(fault) }
+        const doc = XlsxParse(got)
+        if doc.IsNull() return .Ok(true)
+        var list = cells.Texts()
+        var si = doc.Root().Children()
+        while !si.IsNull() {
+            if si.Kind() != xmldoc.ElementNode() || si.Name() != "si" {
+                si = si.Next()
+                continue
+            }
+            list.Add(XlsxRichText(si))
+            si = si.Next()
+        }
+        self.SetShared(list.Copy())
+        .Ok(true)
+    }
+
+    fn Read(self, data values.Octets, header bool) Result<cells.List<DataTable>, values.Fault> {
+        const got = NewZipReader(data) else fault { return .Err(fault) }
+        self.SetZip(got.Clone())
+        const result = cells.Handles<DataTable>()
+        const got2 = self.Zip().ReadText("xl/workbook.xml") else fault { return .Err(fault) }
+        const doc = XlsxParse(got2)
+        if doc.IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Database.ZipError.FORMAT", i18n.Tr("This is not an Excel workbook.")))
+        }
+        const got3 = self.Rels("xl/workbook.xml") else fault { return .Err(fault) }
+        const wbRels = got3.Clone()
+        const done = self.ReadShared() else fault { return .Err(fault) }
+        discard done
+        const done2 = self.ReadStyles() else fault { return .Err(fault) }
+        discard done2
+        const root = doc.Root()
+        const pr = XlsxChild(root, "workbookPr")
+        if !pr.IsNull() {
+            self.SetDate1904(XlsxAttr(pr, "date1904", "") == "1" || XlsxAttr(pr, "date1904", "") == "true")
+        }
+        const names = cells.Texts()
+        const targets = cells.Texts()
+        const sheetsNode = XlsxChild(root, "sheets")
+        var s = sheetsNode.Children() if !sheetsNode.IsNull() else xmldoc.NoNode()
+        while !s.IsNull() {
+            if s.Kind() != xmldoc.ElementNode() {
+                s = s.Next()
+                continue
+            }
+            const rid = cells.Or(s.NsProp("id", XlsxNsRel()), XlsxAttr(s, "id", ""))
+            names.Add(XlsxAttr(s, "name", ""))
+            targets.Add(cells.Or(wbRels.Get(rid), ""))
+            s = s.Next()
+        }
+        for i in range(0, names.Size(), 1) {
+            if targets.At(i) == "" continue
+            const got4 = self.ReadSheet(names.At(i), targets.At(i), header) else fault { return .Err(fault) }
+            const dt = got4.Clone()
+            if !dt.IsNull() {
+                result.Add(dt.Clone())
+            }
+        }
+        return .Ok(result)
+    }
+
+    fn ReadSheet(self, name String, path String, header bool) Result<DataTable, values.Fault> {
+        const got = self.Zip().ReadText(path) else fault { return .Err(fault) }
+        const doc = XlsxParse(got)
+        if doc.IsNull() return .Ok(NoDataTable())
+        const cellsValue = cells.IntMap<cells.Map<i32, DbValue>>(fn(value cells.Map<i32, DbValue>) cells.Map<i32, DbValue> { value.Clone() }).Ordered(cells.CompareInts)
+        var width = 0
+        const sd = XlsxChild(doc.Root(), "sheetData")
+        var row = sd.Children() if !sd.IsNull() else xmldoc.NoNode()
+        while !row.IsNull() {
+            if row.Kind() != xmldoc.ElementNode() {
+                row = row.Next()
+                continue
+            }
+            const r = numeric.ParseInt(XlsxAttr(row, "r", "0")) - 1
+            var nextCol = 0
+            var c = row.Children()
+            while !c.IsNull() {
+                if c.Kind() != xmldoc.ElementNode() || c.Name() != "c" {
+                    c = c.Next()
+                    continue
+                }
+                var rr = r
+                var cc = nextCol
+                const refS = XlsxAttr(c, "r", "")
+                if refS != "" {
+                    XlsxParseRef(refS, &rr, &cc)
+                }
+                nextCol = cc + 1
+                if rr < 0 {
+                    rr = r
+                }
+                const v = self.CellValue(c)
+                if v.IsNullValue() {
+                    c = c.Next()
+                    continue
+                }
+                if !cellsValue.Has(rr) {
+                    cellsValue.Set(rr, cells.IntMap<DbValue>(fn(value DbValue) DbValue { value.Clone() }))
+                }
+                values.ValueOr<cells.Map<i32, DbValue>>(cellsValue.Get(rr), cells.NullMap<i32, DbValue>()).Set(cc, v.Clone())
+                width = numeric.MaxInt(width, cc + 1)
+                c = c.Next()
+            }
+            row = row.Next()
+        }
+        const dt = NewDataTable(name)
+        if cellsValue.Size() == 0 {
+            dt.SetColumns(cells.Texts())
+            return .Ok(dt)
+        }
+        const first = cellsValue.Keys().First()
+        var cols = cells.Texts()
+        const seen = cells.TextSet()
+        for c in range(0, width, 1) {
+            var n = ""
+            if header && values.ValueOr<cells.Map<i32, DbValue>>(cellsValue.Get(first), cells.NullMap<i32, DbValue>()).Has(c) {
+                n = cells.Strip(values.ValueOr<DbValue>(values.ValueOr<cells.Map<i32, DbValue>>(cellsValue.Get(first), cells.NullMap<i32, DbValue>()).Get(c), NoDbValue()).ToString())
+            }
+            if n == "" {
+                n = i18n.Fill1(i18n.Tr("Field %d"), format.I32(c + 1)) if header else i18n.Fill1(i18n.Tr("Field %d"), format.I32(c + 1))
+            }
+            const b = strings.Copy(n)
+            var k = 2
+            while !seen.Add(platform.CaseFold(n)) {
+                const before = k
+                k += 1
+                n = b + " " + format.I32(before)
+            }
+            cols.Add(strings.Copy(n))
+        }
+        dt.SetColumns(cols.Copy())
+        const items = cells.NewList<FieldType>(fn(value FieldType) FieldType { value }, fn(left FieldType, right FieldType) bool { left == right })
+        items.Resize(width, FieldType.Autonumber)
+        dt.SetTypes(items.Clone())
+        for key in cellsValue.Keys().Items() {
+            const entry = cellsValue.At(key)
+            if header && key == first continue
+            const items2 = cells.Handles<DbValue>()
+            items2.Resize(width, NoDbValue())
+            const vals = items2.Clone()
+            for c in range(0, width, 1) {
+                vals.Set(c, values.ValueOr<DbValue>(entry.Get(c), NoDbValue()) if entry.Has(c) else NewDbValueNull())
+            }
+            dt.AddRow(vals)
+        }
+        return .Ok(dt)
+    }
+
+    fn CellValue(self, c xmldoc.Node) DbValue {
+        const t = XlsxAttr(c, "t", "n")
+        const s = numeric.ParseInt(XlsxAttr(c, "s", "0"))
+        const vnode = XlsxChild(c, "v")
+        const v = XlsxTextOf(vnode)
+        if t == "s" {
+            const k = numeric.ParseInt(v)
+            return NewDbValueText(self.Shared().At(k) if k >= 0 && k < self.Shared().Size() else "")
+        }
+        if t == "inlineStr" {
+            const isNode = XlsxChild(c, "is")
+            return NewDbValueText(XlsxRichText(isNode) if !isNode.IsNull() else "")
+        }
+        if t == "str" {
+            return NewDbValueText(v) if !vnode.IsNull() else NewDbValueNull()
+        }
+        if t == "b" return NewDbValueBool(v == "1" || v == "true")
+        if t == "e" return NewDbValueNull()
+        if t == "d" return NewDbValueText(values.Replaced(values.Replaced(v, "T", " "), "Z", ""))
+        if vnode.IsNull() || v == "" return NewDbValueNull()
+        const d = values.ParseReal(v)
+        if s > 0 && s < self.DateStyles().Size() && self.DateStyles().At(s) {
+            if self.TimeOnlyStyles().At(s) {
+                const secs = values.IntOfF64(numeric.Round((d - numeric.Floor(d)) * 86400.0))
+                return NewDbValueText(values.PadZero(format.I32(secs / 3600 % 24), 2) + ":" + values.PadZero(format.I32(secs / 60 % 60), 2) + ":" + values.PadZero(format.I32(secs % 60), 2))
+            }
+            return NewDbValueText(XlsxSerialToIso(d, d != numeric.Floor(d), self.Date1904()))
+        }
+        if d == numeric.Floor(d) && numeric.Abs(d) < 1e15 return NewDbValueInt(values.LongOfF64(d))
+        return NewDbValueReal(d)
+    }
+}
+
+fn NoXlsx() Xlsx { Xlsx { cell = cells.NullCell<xlsxData>() } }
+
+fn xlsxFields() xlsxData {
+
+    xlsxData {
+        zip = NoZipReader()
+        shared = cells.Texts()
+        dateStyles = cells.Flags()
+        timeOnlyStyles = cells.Flags()
+        date1904 = false
+    }
+}
+
+fn freshXlsx() Xlsx {
+
+    Xlsx { cell = cells.NewCell(xlsxFields()) }
+}
+
+fn NewXlsx() Xlsx {
+    const made = freshXlsx()
+    made
+}
+
+fn XlsxNsRel() String { "http://schemas.openxmlformats.org/officeDocument/2006/relationships" }
+
+fn XlsxParse(text Option<String>) xmldoc.Document {
+    if text.IsNone() return xmldoc.NoDocument()
+    return xmldoc.Parse(cells.OrEmpty(text), (xmldoc.NoNet() | xmldoc.NoBlanks()) | xmldoc.Huge())
+}
+
+fn XlsxChild(n xmldoc.Node, name String) xmldoc.Node {
+    if n.IsNull() return xmldoc.NoNode()
+    var c = n.Children()
+    while !c.IsNull() {
+        if c.Kind() == xmldoc.ElementNode() && c.Name() == name return c
+        c = c.Next()
+    }
+    return xmldoc.NoNode()
+}
+
+fn XlsxAttr(n xmldoc.Node, name String, def String) String {
+    if n.IsNull() return strings.Copy(def)
+    const v = n.Prop(name)
+    return cells.Or(v, def)
+}
+
+fn XlsxTextOf(n xmldoc.Node) String {
+    if n.IsNull() return ""
+    const c = n.Content()
+    const found = strings.Copy(c)
+    return strings.Copy(found) if !false else ""
+}
+
+fn XlsxResolve(baseDir String, target String) String {
+    if strings.StartsWith(target, "/") return cells.Substring(target, 1, -1)
+    const parts = cells.Split(baseDir + "/" + target, "/", 0)
+    const stack = cells.Texts()
+    for p in parts.Items() {
+        if p == "" || p == "." continue
+        if p == ".." {
+            if stack.Size() > 0 {
+                discard stack.RemoveAt(stack.Size() - 1)
+            }
+            continue
+        }
+        stack.Add(strings.Copy(p))
+    }
+    return cells.Join("/", stack.Copy())
+}
+
+fn XlsxIsDateFormat(code String) bool {
+    const c = values.Down(code)
+    const sb = cells.NewWriter()
+    var q = false
+    var i = 0
+    while i < cells.Length(c) {
+        const ch = cells.ByteAt(c, i)
+        if ch == 34 {
+            q = !q
+            i += 1
+            continue
+        }
+        if q {
+            i += 1
+            continue
+        }
+        if ch == 92 || ch == 95 {
+            i += 1
+            i += 1
+            continue
+        }
+        if ch == 91 {
+            const close = cells.IndexOfChar(c, 93, i)
+            if close > i {
+                const inner = cells.Substring(c, i + 1, close - i - 1)
+                if inner == "h" || inner == "hh" || inner == "m" || inner == "mm" || inner == "s" || inner == "ss" {
+                    sb.Append("h")
+                }
+                i = close
+                i += 1
+                continue
+            }
+        }
+        sb.Append(values.ByteText(ch))
+        i += 1
+    }
+    const s = sb.Text()
+    if s == "general" || strings.Contains(s, "0") || strings.Contains(s, "#") return false
+    return strings.Contains(s, "d") || strings.Contains(s, "y") || strings.Contains(s, "m") || strings.Contains(s, "h") || strings.Contains(s, "s")
+}
+
+fn XlsxIsTimeOnly(code String) bool {
+    const c = values.Down(code)
+    return XlsxIsDateFormat(code) && !strings.Contains(c, "d") && !strings.Contains(c, "y") && (strings.Contains(c, "h") || strings.Contains(c, "s"))
+}
+
+fn XlsxRichText(si xmldoc.Node) String {
+    const sb = cells.NewWriter()
+    var c = si.Children()
+    while !c.IsNull() {
+        if c.Kind() != xmldoc.ElementNode() {
+            c = c.Next()
+            continue
+        }
+        if c.Name() == "t" {
+            sb.Append(XlsxTextOf(c))
+        } else {
+            if c.Name() == "r" {
+                sb.Append(XlsxTextOf(XlsxChild(c, "t")))
+            }
+        }
+        c = c.Next()
+    }
+    return sb.Text()
+}
+
+fn XlsxParseRef(r String, &row i32, &colValue i32) void {
+    row = 0
+    colValue = 0
+    var i = 0
+    while i < cells.Length(r) && cells.IsLetter(values.UintOfI8(values.SmallOfU8(cells.ByteAt(r, i)))) {
+        colValue = values.IntOfU32(values.AddU32(values.UintOfI32(values.MulI32(colValue, 26)), values.AddU32(values.SubU32(values.UpperChar(values.UintOfI8(values.SmallOfU8(cells.ByteAt(r, i)))), 65), 1)))
+        i += 1
+    }
+    colValue -= 1
+    row = numeric.ParseInt(cells.Substring(r, i, -1)) - 1
+}
+
+fn XlsxColumnName(colValue i32) String {
+    const sb = cells.NewWriter()
+    var c = colValue + 1
+    while c > 0 {
+        const m = (c - 1) % 26
+        sb.Prepend(cells.CharText(values.UintOfI8(values.SmallOfU8(values.ByteOfI32(65 + m)))))
+        c = (c - 1) / 26
+    }
+    return sb.Text()
+}
+
+fn XlsxSerialToIso(serial f64, withTime bool, date1904 bool) String {
+    const days = serial + f64.From(1462 if date1904 else 0)
+    const whole = values.LongOfF64(numeric.Floor(days))
+    const frac = days - values.RealOfI64(whole)
+    var d = platform.DateTimeUtc(1899, 12, 30, 0, 0, 0.0).AddDays(values.IntOfI64(whole))
+    var secs = values.IntOfF64(numeric.Round(frac * 86400.0))
+    if secs >= 86400 {
+        d = d.AddDays(1)
+        secs -= 86400
+    }
+    const date = d.Format("%Y-%m-%d")
+    if !withTime return date
+    return date + " " + values.PadZero(format.I32(secs / 3600), 2) + ":" + values.PadZero(format.I32(secs / 60 % 60), 2) + ":" + values.PadZero(format.I32(secs % 60), 2)
+}
+
+fn XlsxIsoToSerial(iso String) f64 {
+    if cells.Length(iso) < 10 return 0.0
+    const y = numeric.ParseInt(cells.Substring(iso, 0, 4))
+    const m = numeric.ParseInt(cells.Substring(iso, 5, 2))
+    const d = numeric.ParseInt(cells.Substring(iso, 8, 2))
+    const dt = platform.DateTimeUtc(y, m, d, 0, 0, 0.0)
+    if dt.IsNull() return 0.0
+    const baseD = platform.DateTimeUtc(1899, 12, 30, 0, 0, 0.0)
+    var days = numeric.Round(values.RealOfI64(dt.Difference(baseD)) / values.RealOfI64(86400000000))
+    if cells.Length(iso) >= 19 {
+        const hh = numeric.ParseInt(cells.Substring(iso, 11, 2))
+        const mm = numeric.ParseInt(cells.Substring(iso, 14, 2))
+        const ss = numeric.ParseInt(cells.Substring(iso, 17, 2))
+        days += f64.From(hh * 3600 + mm * 60 + ss) / 86400.0
+    } else {
+        if cells.Length(iso) >= 16 {
+            const hh = numeric.ParseInt(cells.Substring(iso, 11, 2))
+            const mm = numeric.ParseInt(cells.Substring(iso, 14, 2))
+            days += f64.From(hh * 3600 + mm * 60) / 86400.0
+        }
+    }
+    return days
+}
+
+fn XlsxLoad(path String, header bool) Result<cells.List<DataTable>, values.Fault> {
+    var data = values.NoOctets()
+    const got = values.ReadFile(path) else fault { return .Err(fault) }
+    data = got.Clone()
+    const x = NewXlsx()
+    const got2 = x.Read(data, header) else fault { return .Err(fault) }
+    return .Ok(got2.Clone())
+}
+
+fn XlsxEsc(s String) String {
+    const sb = cells.NewWriter()
+    var c u32 = 0
+    var i = 0
+    while cells.NextChar(s, &i, &c) {
+        if c == 38 {
+            sb.Append("&amp;")
+        }
+        if c == 60 {
+            sb.Append("&lt;")
+        }
+        if c == 62 {
+            sb.Append("&gt;")
+        }
+        if c == 34 {
+            sb.Append("&quot;")
+        }
+        if c != 38 && c != 60 && c != 62 && c != 34 {
+            if c < 0x20 && c != 9 && c != 10 && c != 13 continue
+            sb.AppendChar(c)
+        }
+    }
+    return sb.Text()
+}
+
+fn XlsxSheetName(name String, used cells.Set<String>) String {
+    const sb = cells.NewWriter()
+    var c u32 = 0
+    var i = 0
+    while cells.NextChar(name, &i, &c) {
+        if c == 91 || c == 93 || c == 42 || c == 63 || c == 47 || c == 92 || c == 58 continue
+        sb.AppendChar(c)
+    }
+    var n = cells.Strip(sb.Text())
+    if n == "" {
+        n = "Sheet"
+    }
+    if cells.CharCount(n) > 31 {
+        n = cells.Substring(n, 0, cells.CharOffset(n, 31))
+    }
+    const b = strings.Copy(n)
+    var k = 2
+    while !used.Add(platform.CaseFold(n)) {
+        const before = k
+        k += 1
+        const suffix = " " + format.I32(before)
+        const keep = numeric.MinInt(cells.CharCount(b), 31 - cells.Length(suffix))
+        n = cells.Substring(b, 0, cells.CharOffset(b, keep)) + suffix
+    }
+    return n
+}
+
+fn XlsxSave(tables cells.List<DataTable>, path String) Result<bool, values.Fault> {
+    const got = XlsxBuild(tables) else fault { return .Err(fault) }
+    const done = values.WriteFile(path, got) else fault { return .Err(fault) }
+    discard done
+    .Ok(true)
+}
+
+fn XlsxBuild(tables cells.List<DataTable>) Result<values.Octets, values.Fault> {
+    const zip = NewZipWriter()
+    const stringsValue = cells.Texts()
+    const index = cells.TextMap<i32>(fn(value i32) i32 { value })
+    const used = cells.TextSet()
+    var names = cells.Texts()
+    var sheets = cells.Texts()
+    for dt in tables.Items() {
+        names.Add(XlsxSheetName(dt.Name(), used))
+        sheets.Add(XlsxSheetXml(dt, stringsValue, index))
+    }
+    const ct = cells.NewWriterWith("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/><Override PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/><Override PartName=\"/xl/sharedStrings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml\"/><Override PartName=\"/docProps/core.xml\" ContentType=\"application/vnd.openxmlformats-package.core-properties+xml\"/><Override PartName=\"/docProps/app.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.extended-properties+xml\"/>")
+    for i in range(0, sheets.Size(), 1) {
+        ct.Append("<Override PartName=\"/xl/worksheets/sheet" + format.I32(i + 1) + ".xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>")
+    }
+    ct.Append("</Types>")
+    const done = zip.AddText("[Content_Types].xml", ct.Text(), true) else fault { return .Err(fault) }
+    discard done
+    const done2 = zip.AddText("_rels/.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/><Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties\" Target=\"docProps/core.xml\"/><Relationship Id=\"rId3\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties\" Target=\"docProps/app.xml\"/></Relationships>", true) else fault { return .Err(fault) }
+    discard done2
+    const now = platform.DateTimeNowUtc().Format("%Y-%m-%dT%H:%M:%SZ")
+    const done3 = zip.AddText("docProps/core.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:dcterms=\"http://purl.org/dc/terms/\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><dcterms:created xsi:type=\"dcterms:W3CDTF\">" + now + "</dcterms:created><dcterms:modified xsi:type=\"dcterms:W3CDTF\">" + now + "</dcterms:modified></cp:coreProperties>", true) else fault { return .Err(fault) }
+    discard done3
+    const done4 = zip.AddText("docProps/app.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\"><Application>Singularity Database</Application></Properties>", true) else fault { return .Err(fault) }
+    discard done4
+    const wb = cells.NewWriterWith("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><workbookPr/><bookViews><workbookView/></bookViews><sheets>")
+    for i in range(0, names.Size(), 1) {
+        wb.Append("<sheet name=\"" + XlsxEsc(names.At(i)) + "\" sheetId=\"" + format.I32(i + 1) + "\" r:id=\"rId" + format.I32(i + 1) + "\"/>")
+    }
+    wb.Append("</sheets><definedNames>")
+    for i in range(0, names.Size(), 1) {
+        const dt2 = tables.At(i)
+        if dt2.Columns().Size() == 0 continue
+        wb.Append("<definedName name=\"_xlnm._FilterDatabase\" localSheetId=\"" + format.I32(i) + "\" hidden=\"1\">'" + XlsxEsc(values.Replaced(names.At(i), "'", "''")) + "'!$A$1:$" + XlsxColumnName(dt2.Columns().Size() - 1) + "$" + format.I32(dt2.Rows().Size() + 1) + "</definedName>")
+    }
+    wb.Append("</definedNames></workbook>")
+    const done5 = zip.AddText("xl/workbook.xml", wb.Text(), true) else fault { return .Err(fault) }
+    discard done5
+    const rels = cells.NewWriterWith("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">")
+    for i in range(0, names.Size(), 1) {
+        rels.Append("<Relationship Id=\"rId" + format.I32(i + 1) + "\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet" + format.I32(i + 1) + ".xml\"/>")
+    }
+    rels.Append("<Relationship Id=\"rId" + format.I32(names.Size() + 1) + "\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>")
+    rels.Append("<Relationship Id=\"rId" + format.I32(names.Size() + 2) + "\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings\" Target=\"sharedStrings.xml\"/>")
+    rels.Append("</Relationships>")
+    const done6 = zip.AddText("xl/_rels/workbook.xml.rels", rels.Text(), true) else fault { return .Err(fault) }
+    discard done6
+    const done7 = zip.AddText("xl/styles.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><numFmts count=\"3\"><numFmt numFmtId=\"164\" formatCode=\"yyyy\\-mm\\-dd\"/><numFmt numFmtId=\"165\" formatCode=\"yyyy\\-mm\\-dd\\ hh:mm:ss\"/><numFmt numFmtId=\"166\" formatCode=\"hh:mm:ss\"/></numFmts><fonts count=\"2\"><font><sz val=\"11\"/><name val=\"Calibri\"/></font><font><b/><sz val=\"11\"/><name val=\"Calibri\"/></font></fonts><fills count=\"3\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill><fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFDCE6F2\"/><bgColor indexed=\"64\"/></patternFill></fill></fills><borders count=\"1\"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\"7\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/><xf numFmtId=\"0\" fontId=\"1\" fillId=\"2\" borderId=\"0\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\"/><xf numFmtId=\"164\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/><xf numFmtId=\"165\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/><xf numFmtId=\"166\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/><xf numFmtId=\"4\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/><xf numFmtId=\"10\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/></cellXfs><cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles></styleSheet>", true) else fault { return .Err(fault) }
+    discard done7
+    const ss = cells.NewWriterWith("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n")
+    ss.Append("<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" count=\"" + format.I32(stringsValue.Size()) + "\" uniqueCount=\"" + format.I32(stringsValue.Size()) + "\">")
+    for s in stringsValue.Items() {
+        const keep = s != cells.Strip(s) || strings.Contains(s, "\n")
+        ss.Append("<si><t xml:space=\"preserve\">" + XlsxEsc(s) + "</t></si>" if keep else "<si><t>" + XlsxEsc(s) + "</t></si>")
+    }
+    ss.Append("</sst>")
+    const done8 = zip.AddText("xl/sharedStrings.xml", ss.Text(), true) else fault { return .Err(fault) }
+    discard done8
+    for i in range(0, sheets.Size(), 1) {
+        const done9 = zip.AddText("xl/worksheets/sheet" + format.I32(i + 1) + ".xml", sheets.At(i), true) else fault { return .Err(fault) }
+        discard done9
+    }
+    return .Ok(zip.Finish())
+}
+
+fn XlsxIntern(s String, stringsValue cells.List<String>, index cells.Map<String, i32>) i32 {
+    if index.Has(s) return values.ValueOr<i32>(index.Get(s), 0)
+    stringsValue.Add(strings.Copy(s))
+    index.Set(strings.Copy(s), stringsValue.Size() - 1)
+    return stringsValue.Size() - 1
+}
+
+fn XlsxSheetXml(dt DataTable, stringsValue cells.List<String>, index cells.Map<String, i32>) String {
+    const sb = cells.NewWriterWith("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">")
+    const ncol = dt.Columns().Size()
+    sb.Append("<sheetViews><sheetView workbookViewId=\"0\"><pane ySplit=\"1\" topLeftCell=\"A2\" activePane=\"bottomLeft\" state=\"frozen\"/></sheetView></sheetViews>")
+    if ncol > 0 {
+        sb.Append("<cols>")
+        for c in range(0, ncol, 1) {
+            var w = cells.CharCount(dt.Columns().At(c)) + 2
+            const limit = numeric.MinInt(dt.Rows().Size(), 200)
+            for r in range(0, limit, 1) {
+                w = numeric.MaxInt(w, cells.CharCount(dt.Rows().At(r).Get(c).ToString()) + 2)
+            }
+            sb.Append("<col min=\"" + format.I32(c + 1) + "\" max=\"" + format.I32(c + 1) + "\" width=\"" + format.I32(numeric.ClampInt(w, 8, 60)) + "\" customWidth=\"1\"/>")
+        }
+        sb.Append("</cols>")
+    }
+    sb.Append("<sheetData>")
+    if ncol > 0 {
+        sb.Append("<row r=\"1\">")
+        for c in range(0, ncol, 1) {
+            sb.Append("<c r=\"" + XlsxColumnName(c) + "1\" t=\"s\" s=\"1\"><v>" + format.I32(XlsxIntern(dt.Columns().At(c), stringsValue, index)) + "</v></c>")
+        }
+        sb.Append("</row>")
+    }
+    var rn = 2
+    for row in dt.Rows().Items() {
+        sb.Append("<row r=\"" + format.I32(rn) + "\">")
+        for c in range(0, ncol, 1) {
+            const v = row.Get(c)
+            if v.IsNullValue() || v.Kind() == ValueKind.Blob continue
+            const cref = XlsxColumnName(c) + format.I32(rn)
+            const ft Option<FieldType> = .Some(dt.Types().At(c)) if c < dt.Types().Size() else .None
+            if !ft.IsNone() && (ft.IsSome() && values.Must(ft) == FieldType.Boolean) {
+                sb.Append("<c r=\"" + cref + "\" t=\"b\"><v>" + format.I32(1 if v.AsBool() else 0) + "</v></c>")
+                continue
+            }
+            if !ft.IsNone() && ((ft.IsSome() && values.Must(ft) == FieldType.Date) || (ft.IsSome() && values.Must(ft) == FieldType.Datetime)) && v.Kind() == ValueKind.Text {
+                const iso = v.TextValue()
+                var parsed Option<String> = .Some("")
+                var holds = cells.Length(cells.OrEmpty(iso)) >= 10
+                if holds {
+                    var result String = ""
+                    const outcome = CodecParseDatetime(cells.OrEmpty(iso), &result)
+                    parsed = .Some(strings.Copy(result))
+                    holds = outcome
+                }
+                if holds {
+                    const serial = XlsxIsoToSerial(cells.OrEmpty(parsed))
+                    const hasTime = (ft.IsSome() && values.Must(ft) == FieldType.Datetime) && cells.Substring(cells.OrEmpty(parsed), 11, -1) != "00:00:00"
+                    sb.Append("<c r=\"" + cref + "\" s=\"" + format.I32(3 if hasTime else 2) + "\"><v>" + DbValueFormatReal(serial) + "</v></c>")
+                    continue
+                }
+            }
+            if !ft.IsNone() && (ft.IsSome() && values.Must(ft) == FieldType.Time) && v.Kind() == ValueKind.Text {
+                var ti Option<String> = .None
+                var result String = ""
+                const outcome = CodecParseTime(cells.OrEmpty(v.TextValue()), &result)
+                ti = .Some(strings.Copy(result))
+                if outcome {
+                    const hh = numeric.ParseInt(cells.Substring(cells.OrEmpty(ti), 0, 2))
+                    const mm = numeric.ParseInt(cells.Substring(cells.OrEmpty(ti), 3, 2))
+                    const ss = numeric.ParseInt(cells.Substring(cells.OrEmpty(ti), 6, 2))
+                    sb.Append("<c r=\"" + cref + "\" s=\"4\"><v>" + DbValueFormatReal(f64.From(hh * 3600 + mm * 60 + ss) / 86400.0) + "</v></c>")
+                    continue
+                }
+            }
+            if v.IsNumber() {
+                var style = 0
+                if !ft.IsNone() && (ft.IsSome() && values.Must(ft) == FieldType.Currency) {
+                    style = 5
+                }
+                if !ft.IsNone() && (ft.IsSome() && values.Must(ft) == FieldType.Percent) {
+                    style = 6
+                }
+                const num = format.I64(v.IntValue()) if v.Kind() == ValueKind.Integer else DbValueFormatReal(v.RealValue())
+                sb.Append("<c r=\"" + cref + "\" s=\"" + format.I32(style) + "\"><v>" + num + "</v></c>" if style > 0 else "<c r=\"" + cref + "\"><v>" + num + "</v></c>")
+                continue
+            }
+            sb.Append("<c r=\"" + cref + "\" t=\"s\"><v>" + format.I32(XlsxIntern(v.ToString(), stringsValue, index)) + "</v></c>")
+        }
+        sb.Append("</row>")
+        rn += 1
+    }
+    sb.Append("</sheetData>")
+    if ncol > 0 {
+        sb.Append("<autoFilter ref=\"A1:" + XlsxColumnName(ncol - 1) + format.I32(dt.Rows().Size() + 1) + "\"/>")
+    }
+    sb.Append("</worksheet>")
+    return sb.Text()
+}

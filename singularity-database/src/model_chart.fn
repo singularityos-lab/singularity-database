@@ -1,0 +1,362 @@
+package database
+
+import sinty.cells
+import sinty.drawing
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+import sit
+import std.text as strings
+
+struct chartSeriesData {
+    name String
+    values cells.List<f64>
+}
+
+struct ChartSeries implements cells.Handle<ChartSeries> {
+    cell cells.Cell<chartSeriesData>
+
+    fn Clone(self) ChartSeries { ChartSeries { cell = self.cell.Clone() } }
+
+    fn Same(self, other ChartSeries) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data chartSeriesData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data chartSeriesData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Values(self) cells.List<f64> { cells.Read(self.cell, fn(data chartSeriesData) cells.List<f64> { data.values.Clone() }) }
+
+    fn SetValues(self, value cells.List<f64>) void { self.cell.Edit(fn(&data chartSeriesData) void capture(value) { data.values = value.Clone() }) }
+}
+
+fn NoChartSeries() ChartSeries { ChartSeries { cell = cells.NullCell<chartSeriesData>() } }
+
+fn chartSeriesFields() chartSeriesData {
+
+    chartSeriesData {
+        name = ""
+        values = cells.NullList<f64>()
+    }
+}
+
+fn freshChartSeries() ChartSeries {
+
+    ChartSeries { cell = cells.NewCell(chartSeriesFields()) }
+}
+
+fn NewChartSeries() ChartSeries {
+    const made = freshChartSeries()
+    made
+}
+
+struct chartDataData {
+    categories cells.List<String>
+    series cells.List<ChartSeries>
+    title String
+}
+
+struct ChartData implements cells.Handle<ChartData> {
+    cell cells.Cell<chartDataData>
+
+    fn Clone(self) ChartData { ChartData { cell = self.cell.Clone() } }
+
+    fn Same(self, other ChartData) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Categories(self) cells.List<String> { cells.Read(self.cell, fn(data chartDataData) cells.List<String> { data.categories.Clone() }) }
+
+    fn SetCategories(self, value cells.List<String>) void { self.cell.Edit(fn(&data chartDataData) void capture(value) { data.categories = value.Clone() }) }
+
+    fn Series(self) cells.List<ChartSeries> { cells.Read(self.cell, fn(data chartDataData) cells.List<ChartSeries> { data.series.Clone() }) }
+
+    fn SetSeries(self, value cells.List<ChartSeries>) void { self.cell.Edit(fn(&data chartDataData) void capture(value) { data.series = value.Clone() }) }
+
+    fn Title(self) String { cells.Read(self.cell, fn(data chartDataData) String { strings.Copy(data.title) }) }
+
+    fn SetTitle(self, value String) void { self.cell.Edit(fn(&data chartDataData) void capture(value) { data.title = strings.Copy(value) }) }
+
+    fn Draw(self, cr sit.Canvas, x0 f64, y0 f64, w f64, h f64, typeValue String, printValue bool) void {
+        const pal = ChartDataPalette()
+        cr.Save()
+        cr.Rectangle(x0, y0, w, h)
+        cr.Clip()
+        const layout = drawing.NewTextLayout(cr)
+        layout.SetFont(drawing.ParseFontSpec("Sans 8"))
+        const fr = 0.2 if printValue else 0.35
+        if self.Categories().Size() == 0 || self.Series().Size() == 0 {
+            cr.SetSourceRgba(fr, fr, fr, 1.0)
+            layout.SetText(self.Title() if self.Title() != "" else i18n.Tr("No data"))
+            cr.MoveTo(x0 + 8.0, y0 + 8.0)
+            layout.Show(cr)
+            cr.Restore()
+            return
+        }
+        const legendH = 18.0 if self.Series().Size() > 1 || typeValue == "pie" else 0.0
+        if typeValue == "pie" {
+            var total = 0.0
+            for v in self.Series().At(0).Values().Items() {
+                total += numeric.Max(0.0, v)
+            }
+            const cx = x0 + w / 2.0
+            const cy = y0 + (h - legendH) / 2.0
+            const rad = numeric.Min(w, h - legendH) / 2.0 - 8.0
+            var a = -numeric.Pi() / 2.0
+            for i in range(0, self.Categories().Size(), 1) {
+                const frac = numeric.Max(0.0, self.Series().At(0).Values().At(i)) / total if total > 0.0 else 0.0
+                cr.SetSourceRgb(pal.At(i % 8, 0), pal.At(i % 8, 1), pal.At(i % 8, 2))
+                cr.MoveTo(cx, cy)
+                cr.Arc(cx, cy, rad, a, a + frac * 2.0 * numeric.Pi())
+                cr.ClosePath()
+                cr.Fill()
+                a += frac * 2.0 * numeric.Pi()
+            }
+            var lx = x0 + 4.0
+            var i = 0
+            while i < self.Categories().Size() && lx < x0 + w - 20.0 {
+                cr.SetSourceRgb(pal.At(i % 8, 0), pal.At(i % 8, 1), pal.At(i % 8, 2))
+                cr.Rectangle(lx, y0 + h - 12.0, 8.0, 8.0)
+                cr.Fill()
+                cr.SetSourceRgb(fr, fr, fr)
+                layout.SetText(self.Categories().At(i))
+                var tw = 0
+                var th = 0
+                const size = layout.PixelSize()
+                tw = size.Width
+                th = size.Height
+                cr.MoveTo(lx + 11.0, y0 + h - 14.0)
+                layout.Show(cr)
+                lx = lx + f64.From(tw + 22)
+                i += 1
+            }
+            cr.Restore()
+            return
+        }
+        var maxv = 0.0
+        var minv = 0.0
+        for s in self.Series().Items() {
+            for v in s.Values().Items() {
+                maxv = numeric.Max(maxv, v)
+                minv = numeric.Min(minv, v)
+            }
+        }
+        if maxv == minv {
+            maxv = minv + 1.0
+        }
+        const left = x0 + 40.0
+        const right = x0 + w - 8.0
+        const top = y0 + 8.0
+        const bottom = y0 + h - 24.0 - legendH
+        cr.SetLineWidth(0.5)
+        for g in range(0, 4 + 1, 1) {
+            const v = minv + (maxv - minv) * f64.From(g) / 4.0
+            const y = bottom - (bottom - top) * f64.From(g) / 4.0
+            cr.SetSourceRgba(fr, fr, fr, 0.25)
+            cr.MoveTo(left, y)
+            cr.LineTo(right, y)
+            cr.Stroke()
+            cr.SetSourceRgb(fr, fr, fr)
+            layout.SetText(CodecFormatNumber(v, 0 if v == numeric.Floor(v) else 1, true))
+            var tw = 0
+            var th = 0
+            const size = layout.PixelSize()
+            tw = size.Width
+            th = size.Height
+            cr.MoveTo(left - f64.From(tw) - 4.0, y - f64.From(th) / 2.0)
+            layout.Show(cr)
+        }
+        const n = self.Categories().Size()
+        const slot = (right - left) / f64.From(numeric.MaxInt(1, n))
+        const zeroY = bottom - (bottom - top) * (0.0 - minv) / (maxv - minv)
+        for s2 in range(0, self.Series().Size(), 1) {
+            const ser = self.Series().At(s2)
+            cr.SetSourceRgb(pal.At(s2 % 8, 0), pal.At(s2 % 8, 1), pal.At(s2 % 8, 2))
+            if typeValue == "line" || typeValue == "area" {
+                for i in range(0, n, 1) {
+                    const x = left + slot * (f64.From(i) + 0.5)
+                    const y = bottom - (bottom - top) * (ser.Values().At(i) - minv) / (maxv - minv)
+                    if i == 0 {
+                        cr.MoveTo(x, y)
+                    } else {
+                        cr.LineTo(x, y)
+                    }
+                }
+                if typeValue == "area" {
+                    cr.LineTo(left + slot * (f64.From(n) - 0.5), zeroY)
+                    cr.LineTo(left + slot * 0.5, zeroY)
+                    cr.ClosePath()
+                    cr.SetSourceRgba(pal.At(s2 % 8, 0), pal.At(s2 % 8, 1), pal.At(s2 % 8, 2), 0.45)
+                    cr.Fill()
+                } else {
+                    cr.SetLineWidth(2.0)
+                    cr.Stroke()
+                }
+                continue
+            }
+            const bw = slot * 0.7 / f64.From(self.Series().Size())
+            for i in range(0, n, 1) {
+                const x = left + slot * f64.From(i) + slot * 0.15 + bw * f64.From(s2)
+                const y = bottom - (bottom - top) * (ser.Values().At(i) - minv) / (maxv - minv)
+                if typeValue == "bar" {
+                    const bh = (bottom - top) / f64.From(numeric.MaxInt(1, n)) * 0.7 / f64.From(self.Series().Size())
+                    const by = top + (bottom - top) / f64.From(numeric.MaxInt(1, n)) * f64.From(i) + bh * f64.From(s2) + 2.0
+                    const len = (right - left) * (ser.Values().At(i) - minv) / (maxv - minv)
+                    cr.Rectangle(left, by, len, bh)
+                } else {
+                    cr.Rectangle(x, numeric.Min(y, zeroY), bw, numeric.Abs(zeroY - y))
+                }
+                cr.Fill()
+            }
+        }
+        cr.SetSourceRgb(fr, fr, fr)
+        const step = numeric.MaxInt(1, n / numeric.MaxInt(1, values.IntOfF64((right - left) / 60.0)))
+        var i = 0
+        while i < n {
+            layout.SetText(self.Categories().At(i))
+            layout.SetWidth(values.IntOfF64(slot * f64.From(step) * f64.From(1024)))
+            layout.SetEllipsize(sit.EllipsizeMode.End)
+            layout.SetAlignment(sit.LayoutAlignment.Center)
+            cr.MoveTo(left + slot * f64.From(i), bottom + 4.0)
+            layout.Show(cr)
+            i += step
+        }
+        layout.SetWidth(-1)
+        if self.Series().Size() > 1 {
+            var lx = left
+            for s2 in range(0, self.Series().Size(), 1) {
+                cr.SetSourceRgb(pal.At(s2 % 8, 0), pal.At(s2 % 8, 1), pal.At(s2 % 8, 2))
+                cr.Rectangle(lx, y0 + h - 12.0, 8.0, 8.0)
+                cr.Fill()
+                cr.SetSourceRgb(fr, fr, fr)
+                layout.SetText(self.Series().At(s2).Name())
+                var tw = 0
+                var th = 0
+                const size = layout.PixelSize()
+                tw = size.Width
+                th = size.Height
+                cr.MoveTo(lx + 11.0, y0 + h - 14.0)
+                layout.Show(cr)
+                lx = lx + f64.From(tw + 22)
+            }
+        }
+        cr.Restore()
+    }
+}
+
+fn NoChartData() ChartData { ChartData { cell = cells.NullCell<chartDataData>() } }
+
+fn chartDataFields() chartDataData {
+
+    chartDataData {
+        categories = cells.Texts()
+        series = cells.Handles<ChartSeries>()
+        title = ""
+    }
+}
+
+fn freshChartData() ChartData {
+
+    ChartData { cell = cells.NewCell(chartDataFields()) }
+}
+
+fn NewChartData() ChartData {
+    const made = freshChartData()
+    made
+}
+
+fn ChartDataLoad(db Database, source String, category String, valueValue String, aggregate String, seriesField String, extraWhere String) ChartData {
+    const d = NewChartData()
+    const src = cells.Strip(source)
+    if src == "" || category == "" return d
+    var failure Option<values.Fault> = .None
+    while true {
+        const from = "(" + AccessSqlStatement(src) + ")" if strings.StartsWith(values.Down(src), "select ") else SqlQuoteIdent(src)
+        const agg = values.Down(aggregate)
+        const val = "*" if valueValue == "" || valueValue == "*" else SqlQuoteIdent(valueValue)
+        var expr Option<String> = .None
+        if agg == "count" {
+            expr = .Some("count(*)") if val == "*" else .Some("count(" + val + ")")
+        }
+        if agg == "avg" {
+            expr = .Some("avg(" + val + ")")
+        }
+        if agg == "min" {
+            expr = .Some("min(" + val + ")")
+        }
+        if agg == "max" {
+            expr = .Some("max(" + val + ")")
+        }
+        if agg != "count" && agg != "avg" && agg != "min" && agg != "max" {
+            expr = .Some("count(*)") if val == "*" else .Some("total(" + val + ")")
+        }
+        const where = " WHERE " + extraWhere if extraWhere != "" else ""
+        if seriesField != "" {
+            const got = db.Query("SELECT " + SqlQuoteIdent(category) + ", " + SqlQuoteIdent(seriesField) + ", " + cells.OrEmpty(expr) + " FROM " + from + where + " GROUP BY 1, 2 ORDER BY 1, 2", cells.NullList<DbValue>(), 20000) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const rs = got.Clone()
+            const cats = cells.Texts()
+            const ser = cells.Texts()
+            const map = cells.TextMap<f64>(fn(value f64) f64 { value })
+            for r in rs.Rows().Items() {
+                const c = r.Get(0).ToString()
+                const s = r.Get(1).ToString()
+                if !cats.Contains(c) {
+                    cats.Add(strings.Copy(c))
+                }
+                if !ser.Contains(s) {
+                    ser.Add(strings.Copy(s))
+                }
+                map.Set(c + cells.CharText(1) + s, r.Get(2).AsDouble())
+            }
+            d.SetCategories(cats.Copy())
+            for s in ser.Items() {
+                const cs = NewChartSeries()
+                cs.SetName(strings.Copy(s))
+                const vals = values.RealsFilled(cats.Size(), 0.0)
+                for i in range(0, cats.Size(), 1) {
+                    const v = values.ValueOr<f64>(map.Get(cats.At(i) + cells.CharText(1) + s), values.Gap())
+                    vals.Set(i, v if !values.IsGap(v) else 0.0)
+                }
+                cs.SetValues(vals.Copy())
+                d.Series().Add(cs.Clone())
+            }
+        } else {
+            const got = db.Query("SELECT " + SqlQuoteIdent(category) + ", " + cells.OrEmpty(expr) + " FROM " + from + where + " GROUP BY 1 ORDER BY 1", cells.NullList<DbValue>(), 5000) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const rs = got.Clone()
+            const cs = NewChartSeries()
+            cs.SetName(strings.Copy(valueValue) if valueValue != "" else i18n.Tr("Count"))
+            var cats = cells.Texts()
+            var vals = cells.Reals()
+            for r in rs.Rows().Items() {
+                cats.Add(r.Get(0).ToString())
+                vals.Add(r.Get(1).AsDouble())
+            }
+            d.SetCategories(cats.Copy())
+            cs.SetValues(vals.Copy())
+            d.Series().Add(cs.Clone())
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            d.SetTitle(strings.Copy(e.Message))
+        }
+        None: {}
+    }
+    return d
+}
+
+fn ChartDataPalette() values.Grid<f64> {
+    return values.GridOf<f64>(cells.RealsOf([0.21, 0.52, 0.89, 0.90, 0.38, 0.0, 0.18, 0.62, 0.36, 0.75, 0.11, 0.16, 0.57, 0.25, 0.67, 0.93, 0.70, 0.0, 0.0, 0.6, 0.65, 0.47, 0.47, 0.47]), 3)
+}

@@ -1,0 +1,1779 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+enum FilterOp {
+    Equals
+    NotEquals
+    Contains
+    NotContains
+    StartsWith
+    EndsWith
+    Greater
+    GreaterEqual
+    Less
+    LessEqual
+    Between
+    IsEmpty
+    IsNotEmpty
+    IsTrue
+    IsFalse
+    OneOf
+}
+
+methods FilterOp {
+    fn Value(self) i32 {
+        match self {
+            Equals: 0
+            NotEquals: 1
+            Contains: 2
+            NotContains: 3
+            StartsWith: 4
+            EndsWith: 5
+            Greater: 6
+            GreaterEqual: 7
+            Less: 8
+            LessEqual: 9
+            Between: 10
+            IsEmpty: 11
+            IsNotEmpty: 12
+            IsTrue: 13
+            IsFalse: 14
+            OneOf: 15
+        }
+    }
+
+    fn IdValue(self) String {
+        match self {
+            NotEquals: {
+                return "ne"
+            }
+            Contains: {
+                return "contains"
+            }
+            NotContains: {
+                return "not-contains"
+            }
+            StartsWith: {
+                return "starts"
+            }
+            EndsWith: {
+                return "ends"
+            }
+            Greater: {
+                return "gt"
+            }
+            GreaterEqual: {
+                return "ge"
+            }
+            Less: {
+                return "lt"
+            }
+            LessEqual: {
+                return "le"
+            }
+            Between: {
+                return "between"
+            }
+            IsEmpty: {
+                return "empty"
+            }
+            IsNotEmpty: {
+                return "not-empty"
+            }
+            IsTrue: {
+                return "true"
+            }
+            IsFalse: {
+                return "false"
+            }
+            OneOf: {
+                return "in"
+            }
+            _: {
+                return "eq"
+            }
+        }
+    }
+
+    fn Label(self) String {
+        match self {
+            NotEquals: {
+                return i18n.Tr("Is Not")
+            }
+            Contains: {
+                return i18n.Tr("Contains")
+            }
+            NotContains: {
+                return i18n.Tr("Does Not Contain")
+            }
+            StartsWith: {
+                return i18n.Tr("Starts With")
+            }
+            EndsWith: {
+                return i18n.Tr("Ends With")
+            }
+            Greater: {
+                return i18n.Tr("Greater Than")
+            }
+            GreaterEqual: {
+                return i18n.Tr("At Least")
+            }
+            Less: {
+                return i18n.Tr("Less Than")
+            }
+            LessEqual: {
+                return i18n.Tr("At Most")
+            }
+            Between: {
+                return i18n.Tr("Between")
+            }
+            IsEmpty: {
+                return i18n.Tr("Is Empty")
+            }
+            IsNotEmpty: {
+                return i18n.Tr("Is Not Empty")
+            }
+            IsTrue: {
+                return i18n.Tr("Is Yes")
+            }
+            IsFalse: {
+                return i18n.Tr("Is No")
+            }
+            OneOf: {
+                return i18n.Tr("Is Any Of")
+            }
+            _: {
+                return i18n.Tr("Is")
+            }
+        }
+    }
+
+    fn Operands(self) i32 {
+        if self == FilterOp.IsEmpty || self == FilterOp.IsNotEmpty || self == FilterOp.IsTrue || self == FilterOp.IsFalse {
+            return 0
+        }
+        if self == FilterOp.Between return 2
+        return 1
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn FilterOpOf(value i32) FilterOp {
+    if value == 1 return FilterOp.NotEquals
+    if value == 2 return FilterOp.Contains
+    if value == 3 return FilterOp.NotContains
+    if value == 4 return FilterOp.StartsWith
+    if value == 5 return FilterOp.EndsWith
+    if value == 6 return FilterOp.Greater
+    if value == 7 return FilterOp.GreaterEqual
+    if value == 8 return FilterOp.Less
+    if value == 9 return FilterOp.LessEqual
+    if value == 10 return FilterOp.Between
+    if value == 11 return FilterOp.IsEmpty
+    if value == 12 return FilterOp.IsNotEmpty
+    if value == 13 return FilterOp.IsTrue
+    if value == 14 return FilterOp.IsFalse
+    if value == 15 return FilterOp.OneOf
+    FilterOp.Equals
+}
+
+fn FilterOpFromId(s String) FilterOp {
+    for o in FilterOpAll().Items() {
+        if o.IdValue() == s return o
+    }
+    return FilterOp.Equals
+}
+
+fn filterOpAllMade() cells.List<FilterOp> {
+    const items = cells.NewList<FilterOp>(fn(value FilterOp) FilterOp { value }, fn(left FilterOp, right FilterOp) bool { left == right })
+    items.Add(FilterOp.Equals)
+    items.Add(FilterOp.NotEquals)
+    items.Add(FilterOp.Contains)
+    items.Add(FilterOp.NotContains)
+    items.Add(FilterOp.StartsWith)
+    items.Add(FilterOp.EndsWith)
+    items.Add(FilterOp.Greater)
+    items.Add(FilterOp.GreaterEqual)
+    items.Add(FilterOp.Less)
+    items.Add(FilterOp.LessEqual)
+    items.Add(FilterOp.Between)
+    items.Add(FilterOp.IsEmpty)
+    items.Add(FilterOp.IsNotEmpty)
+    items.Add(FilterOp.IsTrue)
+    items.Add(FilterOp.IsFalse)
+    items.Add(FilterOp.OneOf)
+    items.Clone()
+}
+
+@threadlocal
+var filterOpAllKept cells.List<FilterOp> = filterOpAllMade()
+
+fn FilterOpAll() cells.List<FilterOp> { filterOpAllKept.With(fn(value cells.List<FilterOp>) cells.List<FilterOp> { value.Clone() }) }
+
+struct sortSpecData {
+    column String
+    descending bool
+}
+
+struct SortSpec implements cells.Handle<SortSpec> {
+    cell cells.Cell<sortSpecData>
+
+    fn Clone(self) SortSpec { SortSpec { cell = self.cell.Clone() } }
+
+    fn Same(self, other SortSpec) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Column(self) String { cells.Read(self.cell, fn(data sortSpecData) String { strings.Copy(data.column) }) }
+
+    fn SetColumn(self, value String) void { self.cell.Edit(fn(&data sortSpecData) void capture(value) { data.column = strings.Copy(value) }) }
+
+    fn Descending(self) bool { cells.Read(self.cell, fn(data sortSpecData) bool { data.descending }) }
+
+    fn SetDescending(self, value bool) void { self.cell.Edit(fn(&data sortSpecData) void capture(value) { data.descending = value }) }
+}
+
+fn NoSortSpec() SortSpec { SortSpec { cell = cells.NullCell<sortSpecData>() } }
+
+fn sortSpecFields() sortSpecData {
+
+    sortSpecData {
+        column = ""
+        descending = false
+    }
+}
+
+fn freshSortSpec() SortSpec {
+
+    SortSpec { cell = cells.NewCell(sortSpecFields()) }
+}
+
+fn NewSortSpec(column String, descending bool) SortSpec {
+    const made = freshSortSpec()
+    made.SetColumn(strings.Copy(column))
+    made.SetDescending(descending)
+    made
+}
+
+struct filterSpecData {
+    column String
+    op FilterOp
+    value String
+    value2 String
+    values cells.List<String>
+}
+
+struct FilterSpec implements cells.Handle<FilterSpec> {
+    cell cells.Cell<filterSpecData>
+
+    fn Clone(self) FilterSpec { FilterSpec { cell = self.cell.Clone() } }
+
+    fn Same(self, other FilterSpec) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Column(self) String { cells.Read(self.cell, fn(data filterSpecData) String { strings.Copy(data.column) }) }
+
+    fn SetColumn(self, value String) void { self.cell.Edit(fn(&data filterSpecData) void capture(value) { data.column = strings.Copy(value) }) }
+
+    fn Op(self) FilterOp { cells.Read(self.cell, fn(data filterSpecData) FilterOp { data.op }) }
+
+    fn SetOp(self, value FilterOp) void { self.cell.Edit(fn(&data filterSpecData) void capture(value) { data.op = value }) }
+
+    fn Value(self) String { cells.Read(self.cell, fn(data filterSpecData) String { strings.Copy(data.value) }) }
+
+    fn SetValue(self, value String) void { self.cell.Edit(fn(&data filterSpecData) void capture(value) { data.value = strings.Copy(value) }) }
+
+    fn Value2(self) String { cells.Read(self.cell, fn(data filterSpecData) String { strings.Copy(data.value2) }) }
+
+    fn SetValue2(self, value String) void { self.cell.Edit(fn(&data filterSpecData) void capture(value) { data.value2 = strings.Copy(value) }) }
+
+    fn Values(self) cells.List<String> { cells.Read(self.cell, fn(data filterSpecData) cells.List<String> { data.values.Clone() }) }
+
+    fn SetValues(self, value cells.List<String>) void { self.cell.Edit(fn(&data filterSpecData) void capture(value) { data.values = value.Clone() }) }
+}
+
+fn NoFilterSpec() FilterSpec { FilterSpec { cell = cells.NullCell<filterSpecData>() } }
+
+fn filterSpecFields() filterSpecData {
+
+    filterSpecData {
+        column = ""
+        op = FilterOp.Equals
+        value = ""
+        value2 = ""
+        values = cells.Texts()
+    }
+}
+
+fn freshFilterSpec() FilterSpec {
+
+    FilterSpec { cell = cells.NewCell(filterSpecFields()) }
+}
+
+fn NewFilterSpec(column String, op FilterOp, valueValue String) FilterSpec {
+    const made = freshFilterSpec()
+    made.SetColumn(strings.Copy(column))
+    made.SetOp(op)
+    made.SetValue(strings.Copy(valueValue))
+    made
+}
+
+struct viewStateData {
+    sorts cells.List<SortSpec>
+    filters cells.List<FilterSpec>
+    matchAny bool
+    search String
+    groupBy String
+    hidden cells.Set<String>
+    widths cells.Map<String, i32>
+    totals cells.Map<String, String>
+    collapsed cells.Set<String>
+    order cells.List<String>
+    extraWhere String
+    extraLabel String
+    formats cells.List<CondRuleSet>
+}
+
+struct ViewState implements cells.Handle<ViewState> {
+    cell cells.Cell<viewStateData>
+
+    fn Clone(self) ViewState { ViewState { cell = self.cell.Clone() } }
+
+    fn Same(self, other ViewState) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Sorts(self) cells.List<SortSpec> { cells.Read(self.cell, fn(data viewStateData) cells.List<SortSpec> { data.sorts.Clone() }) }
+
+    fn SetSorts(self, value cells.List<SortSpec>) void { self.cell.Edit(fn(&data viewStateData) void capture(value) { data.sorts = value.Clone() }) }
+
+    fn Filters(self) cells.List<FilterSpec> { cells.Read(self.cell, fn(data viewStateData) cells.List<FilterSpec> { data.filters.Clone() }) }
+
+    fn SetFilters(self, value cells.List<FilterSpec>) void { self.cell.Edit(fn(&data viewStateData) void capture(value) { data.filters = value.Clone() }) }
+
+    fn MatchAny(self) bool { cells.Read(self.cell, fn(data viewStateData) bool { data.matchAny }) }
+
+    fn SetMatchAny(self, value bool) void { self.cell.Edit(fn(&data viewStateData) void capture(value) { data.matchAny = value }) }
+
+    fn Search(self) String { cells.Read(self.cell, fn(data viewStateData) String { strings.Copy(data.search) }) }
+
+    fn SetSearch(self, value String) void { self.cell.Edit(fn(&data viewStateData) void capture(value) { data.search = strings.Copy(value) }) }
+
+    fn GroupBy(self) String { cells.Read(self.cell, fn(data viewStateData) String { strings.Copy(data.groupBy) }) }
+
+    fn SetGroupBy(self, value String) void { self.cell.Edit(fn(&data viewStateData) void capture(value) { data.groupBy = strings.Copy(value) }) }
+
+    fn Hidden(self) cells.Set<String> { cells.Read(self.cell, fn(data viewStateData) cells.Set<String> { data.hidden.Clone() }) }
+
+    fn SetHidden(self, value cells.Set<String>) void { self.cell.Edit(fn(&data viewStateData) void capture(value) { data.hidden = value.Clone() }) }
+
+    fn Widths(self) cells.Map<String, i32> { cells.Read(self.cell, fn(data viewStateData) cells.Map<String, i32> { data.widths.Clone() }) }
+
+    fn SetWidths(self, value cells.Map<String, i32>) void { self.cell.Edit(fn(&data viewStateData) void capture(value) { data.widths = value.Clone() }) }
+
+    fn Totals(self) cells.Map<String, String> { cells.Read(self.cell, fn(data viewStateData) cells.Map<String, String> { data.totals.Clone() }) }
+
+    fn SetTotals(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data viewStateData) void capture(value) { data.totals = value.Clone() }) }
+
+    fn Collapsed(self) cells.Set<String> { cells.Read(self.cell, fn(data viewStateData) cells.Set<String> { data.collapsed.Clone() }) }
+
+    fn SetCollapsed(self, value cells.Set<String>) void { self.cell.Edit(fn(&data viewStateData) void capture(value) { data.collapsed = value.Clone() }) }
+
+    fn Order(self) cells.List<String> { cells.Read(self.cell, fn(data viewStateData) cells.List<String> { data.order.Clone() }) }
+
+    fn SetOrder(self, value cells.List<String>) void { self.cell.Edit(fn(&data viewStateData) void capture(value) { data.order = value.Clone() }) }
+
+    fn ExtraWhere(self) String { cells.Read(self.cell, fn(data viewStateData) String { strings.Copy(data.extraWhere) }) }
+
+    fn SetExtraWhere(self, value String) void { self.cell.Edit(fn(&data viewStateData) void capture(value) { data.extraWhere = strings.Copy(value) }) }
+
+    fn ExtraLabel(self) String { cells.Read(self.cell, fn(data viewStateData) String { strings.Copy(data.extraLabel) }) }
+
+    fn SetExtraLabel(self, value String) void { self.cell.Edit(fn(&data viewStateData) void capture(value) { data.extraLabel = strings.Copy(value) }) }
+
+    fn Formats(self) cells.List<CondRuleSet> { cells.Read(self.cell, fn(data viewStateData) cells.List<CondRuleSet> { data.formats.Clone() }) }
+
+    fn SetFormats(self, value cells.List<CondRuleSet>) void { self.cell.Edit(fn(&data viewStateData) void capture(value) { data.formats = value.Clone() }) }
+
+    fn Copy(self) ViewState {
+        const s = NewViewState()
+        s.SetExtraWhere(self.ExtraWhere())
+        s.SetExtraLabel(self.ExtraLabel())
+        for f in self.Formats().Items() {
+            s.Formats().Add(f.Copy())
+        }
+        for x in self.Sorts().Items() {
+            s.Sorts().Add(NewSortSpec(x.Column(), x.Descending()))
+        }
+        for f2 in self.Filters().Items() {
+            const n = NewFilterSpec(f2.Column(), f2.Op(), f2.Value())
+            n.SetValue2(f2.Value2())
+            n.SetValues(f2.Values().Copy())
+            s.Filters().Add(n.Clone())
+        }
+        s.SetMatchAny(self.MatchAny())
+        s.SetSearch(self.Search())
+        s.SetGroupBy(self.GroupBy())
+        values.AddKeys(s.Hidden(), self.Hidden().Keys())
+        const table = self.Widths()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            s.Widths().Set(strings.Copy(key), entry)
+        }
+        const table2 = self.Totals()
+        for key2 in table2.Keys().Items() {
+            const entry2 = table2.At(key2)
+            s.Totals().Set(strings.Copy(key2), strings.Copy(entry2))
+        }
+        values.AddKeys(s.Collapsed(), self.Collapsed().Keys())
+        s.SetOrder(self.Order().Copy())
+        return s
+    }
+
+    fn Build(self, b jsondoc.Builder) void {
+        b.SetMemberName("sorts")
+        b.BeginArray()
+        for s in self.Sorts().Items() {
+            b.BeginObject()
+            b.SetMemberName("column")
+            b.AddStringValue(s.Column())
+            b.SetMemberName("desc")
+            b.AddBooleanValue(s.Descending())
+            b.EndObject()
+        }
+        b.EndArray()
+        b.SetMemberName("filters")
+        b.BeginArray()
+        for f in self.Filters().Items() {
+            b.BeginObject()
+            b.SetMemberName("column")
+            b.AddStringValue(f.Column())
+            b.SetMemberName("op")
+            b.AddStringValue(f.Op().IdValue())
+            b.SetMemberName("value")
+            b.AddStringValue(f.Value())
+            b.SetMemberName("value2")
+            b.AddStringValue(f.Value2())
+            b.SetMemberName("values")
+            b.BeginArray()
+            for v in f.Values().Items() {
+                b.AddStringValue(v)
+            }
+            b.EndArray()
+            b.EndObject()
+        }
+        b.EndArray()
+        b.SetMemberName("any")
+        b.AddBooleanValue(self.MatchAny())
+        b.SetMemberName("group")
+        b.AddStringValue(self.GroupBy())
+        b.SetMemberName("hidden")
+        b.BeginArray()
+        for h in self.Hidden().Keys().Items() {
+            b.AddStringValue(h)
+        }
+        b.EndArray()
+        b.SetMemberName("widths")
+        b.BeginObject()
+        const table = self.Widths()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            b.SetMemberName(key)
+            b.AddIntValue(i64.From(entry))
+        }
+        b.EndObject()
+        b.SetMemberName("order")
+        b.BeginArray()
+        for o in self.Order().Items() {
+            b.AddStringValue(o)
+        }
+        b.EndArray()
+        b.SetMemberName("totals")
+        b.BeginObject()
+        const table2 = self.Totals()
+        for key2 in table2.Keys().Items() {
+            const entry2 = table2.At(key2)
+            b.SetMemberName(key2)
+            b.AddStringValue(entry2)
+        }
+        b.EndObject()
+        if self.ExtraWhere() != "" {
+            b.SetMemberName("extra-where")
+            b.AddStringValue(self.ExtraWhere())
+            b.SetMemberName("extra-label")
+            b.AddStringValue(self.ExtraLabel())
+        }
+        if self.Formats().Size() > 0 {
+            b.SetMemberName("formats")
+            b.BeginArray()
+            for f2 in self.Formats().Items() {
+                f2.Build(b)
+            }
+            b.EndArray()
+        }
+    }
+}
+
+fn NoViewState() ViewState { ViewState { cell = cells.NullCell<viewStateData>() } }
+
+fn viewStateFields() viewStateData {
+
+    viewStateData {
+        sorts = cells.Handles<SortSpec>()
+        filters = cells.Handles<FilterSpec>()
+        matchAny = false
+        search = ""
+        groupBy = ""
+        hidden = cells.TextSet()
+        widths = cells.TextMap<i32>(fn(value i32) i32 { value })
+        totals = cells.TextTable()
+        collapsed = cells.TextSet()
+        order = cells.Texts()
+        extraWhere = ""
+        extraLabel = ""
+        formats = cells.Handles<CondRuleSet>()
+    }
+}
+
+fn freshViewState() ViewState {
+
+    ViewState { cell = cells.NewCell(viewStateFields()) }
+}
+
+fn NewViewState() ViewState {
+    const made = freshViewState()
+    made
+}
+
+fn ViewStateRead(o jsondoc.Object) ViewState {
+    const s = NewViewState()
+    if o.HasMember("sorts") {
+        const s2 = s.Clone()
+        o.GetArrayMember("sorts").ForeachElement(fn(a jsondoc.Array, i u32, n jsondoc.Node) void capture($s2) {
+            const x = n.GetObject()
+            s2.Sorts().Add(NewSortSpec(x.GetStringMemberWithDefault("column", ""), x.GetBooleanMemberWithDefault("desc", false)))
+        })
+    }
+    if o.HasMember("filters") {
+        const s2 = s.Clone()
+        o.GetArrayMember("filters").ForeachElement(fn(a jsondoc.Array, i u32, n jsondoc.Node) void capture($s2) {
+            const x = n.GetObject()
+            const f = NewFilterSpec(x.GetStringMemberWithDefault("column", ""), FilterOpFromId(x.GetStringMemberWithDefault("op", "eq")), x.GetStringMemberWithDefault("value", ""))
+            f.SetValue2(x.GetStringMemberWithDefault("value2", ""))
+            f.SetValues(MetaStringArray(x, "values"))
+            s2.Filters().Add(f.Clone())
+        })
+    }
+    s.SetMatchAny(o.GetBooleanMemberWithDefault("any", false))
+    s.SetGroupBy(o.GetStringMemberWithDefault("group", ""))
+    for h in MetaStringArray(o, "hidden").Items() {
+        discard s.Hidden().Add(strings.Copy(h))
+    }
+    if o.HasMember("widths") {
+        const w = o.GetObjectMember("widths")
+        for k in w.GetMembers().Items() {
+            s.Widths().Set(strings.Copy(k), values.IntOfI64(w.GetIntMember(k)))
+        }
+    }
+    s.SetOrder(MetaStringArray(o, "order"))
+    if o.HasMember("totals") {
+        const t = o.GetObjectMember("totals")
+        for k in t.GetMembers().Items() {
+            s.Totals().Set(strings.Copy(k), t.GetStringMember(k))
+        }
+    }
+    s.SetExtraWhere(o.GetStringMemberWithDefault("extra-where", ""))
+    s.SetExtraLabel(o.GetStringMemberWithDefault("extra-label", ""))
+    if o.HasMember("formats") {
+        const s2 = s.Clone()
+        o.GetArrayMember("formats").ForeachElement(fn(a jsondoc.Array, i u32, n jsondoc.Node) void capture($s2) {
+            s2.Formats().Add(CondRuleSetRead(n.GetObject()))
+        })
+    }
+    return s
+}
+
+struct groupInfoData {
+    key DbValue
+    label String
+    count i64
+    start i64
+}
+
+struct GroupInfo implements cells.Handle<GroupInfo> {
+    cell cells.Cell<groupInfoData>
+
+    fn Clone(self) GroupInfo { GroupInfo { cell = self.cell.Clone() } }
+
+    fn Same(self, other GroupInfo) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Key(self) DbValue { cells.Read(self.cell, fn(data groupInfoData) DbValue { data.key.Clone() }) }
+
+    fn SetKey(self, value DbValue) void { self.cell.Edit(fn(&data groupInfoData) void capture(value) { data.key = value.Clone() }) }
+
+    fn Label(self) String { cells.Read(self.cell, fn(data groupInfoData) String { strings.Copy(data.label) }) }
+
+    fn SetLabel(self, value String) void { self.cell.Edit(fn(&data groupInfoData) void capture(value) { data.label = strings.Copy(value) }) }
+
+    fn Count(self) i64 { cells.Read(self.cell, fn(data groupInfoData) i64 { data.count }) }
+
+    fn SetCount(self, value i64) void { self.cell.Edit(fn(&data groupInfoData) void capture(value) { data.count = value }) }
+
+    fn Start(self) i64 { cells.Read(self.cell, fn(data groupInfoData) i64 { data.start }) }
+
+    fn SetStart(self, value i64) void { self.cell.Edit(fn(&data groupInfoData) void capture(value) { data.start = value }) }
+}
+
+fn NoGroupInfo() GroupInfo { GroupInfo { cell = cells.NullCell<groupInfoData>() } }
+
+fn groupInfoFields() groupInfoData {
+
+    groupInfoData {
+        key = NoDbValue()
+        label = ""
+        count = 0
+        start = 0
+    }
+}
+
+fn freshGroupInfo() GroupInfo {
+
+    GroupInfo { cell = cells.NewCell(groupInfoFields()) }
+}
+
+fn NewGroupInfo(key DbValue, label String, count i64) GroupInfo {
+    const made = freshGroupInfo()
+    made.SetKey(key.Clone())
+    made.SetLabel(strings.Copy(label))
+    made.SetCount(count)
+    made
+}
+
+struct recordSourceData {
+    stateValue ViewState
+    customSql String
+    plan UpdatePlan
+    colKey cells.List<i32>
+    colOrigin cells.List<String>
+    parameters cells.List<QueryParam>
+    cachedCount i64
+    pages cells.Map<i32, cells.List<Row>>
+    pageOrder cells.List<i32>
+    groupsCache cells.List<GroupInfo>
+    lookupCache cells.Map<String, String>
+    db Database
+    source String
+    isTable bool
+    editable bool
+    def TableDef
+    resetEvent cells.Signal<bool>
+}
+
+struct RecordSource implements cells.Handle<RecordSource> {
+    cell cells.Cell<recordSourceData>
+
+    fn Clone(self) RecordSource { RecordSource { cell = self.cell.Clone() } }
+
+    fn Same(self, other RecordSource) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn State(self) ViewState { cells.Read(self.cell, fn(data recordSourceData) ViewState { data.stateValue.Clone() }) }
+
+    fn SetState(self, value ViewState) void { self.cell.Edit(fn(&data recordSourceData) void capture(value) { data.stateValue = value.Clone() }) }
+
+    fn CustomSql(self) String { cells.Read(self.cell, fn(data recordSourceData) String { strings.Copy(data.customSql) }) }
+
+    fn SetCustomSql(self, value String) void { self.cell.Edit(fn(&data recordSourceData) void capture(value) { data.customSql = strings.Copy(value) }) }
+
+    fn Plan(self) UpdatePlan { cells.Read(self.cell, fn(data recordSourceData) UpdatePlan { data.plan.Clone() }) }
+
+    fn SetPlan(self, value UpdatePlan) void { self.cell.Edit(fn(&data recordSourceData) void capture(value) { data.plan = value.Clone() }) }
+
+    fn ColKey(self) cells.List<i32> { cells.Read(self.cell, fn(data recordSourceData) cells.List<i32> { data.colKey.Clone() }) }
+
+    fn SetColKey(self, value cells.List<i32>) void { self.cell.Edit(fn(&data recordSourceData) void capture(value) { data.colKey = value.Clone() }) }
+
+    fn ColOrigin(self) cells.List<String> { cells.Read(self.cell, fn(data recordSourceData) cells.List<String> { data.colOrigin.Clone() }) }
+
+    fn SetColOrigin(self, value cells.List<String>) void { self.cell.Edit(fn(&data recordSourceData) void capture(value) { data.colOrigin = value.Clone() }) }
+
+    fn Parameters(self) cells.List<QueryParam> { cells.Read(self.cell, fn(data recordSourceData) cells.List<QueryParam> { data.parameters.Clone() }) }
+
+    fn SetParameters(self, value cells.List<QueryParam>) void { self.cell.Edit(fn(&data recordSourceData) void capture(value) { data.parameters = value.Clone() }) }
+
+    fn CachedCount(self) i64 { cells.Read(self.cell, fn(data recordSourceData) i64 { data.cachedCount }) }
+
+    fn SetCachedCount(self, value i64) void { self.cell.Edit(fn(&data recordSourceData) void capture(value) { data.cachedCount = value }) }
+
+    fn Pages(self) cells.Map<i32, cells.List<Row>> { cells.Read(self.cell, fn(data recordSourceData) cells.Map<i32, cells.List<Row>> { data.pages.Clone() }) }
+
+    fn SetPages(self, value cells.Map<i32, cells.List<Row>>) void { self.cell.Edit(fn(&data recordSourceData) void capture(value) { data.pages = value.Clone() }) }
+
+    fn PageOrder(self) cells.List<i32> { cells.Read(self.cell, fn(data recordSourceData) cells.List<i32> { data.pageOrder.Clone() }) }
+
+    fn SetPageOrder(self, value cells.List<i32>) void { self.cell.Edit(fn(&data recordSourceData) void capture(value) { data.pageOrder = value.Clone() }) }
+
+    fn GroupsCache(self) cells.List<GroupInfo> { cells.Read(self.cell, fn(data recordSourceData) cells.List<GroupInfo> { data.groupsCache.Clone() }) }
+
+    fn SetGroupsCache(self, value cells.List<GroupInfo>) void { self.cell.Edit(fn(&data recordSourceData) void capture(value) { data.groupsCache = value.Clone() }) }
+
+    fn LookupCache(self) cells.Map<String, String> { cells.Read(self.cell, fn(data recordSourceData) cells.Map<String, String> { data.lookupCache.Clone() }) }
+
+    fn SetLookupCache(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data recordSourceData) void capture(value) { data.lookupCache = value.Clone() }) }
+
+    fn Db(self) Database { cells.Read(self.cell, fn(data recordSourceData) Database { data.db.Clone() }) }
+
+    fn SetDb(self, value Database) void { self.cell.Edit(fn(&data recordSourceData) void capture(value) { data.db = value.Clone() }) }
+
+    fn Source(self) String { cells.Read(self.cell, fn(data recordSourceData) String { strings.Copy(data.source) }) }
+
+    fn SetSource(self, value String) void { self.cell.Edit(fn(&data recordSourceData) void capture(value) { data.source = strings.Copy(value) }) }
+
+    fn IsTable(self) bool { cells.Read(self.cell, fn(data recordSourceData) bool { data.isTable }) }
+
+    fn SetIsTable(self, value bool) void { self.cell.Edit(fn(&data recordSourceData) void capture(value) { data.isTable = value }) }
+
+    fn Editable(self) bool { cells.Read(self.cell, fn(data recordSourceData) bool { data.editable }) }
+
+    fn SetEditable(self, value bool) void { self.cell.Edit(fn(&data recordSourceData) void capture(value) { data.editable = value }) }
+
+    fn Def(self) TableDef { cells.Read(self.cell, fn(data recordSourceData) TableDef { data.def.Clone() }) }
+
+    fn SetDef(self, value TableDef) void { self.cell.Edit(fn(&data recordSourceData) void capture(value) { data.def = value.Clone() }) }
+
+    fn OnReset(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data recordSourceData) cells.Signal<bool> { data.resetEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitReset(self) void { cells.Read(self.cell, fn(data recordSourceData) cells.Signal<bool> { data.resetEvent.Clone() }).Emit(true) }
+
+    fn ForgetReset(self, id u64) void { cells.Read(self.cell, fn(data recordSourceData) cells.Signal<bool> { data.resetEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data recordSourceData) cells.Signal<bool> { data.resetEvent.Clone() }).Disconnect(id)
+    }
+
+    fn QueryUpdatable(self) bool {
+        return !self.Plan().IsNull()
+    }
+
+    fn ReloadSchema(self) Result<bool, values.Fault> {
+        if false && self.Db().ObjectExists(self.Source(), .Some("table")) {
+            const got = self.Db().LoadTable(self.Source()) else fault { return .Err(fault) }
+            self.SetDef(got.Clone())
+            self.SetIsTable(true)
+            self.SetEditable(!self.Def().WithoutRowid() && !self.Db().ReadOnly())
+        } else {
+            self.SetIsTable(false)
+            self.SetEditable(false)
+            self.SetPlan(NoUpdatePlan())
+            self.SetDef(NewTableDef(self.Source() if self.Source() != "" else i18n.Tr("Results")))
+            const got = self.Db().Prepare("SELECT * FROM (" + self.BaseSql() + ") LIMIT 0") else fault { return .Err(fault) }
+            const stmt = got.Clone()
+            var i = 0
+            while i < stmt.ColumnCount() {
+                const decl = cells.Or(DatabaseColumnDecltype(stmt, i), "")
+                var f = NewField(stmt.ColumnName(i), FieldType.Text if decl == "" else FieldTypeFromDeclared(decl))
+                if f.FieldType() == FieldType.Autonumber {
+                    f.SetFieldType(FieldType.Integer)
+                }
+                const originTable = stmt.ColumnTableName(i)
+                const origin = stmt.ColumnOriginName(i)
+                if !originTable.IsNone() && !origin.IsNone() {
+                    var failure Option<values.Fault> = .None
+                    while true {
+                        const got2 = self.Db().LoadTable(cells.OrEmpty(originTable)) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        const odef = got2.Clone()
+                        const of = odef.Find(cells.OrEmpty(origin))
+                        if !of.IsNull() {
+                            const copy = of.Copy()
+                            copy.SetName(stmt.ColumnName(i))
+                            copy.SetPrimaryKey(false)
+                            if copy.FieldType() == FieldType.Autonumber {
+                                copy.SetFieldType(FieldType.Integer)
+                            }
+                            f = copy.Clone()
+                        }
+                        break
+                    }
+                }
+                if decl == "" && (originTable.IsNone() || origin.IsNone()) {
+                    f.SetFieldType(self.SampleType(i, f.FieldType()))
+                }
+                self.Def().Fields().Add(f.Clone())
+                i += 1
+            }
+            self.SetupPlan()
+        }
+        self.Invalidate()
+        .Ok(true)
+    }
+
+    fn PlainSql(self) String {
+        if !false return self.BaseSql()
+        const q = self.Db().LoadQuery(self.Source())
+        return cells.Strip(q.Sql()) if !q.IsNull() else self.BaseSql()
+    }
+
+    fn SetupPlan(self) void {
+        if self.Db().ReadOnly() return
+        const p = UpdatablePlan(self.Db(), self.PlainSql())
+        if p.IsNull() return
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Db().Prepare(p.Sql()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const stmt = got.Clone()
+            const n = stmt.ColumnCount() - p.Tables().Size()
+            if n != self.Def().Fields().Size() return
+            const keys = values.IntsFilled(n, 0)
+            const origins = values.TextsFilled(n, "")
+            var any = false
+            for i in range(0, n, 1) {
+                const c = i + p.Tables().Size()
+                const t = stmt.ColumnTableName(c)
+                const o = stmt.ColumnOriginName(c)
+                keys.Set(i, -1)
+                origins.Set(i, "")
+                if t.IsNone() || o.IsNone() continue
+                var matchValue = -1
+                var count = 0
+                for k in range(0, p.Tables().Size(), 1) {
+                    if platform.CaseFold(p.Tables().At(k)) == platform.CaseFold(cells.OrEmpty(t)) {
+                        if matchValue < 0 {
+                            matchValue = k
+                        }
+                        count += 1
+                    }
+                }
+                if count != 1 continue
+                keys.Set(i, matchValue)
+                origins.Set(i, cells.OrEmpty(o))
+                any = true
+                var failure2 Option<values.Fault> = .None
+                while true {
+                    const got2 = self.Db().LoadTable(cells.OrEmpty(t)) else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    const of = got2.Find(cells.OrEmpty(o))
+                    if !of.IsNull() && of.FieldType() == FieldType.Autonumber {
+                        keys.Set(i, -1)
+                    }
+                    break
+                }
+            }
+            if !any return
+            self.SetPlan(p.Clone())
+            self.SetColKey(keys.Copy())
+            self.SetColOrigin(origins.Copy())
+            self.SetEditable(true)
+            break
+        }
+    }
+
+    fn LockTarget(self, index i64, &table String, &id i64) bool {
+        table = ""
+        id = -1
+        const r = self.Row(index)
+        if r.IsNull() return false
+        if self.IsTable() {
+            table = self.Source()
+            id = r.Rowid()
+            return true
+        }
+        if !self.Plan().IsNull() && !r.Keys().IsNull() {
+            table = self.Plan().Tables().At(0)
+            id = r.Keys().At(0)
+            return true
+        }
+        return false
+    }
+
+    fn FieldUpdatable(self, column String) bool {
+        if self.IsTable() {
+            const tf = self.Def().Find(column)
+            return self.Editable() && !tf.IsNull() && !tf.IsCalculated()
+        }
+        if self.Plan().IsNull() return false
+        const i = self.Def().IndexOf(column)
+        return i >= 0 && i < self.ColKey().Size() && self.ColKey().At(i) >= 0
+    }
+
+    fn SetQueryValue(self, index i64, column String, valueValue DbValue) Result<bool, values.Fault> {
+        if self.Plan().IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("This data cannot be edited.")))
+        }
+        const i = self.Def().IndexOf(column)
+        if i < 0 || i >= self.ColKey().Size() || self.ColKey().At(i) < 0 {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("\"%s\" is calculated or comes from a summary and cannot be edited."), column)))
+        }
+        const r = self.Row(index)
+        if r.IsNull() || r.Keys().IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.NOT_FOUND", i18n.Tr("Record deleted.")))
+        }
+        const rid = r.Keys().At(self.ColKey().At(i))
+        const done = self.Db().UpdateValue(self.Plan().Tables().At(self.ColKey().At(i)), rid, self.ColOrigin().At(i), valueValue) else fault { return .Err(fault) }
+        discard done
+        self.Invalidate()
+        .Ok(true)
+    }
+
+    fn SampleType(self, colValue i32, fallback FieldType) FieldType {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Db().Query("SELECT * FROM (" + self.BaseSql() + ") LIMIT 50", cells.NullList<DbValue>(), -1) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const rs = got.Clone()
+            var ints = 0
+            var realsValue = 0
+            var other = 0
+            for r in rs.Rows().Items() {
+                const v = r.Get(colValue)
+                if v.IsNullValue() continue
+                if v.Kind() == ValueKind.Integer {
+                    ints += 1
+                } else {
+                    if v.Kind() == ValueKind.Real {
+                        realsValue += 1
+                    } else {
+                        other += 1
+                    }
+                }
+            }
+            if other == 0 && realsValue > 0 return FieldType.Number
+            if other == 0 && ints > 0 return FieldType.Integer
+            break
+        }
+        return fallback
+    }
+
+    fn Invalidate(self) void {
+        self.SetCachedCount(-1)
+        self.Pages().Clear()
+        self.PageOrder().Clear()
+        self.SetGroupsCache(cells.NullList<GroupInfo>())
+        self.LookupCache().Clear()
+        self.EmitReset()
+    }
+
+    fn BaseSql(self) String {
+        if !false {
+            var s = cells.Strip(self.CustomSql())
+            while strings.EndsWith(s, ";") {
+                s = cells.Strip(cells.Substring(s, 0, cells.Length(s) - 1))
+            }
+            return s
+        }
+        return "SELECT * FROM " + SqlQuoteIdent(self.Source())
+    }
+
+    fn FieldCount(self) i32 {
+        return self.Def().Fields().Size()
+    }
+
+    fn Col(self, name String) String {
+        return SqlQuoteIdent(name)
+    }
+
+    fn FilterSql(self, f FilterSpec) String {
+        const field = self.Def().Find(f.Column())
+        if field.IsNull() return ""
+        const c = self.Col(field.Name())
+        const v = f.Value()
+        const lit = RecordSourceCoerce(field, v)
+        const subject = f.Op()
+        match subject {
+            Equals: {
+                if field.FieldType().IsText() return c + " = " + lit.SqlLiteral() + " COLLATE NOCASE"
+                return c + " = " + lit.SqlLiteral()
+            }
+            NotEquals: {
+                if field.FieldType().IsText() return "(" + c + " IS NULL OR " + c + " <> " + lit.SqlLiteral() + " COLLATE NOCASE)"
+                return "(" + c + " IS NULL OR " + c + " <> " + lit.SqlLiteral() + ")"
+            }
+            Contains: {
+                return "instr(casefold(CAST(" + c + " AS TEXT)), " + SqlQuoteString(platform.CaseFold(v)) + ") > 0"
+            }
+            NotContains: {
+                return "(" + c + " IS NULL OR instr(casefold(CAST(" + c + " AS TEXT)), " + SqlQuoteString(platform.CaseFold(v)) + ") = 0)"
+            }
+            StartsWith: {
+                return "substr(casefold(CAST(" + c + " AS TEXT)), 1, " + format.I32(cells.CharCount(platform.CaseFold(v))) + ") = " + SqlQuoteString(platform.CaseFold(v))
+            }
+            EndsWith: {
+                return "substr(casefold(CAST(" + c + " AS TEXT)), -" + format.I32(numeric.MaxInt(1, cells.CharCount(platform.CaseFold(v)))) + ") = " + SqlQuoteString(platform.CaseFold(v))
+            }
+            Greater: {
+                return c + " > " + lit.SqlLiteral()
+            }
+            GreaterEqual: {
+                return c + " >= " + lit.SqlLiteral()
+            }
+            Less: {
+                return c + " < " + lit.SqlLiteral()
+            }
+            LessEqual: {
+                return c + " <= " + lit.SqlLiteral()
+            }
+            Between: {
+                return c + " BETWEEN " + lit.SqlLiteral() + " AND " + RecordSourceCoerce(field, f.Value2()).SqlLiteral()
+            }
+            IsEmpty: {
+                return "(" + c + " IS NULL OR " + c + " = '')"
+            }
+            IsNotEmpty: {
+                return "(" + c + " IS NOT NULL AND " + c + " <> '')"
+            }
+            IsTrue: {
+                return c + " = 1"
+            }
+            IsFalse: {
+                return "(" + c + " IS NULL OR " + c + " = 0)"
+            }
+            OneOf: {
+                var items = cells.Texts()
+                var withNull = false
+                for x in f.Values().Items() {
+                    if x == "" {
+                        withNull = true
+                    } else {
+                        items.Add(RecordSourceCoerce(field, x).SqlLiteral())
+                    }
+                }
+                var cond = c + " IN (" + cells.Join(", ", items) + ")" if items.Size() > 0 else "0"
+                if withNull {
+                    cond = "(" + cond + " OR " + c + " IS NULL OR " + c + " = '')"
+                }
+                return cond
+            }
+        }
+        return ""
+    }
+
+    fn WhereSql(self) String {
+        var conds = cells.Texts()
+        for f in self.State().Filters().Items() {
+            if f.Op().Operands() > 0 && cells.Strip(f.Value()) == "" && f.Values().Size() == 0 continue
+            const s = self.FilterSql(f)
+            if s != "" {
+                conds.Add(strings.Copy(s))
+            }
+        }
+        var filter = ""
+        if conds.Size() > 0 {
+            filter = cells.Join(" OR " if self.State().MatchAny() else " AND ", conds)
+        }
+        if cells.Strip(self.State().ExtraWhere()) != "" {
+            const ew = "(" + AccessSqlExpression(self.State().ExtraWhere()) + ")"
+            filter = "(" + filter + ") AND " + ew if filter != "" else strings.Copy(ew)
+        }
+        var search = ""
+        if cells.Strip(self.State().Search()) != "" {
+            const needle = SqlQuoteString(platform.CaseFold(cells.Strip(self.State().Search())))
+            var any = cells.Texts()
+            for f2 in self.Def().Fields().Items() {
+                if f2.FieldType() == FieldType.Attachment continue
+                any.Add("instr(casefold(CAST(" + self.Col(f2.Name()) + " AS TEXT)), " + needle + ") > 0")
+                if f2.FieldType() == FieldType.Lookup && f2.LookupDisplay() != "" && self.IsTable() {
+                    any.Add("EXISTS (SELECT 1 FROM " + self.Col(f2.LookupTable()) + " AS _l WHERE _l." + self.Col(f2.LookupField()) + " = " + self.Col(self.Source()) + "." + self.Col(f2.Name()) + " AND instr(casefold(CAST(_l." + self.Col(f2.LookupDisplay()) + " AS TEXT)), " + needle + ") > 0)")
+                }
+            }
+            if any.Size() > 0 {
+                search = "(" + cells.Join(" OR ", any) + ")"
+            }
+        }
+        if filter != "" && search != "" return "(" + filter + ") AND " + search
+        if filter != "" return filter
+        return search
+    }
+
+    fn OrderSql(self) String {
+        var parts = cells.Texts()
+        if self.State().GroupBy() != "" && !self.Def().Find(self.State().GroupBy()).IsNull() {
+            parts.Add(self.GroupExpr() + " ASC")
+        }
+        for s in self.State().Sorts().Items() {
+            const f = self.Def().Find(s.Column())
+            if f.IsNull() continue
+            var e = self.Col(f.Name())
+            if f.FieldType().IsText() {
+                e += " COLLATE NOCASE"
+            }
+            parts.Add(e + (" DESC" if s.Descending() else " ASC"))
+        }
+        if self.IsTable() {
+            parts.Add("rowid")
+        }
+        return " ORDER BY " + cells.Join(", ", parts) if parts.Size() > 0 else ""
+    }
+
+    fn GroupExpr(self) String {
+        const f = self.Def().Find(self.State().GroupBy())
+        const e = self.Col(f.Name())
+        return e + " COLLATE NOCASE" if f.FieldType().IsText() else strings.Copy(e)
+    }
+
+    fn SelectSql(self) String {
+        const whereC = self.WhereSql()
+        if !self.Plan().IsNull() {
+            var pc = cells.Texts()
+            var k = 0
+            while k < self.Plan().Tables().Size() {
+                pc.Add(self.Col("_sdb_rid_" + format.I32(k)))
+                k += 1
+            }
+            for f in self.Def().Fields().Items() {
+                pc.Add(self.Col(f.Name()))
+            }
+            return "SELECT " + cells.Join(", ", pc) + " FROM (" + self.Plan().Sql() + ")" + (" WHERE " + whereC if whereC != "" else "") + self.OrderSql()
+        }
+        const rid = "rowid AS _sdb_rid, " if self.IsTable() && !self.Def().WithoutRowid() else ""
+        const from = self.Col(self.Source()) if self.IsTable() else "(" + self.BaseSql() + ")"
+        var cols = cells.Texts()
+        for f in self.Def().Fields().Items() {
+            cols.Add(self.Col(f.Name()))
+        }
+        return "SELECT " + rid + cells.Join(", ", cols) + " FROM " + from + (" WHERE " + whereC if whereC != "" else "") + self.OrderSql()
+    }
+
+    fn Count(self) i64 {
+        if self.CachedCount() >= 0 return self.CachedCount()
+        var failure Option<values.Fault> = .None
+        while true {
+            const whereC = self.WhereSql()
+            const from = self.Col(self.Source()) if self.IsTable() else "(" + self.BaseSql() + ")"
+            const got = self.Db().QueryInt("SELECT count(*) FROM " + from + (" WHERE " + whereC if whereC != "" else ""), cells.NullList<DbValue>()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            self.SetCachedCount(got)
+            break
+        }
+        match failure {
+            Some(e): {
+                self.SetCachedCount(0)
+            }
+            None: {}
+        }
+        return self.CachedCount()
+    }
+
+    fn TotalCount(self) i64 {
+        var failure Option<values.Fault> = .None
+        while true {
+            const from = self.Col(self.Source()) if self.IsTable() else "(" + self.BaseSql() + ")"
+            const got = self.Db().QueryInt("SELECT count(*) FROM " + from, cells.NullList<DbValue>()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            return got
+        }
+        match failure {
+            Some(e): {
+                return 0
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn Row(self, index i64) Row {
+        if index < 0 || index >= self.Count() return NoRow()
+        const page = values.IntOfI64(index / i64.From(RecordSourcePage()))
+        var list = values.ValueOr<cells.List<Row>>(self.Pages().Get(page), cells.NullList<Row>())
+        if list.IsNull() {
+            list = self.FetchPage(page)
+            self.Pages().Set(page, list.Clone())
+            self.PageOrder().Add(page)
+            if self.PageOrder().Size() > 60 {
+                const old = self.PageOrder().RemoveAt(0)
+                discard self.Pages().Unset(old)
+            }
+        }
+        const off = values.IntOfI64(index % i64.From(RecordSourcePage()))
+        return list.At(off) if off < list.Size() else NoRow()
+    }
+
+    fn FetchPage(self, page i32) cells.List<Row> {
+        const list = cells.Handles<Row>()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Db().Query(self.SelectSql() + (" LIMIT " + format.I32(RecordSourcePage()) + " OFFSET " + format.I64(i64.From(page) * i64.From(RecordSourcePage()))), cells.NullList<DbValue>(), -1) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const rs = got.Clone()
+            const hasRid = self.IsTable() && !self.Def().WithoutRowid()
+            var n = i64.From(page) * i64.From(RecordSourcePage())
+            if !self.Plan().IsNull() {
+                const nk = self.Plan().Tables().Size()
+                for r in rs.Rows().Items() {
+                    const items = cells.Handles<DbValue>()
+                    items.Resize(r.Values().Size() - nk, NoDbValue())
+                    const vals = items.Clone()
+                    const items2 = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+                    items2.Resize(nk, 0)
+                    const keys = items2.Clone()
+                    for k in range(0, nk, 1) {
+                        keys.Set(k, r.Values().At(k).AsInt())
+                    }
+                    for i in range(nk, r.Values().Size(), 1) {
+                        vals.Set(i - nk, r.Values().At(i))
+                    }
+                    const row = NewRow(n, vals)
+                    row.SetKeys(keys.Copy())
+                    list.Add(row.Clone())
+                    n = n + 1
+                }
+                return list
+            }
+            for r in rs.Rows().Items() {
+                const k = 1 if hasRid else 0
+                const items = cells.Handles<DbValue>()
+                items.Resize(r.Values().Size() - k, NoDbValue())
+                const vals = items.Clone()
+                for i in range(k, r.Values().Size(), 1) {
+                    vals.Set(i - k, r.Values().At(i))
+                }
+                list.Add(NewRow(r.Values().At(0).AsInt() if hasRid else n, vals))
+                n = n + 1
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("database: " + e.Message)
+            }
+            None: {}
+        }
+        return list
+    }
+
+    fn IndexOfRowid(self, rowid i64) i64 {
+        if !self.Plan().IsNull() return rowid
+        if !self.IsTable() return -1
+        const table = self.Pages()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            var i = 0
+            while i < entry.Size() {
+                if entry.At(i).Rowid() == rowid return i64.From(key) * i64.From(RecordSourcePage()) + i64.From(i)
+                i += 1
+            }
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const whereC = self.WhereSql()
+            const items = cells.Handles<DbValue>()
+            items.Add(NewDbValueInt(rowid))
+            const got = self.Db().Query("SELECT n FROM (SELECT rowid AS r, row_number() OVER (" + cells.Strip(self.OrderSql()) + ") - 1 AS n FROM " + self.Col(self.Source()) + (" WHERE " + whereC if whereC != "" else "") + ") WHERE r = ?", items, -1) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const rs = got.Clone()
+            if rs.Rows().Size() > 0 return rs.Rows().At(0).Get(0).AsInt()
+            break
+        }
+        return -1
+    }
+
+    fn Groups(self) cells.List<GroupInfo> {
+        if !self.GroupsCache().IsNull() return self.GroupsCache()
+        self.SetGroupsCache(cells.Handles<GroupInfo>())
+        const f = self.Def().Find(self.State().GroupBy())
+        if f.IsNull() return self.GroupsCache()
+        var failure Option<values.Fault> = .None
+        while true {
+            const whereC = self.WhereSql()
+            const from = self.Col(self.Source()) if self.IsTable() else "(" + self.BaseSql() + ")"
+            const got = self.Db().Query("SELECT " + self.GroupExpr() + ", count(*) FROM " + from + (" WHERE " + whereC if whereC != "" else "") + " GROUP BY " + self.GroupExpr() + " ORDER BY " + self.GroupExpr(), cells.NullList<DbValue>(), -1) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const rs = got.Clone()
+            var start i64 = 0
+            for r in rs.Rows().Items() {
+                const key = r.Get(0)
+                const label = i18n.Tr("(Empty)") if key.IsNullValue() else self.Display(f, key)
+                const g = NewGroupInfo(key, label, r.Get(1).AsInt())
+                g.SetStart(start)
+                start += g.Count()
+                self.GroupsCache().Add(g.Clone())
+            }
+            break
+        }
+        return self.GroupsCache()
+    }
+
+    fn Display(self, f Field, v DbValue) String {
+        if f.MultiValue() && f.FieldType() == FieldType.Lookup && !v.IsNullValue() {
+            var shown = cells.Texts()
+            for item in MultiValueItems(v).Items() {
+                var d = 0.0
+                const key = NewDbValueInt(values.LongOfF64(d)) if CodecParseNumber(item, &d) && d == numeric.Floor(d) else NewDbValueText(item)
+                shown.Add(self.LookupDisplay(f, key))
+            }
+            return cells.Join("; ", shown)
+        }
+        if f.FieldType() == FieldType.Lookup && !v.IsNullValue() && !f.MultiValue() return self.LookupDisplay(f, v)
+        return CodecDisplay(f, v)
+    }
+
+    fn LookupDisplay(self, f Field, v DbValue) String {
+        if f.LookupTable() == "" || f.LookupField() == "" return v.ToString()
+        const displayCol = f.LookupDisplay() if f.LookupDisplay() != "" else f.LookupField()
+        const key = f.LookupTable() + "|" + displayCol + "|" + v.ToString()
+        if self.LookupCache().Has(key) return cells.OrEmpty(self.LookupCache().Get(key))
+        var result = v.ToString()
+        var failure Option<values.Fault> = .None
+        while true {
+            const items = cells.Handles<DbValue>()
+            items.Add(v.Clone())
+            const got = self.Db().Query("SELECT " + self.Col(displayCol) + " FROM " + self.Col(f.LookupTable()) + " WHERE " + self.Col(f.LookupField()) + " = ? LIMIT 1", items, -1) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const rs = got.Clone()
+            if rs.Rows().Size() > 0 {
+                result = rs.Rows().At(0).Get(0).ToString()
+            }
+            break
+        }
+        if self.LookupCache().Size() > 5000 {
+            self.LookupCache().Clear()
+        }
+        self.LookupCache().Set(strings.Copy(key), strings.Copy(result))
+        return result
+    }
+
+    fn LookupChoices(self, f Field, limit i32) cells.List<Row> {
+        const list = cells.Handles<Row>()
+        if f.LookupTable() == "" || f.LookupField() == "" return list
+        const displayCol = f.LookupDisplay() if f.LookupDisplay() != "" else f.LookupField()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Db().Query("SELECT " + self.Col(f.LookupField()) + ", " + self.Col(displayCol) + " FROM " + self.Col(f.LookupTable()) + " ORDER BY 2 COLLATE NOCASE LIMIT " + format.I32(limit), cells.NullList<DbValue>(), -1) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const rs = got.Clone()
+            for r in rs.Rows().Items() {
+                list.Add(r.Clone())
+            }
+            break
+        }
+        return list
+    }
+
+    fn DistinctValues(self, column String, limit i32) cells.List<DbValue> {
+        const list = cells.Handles<DbValue>()
+        const f = self.Def().Find(column)
+        if f.IsNull() return list
+        var failure Option<values.Fault> = .None
+        while true {
+            const from = self.Col(self.Source()) if self.IsTable() else "(" + self.BaseSql() + ")"
+            const got = self.Db().Query("SELECT DISTINCT " + self.Col(f.Name()) + " FROM " + from + " ORDER BY 1 LIMIT " + format.I32(limit), cells.NullList<DbValue>(), -1) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const rs = got.Clone()
+            for r in rs.Rows().Items() {
+                list.Add(r.Get(0))
+            }
+            break
+        }
+        return list
+    }
+
+    fn Aggregate(self, column String, agg Aggregate) DbValue {
+        const f = self.Def().Find(column)
+        if f.IsNull() return NewDbValueNull()
+        var failure Option<values.Fault> = .None
+        while true {
+            const whereC = self.WhereSql()
+            const from = self.Col(self.Source()) if self.IsTable() else "(" + self.BaseSql() + ")"
+            const got = self.Db().Query("SELECT " + agg.Wrap(self.Col(f.Name())) + " FROM " + from + (" WHERE " + whereC if whereC != "" else ""), cells.NullList<DbValue>(), -1) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const rs = got.Clone()
+            if rs.Rows().Size() > 0 return rs.Rows().At(0).Get(0)
+            break
+        }
+        return NewDbValueNull()
+    }
+
+    fn SetValue(self, rowid i64, column String, valueValue DbValue) Result<bool, values.Fault> {
+        if !self.Editable() {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("This data cannot be edited.")))
+        }
+        if !self.Plan().IsNull() {
+            const done = self.SetQueryValue(rowid, column, valueValue) else fault { return .Err(fault) }
+            discard done
+            return .Ok(true)
+        }
+        const done = self.Db().UpdateValue(self.Source(), rowid, column, valueValue) else fault { return .Err(fault) }
+        discard done
+        self.Invalidate()
+        .Ok(true)
+    }
+
+    fn AddRow(self, columns cells.List<String>, valuesValue cells.List<DbValue>) Result<i64, values.Fault> {
+        if !self.Editable() {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("This data cannot be edited.")))
+        }
+        if !self.Plan().IsNull() {
+            var cols = cells.Texts()
+            var vals = cells.Handles<DbValue>()
+            for i in range(0, columns.Size(), 1) {
+                const c = self.Def().IndexOf(columns.At(i))
+                if c < 0 || c >= self.ColKey().Size() || self.ColKey().At(c) != 0 continue
+                cols.Add(self.ColOrigin().At(c))
+                vals.Add(valuesValue.At(i))
+            }
+            const got = self.Db().InsertRow(self.Plan().Tables().At(0), cols, vals) else fault { return .Err(fault) }
+            self.Invalidate()
+            return .Ok(self.Count() - 1)
+        }
+        const got = self.Db().InsertRow(self.Source(), columns, valuesValue) else fault { return .Err(fault) }
+        const id = got
+        self.Invalidate()
+        return .Ok(id)
+    }
+
+    fn Delete(self, rowids cells.List<i64>) Result<bool, values.Fault> {
+        if !self.Editable() {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("This data cannot be edited.")))
+        }
+        if !self.Plan().IsNull() {
+            var ids = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+            for idx in rowids.Items() {
+                const r = self.Row(idx)
+                if !r.IsNull() && !r.Keys().IsNull() {
+                    ids.Add(r.Keys().At(0))
+                }
+            }
+            const got = self.Db().DeleteRows(self.Plan().Tables().At(0), ids) else fault { return .Err(fault) }
+            self.Invalidate()
+            return .Ok(true)
+        }
+        const got = self.Db().DeleteRows(self.Source(), rowids) else fault { return .Err(fault) }
+        self.Invalidate()
+        .Ok(true)
+    }
+
+    fn AllRows(self) Result<ResultSet, values.Fault> {
+        const got = self.Db().Query(self.SelectSql(), cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+}
+
+fn NoRecordSource() RecordSource { RecordSource { cell = cells.NullCell<recordSourceData>() } }
+
+fn recordSourceFields() recordSourceData {
+
+    recordSourceData {
+        stateValue = NoViewState()
+        customSql = ""
+        plan = NoUpdatePlan()
+        colKey = cells.Ints()
+        colOrigin = cells.Texts()
+        parameters = cells.Handles<QueryParam>()
+        cachedCount = -1
+        pages = cells.IntMap<cells.List<Row>>(fn(value cells.List<Row>) cells.List<Row> { value.Clone() })
+        pageOrder = cells.Ints()
+        groupsCache = cells.NullList<GroupInfo>()
+        lookupCache = cells.TextTable()
+        db = NoDatabase()
+        source = ""
+        isTable = false
+        editable = false
+        def = NoTableDef()
+        resetEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshRecordSource() RecordSource {
+
+    RecordSource { cell = cells.NewCell(recordSourceFields()) }
+}
+
+fn NewRecordSource(db Database, source String, stateValue ViewState) Result<RecordSource, values.Fault> {
+    const made = freshRecordSource()
+    made.SetDb(db.Clone())
+    made.SetSource(strings.Copy(source))
+    const found = stateValue.Clone()
+    made.SetState(found.Clone() if !found.IsNull() else NewViewState())
+    const done = made.ReloadSchema() else fault { return .Err(fault) }
+    discard done
+    .Ok(made)
+}
+
+fn NewRecordSourceForSql(db Database, sql String) Result<RecordSource, values.Fault> {
+    const made = freshRecordSource()
+    made.SetDb(db.Clone())
+    made.SetSource("")
+    made.SetCustomSql(strings.Copy(sql))
+    made.SetState(NewViewState())
+    const done = made.ReloadSchema() else fault { return .Err(fault) }
+    discard done
+    .Ok(made)
+}
+
+fn RecordSourcePage() i32 { 200 }
+
+fn RecordSourceCoerce(f Field, text String) DbValue {
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = CodecParse(f, text) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const v = got.Clone()
+        if !v.IsNullValue() return v
+        break
+    }
+    var d = 0.0
+    if f.FieldType().IsNumeric() && CodecParseNumber(text, &d) return NewDbValueReal(d)
+    return NewDbValueText(text)
+}
+
+struct condRuleSetData {
+    column String
+    rules cells.List<CondRule>
+    dataBar bool
+    barColor String
+}
+
+struct CondRuleSet implements cells.Handle<CondRuleSet> {
+    cell cells.Cell<condRuleSetData>
+
+    fn Clone(self) CondRuleSet { CondRuleSet { cell = self.cell.Clone() } }
+
+    fn Same(self, other CondRuleSet) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Column(self) String { cells.Read(self.cell, fn(data condRuleSetData) String { strings.Copy(data.column) }) }
+
+    fn SetColumn(self, value String) void { self.cell.Edit(fn(&data condRuleSetData) void capture(value) { data.column = strings.Copy(value) }) }
+
+    fn Rules(self) cells.List<CondRule> { cells.Read(self.cell, fn(data condRuleSetData) cells.List<CondRule> { data.rules.Clone() }) }
+
+    fn SetRules(self, value cells.List<CondRule>) void { self.cell.Edit(fn(&data condRuleSetData) void capture(value) { data.rules = value.Clone() }) }
+
+    fn DataBar(self) bool { cells.Read(self.cell, fn(data condRuleSetData) bool { data.dataBar }) }
+
+    fn SetDataBar(self, value bool) void { self.cell.Edit(fn(&data condRuleSetData) void capture(value) { data.dataBar = value }) }
+
+    fn BarColor(self) String { cells.Read(self.cell, fn(data condRuleSetData) String { strings.Copy(data.barColor) }) }
+
+    fn SetBarColor(self, value String) void { self.cell.Edit(fn(&data condRuleSetData) void capture(value) { data.barColor = strings.Copy(value) }) }
+
+    fn Copy(self) CondRuleSet {
+        const c = NewCondRuleSet()
+        c.SetColumn(self.Column())
+        c.SetDataBar(self.DataBar())
+        c.SetBarColor(self.BarColor())
+        for r in self.Rules().Items() {
+            c.Rules().Add(r.Copy())
+        }
+        return c
+    }
+
+    fn Build(self, b jsondoc.Builder) void {
+        b.BeginObject()
+        b.SetMemberName("column")
+        b.AddStringValue(self.Column())
+        b.SetMemberName("data-bar")
+        b.AddBooleanValue(self.DataBar())
+        b.SetMemberName("bar-color")
+        b.AddStringValue(self.BarColor())
+        CondRuleBuildList(b, "rules", self.Rules())
+        b.EndObject()
+    }
+}
+
+fn NoCondRuleSet() CondRuleSet { CondRuleSet { cell = cells.NullCell<condRuleSetData>() } }
+
+fn condRuleSetFields() condRuleSetData {
+
+    condRuleSetData {
+        column = ""
+        rules = cells.Handles<CondRule>()
+        dataBar = false
+        barColor = "#3584e4"
+    }
+}
+
+fn freshCondRuleSet() CondRuleSet {
+
+    CondRuleSet { cell = cells.NewCell(condRuleSetFields()) }
+}
+
+fn NewCondRuleSet() CondRuleSet {
+    const made = freshCondRuleSet()
+    made
+}
+
+fn CondRuleSetRead(o jsondoc.Object) CondRuleSet {
+    const c = NewCondRuleSet()
+    c.SetColumn(o.GetStringMemberWithDefault("column", ""))
+    c.SetDataBar(o.GetBooleanMemberWithDefault("data-bar", false))
+    c.SetBarColor(o.GetStringMemberWithDefault("bar-color", "#3584e4"))
+    c.SetRules(CondRuleReadList(o, "rules"))
+    return c
+}
+
+struct condEvalData {
+    made bool
+}
+
+struct CondEval implements cells.Handle<CondEval> {
+    cell cells.Cell<condEvalData>
+
+    fn Clone(self) CondEval { CondEval { cell = self.cell.Clone() } }
+
+    fn Same(self, other CondEval) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn FirstMatch(self, rules cells.List<CondRule>, control String, f Field, v DbValue, rt ScriptRuntime, scope ScriptObject) CondRule {
+        for r in rules.Items() {
+            if !r.Enabled() continue
+            var failure Option<values.Fault> = .None
+            while true {
+                if r.Kind() == "value" {
+                    const got = self.MatchValue(r, f, v, rt) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    if got return r
+                } else {
+                    var holds = cells.Strip(r.Expression()) != ""
+                    if holds {
+                        const got = rt.Evaluate(r.Expression(), scope, NoScriptObject(), NoAggregateProvider()) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        const got2 = ScriptRuntimeTruth(got) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        holds = got2
+                    }
+                    if holds return r
+                }
+                break
+            }
+        }
+        return NoCondRule()
+    }
+
+    fn MatchValue(self, r CondRule, f Field, v DbValue, rt ScriptRuntime) Result<bool, values.Fault> {
+        const val = SValueFromDb(v, .Some(f.FieldType())) if !f.IsNull() else SValueFromDb(v, .None)
+        if r.Op() == "empty" return .Ok(v.IsNullValue() || v.ToString() == "")
+        if r.Op() == "not-empty" return .Ok(!(v.IsNullValue() || v.ToString() == ""))
+        if v.IsNullValue() return .Ok(false)
+        var chosen SValue = NoSValue()
+        if cells.Strip(r.Value1()) != "" {
+            const got = rt.Evaluate(r.Value1(), NoScriptObject(), NoScriptObject(), NoAggregateProvider()) else fault { return .Err(fault) }
+            chosen = got.Clone()
+        } else {
+            chosen = NewSValueEmpty()
+        }
+        const a = chosen.Clone()
+        const subject = r.Op()
+        if subject == "between" || subject == "not-between" {
+            const got2 = rt.Evaluate(r.Value2(), NoScriptObject(), NoScriptObject(), NoAggregateProvider()) else fault { return .Err(fault) }
+            const b = got2.Clone()
+            const got3 = ScriptRuntimeCompare(val, a) else fault { return .Err(fault) }
+            var holds = got3 >= 0
+            if holds {
+                const got4 = ScriptRuntimeCompare(val, b) else fault { return .Err(fault) }
+                holds = got4 <= 0
+            }
+            const inside = holds
+            return .Ok(inside if r.Op() == "between" else !inside)
+        }
+        if subject == "equal" {
+            const got2 = ScriptRuntimeCompare(val, a) else fault { return .Err(fault) }
+            return .Ok(got2 == 0)
+        }
+        if subject == "not-equal" {
+            const got2 = ScriptRuntimeCompare(val, a) else fault { return .Err(fault) }
+            return .Ok(got2 != 0)
+        }
+        if subject == "greater" {
+            const got2 = ScriptRuntimeCompare(val, a) else fault { return .Err(fault) }
+            return .Ok(got2 > 0)
+        }
+        if subject == "less" {
+            const got2 = ScriptRuntimeCompare(val, a) else fault { return .Err(fault) }
+            return .Ok(got2 < 0)
+        }
+        if subject == "greater-equal" {
+            const got2 = ScriptRuntimeCompare(val, a) else fault { return .Err(fault) }
+            return .Ok(got2 >= 0)
+        }
+        if subject == "less-equal" {
+            const got2 = ScriptRuntimeCompare(val, a) else fault { return .Err(fault) }
+            return .Ok(got2 <= 0)
+        }
+        if subject == "contains" {
+            return .Ok(strings.Contains(platform.CaseFold(val.ToText()), platform.CaseFold(a.ToText())))
+        }
+        return .Ok(false)
+    }
+}
+
+fn NoCondEval() CondEval { CondEval { cell = cells.NullCell<condEvalData>() } }
+
+fn condEvalFields() condEvalData {
+
+    condEvalData {
+        made = true
+    }
+}
+
+fn freshCondEval() CondEval {
+
+    CondEval { cell = cells.NewCell(condEvalFields()) }
+}
+
+fn NewCondEval() CondEval {
+    const made = freshCondEval()
+    made
+}

@@ -1,0 +1,894 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+struct accessRunData {
+    made bool
+}
+
+struct AccessRun implements cells.Handle<AccessRun> {
+    cell cells.Cell<accessRunData>
+
+    fn Clone(self) AccessRun { AccessRun { cell = self.cell.Clone() } }
+
+    fn Same(self, other AccessRun) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoAccessRun() AccessRun { AccessRun { cell = cells.NullCell<accessRunData>() } }
+
+fn accessRunFields() accessRunData {
+
+    accessRunData {
+        made = true
+    }
+}
+
+fn freshAccessRun() AccessRun {
+
+    AccessRun { cell = cells.NewCell(accessRunFields()) }
+}
+
+fn NewAccessRun() AccessRun {
+    const made = freshAccessRun()
+    made
+}
+
+fn AccessRunExecute(db Database, accessSql String) Result<i32, values.Fault> {
+    const sql = AccessSqlStatement(accessSql)
+    const u = values.Up(cells.Strip(sql))
+    const ddl = strings.StartsWith(u, "CREATE") || strings.StartsWith(u, "DROP") || strings.StartsWith(u, "ALTER")
+    const got = db.Run(sql, cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    const changed = got
+    if ddl {
+        db.Invalidate()
+        db.EmitSchemaChanged()
+    } else {
+        db.EmitDataChanged("")
+    }
+    return .Ok(changed)
+}
+
+struct daoDatabaseData {
+    rt weakScriptRuntime
+    recordsAffected i64
+}
+
+struct DaoDatabase implements cells.Handle<DaoDatabase> {
+    base ScriptObject
+    cell cells.Cell<daoDatabaseData>
+
+    fn Clone(self) DaoDatabase { DaoDatabase { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other DaoDatabase) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Rt(self) ScriptRuntime { cells.Read(self.cell, fn(data daoDatabaseData) ScriptRuntime { data.rt.Get() }) }
+
+    fn SetRt(self, value ScriptRuntime) void { self.cell.Edit(fn(&data daoDatabaseData) void capture(value) { data.rt = value.Weak() }) }
+
+    fn RecordsAffected(self) i64 { cells.Read(self.cell, fn(data daoDatabaseData) i64 { data.recordsAffected }) }
+
+    fn SetRecordsAffected(self, value i64) void { self.cell.Edit(fn(&data daoDatabaseData) void capture(value) { data.recordsAffected = value }) }
+
+    fn TypeName(self) String {
+        return "Database"
+    }
+
+    fn GetMember(self, name String, args cells.List<SValue>) Result<SValue, values.Fault> {
+        const subject = values.Down(name)
+        if subject == "name" return .Ok(NewSValueStr(self.Rt().Db().Path()))
+        if subject == "recordsaffected" return .Ok(NewSValueInt(self.RecordsAffected()))
+        if subject == "openrecordset" || subject == "execute" {
+            const got = self.CallMethod(name, args, values.TextsFilled(args.Size(), "")) else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        const got = self.base.ownGetMember(name, args) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn CallMethod(self, name String, args cells.List<SValue>, names cells.List<String>) Result<SValue, values.Fault> {
+        const subject = values.Down(name)
+        if subject == "execute" {
+            if args.Size() == 0 {
+                return .Err(ScriptFail(450, i18n.Tr("Execute needs a statement.")))
+            }
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = AccessRunExecute(self.Rt().Db(), args.At(0).ToText()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                self.SetRecordsAffected(i64.From(got))
+                break
+            }
+            match failure {
+                Some(e): {
+                    return .Err(ScriptFail(3061, e.Message))
+                }
+                None: {}
+            }
+            return .Ok(NewSValueEmpty())
+        }
+        if subject == "openrecordset" {
+            if args.Size() == 0 {
+                return .Err(ScriptFail(450, i18n.Tr("OpenRecordset needs a source.")))
+            }
+            const got = NewDaoRecordset(self.Rt(), args.At(0).ToText()) else fault { return .Err(fault) }
+            return .Ok(NewSValueObject(got.base))
+        }
+        if subject == "close" return .Ok(NewSValueEmpty())
+        const got = self.GetMember(name, args) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+}
+
+fn NoDaoDatabase() DaoDatabase { DaoDatabase { base = NoScriptObject() cell = cells.NullCell<daoDatabaseData>() } }
+
+fn daoDatabaseFields() daoDatabaseData {
+
+    daoDatabaseData {
+        rt = NoScriptRuntime().Weak()
+        recordsAffected = 0
+    }
+}
+
+fn freshDaoDatabase() DaoDatabase {
+    const cell0 = cells.NewCell(daoDatabaseFields())
+    DaoDatabase { base = ScriptObject { cell = cells.NewCell(scriptObjectFields()) sort = .DaoDatabase(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewDaoDatabase(rt ScriptRuntime) DaoDatabase {
+    const made = freshDaoDatabase()
+    made.SetRt(rt.Clone())
+    made
+}
+
+struct daoFieldData {
+    rs weakDaoRecordset
+    index i32
+}
+
+struct DaoField implements cells.Handle<DaoField> {
+    base ScriptObject
+    cell cells.Cell<daoFieldData>
+
+    fn Clone(self) DaoField { DaoField { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other DaoField) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Rs(self) DaoRecordset { cells.Read(self.cell, fn(data daoFieldData) DaoRecordset { data.rs.Get() }) }
+
+    fn SetRs(self, value DaoRecordset) void { self.cell.Edit(fn(&data daoFieldData) void capture(value) { data.rs = value.Weak() }) }
+
+    fn Index(self) i32 { cells.Read(self.cell, fn(data daoFieldData) i32 { data.index }) }
+
+    fn SetIndex(self, value i32) void { self.cell.Edit(fn(&data daoFieldData) void capture(value) { data.index = value }) }
+
+    fn TypeName(self) String {
+        return "Field"
+    }
+
+    fn GetDefault(self, args cells.List<SValue>) Result<SValue, values.Fault> {
+        const got = self.Rs().ValueAt(self.Index()) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn SetDefault(self, args cells.List<SValue>, valueValue SValue) Result<bool, values.Fault> {
+        const done = self.Rs().SetValueAt(self.Index(), valueValue) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn GetMember(self, name String, args cells.List<SValue>) Result<SValue, values.Fault> {
+        const subject = values.Down(name)
+        if subject == "value" {
+            const got = self.Rs().ValueAt(self.Index()) else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        if subject == "name" return .Ok(NewSValueStr(self.Rs().Columns().At(self.Index())))
+        const got = self.base.ownGetMember(name, args) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn SetMember(self, name String, args cells.List<SValue>, valueValue SValue) Result<bool, values.Fault> {
+        if values.Down(name) == "value" {
+            const done = self.Rs().SetValueAt(self.Index(), valueValue) else fault { return .Err(fault) }
+            discard done
+            return .Ok(true)
+        }
+        const done = self.base.ownSetMember(name, args, valueValue) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+}
+
+fn NoDaoField() DaoField { DaoField { base = NoScriptObject() cell = cells.NullCell<daoFieldData>() } }
+
+fn daoFieldFields() daoFieldData {
+
+    daoFieldData {
+        rs = NoDaoRecordset().Weak()
+        index = 0
+    }
+}
+
+fn freshDaoField() DaoField {
+    const cell0 = cells.NewCell(daoFieldFields())
+    DaoField { base = ScriptObject { cell = cells.NewCell(scriptObjectFields()) sort = .DaoField(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewDaoField(rs DaoRecordset, index i32) DaoField {
+    const made = freshDaoField()
+    made.SetRs(rs.Clone())
+    made.SetIndex(index)
+    made
+}
+
+struct daoFieldsData {
+    rs weakDaoRecordset
+}
+
+struct DaoFields implements cells.Handle<DaoFields> {
+    base ScriptObject
+    cell cells.Cell<daoFieldsData>
+
+    fn Clone(self) DaoFields { DaoFields { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other DaoFields) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Rs(self) DaoRecordset { cells.Read(self.cell, fn(data daoFieldsData) DaoRecordset { data.rs.Get() }) }
+
+    fn SetRs(self, value DaoRecordset) void { self.cell.Edit(fn(&data daoFieldsData) void capture(value) { data.rs = value.Weak() }) }
+
+    fn TypeName(self) String {
+        return "Fields"
+    }
+
+    fn GetDefault(self, args cells.List<SValue>) Result<SValue, values.Fault> {
+        if args.Size() == 0 {
+            return .Err(ScriptFail(450, i18n.Tr("Fields needs a name or a number.")))
+        }
+        const got = self.Rs().ColumnIndex(args.At(0)) else fault { return .Err(fault) }
+        return .Ok(NewSValueObject(NewDaoField(self.Rs(), got).base))
+    }
+
+    fn Bang(self, name String) Result<SValue, values.Fault> {
+        const items = cells.Handles<SValue>()
+        items.Add(NewSValueStr(name))
+        const got = self.GetDefault(items) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn GetMember(self, name String, args cells.List<SValue>) Result<SValue, values.Fault> {
+        if values.Down(name) == "count" return .Ok(NewSValueInt(i64.From(self.Rs().Columns().Size())))
+        if values.Down(name) == "item" {
+            const got = self.GetDefault(args) else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        const got = self.base.ownGetMember(name, args) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn Items(self) cells.List<SValue> {
+        const list = cells.Handles<SValue>()
+        for i in range(0, self.Rs().Columns().Size(), 1) {
+            list.Add(NewSValueObject(NewDaoField(self.Rs(), i).base))
+        }
+        return list
+    }
+}
+
+fn NoDaoFields() DaoFields { DaoFields { base = NoScriptObject() cell = cells.NullCell<daoFieldsData>() } }
+
+fn daoFieldsFields() daoFieldsData {
+
+    daoFieldsData {
+        rs = NoDaoRecordset().Weak()
+    }
+}
+
+fn freshDaoFields() DaoFields {
+    const cell0 = cells.NewCell(daoFieldsFields())
+    DaoFields { base = ScriptObject { cell = cells.NewCell(scriptObjectFields()) sort = .DaoFields(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewDaoFields(rs DaoRecordset) DaoFields {
+    const made = freshDaoFields()
+    made.SetRs(rs.Clone())
+    made
+}
+
+struct weakDaoRecordset {
+    base weakScriptObject
+    cell cells.Weak<daoRecordsetData>
+
+    fn Clone(self) weakDaoRecordset { weakDaoRecordset { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Get(self) DaoRecordset { DaoRecordset { base = self.base.Get() cell = self.cell.Get() } }
+}
+
+struct daoRecordsetData {
+    rt weakScriptRuntime
+    columns cells.List<String>
+    table String
+    sql String
+    rows cells.List<Row>
+    pos i32
+    editMode String
+    pending cells.Map<i32, SValue>
+    hasRowid bool
+    noMatch bool
+    closed bool
+}
+
+struct DaoRecordset implements cells.Handle<DaoRecordset> {
+    base ScriptObject
+    cell cells.Cell<daoRecordsetData>
+
+    fn Clone(self) DaoRecordset { DaoRecordset { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other DaoRecordset) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Weak(self) weakDaoRecordset { weakDaoRecordset { base = self.base.Weak() cell = self.cell.Weak() } }
+
+    fn Rt(self) ScriptRuntime { cells.Read(self.cell, fn(data daoRecordsetData) ScriptRuntime { data.rt.Get() }) }
+
+    fn SetRt(self, value ScriptRuntime) void { self.cell.Edit(fn(&data daoRecordsetData) void capture(value) { data.rt = value.Weak() }) }
+
+    fn Columns(self) cells.List<String> { cells.Read(self.cell, fn(data daoRecordsetData) cells.List<String> { data.columns.Clone() }) }
+
+    fn SetColumns(self, value cells.List<String>) void { self.cell.Edit(fn(&data daoRecordsetData) void capture(value) { data.columns = value.Clone() }) }
+
+    fn Table(self) String { cells.Read(self.cell, fn(data daoRecordsetData) String { strings.Copy(data.table) }) }
+
+    fn SetTable(self, value String) void { self.cell.Edit(fn(&data daoRecordsetData) void capture(value) { data.table = strings.Copy(value) }) }
+
+    fn Sql(self) String { cells.Read(self.cell, fn(data daoRecordsetData) String { strings.Copy(data.sql) }) }
+
+    fn SetSql(self, value String) void { self.cell.Edit(fn(&data daoRecordsetData) void capture(value) { data.sql = strings.Copy(value) }) }
+
+    fn Rows(self) cells.List<Row> { cells.Read(self.cell, fn(data daoRecordsetData) cells.List<Row> { data.rows.Clone() }) }
+
+    fn SetRows(self, value cells.List<Row>) void { self.cell.Edit(fn(&data daoRecordsetData) void capture(value) { data.rows = value.Clone() }) }
+
+    fn Pos(self) i32 { cells.Read(self.cell, fn(data daoRecordsetData) i32 { data.pos }) }
+
+    fn SetPos(self, value i32) void { self.cell.Edit(fn(&data daoRecordsetData) void capture(value) { data.pos = value }) }
+
+    fn EditMode(self) String { cells.Read(self.cell, fn(data daoRecordsetData) String { strings.Copy(data.editMode) }) }
+
+    fn SetEditMode(self, value String) void { self.cell.Edit(fn(&data daoRecordsetData) void capture(value) { data.editMode = strings.Copy(value) }) }
+
+    fn Pending(self) cells.Map<i32, SValue> { cells.Read(self.cell, fn(data daoRecordsetData) cells.Map<i32, SValue> { data.pending.Clone() }) }
+
+    fn SetPending(self, value cells.Map<i32, SValue>) void { self.cell.Edit(fn(&data daoRecordsetData) void capture(value) { data.pending = value.Clone() }) }
+
+    fn HasRowid(self) bool { cells.Read(self.cell, fn(data daoRecordsetData) bool { data.hasRowid }) }
+
+    fn SetHasRowid(self, value bool) void { self.cell.Edit(fn(&data daoRecordsetData) void capture(value) { data.hasRowid = value }) }
+
+    fn NoMatch(self) bool { cells.Read(self.cell, fn(data daoRecordsetData) bool { data.noMatch }) }
+
+    fn SetNoMatch(self, value bool) void { self.cell.Edit(fn(&data daoRecordsetData) void capture(value) { data.noMatch = value }) }
+
+    fn Closed(self) bool { cells.Read(self.cell, fn(data daoRecordsetData) bool { data.closed }) }
+
+    fn SetClosed(self, value bool) void { self.cell.Edit(fn(&data daoRecordsetData) void capture(value) { data.closed = value }) }
+
+    fn Load(self) Result<bool, values.Fault> {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Rt().Db().Query(self.Sql(), cells.NullList<DbValue>(), -1) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const rs = got.Clone()
+            var cols = cells.Texts()
+            for i in range(1 if self.HasRowid() else 0, rs.Columns().Size(), 1) {
+                cols.Add(rs.Columns().At(i))
+            }
+            self.SetColumns(cols.Copy())
+            self.SetRows(rs.Rows())
+            break
+        }
+        match failure {
+            Some(e): {
+                return .Err(ScriptFail(3061, e.Message))
+            }
+            None: {}
+        }
+        self.SetPos(0)
+        .Ok(true)
+    }
+
+    fn TypeName(self) String {
+        return "Recordset"
+    }
+
+    fn CheckOpen(self) Result<bool, values.Fault> {
+        if self.Closed() {
+            return .Err(ScriptFail(3420, i18n.Tr("The recordset is closed.")))
+        }
+        .Ok(true)
+    }
+
+    fn ColumnIndex(self, key SValue) Result<i32, values.Fault> {
+        if key.Kind() == SKind.Int || key.Kind() == SKind.Double {
+            const got = key.ToInt() else fault { return .Err(fault) }
+            const k = values.IntOfI64(got)
+            if k < 0 || k >= self.Columns().Size() {
+                return .Err(ScriptFail(3265, i18n.Tr("Item not found in this collection.")))
+            }
+            return .Ok(k)
+        }
+        const n = key.ToText()
+        for i in range(0, self.Columns().Size(), 1) {
+            if platform.CaseFold(self.Columns().At(i)) == platform.CaseFold(n) return .Ok(i)
+        }
+        return .Err(ScriptFail(3265, i18n.Fill1(i18n.Tr("The field \"%s\" is not in the recordset."), n)))
+    }
+
+    fn ValueAt(self, i i32) Result<SValue, values.Fault> {
+        const done = self.CheckOpen() else fault { return .Err(fault) }
+        discard done
+        if self.Pending().Has(i) return .Ok(values.ValueOr<SValue>(self.Pending().Get(i), NoSValue()))
+        if self.EditMode() == "add" return .Ok(NewSValueNull())
+        if self.Pos() < 0 || self.Pos() >= self.Rows().Size() {
+            return .Err(ScriptFail(3021, i18n.Tr("There is no current record.")))
+        }
+        return .Ok(SValueFromDb(self.Rows().At(self.Pos()).Get(i + 1 if self.HasRowid() else i), .None))
+    }
+
+    fn SetValueAt(self, i i32, v SValue) Result<bool, values.Fault> {
+        const done = self.CheckOpen() else fault { return .Err(fault) }
+        discard done
+        if self.EditMode() == "" {
+            return .Err(ScriptFail(3020, i18n.Tr("Update or CancelUpdate without AddNew or Edit.")))
+        }
+        const got = v.Resolved() else fault { return .Err(fault) }
+        self.Pending().Set(i, got.Clone())
+        .Ok(true)
+    }
+
+    fn GetDefault(self, args cells.List<SValue>) Result<SValue, values.Fault> {
+        if args.Size() == 0 return .Ok(NewSValueObject(NewDaoFields(self).base))
+        const got = self.ColumnIndex(args.At(0)) else fault { return .Err(fault) }
+        const got2 = self.ValueAt(got) else fault { return .Err(fault) }
+        return .Ok(got2.Clone())
+    }
+
+    fn SetDefault(self, args cells.List<SValue>, valueValue SValue) Result<bool, values.Fault> {
+        if args.Size() == 0 {
+            return .Err(ScriptFail(450, i18n.Tr("A field name is needed.")))
+        }
+        const got = self.ColumnIndex(args.At(0)) else fault { return .Err(fault) }
+        const done = self.SetValueAt(got, valueValue) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn Bang(self, name String) Result<SValue, values.Fault> {
+        const got = self.ColumnIndex(NewSValueStr(name)) else fault { return .Err(fault) }
+        const got2 = self.ValueAt(got) else fault { return .Err(fault) }
+        return .Ok(got2.Clone())
+    }
+
+    fn SetBang(self, name String, valueValue SValue) Result<bool, values.Fault> {
+        const got = self.ColumnIndex(NewSValueStr(name)) else fault { return .Err(fault) }
+        const done = self.SetValueAt(got, valueValue) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn GetMember(self, name String, args cells.List<SValue>) Result<SValue, values.Fault> {
+        const subject = values.Down(name)
+        if subject == "eof" {
+            return .Ok(NewSValueBool(self.Pos() >= self.Rows().Size() || self.Rows().Size() == 0))
+        }
+        if subject == "bof" return .Ok(NewSValueBool(self.Pos() < 0 || self.Rows().Size() == 0))
+        if subject == "recordcount" return .Ok(NewSValueInt(i64.From(self.Rows().Size())))
+        if subject == "nomatch" return .Ok(NewSValueBool(self.NoMatch()))
+        if subject == "absoluteposition" return .Ok(NewSValueInt(i64.From(self.Pos())))
+        if subject == "fields" {
+            if args.Size() > 0 {
+                const got = self.ColumnIndex(args.At(0)) else fault { return .Err(fault) }
+                return .Ok(NewSValueObject(NewDaoField(self, got).base))
+            }
+            return .Ok(NewSValueObject(NewDaoFields(self).base))
+        }
+        if subject == "name" return .Ok(NewSValueStr(self.Table()))
+        const got = self.CallMethod(name, args, values.TextsFilled(args.Size(), "")) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn SetMember(self, name String, args cells.List<SValue>, valueValue SValue) Result<bool, values.Fault> {
+        if values.Down(name) == "absoluteposition" {
+            const got = valueValue.ToInt() else fault { return .Err(fault) }
+            self.SetPos(values.IntOfI64(got))
+            return .Ok(true)
+        }
+        const done = self.base.ownSetMember(name, args, valueValue) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn CallMethod(self, name String, args cells.List<SValue>, names cells.List<String>) Result<SValue, values.Fault> {
+        const done = self.CheckOpen() else fault { return .Err(fault) }
+        discard done
+        const subject = values.Down(name)
+        if subject == "movenext" {
+            self.SetPos(numeric.MinInt(self.Rows().Size(), self.Pos() + 1))
+            return .Ok(NewSValueEmpty())
+        }
+        if subject == "moveprevious" {
+            self.SetPos(numeric.MaxInt(-1, self.Pos() - 1))
+            return .Ok(NewSValueEmpty())
+        }
+        if subject == "movefirst" {
+            self.SetPos(0)
+            return .Ok(NewSValueEmpty())
+        }
+        if subject == "movelast" {
+            self.SetPos(self.Rows().Size() - 1)
+            return .Ok(NewSValueEmpty())
+        }
+        if subject == "move" {
+            const got = args.At(0).ToInt() else fault { return .Err(fault) }
+            self.SetPos(numeric.ClampInt(self.Pos() + values.IntOfI64(got), -1, self.Rows().Size()))
+            return .Ok(NewSValueEmpty())
+        }
+        if subject == "close" {
+            self.SetClosed(true)
+            return .Ok(NewSValueEmpty())
+        }
+        if subject == "requery" {
+            const done2 = self.Load() else fault { return .Err(fault) }
+            discard done2
+            return .Ok(NewSValueEmpty())
+        }
+        if subject == "addnew" {
+            const done2 = self.RequireTable() else fault { return .Err(fault) }
+            discard done2
+            self.SetEditMode("add")
+            self.Pending().Clear()
+            return .Ok(NewSValueEmpty())
+        }
+        if subject == "edit" {
+            const done2 = self.RequireTable() else fault { return .Err(fault) }
+            discard done2
+            if self.Pos() < 0 || self.Pos() >= self.Rows().Size() {
+                return .Err(ScriptFail(3021, i18n.Tr("There is no current record.")))
+            }
+            self.SetEditMode("edit")
+            self.Pending().Clear()
+            return .Ok(NewSValueEmpty())
+        }
+        if subject == "cancelupdate" {
+            self.SetEditMode("")
+            self.Pending().Clear()
+            return .Ok(NewSValueEmpty())
+        }
+        if subject == "update" {
+            const done2 = self.Commit() else fault { return .Err(fault) }
+            discard done2
+            return .Ok(NewSValueEmpty())
+        }
+        if subject == "delete" {
+            const done2 = self.RequireTable() else fault { return .Err(fault) }
+            discard done2
+            if self.Pos() < 0 || self.Pos() >= self.Rows().Size() {
+                return .Err(ScriptFail(3021, i18n.Tr("There is no current record.")))
+            }
+            var failure Option<values.Fault> = .None
+            while true {
+                const items = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+                items.Add(self.Rows().At(self.Pos()).Get(0).AsInt())
+                const got = self.Rt().Db().DeleteRows(self.Table(), items) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                break
+            }
+            match failure {
+                Some(e): {
+                    return .Err(ScriptFail(3200, e.Message))
+                }
+                None: {}
+            }
+            discard self.Rows().RemoveAt(self.Pos())
+            return .Ok(NewSValueEmpty())
+        }
+        if subject == "findfirst" || subject == "findnext" || subject == "findlast" || subject == "findprevious" {
+            const done2 = self.Find(values.Down(name), args.At(0).ToText() if args.Size() > 0 else "") else fault { return .Err(fault) }
+            discard done2
+            return .Ok(NewSValueEmpty())
+        }
+        if subject == "getrows" {
+            var chosen i32 = 0
+            if args.Size() > 0 && !args.At(0).IsMissingValue() {
+                const got = args.At(0).ToInt() else fault { return .Err(fault) }
+                chosen = values.IntOfI64(got)
+            } else {
+                chosen = self.Rows().Size()
+            }
+            const n = chosen
+            const list = cells.Handles<SValue>()
+            var k = 0
+            while k < n && self.Pos() < self.Rows().Size() {
+                const row = cells.Handles<SValue>()
+                var c = 0
+                while c < self.Columns().Size() {
+                    const got2 = self.ValueAt(c) else fault { return .Err(fault) }
+                    row.Add(got2.Clone())
+                    c += 1
+                }
+                list.Add(NewSValueArray(NewSArrayFromList(row)))
+                self.SetPos(self.Pos() + 1)
+                k += 1
+            }
+            return .Ok(NewSValueArray(NewSArrayFromList(list)))
+        }
+        const got = self.base.ownCallMethod(name, args, names) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn RequireTable(self) Result<bool, values.Fault> {
+        if !self.HasRowid() || self.Table() == "" {
+            return .Err(ScriptFail(3027, i18n.Tr("The recordset is not updatable.")))
+        }
+        .Ok(true)
+    }
+
+    fn Find(self, how String, criteria String) Result<bool, values.Fault> {
+        const cond = AccessSqlExpression(criteria)
+        const matches = cells.IntSet()
+        var failure Option<values.Fault> = .None
+        while true {
+            const inner = "SELECT row_number() OVER () - 1 AS _sdb_n, * FROM (" + self.Sql() + ")"
+            const got = self.Rt().Db().Query("SELECT _sdb_n FROM (" + inner + ") WHERE " + cond, cells.NullList<DbValue>(), -1) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const rs = got.Clone()
+            const hits = cells.LongSet()
+            for r in rs.Rows().Items() {
+                discard hits.Add(r.Get(0).AsInt())
+            }
+            if self.HasRowid() {
+                const got2 = self.Rt().Db().Query("SELECT _sdb_rid FROM (" + inner + ") WHERE " + cond, cells.NullList<DbValue>(), -1) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const ids = got2.Clone()
+                const idset = cells.LongSet()
+                for r2 in ids.Rows().Items() {
+                    discard idset.Add(r2.Get(0).AsInt())
+                }
+                var k = 0
+                while k < self.Rows().Size() {
+                    if idset.Has(self.Rows().At(k).Get(0).AsInt()) {
+                        discard matches.Add(k)
+                    }
+                    k += 1
+                }
+            } else {
+                for k in range(0, self.Rows().Size(), 1) {
+                    if hits.Has(i64.From(k)) {
+                        discard matches.Add(k)
+                    }
+                }
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                return .Err(ScriptFail(3077, e.Message))
+            }
+            None: {}
+        }
+        var start = 0
+        var end = 0
+        var step = 0
+        if how == "findfirst" {
+            start = 0
+            end = self.Rows().Size()
+            step = 1
+        }
+        if how == "findlast" {
+            start = self.Rows().Size() - 1
+            end = -1
+            step = -1
+        }
+        if how == "findnext" {
+            start = self.Pos() + 1
+            end = self.Rows().Size()
+            step = 1
+        }
+        if how != "findfirst" && how != "findlast" && how != "findnext" {
+            start = self.Pos() - 1
+            end = -1
+            step = -1
+        }
+        var k = start
+        while k != end {
+            if matches.Has(k) {
+                self.SetPos(k)
+                self.SetNoMatch(false)
+                return .Ok(true)
+            }
+            k += step
+        }
+        self.SetNoMatch(true)
+        .Ok(true)
+    }
+
+    fn Commit(self) Result<bool, values.Fault> {
+        if self.EditMode() == "" {
+            return .Err(ScriptFail(3020, i18n.Tr("Update or CancelUpdate without AddNew or Edit.")))
+        }
+        var left Option<values.Fault> = .None
+        while true {
+            var failure Option<values.Fault> = .None
+            while true {
+                if self.EditMode() == "add" {
+                    var cols = cells.Texts()
+                    var vals = cells.Handles<DbValue>()
+                    const table = self.Pending()
+                    for key in table.Keys().Items() {
+                        const entry = table.At(key)
+                        cols.Add(self.Columns().At(key))
+                        vals.Add(entry.ToDb())
+                    }
+                    const got = self.Rt().Db().InsertRow(self.Table(), cols, vals) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const id = got
+                    const items = cells.Handles<DbValue>()
+                    items.Add(NewDbValueInt(id))
+                    const got2 = self.Rt().Db().Query("SELECT rowid AS _sdb_rid, * FROM " + SqlQuoteIdent(self.Table()) + " WHERE rowid = ?", items, -1) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const rs = got2.Clone()
+                    if rs.Rows().Size() > 0 {
+                        self.Rows().Add(rs.Rows().At(0))
+                    }
+                } else {
+                    const id = self.Rows().At(self.Pos()).Get(0).AsInt()
+                    const table = self.Pending()
+                    for key in table.Keys().Items() {
+                        const entry = table.At(key)
+                        const done = self.Rt().Db().UpdateValue(self.Table(), id, self.Columns().At(key), entry.ToDb()) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        discard done
+                    }
+                    if !failure.IsNone() break
+                    const items = cells.Handles<DbValue>()
+                    items.Add(NewDbValueInt(id))
+                    const got = self.Rt().Db().Query("SELECT rowid AS _sdb_rid, * FROM " + SqlQuoteIdent(self.Table()) + " WHERE rowid = ?", items, -1) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const rs = got.Clone()
+                    if rs.Rows().Size() > 0 {
+                        self.Rows().Set(self.Pos(), rs.Rows().At(0))
+                    }
+                }
+                break
+            }
+            match failure {
+                Some(e): {
+                    left = .Some(ScriptFail(3022, e.Message))
+                    break
+                }
+                None: {}
+            }
+            break
+        }
+        self.SetEditMode("")
+        self.Pending().Clear()
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+
+    fn Items(self) cells.List<SValue> {
+        const list = cells.Handles<SValue>()
+        for i in range(0, self.Columns().Size(), 1) {
+            list.Add(NewSValueObject(NewDaoField(self, i).base))
+        }
+        return list
+    }
+}
+
+fn NoDaoRecordset() DaoRecordset { DaoRecordset { base = NoScriptObject() cell = cells.NullCell<daoRecordsetData>() } }
+
+fn daoRecordsetFields() daoRecordsetData {
+
+    daoRecordsetData {
+        rt = NoScriptRuntime().Weak()
+        columns = cells.Texts()
+        table = ""
+        sql = ""
+        rows = cells.Handles<Row>()
+        pos = 0
+        editMode = ""
+        pending = cells.IntMap<SValue>(fn(value SValue) SValue { value.Clone() })
+        hasRowid = false
+        noMatch = false
+        closed = false
+    }
+}
+
+fn freshDaoRecordset() DaoRecordset {
+    const cell0 = cells.NewCell(daoRecordsetFields())
+    DaoRecordset { base = ScriptObject { cell = cells.NewCell(scriptObjectFields()) sort = .DaoRecordset(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewDaoRecordset(rt ScriptRuntime, source String) Result<DaoRecordset, values.Fault> {
+    const made = freshDaoRecordset()
+    made.SetRt(rt.Clone())
+    const s = cells.Strip(source)
+    if strings.StartsWith(values.Down(s), "select ") || strings.StartsWith(values.Down(s), "transform ") || strings.StartsWith(values.Down(s), "parameters ") {
+        made.SetSql(AccessSqlStatement(s))
+    } else {
+        const t = cells.Substring(s, 1, cells.Length(s) - 2) if strings.StartsWith(s, "[") && strings.EndsWith(s, "]") else strings.Copy(s)
+        if rt.Db().ObjectExists(t, .Some("table")) {
+            made.SetTable(strings.Copy(t))
+            made.SetSql("SELECT rowid AS _sdb_rid, * FROM " + SqlQuoteIdent(t))
+            made.SetHasRowid(true)
+        } else {
+            if rt.Db().ObjectExists(t, .Some("view")) {
+                made.SetSql("SELECT * FROM " + SqlQuoteIdent(t))
+            } else {
+                const saved = SavedQueriesLoad(rt.Db(), t)
+                if saved.IsNull() {
+                    return .Err(ScriptFail(3078, i18n.Fill1(i18n.Tr("The table or query \"%s\" does not exist."), t)))
+                }
+                made.SetSql(AccessSqlStatement(saved.Sql()))
+            }
+        }
+    }
+    if !made.HasRowid() {
+        const single = UpdatableSingleTable(rt.Db(), made.Sql())
+        if !single.IsNone() {
+            made.SetTable(cells.OrEmpty(single))
+            made.SetSql(UpdatableWithRowid(made.Sql()))
+            made.SetHasRowid(true)
+        }
+    }
+    const done = made.Load() else fault { return .Err(fault) }
+    discard done
+    .Ok(made)
+}

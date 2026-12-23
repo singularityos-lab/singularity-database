@@ -1,0 +1,581 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.numeric
+import sinty.values
+import std.format
+import std.text as strings
+
+struct accessObjectImportData {
+    made bool
+}
+
+struct AccessObjectImport implements cells.Handle<AccessObjectImport> {
+    cell cells.Cell<accessObjectImportData>
+
+    fn Clone(self) AccessObjectImport { AccessObjectImport { cell = self.cell.Clone() } }
+
+    fn Same(self, other AccessObjectImport) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoAccessObjectImport() AccessObjectImport { AccessObjectImport { cell = cells.NullCell<accessObjectImportData>() } }
+
+fn accessObjectImportFields() accessObjectImportData {
+
+    accessObjectImportData {
+        made = true
+    }
+}
+
+fn freshAccessObjectImport() AccessObjectImport {
+
+    AccessObjectImport { cell = cells.NewCell(accessObjectImportFields()) }
+}
+
+fn NewAccessObjectImport() AccessObjectImport {
+    const made = freshAccessObjectImport()
+    made
+}
+
+fn AccessObjectImportEventKey(prop String) String {
+    var p = strings.Copy(prop)
+    if strings.StartsWith(p, "On") {
+        p = cells.Substring(p, 2, -1)
+    }
+    if p == "DblClick" || p == "Click" || p == "Current" || p == "Load" || p == "Open" || p == "Close" || p == "Unload" || p == "Delete" || p == "Dirty" || p == "Change" || p == "GotFocus" || p == "LostFocus" || p == "Format" || p == "NoData" return p
+    return p
+}
+
+fn AccessObjectImportHandler(valueValue String) String {
+    var v = cells.Strip(valueValue)
+    if strings.StartsWith(v, "\"") && strings.EndsWith(v, "\"") {
+        v = AccessTextUnquote(v)
+    }
+    return v
+}
+
+fn AccessObjectImportSourceOf(recordSource String) String {
+    var s = cells.Strip(AccessObjectImportHandler(recordSource))
+    while strings.EndsWith(s, ";") {
+        s = cells.Strip(cells.Substring(s, 0, cells.Length(s) - 1))
+    }
+    return s
+}
+
+fn AccessObjectImportPx(twips i32) i32 {
+    return values.IntOfF64(numeric.Round(f64.From(twips) / 15.0))
+}
+
+fn AccessObjectImportPt(twips i32) f64 {
+    return f64.From(twips) / 20.0
+}
+
+fn AccessObjectImportColor(n AccessTextNode, key String) String {
+    const v = n.Get(key)
+    if v.IsNone() return ""
+    var c i64 = 0
+    if !values.TryLong(cells.Strip(cells.OrEmpty(v)), &c) || c < 0 return ""
+    return AccessObjectImportStylingHex(c)
+}
+
+fn AccessObjectImportStylingHex(c i64) String {
+    return "#" + values.Hex(values.UlongOfI32(values.IntOfI64(c & 255)), 2) + values.Hex(values.UlongOfI32(values.IntOfI64((c >> 8) & 255)), 2) + values.Hex(values.UlongOfI32(values.IntOfI64((c >> 16) & 255)), 2)
+}
+
+fn AccessObjectImportFormKind(kind String) ControlKind {
+    if kind == "Label" return ControlKind.Label
+    if kind == "CommandButton" return ControlKind.Button
+    if kind == "ComboBox" return ControlKind.Combo
+    if kind == "ListBox" return ControlKind.List
+    if kind == "CheckBox" return ControlKind.Check
+    if kind == "OptionGroup" return ControlKind.OptionGroup
+    if kind == "ToggleButton" return ControlKind.Toggle
+    if kind == "Image" return ControlKind.Image
+    if kind == "Line" return ControlKind.Line
+    if kind == "Rectangle" return ControlKind.Rectangle
+    if kind == "Subform" return ControlKind.Subform
+    if kind == "Tab" return ControlKind.Tab
+    if kind == "Chart" return ControlKind.Chart
+    return ControlKind.Auto
+}
+
+fn AccessObjectImportConvertForm(obj AccessTextObject, name String) FormDef {
+    const f = NewFormDef()
+    f.SetName(strings.Copy(name))
+    const root = obj.Root()
+    f.SetSource(AccessObjectImportSourceOf(root.Text("RecordSource", "")))
+    if strings.StartsWith(values.Down(f.Source()), "select ") {
+        f.SetSource(AccessSqlStatement(f.Source()))
+    }
+    f.SetTitle(AccessObjectImportHandler(root.Text("Caption", name)))
+    if f.Title() == "" {
+        f.SetTitle(strings.Copy(name))
+    }
+    const subject = root.GetInt("DefaultView", 0)
+    if subject == 1 {
+        f.SetDefaultView("continuous")
+    }
+    if subject == 2 {
+        f.SetDefaultView("datasheet")
+    }
+    if subject == 5 {
+        f.SetDefaultView("split")
+    }
+    if subject != 1 && subject != 2 && subject != 5 {
+        f.SetDefaultView("single")
+    }
+    f.SetAllowAdd(root.GetBool("AllowAdditions", true))
+    f.SetAllowEdit(root.GetBool("AllowEdits", true))
+    f.SetAllowDelete(root.GetBool("AllowDeletions", true))
+    f.SetDataEntry(root.GetBool("DataEntry", false))
+    f.SetFilter(AccessObjectImportHandler(root.Text("Filter", "")))
+    f.SetFilterOnLoad(root.GetBool("FilterOnLoad", false))
+    f.SetSort(AccessObjectImportHandler(root.Text("OrderBy", "")))
+    f.SetNavigationButtons(root.GetBool("NavigationButtons", true))
+    for ev in root.Events().Items() {
+        f.Events().Set(AccessObjectImportEventKey(ev), AccessObjectImportHandler(root.Text(ev, "")))
+    }
+    f.SetCode(obj.Code())
+    for sec in root.Sections().Items() {
+        const sk = sec.SectionKind()
+        const section = "header" if sk == "FormHeader" else ("footer" if sk == "FormFooter" else "detail")
+        if sk == "PageHeader" || sk == "PageFooter" continue
+        const h = AccessObjectImportPx(sec.GetInt("Height", 0))
+        if section == "header" {
+            f.SetHeaderHeight(h)
+        }
+        if section == "footer" {
+            f.SetFooterHeight(h)
+        }
+        for n in sec.Controls().Items() {
+            if n.Kind() == "Page" continue
+            const cont = n.Container()
+            if n.Kind() == "Label" && !cont.IsNull() && !cont.IsSection() && cont.Kind() != "Page" && cont.Kind() != "OptionGroup" continue
+            const c = NewFormControl("", "")
+            c.SetKind(AccessObjectImportFormKind(n.Kind()))
+            c.SetName(n.Name())
+            c.SetSection(strings.Copy(section))
+            c.SetX(AccessObjectImportPx(n.GetInt("Left", 0)))
+            c.SetY(AccessObjectImportPx(n.GetInt("Top", 0)))
+            c.SetWidth(numeric.MaxInt(8, AccessObjectImportPx(n.GetInt("Width", 1440))))
+            c.SetHeight(numeric.MaxInt(4, AccessObjectImportPx(n.GetInt("Height", 300))))
+            const cs = AccessObjectImportHandler(n.Text("ControlSource", ""))
+            c.SetField(strings.Copy(cs))
+            c.SetCaption(AccessObjectImportHandler(n.Text("Caption", "")))
+            c.SetFormat(AccessObjectImportHandler(n.Text("Format", "")))
+            c.SetInputMask(AccessObjectImportHandler(n.Text("InputMask", "")))
+            c.SetDefaultValue(AccessObjectImportHandler(n.Text("DefaultValue", "")))
+            c.SetValidationRule(AccessObjectImportHandler(n.Text("ValidationRule", "")))
+            c.SetValidationText(AccessObjectImportHandler(n.Text("ValidationText", "")))
+            c.SetRowSource(AccessObjectImportHandler(n.Text("RowSource", "")))
+            c.SetBoundColumn(n.GetInt("BoundColumn", 1))
+            c.SetColumnCount(n.GetInt("ColumnCount", 1))
+            c.SetVisible(n.GetBool("Visible", true))
+            c.SetEnabled(n.GetBool("Enabled", true))
+            c.SetReadOnly(n.GetBool("Locked", false))
+            c.SetTabIndex(n.GetInt("TabIndex", -1))
+            c.SetForeColor(AccessObjectImportColor(n, "ForeColor"))
+            c.SetBold(n.GetInt("FontWeight", 400) >= 600)
+            c.SetItalic(n.GetBool("FontItalic", false))
+            c.SetFontSize(f64.From(n.GetInt("FontSize", 0)))
+            c.SetStatusText(AccessObjectImportHandler(n.Text("StatusBarText", "")))
+            if c.Kind() == ControlKind.Subform {
+                var so = AccessObjectImportHandler(n.Text("SourceObject", ""))
+                if strings.StartsWith(so, "Form.") {
+                    so = cells.Substring(so, 5, -1)
+                }
+                c.SetSubform(strings.Copy(so))
+                c.SetLinkMaster(AccessObjectImportHandler(n.Text("LinkMasterFields", "")))
+                c.SetLinkChild(AccessObjectImportHandler(n.Text("LinkChildFields", "")))
+            }
+            if c.Kind() == ControlKind.Tab {
+                var pages = cells.Texts()
+                for p in n.Controls().Items() {
+                    if p.Kind() == "Page" && p.Container().Same(n) {
+                        pages.Add(AccessObjectImportHandler(p.Text("Caption", p.Name())) if AccessObjectImportHandler(p.Text("Caption", p.Name())) != "" else p.Name())
+                    }
+                }
+                c.SetPages(pages.Copy())
+            }
+            if !cont.IsNull() && cont.Kind() == "Page" {
+                const tab = cont.Container()
+                if !tab.IsNull() {
+                    var idx = 0
+                    var k = 0
+                    for p in tab.Controls().Items() {
+                        if p.Kind() != "Page" || !p.Container().Same(tab) continue
+                        if p.Same(cont) {
+                            idx = k
+                        }
+                        k += 1
+                    }
+                    c.SetParent(tab.Name() + ":" + format.I32(idx))
+                    c.SetX(numeric.MaxInt(0, c.X() - AccessObjectImportPx(cont.GetInt("Left", 0))))
+                    c.SetY(numeric.MaxInt(0, c.Y() - AccessObjectImportPx(cont.GetInt("Top", 0))))
+                }
+            }
+            for child in n.Children().Items() {
+                if child.Kind() == "Label" {
+                    c.SetLabel(AccessObjectImportHandler(child.Text("Caption", "")))
+                    const ly = AccessObjectImportPx(child.GetInt("Top", 0))
+                    if ly < c.Y() {
+                        c.SetHeight(c.Height() + (c.Y() - ly))
+                        c.SetY(ly)
+                    }
+                }
+            }
+            if c.Kind() == ControlKind.Label {
+                c.SetLabel("")
+            }
+            if c.Kind().IsBoundKind() && c.Label() == "" && c.Kind() != ControlKind.Button {
+                c.SetHideLabel(true)
+            }
+            for ev2 in n.Events().Items() {
+                c.Events().Set(AccessObjectImportEventKey(ev2), AccessObjectImportHandler(n.Text(ev2, "")))
+            }
+            if c.Kind() == ControlKind.Auto && n.Kind() != "TextBox" && n.Kind() != "BoundObjectFrame" && n.Kind() != "Attachment" {
+                c.SetKind(ControlKind.Text)
+            }
+            f.Controls().Add(c.Clone())
+        }
+    }
+    f.NameControls()
+    return f
+}
+
+fn AccessObjectImportConvertReport(obj AccessTextObject, name String) ReportDef {
+    const r = NewReportDef()
+    r.SetName(strings.Copy(name))
+    r.SetDesigned(true)
+    const root = obj.Root()
+    r.SetSource(AccessObjectImportSourceOf(root.Text("RecordSource", "")))
+    if strings.StartsWith(values.Down(r.Source()), "select ") {
+        r.SetSource(AccessSqlStatement(r.Source()))
+    }
+    r.SetTitle(AccessObjectImportHandler(root.Text("Caption", name)))
+    r.SetCode(obj.Code())
+    for ev in root.Events().Items() {
+        r.Events().Set(AccessObjectImportEventKey(ev), AccessObjectImportHandler(root.Text(ev, "")))
+    }
+    for g in root.Children().Items() {
+        if !g.IsGroup() continue
+        for c in g.Children().Items() {
+            if c.Kind() != "BreakLevel" continue
+            const grp = NewReportGroup(AccessObjectImportHandler(c.Text("ControlSource", "")))
+            grp.SetDescending(c.GetBool("SortOrder", false))
+            grp.SetHeader(c.GetBool("GroupHeader", false))
+            grp.SetFooter(c.GetBool("GroupFooter", false))
+            grp.SetKeepTogether(c.GetInt("KeepTogether", 0) > 0)
+            grp.SetIntervalSize(numeric.MaxInt(1, c.GetInt("GroupInterval", 1)))
+            const subject = c.GetInt("GroupOn", 0)
+            if subject == 1 {
+                grp.SetInterval("prefix")
+            }
+            if subject == 2 {
+                grp.SetInterval("year")
+            }
+            if subject == 3 {
+                grp.SetInterval("quarter")
+            }
+            if subject == 4 {
+                grp.SetInterval("month")
+            }
+            if subject == 5 {
+                grp.SetInterval("week")
+            }
+            if subject == 6 {
+                grp.SetInterval("day")
+            }
+            if subject == 7 {
+                grp.SetInterval("hour")
+            }
+            if subject == 9 {
+                grp.SetInterval("interval")
+            }
+            if subject != 1 && subject != 2 && subject != 3 && subject != 4 && subject != 5 && subject != 6 && subject != 7 && subject != 9 {
+                grp.SetInterval("each")
+            }
+            if strings.StartsWith(grp.Field(), "=") {
+                grp.SetInterval("each")
+            }
+            r.Groups().Add(grp.Clone())
+        }
+    }
+    var headerSeq = 0
+    var footerSeq = 0
+    const headerGroups = cells.Ints()
+    const footerGroups = cells.Ints()
+    for i in range(0, r.Groups().Size(), 1) {
+        if r.Groups().At(i).Header() {
+            headerGroups.Add(i)
+        }
+        if r.Groups().At(i).Footer() {
+            footerGroups.Add(i)
+        }
+    }
+    for sec in root.Sections().Items() {
+        const sk = sec.SectionKind()
+        var kind Option<String> = .None
+        if sk == "ReportHeader" {
+            kind = .Some("report-header")
+        }
+        if sk == "ReportFooter" {
+            kind = .Some("report-footer")
+        }
+        if sk == "PageHeader" {
+            kind = .Some("page-header")
+        }
+        if sk == "PageFooter" {
+            kind = .Some("page-footer")
+        }
+        if sk == "GroupHeader" {
+            const gi = headerGroups.At(headerSeq) if headerSeq < headerGroups.Size() else headerSeq
+            headerSeq += 1
+            kind = .Some("group-header:" + format.I32(gi))
+        }
+        if sk == "GroupFooter" {
+            const gf = footerGroups.At(footerSeq) if footerSeq < footerGroups.Size() else footerSeq
+            footerSeq += 1
+            kind = .Some("group-footer:" + format.I32(gf))
+        }
+        if sk != "ReportHeader" && sk != "ReportFooter" && sk != "PageHeader" && sk != "PageFooter" && sk != "GroupHeader" && sk != "GroupFooter" {
+            kind = .Some("detail")
+        }
+        const s = r.EnsureSection(cells.OrEmpty(kind), values.IntOfF64(AccessObjectImportPt(sec.GetInt("Height", 0))))
+        s.SetVisible(sec.GetBool("Visible", true))
+        s.SetCanGrow(sec.GetBool("CanGrow", false) || cells.IsText(kind, "detail"))
+        s.SetKeepTogether(sec.GetBool("KeepTogether", true))
+        const fnp = sec.GetInt("ForceNewPage", 0)
+        s.SetNewPageBefore(fnp == 1 || fnp == 3)
+        s.SetNewPageAfter(fnp == 2 || fnp == 3)
+        s.SetBackColor(AccessObjectImportColor(sec, "BackColor"))
+        if s.BackColor() == "#ffffff" {
+            s.SetBackColor("")
+        }
+        const of = AccessObjectImportHandler(sec.Text("OnFormat", ""))
+        if of != "" {
+            s.SetOnFormat(strings.Copy(of))
+        }
+        for n in sec.Controls().Items() {
+            const c = NewReportControl()
+            c.SetSection(cells.OrEmpty(kind))
+            c.SetName(n.Name())
+            const subject = n.Kind()
+            if subject == "Label" {
+                c.SetKind("label")
+            }
+            if subject == "CheckBox" {
+                c.SetKind("checkbox")
+            }
+            if subject == "Image" || subject == "BoundObjectFrame" || subject == "Attachment" {
+                c.SetKind("image")
+            }
+            if subject == "Line" {
+                c.SetKind("line")
+            }
+            if subject == "Rectangle" {
+                c.SetKind("rectangle")
+            }
+            if subject == "PageBreak" {
+                c.SetKind("pagebreak")
+            }
+            if subject == "Subform" || subject == "Subreport" {
+                c.SetKind("subreport")
+            }
+            if subject == "Chart" {
+                c.SetKind("chart")
+            }
+            if subject != "Label" && subject != "CheckBox" && subject != "Image" && subject != "BoundObjectFrame" && subject != "Attachment" && subject != "Line" && subject != "Rectangle" && subject != "PageBreak" && subject != "Subform" && subject != "Subreport" && subject != "Chart" {
+                c.SetKind("text")
+            }
+            c.SetX(AccessObjectImportPt(n.GetInt("Left", 0)))
+            c.SetY(AccessObjectImportPt(n.GetInt("Top", 0)))
+            c.SetW(numeric.Max(2.0, AccessObjectImportPt(n.GetInt("Width", 1440))))
+            c.SetH(numeric.Max(2.0, AccessObjectImportPt(n.GetInt("Height", 300))))
+            c.SetSource(AccessObjectImportHandler(n.Text("ControlSource", "")))
+            c.SetCaption(AccessObjectImportHandler(n.Text("Caption", "")))
+            c.SetFormat(AccessObjectImportHandler(n.Text("Format", "")))
+            const fs = n.GetInt("FontSize", 0)
+            if fs > 0 {
+                c.SetFontSize(f64.From(fs))
+            }
+            c.SetBold(n.GetInt("FontWeight", 400) >= 600)
+            c.SetItalic(n.GetBool("FontItalic", false))
+            c.SetFore(AccessObjectImportColor(n, "ForeColor"))
+            if c.Fore() == "#000000" {
+                c.SetFore("")
+            }
+            const subject2 = n.GetInt("TextAlign", 0)
+            if subject2 == 2 {
+                c.SetAlign("center")
+            }
+            if subject2 == 3 {
+                c.SetAlign("right")
+            }
+            if subject2 != 2 && subject2 != 3 {
+                c.SetAlign("left")
+            }
+            const rs = n.GetInt("RunningSum", 0)
+            c.SetRunningSum("group" if rs == 1 else ("all" if rs == 2 else "no"))
+            c.SetHideDuplicates(n.GetBool("HideDuplicates", false))
+            c.SetCanGrow(n.GetBool("CanGrow", false))
+            c.SetVisible(n.GetBool("Visible", true))
+            if c.Kind() == "subreport" {
+                var so = AccessObjectImportHandler(n.Text("SourceObject", ""))
+                if strings.StartsWith(so, "Report.") {
+                    so = cells.Substring(so, 7, -1)
+                }
+                c.SetSubreport(strings.Copy(so))
+                c.SetLinkMaster(AccessObjectImportHandler(n.Text("LinkMasterFields", "")))
+                c.SetLinkChild(AccessObjectImportHandler(n.Text("LinkChildFields", "")))
+            }
+            r.Controls().Add(c.Clone())
+        }
+    }
+    ReportDesignOrderSections(r)
+    return r
+}
+
+fn AccessObjectImportConvertStep(s AccessMacroStep) MacroItem {
+    const it = NewMacroItem(s.Kind(), s.Name())
+    it.SetCondition(s.Condition())
+    it.SetComment(s.Comment())
+    if s.Kind() == "submacro" || s.Kind() == "group" {
+        it.SetName(s.Name())
+    }
+    if s.Kind() == "submacro" || s.Kind() == "group" {
+        it.SetAction("")
+    }
+    for e in s.Arguments().Entries().Items() {
+        it.Args().Set(e.Key(), e.Value())
+    }
+    for c in s.Children().Items() {
+        it.Children().Add(AccessObjectImportConvertStep(c))
+    }
+    return it
+}
+
+fn AccessObjectImportConvertMacro(steps cells.List<AccessMacroStep>, name String) MacroDef {
+    const m = NewMacroDef()
+    m.SetName(strings.Copy(name))
+    for s in steps.Items() {
+        m.Items().Add(AccessObjectImportConvertStep(s))
+    }
+    return m
+}
+
+fn AccessObjectImportBaseName(path String) String {
+    const b = values.BaseName(path)
+    const dot = values.LastIndexOf(b, ".", 0)
+    return cells.Substring(b, 0, dot) if dot > 0 else strings.Copy(b)
+}
+
+fn AccessObjectImportImportFile(db Database, path String) Result<ImportResult, values.Fault> {
+    var raw = values.NoOctets()
+    const got = values.ReadFile(path) else fault { return .Err(fault) }
+    raw = got.Clone()
+    const text = AccessTextDecode(raw)
+    const low = values.Down(path)
+    const result = NewImportResult()
+    const name = AccessObjectImportBaseName(path)
+    if strings.EndsWith(low, ".bas") || strings.EndsWith(low, ".cls") {
+        const got2 = AccessTextParseObject(text) else fault { return .Err(fault) }
+        const obj = got2.Clone()
+        const mname = obj.Name() if obj.Name() != "" else strings.Copy(name)
+        const code = obj.Code() if obj.Code() != "" else strings.Copy(text)
+        if strings.StartsWith(mname, "Form_") && !db.GetMeta("form:" + cells.Substring(mname, 5, -1)).IsNone() {
+            const f = FormDefFromJson(cells.Substring(mname, 5, -1), db.GetMeta("form:" + cells.Substring(mname, 5, -1)))
+            f.SetCode(strings.Copy(code))
+            const done = db.SaveObjectMeta(i18n.Tr("Import Code"), "form:", f.Name(), .Some(f.ToJson()), .None) else fault { return .Err(fault) }
+            discard done
+            result.SetTable(f.Name())
+            result.Notes().Add(i18n.Fill1(i18n.Tr("The code was attached to the form \"%s\"."), f.Name()))
+            return .Ok(result)
+        }
+        if strings.StartsWith(mname, "Report_") && !db.GetMeta("report:" + cells.Substring(mname, 7, -1)).IsNone() {
+            const rp = ReportDefFromJson(cells.Substring(mname, 7, -1), db.GetMeta("report:" + cells.Substring(mname, 7, -1)))
+            rp.SetCode(strings.Copy(code))
+            const done = db.SaveObjectMeta(i18n.Tr("Import Code"), "report:", rp.Name(), .Some(rp.ToJson()), .None) else fault { return .Err(fault) }
+            discard done
+            result.SetTable(rp.Name())
+            return .Ok(result)
+        }
+        const got3 = ScriptParserParseModule(code, mname) else fault { return .Err(fault) }
+        const b = jsondoc.NewBuilder()
+        b.BeginObject()
+        b.SetMemberName("code")
+        b.AddStringValue(code)
+        b.EndObject()
+        const done = db.SaveObjectMeta(i18n.Tr("Import Module"), "module:", mname, .Some(jsondoc.ToString(b.GetRoot(), false)), .None) else fault { return .Err(fault) }
+        discard done
+        result.SetTable(strings.Copy(mname))
+        return .Ok(result)
+    }
+    if strings.EndsWith(low, ".macro") || strings.Contains(text, "<UserInterfaceMacro") || strings.Contains(text, "<AccessMacro") {
+        const got2 = AccessTextParseMacro(text) else fault { return .Err(fault) }
+        const steps = got2.Clone()
+        const m = AccessObjectImportConvertMacro(steps, name)
+        const done = db.SaveObjectMeta(i18n.Tr("Import Macro"), "macro:", name, .Some(m.ToJson()), .None) else fault { return .Err(fault) }
+        discard done
+        result.SetTable(strings.Copy(name))
+        var unknown = 0
+        for it in m.Items().Items() {
+            if it.Kind() == "action" && MacroCatalogFind(it.Action()).IsNull() {
+                unknown += 1
+            }
+        }
+        if unknown > 0 {
+            result.Notes().Add(i18n.Fill1(i18n.TrN("%d action has no equivalent and will report an error when it runs.", "%d actions have no equivalent and will report an error when they run.", unknown), format.I32(unknown)))
+        }
+        return .Ok(result)
+    }
+    const got2 = AccessTextParseObject(text) else fault { return .Err(fault) }
+    const obj = got2.Clone()
+    const oname = obj.Name() if obj.Name() != "" else strings.Copy(name)
+    if obj.Kind() == "form" {
+        const f = AccessObjectImportConvertForm(obj, oname)
+        const done = db.SaveObjectMeta(i18n.Tr("Import Form"), "form:", oname, .Some(f.ToJson()), .None) else fault { return .Err(fault) }
+        discard done
+        result.SetTable(strings.Copy(oname))
+        result.SetImported(f.Controls().Size())
+        if cells.Strip(f.Code()) != "" {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got3 = ScriptParserParseModule(f.Code(), "Form_" + oname) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                break
+            }
+            match failure {
+                Some(e): {
+                    result.Notes().Add(i18n.Fill1(i18n.Tr("The form code has parts this database cannot run: %s"), e.Message))
+                }
+                None: {}
+            }
+        }
+        return .Ok(result)
+    }
+    if obj.Kind() == "report" {
+        const r = AccessObjectImportConvertReport(obj, oname)
+        const done = db.SaveObjectMeta(i18n.Tr("Import Report"), "report:", oname, .Some(r.ToJson()), .None) else fault { return .Err(fault) }
+        discard done
+        result.SetTable(strings.Copy(oname))
+        result.SetImported(r.Controls().Size())
+        return .Ok(result)
+    }
+    if obj.Kind() == "query" {
+        const sql = obj.Root().Text("SQL", obj.Code())
+        const done = SavedQueriesSave(db, oname, TransferTranslateAccessQuery(sql, cells.NullMap<String, String>()), "", "", .None) else fault { return .Err(fault) }
+        discard done
+        result.SetTable(strings.Copy(oname))
+        return .Ok(result)
+    }
+    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("The file is not an exported Access form, report, macro or module.")))
+}

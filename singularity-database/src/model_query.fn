@@ -1,0 +1,1786 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+enum JoinKind {
+    Inner
+    Left
+    Right
+    Full
+}
+
+methods JoinKind {
+    fn Value(self) i32 {
+        match self {
+            Inner: 0
+            Left: 1
+            Right: 2
+            Full: 3
+        }
+    }
+
+    fn Sql(self) String {
+        match self {
+            Left: {
+                return "LEFT JOIN"
+            }
+            Right: {
+                return "RIGHT JOIN"
+            }
+            Full: {
+                return "FULL JOIN"
+            }
+            _: {
+                return "INNER JOIN"
+            }
+        }
+    }
+
+    fn Label(self) String {
+        match self {
+            Left: {
+                return i18n.Tr("All records from the left table")
+            }
+            Right: {
+                return i18n.Tr("All records from the right table")
+            }
+            Full: {
+                return i18n.Tr("All records from both tables")
+            }
+            _: {
+                return i18n.Tr("Only matching records")
+            }
+        }
+    }
+
+    fn IdValue(self) String {
+        match self {
+            Left: {
+                return "left"
+            }
+            Right: {
+                return "right"
+            }
+            Full: {
+                return "full"
+            }
+            _: {
+                return "inner"
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn JoinKindOf(value i32) JoinKind {
+    if value == 1 return JoinKind.Left
+    if value == 2 return JoinKind.Right
+    if value == 3 return JoinKind.Full
+    JoinKind.Inner
+}
+
+fn JoinKindFromId(s String) JoinKind {
+    if s == "left" return JoinKind.Left
+    if s == "right" return JoinKind.Right
+    if s == "full" return JoinKind.Full
+    return JoinKind.Inner
+}
+
+enum SortOrder {
+    None
+    Ascending
+    Descending
+}
+
+methods SortOrder {
+    fn Value(self) i32 {
+        match self {
+            None: 0
+            Ascending: 1
+            Descending: 2
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn SortOrderOf(value i32) SortOrder {
+    if value == 1 return SortOrder.Ascending
+    if value == 2 return SortOrder.Descending
+    SortOrder.None
+}
+
+enum Aggregate {
+    GroupBy
+    Sum
+    Avg
+    Min
+    Max
+    Count
+    CountDistinct
+    Stdev
+    First
+    Last
+    Expression
+    Where
+    Var
+}
+
+methods Aggregate {
+    fn Value(self) i32 {
+        match self {
+            GroupBy: 0
+            Sum: 1
+            Avg: 2
+            Min: 3
+            Max: 4
+            Count: 5
+            CountDistinct: 6
+            Stdev: 7
+            First: 8
+            Last: 9
+            Expression: 10
+            Where: 11
+            Var: 12
+        }
+    }
+
+    fn IdValue(self) String {
+        match self {
+            Sum: {
+                return "sum"
+            }
+            Avg: {
+                return "avg"
+            }
+            Min: {
+                return "min"
+            }
+            Max: {
+                return "max"
+            }
+            Count: {
+                return "count"
+            }
+            CountDistinct: {
+                return "count-distinct"
+            }
+            Stdev: {
+                return "stdev"
+            }
+            Var: {
+                return "var"
+            }
+            First: {
+                return "first"
+            }
+            Last: {
+                return "last"
+            }
+            Expression: {
+                return "expression"
+            }
+            Where: {
+                return "where"
+            }
+            _: {
+                return "group"
+            }
+        }
+    }
+
+    fn Label(self) String {
+        match self {
+            Sum: {
+                return i18n.Tr("Sum")
+            }
+            Avg: {
+                return i18n.Tr("Average")
+            }
+            Min: {
+                return i18n.Tr("Minimum")
+            }
+            Max: {
+                return i18n.Tr("Maximum")
+            }
+            Count: {
+                return i18n.Tr("Count")
+            }
+            CountDistinct: {
+                return i18n.Tr("Count Distinct")
+            }
+            Stdev: {
+                return i18n.Tr("Standard Deviation")
+            }
+            Var: {
+                return i18n.Tr("Variance")
+            }
+            First: {
+                return i18n.Tr("First")
+            }
+            Last: {
+                return i18n.Tr("Last")
+            }
+            Expression: {
+                return i18n.Tr("Expression")
+            }
+            Where: {
+                return i18n.Tr("Where")
+            }
+            _: {
+                return i18n.Tr("Group By")
+            }
+        }
+    }
+
+    fn AliasPrefix(self) String {
+        match self {
+            Sum: {
+                return "SumOf"
+            }
+            Avg: {
+                return "AvgOf"
+            }
+            Min: {
+                return "MinOf"
+            }
+            Max: {
+                return "MaxOf"
+            }
+            Count: {
+                return "CountOf"
+            }
+            CountDistinct: {
+                return "CountDistinctOf"
+            }
+            Stdev: {
+                return "StDevOf"
+            }
+            Var: {
+                return "VarOf"
+            }
+            First: {
+                return "FirstOf"
+            }
+            Last: {
+                return "LastOf"
+            }
+            _: {
+                return ""
+            }
+        }
+    }
+
+    fn Wrap(self, expr String) String {
+        match self {
+            Sum: {
+                return "SUM(" + expr + ")"
+            }
+            Avg: {
+                return "AVG(" + expr + ")"
+            }
+            Min: {
+                return "MIN(" + expr + ")"
+            }
+            Max: {
+                return "MAX(" + expr + ")"
+            }
+            Count: {
+                return "COUNT(*)" if expr == "*" else "COUNT(" + expr + ")"
+            }
+            CountDistinct: {
+                return "COUNT(DISTINCT " + expr + ")"
+            }
+            Stdev: {
+                return "stdev(" + expr + ")"
+            }
+            Var: {
+                return "var(" + expr + ")"
+            }
+            First: {
+                return "first(" + expr + ")"
+            }
+            Last: {
+                return "last(" + expr + ")"
+            }
+            _: {
+                return strings.Copy(expr)
+            }
+        }
+    }
+
+    fn IsAggregate(self) bool {
+        return self != Aggregate.GroupBy && self != Aggregate.Expression && self != Aggregate.Where
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn AggregateOf(value i32) Aggregate {
+    if value == 1 return Aggregate.Sum
+    if value == 2 return Aggregate.Avg
+    if value == 3 return Aggregate.Min
+    if value == 4 return Aggregate.Max
+    if value == 5 return Aggregate.Count
+    if value == 6 return Aggregate.CountDistinct
+    if value == 7 return Aggregate.Stdev
+    if value == 8 return Aggregate.First
+    if value == 9 return Aggregate.Last
+    if value == 10 return Aggregate.Expression
+    if value == 11 return Aggregate.Where
+    if value == 12 return Aggregate.Var
+    Aggregate.GroupBy
+}
+
+fn AggregateFromId(s String) Aggregate {
+    for a in AggregateAll().Items() {
+        if a.IdValue() == s return a
+    }
+    return Aggregate.GroupBy
+}
+
+fn aggregateAllMade() cells.List<Aggregate> {
+    const items = cells.NewList<Aggregate>(fn(value Aggregate) Aggregate { value }, fn(left Aggregate, right Aggregate) bool { left == right })
+    items.Add(Aggregate.GroupBy)
+    items.Add(Aggregate.Sum)
+    items.Add(Aggregate.Avg)
+    items.Add(Aggregate.Min)
+    items.Add(Aggregate.Max)
+    items.Add(Aggregate.Count)
+    items.Add(Aggregate.CountDistinct)
+    items.Add(Aggregate.Stdev)
+    items.Add(Aggregate.Var)
+    items.Add(Aggregate.First)
+    items.Add(Aggregate.Last)
+    items.Add(Aggregate.Expression)
+    items.Add(Aggregate.Where)
+    items.Clone()
+}
+
+@threadlocal
+var aggregateAllKept cells.List<Aggregate> = aggregateAllMade()
+
+fn AggregateAll() cells.List<Aggregate> { aggregateAllKept.With(fn(value cells.List<Aggregate>) cells.List<Aggregate> { value.Clone() }) }
+
+enum QueryType {
+    Select
+    MakeTable
+    Append
+    Update
+    Delete
+    Crosstab
+}
+
+methods QueryType {
+    fn Value(self) i32 {
+        match self {
+            Select: 0
+            MakeTable: 1
+            Append: 2
+            Update: 3
+            Delete: 4
+            Crosstab: 5
+        }
+    }
+
+    fn IdValue(self) String {
+        match self {
+            Crosstab: {
+                return "crosstab"
+            }
+            MakeTable: {
+                return "make-table"
+            }
+            Append: {
+                return "append"
+            }
+            Update: {
+                return "update"
+            }
+            Delete: {
+                return "delete"
+            }
+            _: {
+                return "select"
+            }
+        }
+    }
+
+    fn Label(self) String {
+        match self {
+            MakeTable: {
+                return i18n.Tr("Make Table")
+            }
+            Append: {
+                return i18n.Tr("Append")
+            }
+            Update: {
+                return i18n.Tr("Update")
+            }
+            Delete: {
+                return i18n.Tr("Delete")
+            }
+            Crosstab: {
+                return i18n.Tr("Crosstab")
+            }
+            _: {
+                return i18n.Tr("Select")
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn QueryTypeOf(value i32) QueryType {
+    if value == 1 return QueryType.MakeTable
+    if value == 2 return QueryType.Append
+    if value == 3 return QueryType.Update
+    if value == 4 return QueryType.Delete
+    if value == 5 return QueryType.Crosstab
+    QueryType.Select
+}
+
+fn QueryTypeFromId(s String) QueryType {
+    if s == "make-table" return QueryType.MakeTable
+    if s == "append" return QueryType.Append
+    if s == "update" return QueryType.Update
+    if s == "delete" return QueryType.Delete
+    if s == "crosstab" return QueryType.Crosstab
+    return QueryType.Select
+}
+
+fn queryTypeAllMade() cells.List<QueryType> {
+    const items = cells.NewList<QueryType>(fn(value QueryType) QueryType { value }, fn(left QueryType, right QueryType) bool { left == right })
+    items.Add(QueryType.Select)
+    items.Add(QueryType.Crosstab)
+    items.Add(QueryType.MakeTable)
+    items.Add(QueryType.Append)
+    items.Add(QueryType.Update)
+    items.Add(QueryType.Delete)
+    items.Clone()
+}
+
+@threadlocal
+var queryTypeAllKept cells.List<QueryType> = queryTypeAllMade()
+
+fn QueryTypeAll() cells.List<QueryType> { queryTypeAllKept.With(fn(value cells.List<QueryType>) cells.List<QueryType> { value.Clone() }) }
+
+struct queryTableData {
+    name String
+    alias String
+    x f64
+    y f64
+}
+
+struct QueryTable implements cells.Handle<QueryTable> {
+    cell cells.Cell<queryTableData>
+
+    fn Clone(self) QueryTable { QueryTable { cell = self.cell.Clone() } }
+
+    fn Same(self, other QueryTable) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data queryTableData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data queryTableData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Alias(self) String { cells.Read(self.cell, fn(data queryTableData) String { strings.Copy(data.alias) }) }
+
+    fn SetAlias(self, value String) void { self.cell.Edit(fn(&data queryTableData) void capture(value) { data.alias = strings.Copy(value) }) }
+
+    fn X(self) f64 { cells.Read(self.cell, fn(data queryTableData) f64 { data.x }) }
+
+    fn SetX(self, value f64) void { self.cell.Edit(fn(&data queryTableData) void capture(value) { data.x = value }) }
+
+    fn Y(self) f64 { cells.Read(self.cell, fn(data queryTableData) f64 { data.y }) }
+
+    fn SetY(self, value f64) void { self.cell.Edit(fn(&data queryTableData) void capture(value) { data.y = value }) }
+}
+
+fn NoQueryTable() QueryTable { QueryTable { cell = cells.NullCell<queryTableData>() } }
+
+fn queryTableFields() queryTableData {
+
+    queryTableData {
+        name = ""
+        alias = ""
+        x = 0.0
+        y = 0.0
+    }
+}
+
+fn freshQueryTable() QueryTable {
+
+    QueryTable { cell = cells.NewCell(queryTableFields()) }
+}
+
+fn NewQueryTable(name String, alias String) QueryTable {
+    const made = freshQueryTable()
+    made.SetName(strings.Copy(name))
+    made.SetAlias(strings.Copy(alias))
+    made
+}
+
+struct queryJoinData {
+    left String
+    leftField String
+    right String
+    rightField String
+    kind JoinKind
+}
+
+struct QueryJoin implements cells.Handle<QueryJoin> {
+    cell cells.Cell<queryJoinData>
+
+    fn Clone(self) QueryJoin { QueryJoin { cell = self.cell.Clone() } }
+
+    fn Same(self, other QueryJoin) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Left(self) String { cells.Read(self.cell, fn(data queryJoinData) String { strings.Copy(data.left) }) }
+
+    fn SetLeft(self, value String) void { self.cell.Edit(fn(&data queryJoinData) void capture(value) { data.left = strings.Copy(value) }) }
+
+    fn LeftField(self) String { cells.Read(self.cell, fn(data queryJoinData) String { strings.Copy(data.leftField) }) }
+
+    fn SetLeftField(self, value String) void { self.cell.Edit(fn(&data queryJoinData) void capture(value) { data.leftField = strings.Copy(value) }) }
+
+    fn Right(self) String { cells.Read(self.cell, fn(data queryJoinData) String { strings.Copy(data.right) }) }
+
+    fn SetRight(self, value String) void { self.cell.Edit(fn(&data queryJoinData) void capture(value) { data.right = strings.Copy(value) }) }
+
+    fn RightField(self) String { cells.Read(self.cell, fn(data queryJoinData) String { strings.Copy(data.rightField) }) }
+
+    fn SetRightField(self, value String) void { self.cell.Edit(fn(&data queryJoinData) void capture(value) { data.rightField = strings.Copy(value) }) }
+
+    fn Kind(self) JoinKind { cells.Read(self.cell, fn(data queryJoinData) JoinKind { data.kind }) }
+
+    fn SetKind(self, value JoinKind) void { self.cell.Edit(fn(&data queryJoinData) void capture(value) { data.kind = value }) }
+}
+
+fn NoQueryJoin() QueryJoin { QueryJoin { cell = cells.NullCell<queryJoinData>() } }
+
+fn queryJoinFields() queryJoinData {
+
+    queryJoinData {
+        left = ""
+        leftField = ""
+        right = ""
+        rightField = ""
+        kind = JoinKind.Inner
+    }
+}
+
+fn freshQueryJoin() QueryJoin {
+
+    QueryJoin { cell = cells.NewCell(queryJoinFields()) }
+}
+
+fn NewQueryJoin(left String, leftField String, right String, rightField String, kind JoinKind) QueryJoin {
+    const made = freshQueryJoin()
+    made.SetLeft(strings.Copy(left))
+    made.SetLeftField(strings.Copy(leftField))
+    made.SetRight(strings.Copy(right))
+    made.SetRightField(strings.Copy(rightField))
+    made.SetKind(kind)
+    made
+}
+
+struct queryColumnData {
+    table String
+    field String
+    expression String
+    alias String
+    show bool
+    sort SortOrder
+    total Aggregate
+    criteria cells.List<String>
+    updateTo String
+    appendTo String
+    crosstab String
+}
+
+struct QueryColumn implements cells.Handle<QueryColumn> {
+    cell cells.Cell<queryColumnData>
+
+    fn Clone(self) QueryColumn { QueryColumn { cell = self.cell.Clone() } }
+
+    fn Same(self, other QueryColumn) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Table(self) String { cells.Read(self.cell, fn(data queryColumnData) String { strings.Copy(data.table) }) }
+
+    fn SetTable(self, value String) void { self.cell.Edit(fn(&data queryColumnData) void capture(value) { data.table = strings.Copy(value) }) }
+
+    fn Field(self) String { cells.Read(self.cell, fn(data queryColumnData) String { strings.Copy(data.field) }) }
+
+    fn SetField(self, value String) void { self.cell.Edit(fn(&data queryColumnData) void capture(value) { data.field = strings.Copy(value) }) }
+
+    fn Expression(self) String { cells.Read(self.cell, fn(data queryColumnData) String { strings.Copy(data.expression) }) }
+
+    fn SetExpression(self, value String) void { self.cell.Edit(fn(&data queryColumnData) void capture(value) { data.expression = strings.Copy(value) }) }
+
+    fn Alias(self) String { cells.Read(self.cell, fn(data queryColumnData) String { strings.Copy(data.alias) }) }
+
+    fn SetAlias(self, value String) void { self.cell.Edit(fn(&data queryColumnData) void capture(value) { data.alias = strings.Copy(value) }) }
+
+    fn Show(self) bool { cells.Read(self.cell, fn(data queryColumnData) bool { data.show }) }
+
+    fn SetShow(self, value bool) void { self.cell.Edit(fn(&data queryColumnData) void capture(value) { data.show = value }) }
+
+    fn Sort(self) SortOrder { cells.Read(self.cell, fn(data queryColumnData) SortOrder { data.sort }) }
+
+    fn SetSort(self, value SortOrder) void { self.cell.Edit(fn(&data queryColumnData) void capture(value) { data.sort = value }) }
+
+    fn Total(self) Aggregate { cells.Read(self.cell, fn(data queryColumnData) Aggregate { data.total }) }
+
+    fn SetTotal(self, value Aggregate) void { self.cell.Edit(fn(&data queryColumnData) void capture(value) { data.total = value }) }
+
+    fn Criteria(self) cells.List<String> { cells.Read(self.cell, fn(data queryColumnData) cells.List<String> { data.criteria.Clone() }) }
+
+    fn SetCriteria(self, value cells.List<String>) void { self.cell.Edit(fn(&data queryColumnData) void capture(value) { data.criteria = value.Clone() }) }
+
+    fn UpdateTo(self) String { cells.Read(self.cell, fn(data queryColumnData) String { strings.Copy(data.updateTo) }) }
+
+    fn SetUpdateTo(self, value String) void { self.cell.Edit(fn(&data queryColumnData) void capture(value) { data.updateTo = strings.Copy(value) }) }
+
+    fn AppendTo(self) String { cells.Read(self.cell, fn(data queryColumnData) String { strings.Copy(data.appendTo) }) }
+
+    fn SetAppendTo(self, value String) void { self.cell.Edit(fn(&data queryColumnData) void capture(value) { data.appendTo = strings.Copy(value) }) }
+
+    fn Crosstab(self) String { cells.Read(self.cell, fn(data queryColumnData) String { strings.Copy(data.crosstab) }) }
+
+    fn SetCrosstab(self, value String) void { self.cell.Edit(fn(&data queryColumnData) void capture(value) { data.crosstab = strings.Copy(value) }) }
+
+    fn Criterion(self, row i32) String {
+        return self.Criteria().At(row) if row < self.Criteria().Size() else ""
+    }
+
+    fn SetCriterion(self, row i32, text String) void {
+        var c = self.Criteria().Copy()
+        while c.Size() <= row {
+            c.Add("")
+        }
+        c.Set(row, strings.Copy(text))
+        self.SetCriteria(c.Copy())
+    }
+
+    fn BaseExpr(self) String {
+        if cells.Strip(self.Expression()) != "" return QueryDesignBracketRefs(cells.Strip(self.Expression()))
+        if self.Field() == "*" {
+            return SqlQuoteIdent(self.Table()) + ".*" if self.Table() != "" else "*"
+        }
+        if self.Table() == "" return SqlQuoteIdent(self.Field())
+        return SqlQuoteIdent(self.Table()) + "." + SqlQuoteIdent(self.Field())
+    }
+
+    fn DisplayName(self) String {
+        if self.Alias() != "" return self.Alias()
+        if self.Expression() != "" return self.Expression()
+        return self.Field()
+    }
+}
+
+fn NoQueryColumn() QueryColumn { QueryColumn { cell = cells.NullCell<queryColumnData>() } }
+
+fn queryColumnFields() queryColumnData {
+
+    queryColumnData {
+        table = ""
+        field = ""
+        expression = ""
+        alias = ""
+        show = true
+        sort = SortOrder.None
+        total = Aggregate.GroupBy
+        criteria = cells.Texts()
+        updateTo = ""
+        appendTo = ""
+        crosstab = ""
+    }
+}
+
+fn freshQueryColumn() QueryColumn {
+
+    QueryColumn { cell = cells.NewCell(queryColumnFields()) }
+}
+
+fn NewQueryColumn(table String, field String) QueryColumn {
+    const made = freshQueryColumn()
+    made.SetTable(strings.Copy(table))
+    made.SetField(strings.Copy(field))
+    made
+}
+
+fn NewQueryColumnExpr(expression String, alias String) QueryColumn {
+    const made = freshQueryColumn()
+    made.SetExpression(strings.Copy(expression))
+    made.SetAlias(strings.Copy(alias))
+    made
+}
+
+struct queryDesignData {
+    queryType QueryType
+    tables cells.List<QueryTable>
+    joins cells.List<QueryJoin>
+    columns cells.List<QueryColumn>
+    distinct bool
+    totals bool
+    limit i32
+    target String
+    params cells.List<QueryParam>
+    pendingJoinConditions cells.List<String>
+}
+
+struct QueryDesign implements cells.Handle<QueryDesign> {
+    cell cells.Cell<queryDesignData>
+
+    fn Clone(self) QueryDesign { QueryDesign { cell = self.cell.Clone() } }
+
+    fn Same(self, other QueryDesign) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn QueryType(self) QueryType { cells.Read(self.cell, fn(data queryDesignData) QueryType { data.queryType }) }
+
+    fn SetQueryType(self, value QueryType) void { self.cell.Edit(fn(&data queryDesignData) void capture(value) { data.queryType = value }) }
+
+    fn Tables(self) cells.List<QueryTable> { cells.Read(self.cell, fn(data queryDesignData) cells.List<QueryTable> { data.tables.Clone() }) }
+
+    fn SetTables(self, value cells.List<QueryTable>) void { self.cell.Edit(fn(&data queryDesignData) void capture(value) { data.tables = value.Clone() }) }
+
+    fn Joins(self) cells.List<QueryJoin> { cells.Read(self.cell, fn(data queryDesignData) cells.List<QueryJoin> { data.joins.Clone() }) }
+
+    fn SetJoins(self, value cells.List<QueryJoin>) void { self.cell.Edit(fn(&data queryDesignData) void capture(value) { data.joins = value.Clone() }) }
+
+    fn Columns(self) cells.List<QueryColumn> { cells.Read(self.cell, fn(data queryDesignData) cells.List<QueryColumn> { data.columns.Clone() }) }
+
+    fn SetColumns(self, value cells.List<QueryColumn>) void { self.cell.Edit(fn(&data queryDesignData) void capture(value) { data.columns = value.Clone() }) }
+
+    fn Distinct(self) bool { cells.Read(self.cell, fn(data queryDesignData) bool { data.distinct }) }
+
+    fn SetDistinct(self, value bool) void { self.cell.Edit(fn(&data queryDesignData) void capture(value) { data.distinct = value }) }
+
+    fn Totals(self) bool { cells.Read(self.cell, fn(data queryDesignData) bool { data.totals }) }
+
+    fn SetTotals(self, value bool) void { self.cell.Edit(fn(&data queryDesignData) void capture(value) { data.totals = value }) }
+
+    fn Limit(self) i32 { cells.Read(self.cell, fn(data queryDesignData) i32 { data.limit }) }
+
+    fn SetLimit(self, value i32) void { self.cell.Edit(fn(&data queryDesignData) void capture(value) { data.limit = value }) }
+
+    fn Target(self) String { cells.Read(self.cell, fn(data queryDesignData) String { strings.Copy(data.target) }) }
+
+    fn SetTarget(self, value String) void { self.cell.Edit(fn(&data queryDesignData) void capture(value) { data.target = strings.Copy(value) }) }
+
+    fn Params(self) cells.List<QueryParam> { cells.Read(self.cell, fn(data queryDesignData) cells.List<QueryParam> { data.params.Clone() }) }
+
+    fn SetParams(self, value cells.List<QueryParam>) void { self.cell.Edit(fn(&data queryDesignData) void capture(value) { data.params = value.Clone() }) }
+
+    fn PendingJoinConditions(self) cells.List<String> { cells.Read(self.cell, fn(data queryDesignData) cells.List<String> { data.pendingJoinConditions.Clone() }) }
+
+    fn SetPendingJoinConditions(self, value cells.List<String>) void { self.cell.Edit(fn(&data queryDesignData) void capture(value) { data.pendingJoinConditions = value.Clone() }) }
+
+    fn ParametersClause(self) String {
+        if self.Params().Size() == 0 return ""
+        var parts = cells.Texts()
+        for p in self.Params().Items() {
+            parts.Add(SqlQuoteIdent(p.Name()) + " " + (p.TypeName() if p.TypeName() != "" else "Text"))
+        }
+        return "PARAMETERS " + cells.Join(", ", parts) + ";\n"
+    }
+
+    fn CrosstabSql(self) Result<String, values.Fault> {
+        var pivot = NoQueryColumn()
+        var valueValue = NoQueryColumn()
+        var rows = cells.Texts()
+        var groups = cells.Texts()
+        for c in self.Columns().Items() {
+            if c.Crosstab() == "column" {
+                pivot = c.Clone()
+            } else {
+                if c.Crosstab() == "value" {
+                    valueValue = c.Clone()
+                } else {
+                    if c.Crosstab() == "row" {
+                        const e = c.BaseExpr()
+                        const a = c.Alias() if c.Alias() != "" else ""
+                        rows.Add(e + " AS " + SqlQuoteIdent(a) if a != "" else strings.Copy(e))
+                        groups.Add(strings.Copy(e))
+                    }
+                }
+            }
+        }
+        if pivot.IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Choose one field as the Column Heading.")))
+        }
+        if valueValue.IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Choose one field as the Value.")))
+        }
+        if rows.Size() == 0 {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Choose at least one field as a Row Heading.")))
+        }
+        const agg = valueValue.Total() if valueValue.Total().IsAggregate() else Aggregate.Sum
+        const vexpr = "*" if valueValue.Field() == "*" else valueValue.BaseExpr()
+        const ve = "Count(*)" if agg == Aggregate.Count && vexpr == "*" else agg.Wrap(vexpr)
+        const got = self.FromClause() else fault { return .Err(fault) }
+        const sb = cells.NewWriterWith("TRANSFORM " + ve + "\nSELECT " + cells.Join(", ", rows) + "\nFROM " + got)
+        var w Option<String> = .None
+        var h Option<String> = .None
+        var result String = ""
+        var result2 String = ""
+        const done = self.CriteriaClauses(&result, &result2) else fault { return .Err(fault) }
+        discard done
+        w = .Some(strings.Copy(result))
+        h = .Some(strings.Copy(result2))
+        if self.PendingJoinConditions().Size() > 0 {
+            const extra = cells.Join(" AND ", self.PendingJoinConditions().Copy())
+            w = .Some(strings.Copy(extra)) if cells.IsText(w, "") else .Some("(" + extra + ") AND (" + cells.OrEmpty(w) + ")")
+        }
+        if !cells.IsText(w, "") {
+            sb.Append("\nWHERE ")
+            sb.Append(cells.OrEmpty(w))
+        }
+        sb.Append("\nGROUP BY ")
+        sb.Append(cells.Join(", ", groups))
+        sb.Append("\nPIVOT ")
+        sb.Append(pivot.BaseExpr())
+        return .Ok(sb.Text())
+    }
+
+    fn AddTable(self, name String) QueryTable {
+        var alias = strings.Copy(name)
+        var n = 1
+        while !self.FindTable(alias).IsNull() {
+            const before = n
+            n += 1
+            alias = name + "_" + format.I32(before)
+        }
+        const t = NewQueryTable(name, alias)
+        t.SetX(f64.From(24 + self.Tables().Size() * 230))
+        t.SetY(24.0)
+        self.Tables().Add(t.Clone())
+        return t
+    }
+
+    fn FindTable(self, alias String) QueryTable {
+        for t in self.Tables().Items() {
+            if platform.CaseFold(t.Alias()) == platform.CaseFold(alias) return t
+        }
+        return NoQueryTable()
+    }
+
+    fn RemoveTable(self, alias String) void {
+        const t = self.FindTable(alias)
+        if t.IsNull() return
+        discard self.Tables().Remove(t)
+        const keep = cells.Handles<QueryJoin>()
+        for j in self.Joins().Items() {
+            if j.Left() != t.Alias() && j.Right() != t.Alias() {
+                keep.Add(j.Clone())
+            }
+        }
+        self.SetJoins(keep.Clone())
+        const cols = cells.Handles<QueryColumn>()
+        for c in self.Columns().Items() {
+            if c.Table() != t.Alias() {
+                cols.Add(c.Clone())
+            }
+        }
+        self.SetColumns(cols.Clone())
+    }
+
+    fn AddColumn(self, table String, field String) QueryColumn {
+        const c = NewQueryColumn(table, field)
+        self.Columns().Add(c.Clone())
+        return c
+    }
+
+    fn CriteriaRows(self) i32 {
+        var n = 1
+        for c in self.Columns().Items() {
+            n = numeric.MaxInt(n, c.Criteria().Size())
+        }
+        return n
+    }
+
+    fn AutoJoin(self, db Database) void {
+        for a in self.Tables().Items() {
+            var def = NoTableDef()
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = db.LoadTable(a.Name()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                def = got.Clone()
+                break
+            }
+            match failure {
+                Some(e): {
+                    continue
+                }
+                None: {}
+            }
+            const rels = def.EffectiveRelationships()
+            for soft in db.SoftRelationships().Items() {
+                if platform.CaseFold(soft.Table()) == platform.CaseFold(a.Name()) {
+                    rels.Add(soft.Clone())
+                }
+            }
+            for r in rels.Items() {
+                for b in self.Tables().Items() {
+                    if b.Same(a) || platform.CaseFold(b.Name()) != platform.CaseFold(r.RefTable()) continue
+                    var exists = false
+                    for j in self.Joins().Items() {
+                        if j.Left() == a.Alias() && j.Right() == b.Alias() || j.Left() == b.Alias() && j.Right() == a.Alias() {
+                            exists = true
+                        }
+                    }
+                    if !exists {
+                        self.Joins().Add(NewQueryJoin(b.Alias(), r.RefColumns().At(0), a.Alias(), r.Columns().At(0), JoinKind.Inner))
+                    }
+                }
+            }
+        }
+    }
+
+    fn ColumnExpr(self, c QueryColumn) String {
+        const e = c.BaseExpr()
+        if self.Totals() && c.Total().IsAggregate() {
+            if c.Field() == "*" && c.Total() == Aggregate.Count return "COUNT(*)"
+            return c.Total().Wrap(e)
+        }
+        return e
+    }
+
+    fn ColumnAlias(self, c QueryColumn) String {
+        if c.Alias() != "" return c.Alias()
+        if self.Totals() && c.Total().IsAggregate() {
+            return c.Total().AliasPrefix() + ("Records" if c.Field() == "*" else (c.Field() if c.Field() != "" else "Expr"))
+        }
+        if c.Expression() != "" return "Expr" + format.I32(self.Columns().IndexOf(c) + 1)
+        return ""
+    }
+
+    fn FromClause(self) Result<String, values.Fault> {
+        if self.Tables().Size() == 0 {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Add at least one table to the query.")))
+        }
+        const sb = cells.NewWriter()
+        const added = cells.TextSet()
+        const used = cells.NewSet<QueryJoin>(fn(value QueryJoin) QueryJoin { value.Clone() }, fn(left QueryJoin, right QueryJoin) bool { left.Same(right) }, fn(value QueryJoin) u64 { value.Id() })
+        const first = self.Tables().At(0)
+        sb.Append(QueryDesignTableRef(first))
+        discard added.Add(first.Alias())
+        var progress = true
+        while added.Size() < self.Tables().Size() && progress {
+            progress = false
+            for t in self.Tables().Items() {
+                if added.Has(t.Alias()) continue
+                const conds = cells.Texts()
+                var kind = JoinKind.Inner
+                var found = false
+                for j in self.Joins().Items() {
+                    if used.Has(j) continue
+                    const forward = j.Right() == t.Alias() && added.Has(j.Left())
+                    const backward = j.Left() == t.Alias() && added.Has(j.Right())
+                    if !forward && !backward continue
+                    found = true
+                    discard used.Add(j.Clone())
+                    conds.Add(SqlQuoteIdent(j.Left()) + "." + SqlQuoteIdent(j.LeftField()) + " = " + SqlQuoteIdent(j.Right()) + "." + SqlQuoteIdent(j.RightField()))
+                    if conds.Size() == 1 {
+                        kind = j.Kind()
+                        if backward {
+                            if kind == JoinKind.Left {
+                                kind = JoinKind.Right
+                            } else {
+                                if kind == JoinKind.Right {
+                                    kind = JoinKind.Left
+                                }
+                            }
+                        }
+                    }
+                }
+                if !found continue
+                sb.Append("\n" + kind.Sql() + " " + QueryDesignTableRef(t) + " ON " + cells.Join(" AND ", conds.Copy()))
+                discard added.Add(t.Alias())
+                progress = true
+            }
+        }
+        for t in self.Tables().Items() {
+            if added.Has(t.Alias()) continue
+            sb.Append("\nCROSS JOIN " + QueryDesignTableRef(t))
+            discard added.Add(t.Alias())
+        }
+        const extra = cells.Texts()
+        for j in self.Joins().Items() {
+            if !used.Has(j) && !self.FindTable(j.Left()).IsNull() && !self.FindTable(j.Right()).IsNull() {
+                extra.Add(SqlQuoteIdent(j.Left()) + "." + SqlQuoteIdent(j.LeftField()) + " = " + SqlQuoteIdent(j.Right()) + "." + SqlQuoteIdent(j.RightField()))
+            }
+        }
+        self.SetPendingJoinConditions(extra.Clone())
+        return .Ok(sb.Text())
+    }
+
+    fn CriteriaClauses(self, &whereClause String, &havingClause String) Result<bool, values.Fault> {
+        const rows = self.CriteriaRows()
+        var whereRows = cells.Texts()
+        var havingRows = cells.Texts()
+        for r in range(0, rows, 1) {
+            var w = cells.Texts()
+            var h = cells.Texts()
+            for c in self.Columns().Items() {
+                const text = cells.Strip(c.Criterion(r))
+                if text == "" continue
+                var agg = (self.Totals() || self.QueryType() == QueryType.Crosstab) && c.Total().IsAggregate() && c.Crosstab() == "value"
+                if self.QueryType() != QueryType.Crosstab {
+                    agg = self.Totals() && c.Total().IsAggregate()
+                }
+                const expr = self.ColumnExpr(c) if agg else c.BaseExpr()
+                const cond = CriteriaToSql(expr, text)
+                if agg {
+                    h.Add(strings.Copy(cond))
+                } else {
+                    w.Add(strings.Copy(cond))
+                }
+            }
+            if w.Size() > 0 {
+                whereRows.Add(cells.Join(" AND ", w))
+            }
+            if h.Size() > 0 {
+                havingRows.Add(cells.Join(" AND ", h))
+            }
+        }
+        whereClause = QueryDesignCombineOr(whereRows)
+        havingClause = QueryDesignCombineOr(havingRows)
+        .Ok(true)
+    }
+
+    fn SelectSql(self) Result<String, values.Fault> {
+        const got = self.FromClause() else fault { return .Err(fault) }
+        const from = strings.Copy(got)
+        const sb = cells.NewWriterWith("SELECT ")
+        if self.Distinct() {
+            sb.Append("DISTINCT ")
+        }
+        var items = cells.Texts()
+        for c in self.Columns().Items() {
+            if !c.Show() || self.Totals() && c.Total() == Aggregate.Where continue
+            const e = self.ColumnExpr(c)
+            const a = self.ColumnAlias(c)
+            items.Add(e + " AS " + SqlQuoteIdent(a) if a != "" else strings.Copy(e))
+        }
+        if items.Size() == 0 {
+            if self.Totals() {
+                return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Show at least one field in the query.")))
+            }
+            items.Add("*")
+        }
+        sb.Append(cells.Join(", ", items))
+        sb.Append("\nFROM ")
+        sb.Append(from)
+        var whereC Option<String> = .None
+        var havingC Option<String> = .None
+        var result String = ""
+        var result2 String = ""
+        const done = self.CriteriaClauses(&result, &result2) else fault { return .Err(fault) }
+        discard done
+        whereC = .Some(strings.Copy(result))
+        havingC = .Some(strings.Copy(result2))
+        if self.PendingJoinConditions().Size() > 0 {
+            const extra = cells.Join(" AND ", self.PendingJoinConditions().Copy())
+            whereC = .Some(strings.Copy(extra)) if cells.IsText(whereC, "") else .Some("(" + extra + ") AND (" + cells.OrEmpty(whereC) + ")")
+        }
+        if !cells.IsText(whereC, "") {
+            sb.Append("\nWHERE ")
+            sb.Append(cells.OrEmpty(whereC))
+        }
+        if self.Totals() {
+            var groups = cells.Texts()
+            for c2 in self.Columns().Items() {
+                if c2.Total() == Aggregate.GroupBy {
+                    groups.Add(c2.BaseExpr())
+                }
+            }
+            if groups.Size() > 0 {
+                sb.Append("\nGROUP BY ")
+                sb.Append(cells.Join(", ", groups))
+            }
+            if !cells.IsText(havingC, "") {
+                sb.Append("\nHAVING ")
+                sb.Append(cells.OrEmpty(havingC))
+            }
+        }
+        var orders = cells.Texts()
+        for c2 in self.Columns().Items() {
+            if c2.Sort() == SortOrder.None continue
+            if self.Totals() && c2.Total() == Aggregate.Where continue
+            orders.Add(self.ColumnExpr(c2) + (" DESC" if c2.Sort() == SortOrder.Descending else ""))
+        }
+        if orders.Size() > 0 {
+            sb.Append("\nORDER BY ")
+            sb.Append(cells.Join(", ", orders))
+        }
+        if self.Limit() > 0 {
+            sb.Append("\nLIMIT " + format.I32(self.Limit()))
+        }
+        return .Ok(sb.Text())
+    }
+
+    fn ToSql(self) Result<String, values.Fault> {
+        const got = self.BodySql() else fault { return .Err(fault) }
+        return .Ok(self.ParametersClause() + got)
+    }
+
+    fn BodySql(self) Result<String, values.Fault> {
+        const subject = self.QueryType()
+        match subject {
+            Crosstab: {
+                const got = self.CrosstabSql() else fault { return .Err(fault) }
+                return .Ok(strings.Copy(got))
+            }
+            MakeTable: {
+                if cells.Strip(self.Target()) == "" {
+                    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Choose a name for the new table.")))
+                }
+                const got = self.SelectSql() else fault { return .Err(fault) }
+                return .Ok("CREATE TABLE " + SqlQuoteIdent(self.Target()) + " AS\n" + got)
+            }
+            Append: {
+                if cells.Strip(self.Target()) == "" {
+                    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Choose the table to append to.")))
+                }
+                var dest = cells.Texts()
+                var src = cells.Texts()
+                for c in self.Columns().Items() {
+                    if cells.Strip(c.AppendTo()) == "" continue
+                    dest.Add(SqlQuoteIdent(c.AppendTo()))
+                    src.Add(c.BaseExpr())
+                }
+                if dest.Size() == 0 {
+                    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Choose at least one field to append to.")))
+                }
+                const got = self.FromClause() else fault { return .Err(fault) }
+                const from = strings.Copy(got)
+                const sb = cells.NewWriterWith("INSERT INTO " + SqlQuoteIdent(self.Target()) + " (" + cells.Join(", ", dest) + ")\nSELECT " + cells.Join(", ", src) + "\nFROM " + from)
+                var w Option<String> = .None
+                var h Option<String> = .None
+                var result String = ""
+                var result2 String = ""
+                const done = self.CriteriaClauses(&result, &result2) else fault { return .Err(fault) }
+                discard done
+                w = .Some(strings.Copy(result))
+                h = .Some(strings.Copy(result2))
+                if !cells.IsText(w, "") {
+                    sb.Append("\nWHERE ")
+                    sb.Append(cells.OrEmpty(w))
+                }
+                return .Ok(sb.Text())
+            }
+            Update: {
+                const got = self.UpdateSql() else fault { return .Err(fault) }
+                return .Ok(strings.Copy(got))
+            }
+            Delete: {
+                const got = self.DeleteSql() else fault { return .Err(fault) }
+                return .Ok(strings.Copy(got))
+            }
+            _: {
+                const got = self.SelectSql() else fault { return .Err(fault) }
+                return .Ok(strings.Copy(got))
+            }
+        }
+    }
+
+    fn SingleTableWhere(self, &t QueryTable) Result<String, values.Fault> {
+        if self.Tables().Size() == 0 {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Add a table to the query.")))
+        }
+        t = self.Tables().At(0)
+        const rows = self.CriteriaRows()
+        var rs = cells.Texts()
+        for r in range(0, rows, 1) {
+            var w = cells.Texts()
+            for c in self.Columns().Items() {
+                const text = cells.Strip(c.Criterion(r))
+                if text == "" continue
+                const expr = QueryDesignBracketRefs(c.Expression()) if c.Expression() != "" else SqlQuoteIdent(c.Field())
+                if c.Table() != "" && c.Table() != t.Alias() {
+                    const other = self.FindTable(c.Table())
+                    if other.IsNull() continue
+                    const got = self.LinkCondition(t, other) else fault { return .Err(fault) }
+                    const link = strings.Copy(got)
+                    w.Add("EXISTS (SELECT 1 FROM " + QueryDesignTableRef(other) + " WHERE " + link + " AND " + CriteriaToSql(c.BaseExpr(), text) + ")")
+                    continue
+                }
+                w.Add(CriteriaToSql(expr, text))
+            }
+            if w.Size() > 0 {
+                rs.Add(cells.Join(" AND ", w))
+            }
+        }
+        return .Ok(QueryDesignCombineOr(rs))
+    }
+
+    fn LinkCondition(self, mainValue QueryTable, other QueryTable) Result<String, values.Fault> {
+        for j in self.Joins().Items() {
+            if j.Left() == mainValue.Alias() && j.Right() == other.Alias() return .Ok(SqlQuoteIdent(other.Alias()) + "." + SqlQuoteIdent(j.RightField()) + " = " + SqlQuoteIdent(mainValue.Name()) + "." + SqlQuoteIdent(j.LeftField()))
+            if j.Right() == mainValue.Alias() && j.Left() == other.Alias() return .Ok(SqlQuoteIdent(other.Alias()) + "." + SqlQuoteIdent(j.LeftField()) + " = " + SqlQuoteIdent(mainValue.Name()) + "." + SqlQuoteIdent(j.RightField()))
+        }
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill2(i18n.Tr("Join \"%s\" to \"%s\" to use it in the criteria."), other.Alias(), mainValue.Alias())))
+    }
+
+    fn UpdateSql(self) Result<String, values.Fault> {
+        var t = NoQueryTable()
+        const got = self.SingleTableWhere(&t) else fault { return .Err(fault) }
+        const whereC = strings.Copy(got)
+        var sets = cells.Texts()
+        for c in self.Columns().Items() {
+            if cells.Strip(c.UpdateTo()) == "" || c.Field() == "" || c.Field() == "*" continue
+            if c.Table() != "" && c.Table() != t.Alias() continue
+            sets.Add(SqlQuoteIdent(c.Field()) + " = " + CriteriaLiteralOrExpr(cells.Strip(c.UpdateTo())))
+        }
+        if sets.Size() == 0 {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Enter a new value in Update To for at least one field.")))
+        }
+        const sb = cells.NewWriterWith("UPDATE " + SqlQuoteIdent(t.Name()) + " SET " + cells.Join(", ", sets))
+        if whereC != "" {
+            sb.Append("\nWHERE ")
+            sb.Append(whereC)
+        }
+        return .Ok(sb.Text())
+    }
+
+    fn DeleteSql(self) Result<String, values.Fault> {
+        var t = NoQueryTable()
+        const got = self.SingleTableWhere(&t) else fault { return .Err(fault) }
+        const whereC = strings.Copy(got)
+        const sb = cells.NewWriterWith("DELETE FROM " + SqlQuoteIdent(t.Name()))
+        if whereC != "" {
+            sb.Append("\nWHERE ")
+            sb.Append(whereC)
+        }
+        return .Ok(sb.Text())
+    }
+
+    fn ToJson(self) String {
+        const b = jsondoc.NewBuilder()
+        b.BeginObject()
+        b.SetMemberName("type")
+        b.AddStringValue(self.QueryType().IdValue())
+        b.SetMemberName("distinct")
+        b.AddBooleanValue(self.Distinct())
+        b.SetMemberName("totals")
+        b.AddBooleanValue(self.Totals())
+        b.SetMemberName("limit")
+        b.AddIntValue(i64.From(self.Limit()))
+        b.SetMemberName("target")
+        b.AddStringValue(self.Target())
+        b.SetMemberName("params")
+        b.BeginArray()
+        for p in self.Params().Items() {
+            b.BeginObject()
+            b.SetMemberName("name")
+            b.AddStringValue(p.Name())
+            b.SetMemberName("type")
+            b.AddStringValue(p.TypeName())
+            b.EndObject()
+        }
+        b.EndArray()
+        b.SetMemberName("tables")
+        b.BeginArray()
+        for t in self.Tables().Items() {
+            b.BeginObject()
+            b.SetMemberName("name")
+            b.AddStringValue(t.Name())
+            b.SetMemberName("alias")
+            b.AddStringValue(t.Alias())
+            b.SetMemberName("x")
+            b.AddDoubleValue(t.X())
+            b.SetMemberName("y")
+            b.AddDoubleValue(t.Y())
+            b.EndObject()
+        }
+        b.EndArray()
+        b.SetMemberName("joins")
+        b.BeginArray()
+        for j in self.Joins().Items() {
+            b.BeginObject()
+            b.SetMemberName("left")
+            b.AddStringValue(j.Left())
+            b.SetMemberName("left-field")
+            b.AddStringValue(j.LeftField())
+            b.SetMemberName("right")
+            b.AddStringValue(j.Right())
+            b.SetMemberName("right-field")
+            b.AddStringValue(j.RightField())
+            b.SetMemberName("kind")
+            b.AddStringValue(j.Kind().IdValue())
+            b.EndObject()
+        }
+        b.EndArray()
+        b.SetMemberName("columns")
+        b.BeginArray()
+        for c in self.Columns().Items() {
+            b.BeginObject()
+            b.SetMemberName("table")
+            b.AddStringValue(c.Table())
+            b.SetMemberName("field")
+            b.AddStringValue(c.Field())
+            b.SetMemberName("expression")
+            b.AddStringValue(c.Expression())
+            b.SetMemberName("alias")
+            b.AddStringValue(c.Alias())
+            b.SetMemberName("show")
+            b.AddBooleanValue(c.Show())
+            b.SetMemberName("sort")
+            b.AddIntValue(i64.From(c.Sort().Value()))
+            b.SetMemberName("total")
+            b.AddStringValue(c.Total().IdValue())
+            b.SetMemberName("update-to")
+            b.AddStringValue(c.UpdateTo())
+            b.SetMemberName("append-to")
+            b.AddStringValue(c.AppendTo())
+            if c.Crosstab() != "" {
+                b.SetMemberName("crosstab")
+                b.AddStringValue(c.Crosstab())
+            }
+            b.SetMemberName("criteria")
+            b.BeginArray()
+            for s in c.Criteria().Items() {
+                b.AddStringValue(s)
+            }
+            b.EndArray()
+            b.EndObject()
+        }
+        b.EndArray()
+        b.EndObject()
+        return jsondoc.ToString(b.GetRoot(), false)
+    }
+}
+
+fn NoQueryDesign() QueryDesign { QueryDesign { cell = cells.NullCell<queryDesignData>() } }
+
+fn queryDesignFields() queryDesignData {
+
+    queryDesignData {
+        queryType = QueryType.Select
+        tables = cells.Handles<QueryTable>()
+        joins = cells.Handles<QueryJoin>()
+        columns = cells.Handles<QueryColumn>()
+        distinct = false
+        totals = false
+        limit = 0
+        target = ""
+        params = cells.Handles<QueryParam>()
+        pendingJoinConditions = cells.Texts()
+    }
+}
+
+fn freshQueryDesign() QueryDesign {
+
+    QueryDesign { cell = cells.NewCell(queryDesignFields()) }
+}
+
+fn NewQueryDesign() QueryDesign {
+    const made = freshQueryDesign()
+    made
+}
+
+fn QueryDesignBracketRefs(expr String) String {
+    const sb = cells.NewWriter()
+    var i = 0
+    while i < cells.Length(expr) {
+        const c = cells.ByteAt(expr, i)
+        if c == 39 {
+            var j = i + 1
+            while j < cells.Length(expr) {
+                if cells.ByteAt(expr, j) == 39 {
+                    if j + 1 < cells.Length(expr) && cells.ByteAt(expr, j + 1) == 39 {
+                        j += 2
+                        continue
+                    }
+                    break
+                }
+                j += 1
+            }
+            sb.Append(cells.Substring(expr, i, numeric.MinInt(cells.Length(expr), j + 1) - i))
+            i = j + 1
+            continue
+        }
+        if c == 91 {
+            const close = cells.IndexOfChar(expr, 93, i)
+            if close > i {
+                const name = cells.Substring(expr, i + 1, close - i - 1)
+                if close + 2 < cells.Length(expr) && cells.ByteAt(expr, close + 1) == 46 && cells.ByteAt(expr, close + 2) == 91 {
+                    const close2 = cells.IndexOfChar(expr, 93, close + 3)
+                    if close2 > close {
+                        sb.Append(SqlQuoteIdent(name) + "." + SqlQuoteIdent(cells.Substring(expr, close + 3, close2 - close - 3)))
+                        i = close2 + 1
+                        continue
+                    }
+                }
+                sb.Append(SqlQuoteIdent(name))
+                i = close + 1
+                continue
+            }
+        }
+        sb.Append(values.ByteText(c))
+        i += 1
+    }
+    return sb.Text()
+}
+
+fn QueryDesignTableRef(t QueryTable) String {
+    if t.Alias() == t.Name() return SqlQuoteIdent(t.Name())
+    return SqlQuoteIdent(t.Name()) + " AS " + SqlQuoteIdent(t.Alias())
+}
+
+fn QueryDesignCombineOr(rows cells.List<String>) String {
+    if rows.Size() == 0 return ""
+    if rows.Size() == 1 return rows.At(0)
+    var wrapped = cells.Texts()
+    for r in rows.Items() {
+        wrapped.Add("(" + r + ")")
+    }
+    return cells.Join(" OR ", wrapped)
+}
+
+fn QueryDesignFromJson(jsonValue String) QueryDesign {
+    const o = MetaParseObject(.Some(strings.Copy(jsonValue)))
+    if o.IsNull() return NoQueryDesign()
+    const d = NewQueryDesign()
+    d.SetQueryType(QueryTypeFromId(o.GetStringMemberWithDefault("type", "select")))
+    d.SetDistinct(o.GetBooleanMemberWithDefault("distinct", false))
+    d.SetTotals(o.GetBooleanMemberWithDefault("totals", false))
+    d.SetLimit(values.IntOfI64(o.GetIntMemberWithDefault("limit", 0)))
+    d.SetTarget(o.GetStringMemberWithDefault("target", ""))
+    if o.HasMember("params") {
+        const d2 = d.Clone()
+        o.GetArrayMember("params").ForeachElement(fn(a jsondoc.Array, i u32, n jsondoc.Node) void capture($d2) {
+            const po = n.GetObject()
+            d2.Params().Add(NewQueryParam(po.GetStringMemberWithDefault("name", ""), po.GetStringMemberWithDefault("type", "")))
+        })
+    }
+    if o.HasMember("tables") {
+        const d2 = d.Clone()
+        o.GetArrayMember("tables").ForeachElement(fn(a jsondoc.Array, i u32, n jsondoc.Node) void capture($d2) {
+            const t = n.GetObject()
+            const qt = NewQueryTable(t.GetStringMemberWithDefault("name", ""), t.GetStringMemberWithDefault("alias", ""))
+            qt.SetX(t.GetDoubleMemberWithDefault("x", 24.0))
+            qt.SetY(t.GetDoubleMemberWithDefault("y", 24.0))
+            d2.Tables().Add(qt.Clone())
+        })
+    }
+    if o.HasMember("joins") {
+        const d2 = d.Clone()
+        o.GetArrayMember("joins").ForeachElement(fn(a jsondoc.Array, i u32, n jsondoc.Node) void capture($d2) {
+            const j = n.GetObject()
+            d2.Joins().Add(NewQueryJoin(j.GetStringMemberWithDefault("left", ""), j.GetStringMemberWithDefault("left-field", ""), j.GetStringMemberWithDefault("right", ""), j.GetStringMemberWithDefault("right-field", ""), JoinKindFromId(j.GetStringMemberWithDefault("kind", "inner"))))
+        })
+    }
+    if o.HasMember("columns") {
+        const d2 = d.Clone()
+        o.GetArrayMember("columns").ForeachElement(fn(a jsondoc.Array, i u32, n jsondoc.Node) void capture($d2) {
+            const c = n.GetObject()
+            const qc = NewQueryColumn(c.GetStringMemberWithDefault("table", ""), c.GetStringMemberWithDefault("field", ""))
+            qc.SetExpression(c.GetStringMemberWithDefault("expression", ""))
+            qc.SetAlias(c.GetStringMemberWithDefault("alias", ""))
+            qc.SetShow(c.GetBooleanMemberWithDefault("show", true))
+            qc.SetSort(SortOrderOf(values.IntOfI64(c.GetIntMemberWithDefault("sort", 0))))
+            qc.SetTotal(AggregateFromId(c.GetStringMemberWithDefault("total", "group")))
+            qc.SetUpdateTo(c.GetStringMemberWithDefault("update-to", ""))
+            qc.SetAppendTo(c.GetStringMemberWithDefault("append-to", ""))
+            qc.SetCrosstab(c.GetStringMemberWithDefault("crosstab", ""))
+            qc.SetCriteria(MetaStringArray(c, "criteria"))
+            d2.Columns().Add(qc.Clone())
+        })
+    }
+    return d
+}
+
+struct criteriaData {
+    made bool
+}
+
+struct Criteria implements cells.Handle<Criteria> {
+    cell cells.Cell<criteriaData>
+
+    fn Clone(self) Criteria { Criteria { cell = self.cell.Clone() } }
+
+    fn Same(self, other Criteria) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoCriteria() Criteria { Criteria { cell = cells.NullCell<criteriaData>() } }
+
+fn criteriaFields() criteriaData {
+
+    criteriaData {
+        made = true
+    }
+}
+
+fn freshCriteria() Criteria {
+
+    Criteria { cell = cells.NewCell(criteriaFields()) }
+}
+
+fn NewCriteria() Criteria {
+    const made = freshCriteria()
+    made
+}
+
+fn CriteriaStripOuter(s String) String {
+    return cells.Strip(s)
+}
+
+fn CriteriaSplitTop(text String, word String) cells.List<String> {
+    const parts = cells.Texts()
+    var depth = 0
+    var quote = false
+    var qc u8 = 0
+    var start = 0
+    const n = cells.Length(text)
+    const lw = values.Down(word)
+    var i = 0
+    var betweenOpen = false
+    while i < n {
+        const c = cells.ByteAt(text, i)
+        if quote {
+            if c == qc {
+                quote = false
+            }
+            i += 1
+            continue
+        }
+        if c == 39 || c == 34 || c == 35 {
+            quote = true
+            qc = c
+            i += 1
+            continue
+        }
+        if c == 40 {
+            depth += 1
+        } else {
+            if c == 41 {
+                depth -= 1
+            }
+        }
+        if depth == 0 && (i == 0 || cells.IsSpace(values.UintOfI8(values.SmallOfU8(cells.ByteAt(text, i - 1))))) {
+            if strings.StartsWith(values.Down(cells.Substring(text, i, -1)), "between") && (i + 7 >= n || cells.IsSpace(values.UintOfI8(values.SmallOfU8(cells.ByteAt(text, i + 7))))) {
+                betweenOpen = true
+            }
+            if strings.StartsWith(values.Down(cells.Substring(text, i, -1)), lw) && i + cells.Length(lw) < n && cells.IsSpace(values.UintOfI8(values.SmallOfU8(cells.ByteAt(text, i + cells.Length(lw))))) {
+                if lw == "and" && betweenOpen {
+                    betweenOpen = false
+                } else {
+                    parts.Add(cells.Substring(text, start, i - start))
+                    start = i + cells.Length(lw)
+                    i = start
+                    continue
+                }
+            }
+        }
+        i += 1
+    }
+    parts.Add(cells.Substring(text, start, -1))
+    return parts
+}
+
+fn CriteriaLiteral(raw String) String {
+    const s = cells.Strip(raw)
+    if s == "" return "''"
+    if cells.Length(s) >= 2 && cells.ByteAt(s, 0) == 35 && cells.ByteAt(s, cells.Length(s) - 1) == 35 {
+        var iso Option<String> = .None
+        const inner = cells.Substring(s, 1, cells.Length(s) - 2)
+        var result String = ""
+        const outcome = CodecParseDatetime(inner, &result)
+        iso = .Some(strings.Copy(result))
+        if outcome && strings.Contains(inner, ":") return SqlQuoteString(cells.OrEmpty(iso))
+        var result2 String = ""
+        const outcome2 = CodecParseDate(inner, &result2)
+        iso = .Some(strings.Copy(result2))
+        if outcome2 return SqlQuoteString(cells.OrEmpty(iso))
+        return SqlQuoteString(inner)
+    }
+    if cells.Length(s) >= 2 && (cells.ByteAt(s, 0) == 34 && cells.ByteAt(s, cells.Length(s) - 1) == 34 || cells.ByteAt(s, 0) == 39 && cells.ByteAt(s, cells.Length(s) - 1) == 39) {
+        var inner = cells.Substring(s, 1, cells.Length(s) - 2)
+        if cells.ByteAt(s, 0) == 39 {
+            inner = values.Replaced(inner, "''", "'")
+        } else {
+            inner = values.Replaced(inner, "\"\"", "\"")
+        }
+        return SqlQuoteString(inner)
+    }
+    const low = values.Down(s)
+    if low == "date()" || low == "today()" return "date('now','localtime')"
+    if low == "now()" return "datetime('now','localtime')"
+    if low == "true" || low == "yes" return "1"
+    if low == "false" || low == "no" return "0"
+    if low == "null" return "NULL"
+    if strings.StartsWith(s, "[") && strings.EndsWith(s, "]") && cells.IndexOf(s, "]", 0) == cells.Length(s) - 1 return SqlQuoteIdent(cells.Substring(s, 1, cells.Length(s) - 2))
+    var d = 0.0
+    const num = values.Replaced(s, ",", ".")
+    if values.TryReal(num, &d) && !strings.Contains(s, " ") {
+        if strings.Contains(s, ",") && strings.Contains(s, ".") return SqlQuoteString(s)
+        return num
+    }
+    return SqlQuoteString(s)
+}
+
+fn CriteriaLiteralOrExpr(raw String) String {
+    const s = cells.Strip(raw)
+    if strings.StartsWith(s, "=") return QueryDesignBracketRefs(cells.Strip(cells.Substring(s, 1, -1)))
+    if strings.Contains(s, "[") && strings.Contains(s, "]") && !(strings.StartsWith(s, "[") && cells.IndexOf(s, "]", 0) == cells.Length(s) - 1) return QueryDesignBracketRefs(s)
+    return CriteriaLiteral(s)
+}
+
+fn CriteriaLikePattern(raw String) String {
+    const lit = CriteriaLiteral(raw)
+    if !strings.StartsWith(lit, "'") return lit
+    const inner = SqlUnquoteString(lit)
+    const escape = strings.Contains(inner, "%") || strings.Contains(inner, "_")
+    const sb = cells.NewWriter()
+    var ch u32 = 0
+    var i = 0
+    while cells.NextChar(inner, &i, &ch) {
+        if ch == 42 {
+            sb.AppendChar(37)
+        } else {
+            if ch == 63 {
+                sb.AppendChar(95)
+            } else {
+                if escape && (ch == 37 || ch == 95 || ch == 92) {
+                    sb.AppendChar(92)
+                    sb.AppendChar(ch)
+                } else {
+                    sb.AppendChar(ch)
+                }
+            }
+        }
+    }
+    const pattern = SqlQuoteString(sb.Text())
+    return pattern + " ESCAPE '\\'" if escape else strings.Copy(pattern)
+}
+
+fn CriteriaToSql(expr String, text String) String {
+    const ors = CriteriaSplitTop(cells.Strip(text), "or")
+    if ors.Size() > 1 {
+        var parts = cells.Texts()
+        for p in ors.Items() {
+            if cells.Strip(p) == "" continue
+            parts.Add("(" + CriteriaToSql(expr, p) + ")")
+        }
+        return cells.Join(" OR ", parts)
+    }
+    const ands = CriteriaSplitTop(cells.Strip(text), "and")
+    if ands.Size() > 1 {
+        var parts = cells.Texts()
+        for p in ands.Items() {
+            if cells.Strip(p) == "" continue
+            parts.Add("(" + CriteriaToSql(expr, p) + ")")
+        }
+        return cells.Join(" AND ", parts)
+    }
+    return CriteriaSingle(expr, CriteriaStripOuter(text))
+}
+
+fn CriteriaSingle(expr String, t String) String {
+    const low = values.Down(t)
+    if low == "is null" || low == "null" return expr + " IS NULL"
+    if low == "is not null" || low == "not null" return expr + " IS NOT NULL"
+    if strings.StartsWith(low, "not ") return "NOT (" + CriteriaSingle(expr, cells.Strip(cells.Substring(t, 4, -1))) + ")"
+    if strings.StartsWith(low, "between ") {
+        const rest = cells.Substring(t, 8, -1)
+        const andPos = cells.IndexOf(values.Down(rest), " and ", 0)
+        if andPos > 0 return expr + " BETWEEN " + CriteriaLiteralOrExpr(cells.Substring(rest, 0, andPos)) + " AND " + CriteriaLiteralOrExpr(cells.Substring(rest, andPos + 5, -1))
+    }
+    if strings.StartsWith(low, "like ") return expr + " LIKE " + CriteriaLikePattern(cells.Substring(t, 5, -1))
+    if strings.StartsWith(low, "in ") || strings.StartsWith(low, "in(") {
+        var rest = cells.Strip(cells.Substring(t, 2, -1))
+        if strings.StartsWith(rest, "(") && strings.EndsWith(rest, ")") {
+            rest = cells.Substring(rest, 1, cells.Length(rest) - 2)
+        }
+        var items = cells.Texts()
+        for item in CriteriaSplitList(rest).Items() {
+            items.Add(CriteriaLiteralOrExpr(item))
+        }
+        return expr + " IN (" + cells.Join(", ", items) + ")"
+    }
+    const ops = cells.TextsOf(["<=", ">=", "<>", "!=", "=", "<", ">"])
+    for op in ops.Items() {
+        if strings.StartsWith(t, op) {
+            const rhs = cells.Strip(cells.Substring(t, cells.Length(op), -1))
+            const sop = "<>" if op == "!=" else strings.Copy(op)
+            if values.Down(rhs) == "null" {
+                return expr + " IS NULL" if sop == "=" else expr + " IS NOT NULL"
+            }
+            return expr + " " + sop + " " + CriteriaLiteralOrExpr(rhs)
+        }
+    }
+    if strings.Contains(t, "*") || strings.Contains(t, "?") {
+        const quoted = cells.Length(t) >= 2 && (cells.ByteAt(t, 0) == 34 || cells.ByteAt(t, 0) == 39)
+        if !quoted || strings.Contains(t, "*") return expr + " LIKE " + CriteriaLikePattern(t)
+    }
+    return expr + " = " + CriteriaLiteralOrExpr(t)
+}
+
+fn CriteriaSplitList(s String) cells.List<String> {
+    const list = cells.Texts()
+    var depth = 0
+    var quote = false
+    var qc u8 = 0
+    var start = 0
+    for i in range(0, cells.Length(s), 1) {
+        const c = cells.ByteAt(s, i)
+        if quote {
+            if c == qc {
+                quote = false
+            }
+            continue
+        }
+        if c == 39 || c == 34 || c == 35 {
+            quote = true
+            qc = c
+        } else {
+            if c == 40 {
+                depth += 1
+            } else {
+                if c == 41 {
+                    depth -= 1
+                } else {
+                    if (c == 44 || c == 59) && depth == 0 {
+                        list.Add(cells.Strip(cells.Substring(s, start, i - start)))
+                        start = i + 1
+                    }
+                }
+            }
+        }
+    }
+    const last = cells.Strip(cells.Substring(s, start, -1))
+    if last != "" {
+        list.Add(strings.Copy(last))
+    }
+    return list
+}

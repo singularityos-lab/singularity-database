@@ -1,0 +1,1657 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+enum SKind {
+    Empty
+    Null
+    Bool
+    Int
+    Double
+    String
+    Date
+    Object
+    Array
+    Nothing
+}
+
+methods SKind {
+    fn Value(self) i32 {
+        match self {
+            Empty: 0
+            Null: 1
+            Bool: 2
+            Int: 3
+            Double: 4
+            String: 5
+            Date: 6
+            Object: 7
+            Array: 8
+            Nothing: 9
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn SKindOf(value i32) SKind {
+    if value == 1 return SKind.Null
+    if value == 2 return SKind.Bool
+    if value == 3 return SKind.Int
+    if value == 4 return SKind.Double
+    if value == 5 return SKind.String
+    if value == 6 return SKind.Date
+    if value == 7 return SKind.Object
+    if value == 8 return SKind.Array
+    if value == 9 return SKind.Nothing
+    SKind.Empty
+}
+
+struct sArrayData {
+    items cells.List<SValue>
+    lower i32
+    dims cells.List<i32>
+}
+
+struct SArray implements cells.Handle<SArray> {
+    cell cells.Cell<sArrayData>
+
+    fn Clone(self) SArray { SArray { cell = self.cell.Clone() } }
+
+    fn Same(self, other SArray) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Items(self) cells.List<SValue> { cells.Read(self.cell, fn(data sArrayData) cells.List<SValue> { data.items.Clone() }) }
+
+    fn SetItems(self, value cells.List<SValue>) void { self.cell.Edit(fn(&data sArrayData) void capture(value) { data.items = value.Clone() }) }
+
+    fn Lower(self) i32 { cells.Read(self.cell, fn(data sArrayData) i32 { data.lower }) }
+
+    fn SetLower(self, value i32) void { self.cell.Edit(fn(&data sArrayData) void capture(value) { data.lower = value }) }
+
+    fn Dims(self) cells.List<i32> { cells.Read(self.cell, fn(data sArrayData) cells.List<i32> { data.dims.Clone() }) }
+
+    fn SetDims(self, value cells.List<i32>) void { self.cell.Edit(fn(&data sArrayData) void capture(value) { data.dims = value.Clone() }) }
+
+    fn Upper(self) i32 {
+        return self.Lower() + self.Items().Size() - 1
+    }
+
+    fn Resize(self, upper i32, preserve bool) void {
+        const n = numeric.MaxInt(0, upper - self.Lower() + 1)
+        if !preserve {
+            self.Items().Clear()
+        }
+        while self.Items().Size() > n {
+            discard self.Items().RemoveAt(self.Items().Size() - 1)
+        }
+        while self.Items().Size() < n {
+            self.Items().Add(NewSValueEmpty())
+        }
+        self.SetDims(cells.IntsOf([n]))
+    }
+
+    fn GetAt(self, index i32) Result<SValue, values.Fault> {
+        const i = index - self.Lower()
+        if i < 0 || i >= self.Items().Size() {
+            return .Err(ScriptFail(9, i18n.Tr("Subscript out of range")))
+        }
+        return .Ok(self.Items().At(i))
+    }
+
+    fn SetAt(self, index i32, v SValue) Result<bool, values.Fault> {
+        const i = index - self.Lower()
+        if i < 0 || i >= self.Items().Size() {
+            return .Err(ScriptFail(9, i18n.Tr("Subscript out of range")))
+        }
+        self.Items().Set(i, v.Clone())
+        .Ok(true)
+    }
+}
+
+fn NoSArray() SArray { SArray { cell = cells.NullCell<sArrayData>() } }
+
+fn sArrayFields() sArrayData {
+
+    sArrayData {
+        items = cells.Handles<SValue>()
+        lower = 0
+        dims = cells.Ints()
+    }
+}
+
+fn freshSArray() SArray {
+
+    SArray { cell = cells.NewCell(sArrayFields()) }
+}
+
+fn NewSArray(lower i32, upper i32) SArray {
+    const made = freshSArray()
+    made.SetLower(lower)
+    for i in range(lower, upper + 1, 1) {
+        made.Items().Add(NewSValueEmpty())
+    }
+    made.SetDims(cells.IntsOf([upper - lower + 1]))
+    made
+}
+
+fn NewSArrayFromList(list cells.List<SValue>) SArray {
+    const made = freshSArray()
+    made.SetLower(0)
+    made.Items().AddAll(list)
+    made.SetDims(cells.IntsOf([list.Size()]))
+    made
+}
+
+struct weakScriptObject {
+    cell cells.Weak<scriptObjectData>
+    sort weakScriptObjectSort
+
+    fn Clone(self) weakScriptObject { weakScriptObject { cell = self.cell.Clone() sort = self.sort.Clone() } }
+
+    fn Get(self) ScriptObject { ScriptObject { cell = self.cell.Get() sort = self.sort.Get() } }
+}
+
+enum weakScriptObjectSort {
+    Plain
+    RowScope(cells.Weak<rowScopeData>)
+    ReportScope(cells.Weak<reportScopeData>)
+    DaoDatabase(cells.Weak<daoDatabaseData>)
+    DaoField(cells.Weak<daoFieldData>)
+    DaoFields(cells.Weak<daoFieldsData>)
+    DaoRecordset(cells.Weak<daoRecordsetData>)
+    MacroScope(cells.Weak<macroScopeData>)
+    MacroErrorObject(cells.Weak<macroErrorObjectData>)
+    ErrObject(cells.Weak<errObjectData>)
+    TempVarsObject(cells.Weak<tempVarsObjectData>)
+    CollectionObject(cells.Weak<collectionObjectData>)
+    DictionaryObject(cells.Weak<dictionaryObjectData>)
+    DebugObject(cells.Weak<debugObjectData>)
+    OpenObjects(cells.Weak<openObjectsData>)
+    ApplicationObject(cells.Weak<applicationObjectData>)
+    DoCmdObject(cells.Weak<doCmdObjectData>)
+    ControlObject(cells.Weak<controlObjectData>)
+    FormObject(cells.Weak<formObjectData>)
+    ValueScope(cells.Weak<valueScopeData>)
+    FormAggregateScope(cells.Weak<formAggregateScopeData>)
+    ReportObject(cells.Weak<reportObjectData>)
+}
+
+methods weakScriptObjectSort {
+    fn Clone(self) weakScriptObjectSort {
+        match self {
+            Plain: .Plain
+            RowScope(held): .RowScope(held.Clone())
+            ReportScope(held): .ReportScope(held.Clone())
+            DaoDatabase(held): .DaoDatabase(held.Clone())
+            DaoField(held): .DaoField(held.Clone())
+            DaoFields(held): .DaoFields(held.Clone())
+            DaoRecordset(held): .DaoRecordset(held.Clone())
+            MacroScope(held): .MacroScope(held.Clone())
+            MacroErrorObject(held): .MacroErrorObject(held.Clone())
+            ErrObject(held): .ErrObject(held.Clone())
+            TempVarsObject(held): .TempVarsObject(held.Clone())
+            CollectionObject(held): .CollectionObject(held.Clone())
+            DictionaryObject(held): .DictionaryObject(held.Clone())
+            DebugObject(held): .DebugObject(held.Clone())
+            OpenObjects(held): .OpenObjects(held.Clone())
+            ApplicationObject(held): .ApplicationObject(held.Clone())
+            DoCmdObject(held): .DoCmdObject(held.Clone())
+            ControlObject(held): .ControlObject(held.Clone())
+            FormObject(held): .FormObject(held.Clone())
+            ValueScope(held): .ValueScope(held.Clone())
+            FormAggregateScope(held): .FormAggregateScope(held.Clone())
+            ReportObject(held): .ReportObject(held.Clone())
+        }
+    }
+
+    fn Get(self) scriptObjectSort {
+        match self {
+            Plain: .Plain
+            RowScope(held): .RowScope(held.Get())
+            ReportScope(held): .ReportScope(held.Get())
+            DaoDatabase(held): .DaoDatabase(held.Get())
+            DaoField(held): .DaoField(held.Get())
+            DaoFields(held): .DaoFields(held.Get())
+            DaoRecordset(held): .DaoRecordset(held.Get())
+            MacroScope(held): .MacroScope(held.Get())
+            MacroErrorObject(held): .MacroErrorObject(held.Get())
+            ErrObject(held): .ErrObject(held.Get())
+            TempVarsObject(held): .TempVarsObject(held.Get())
+            CollectionObject(held): .CollectionObject(held.Get())
+            DictionaryObject(held): .DictionaryObject(held.Get())
+            DebugObject(held): .DebugObject(held.Get())
+            OpenObjects(held): .OpenObjects(held.Get())
+            ApplicationObject(held): .ApplicationObject(held.Get())
+            DoCmdObject(held): .DoCmdObject(held.Get())
+            ControlObject(held): .ControlObject(held.Get())
+            FormObject(held): .FormObject(held.Get())
+            ValueScope(held): .ValueScope(held.Get())
+            FormAggregateScope(held): .FormAggregateScope(held.Get())
+            ReportObject(held): .ReportObject(held.Get())
+        }
+    }
+}
+
+fn weakenScriptObjectSort(sort scriptObjectSort) weakScriptObjectSort {
+    match sort {
+        Plain: .Plain
+        RowScope(held): .RowScope(held.Weak())
+        ReportScope(held): .ReportScope(held.Weak())
+        DaoDatabase(held): .DaoDatabase(held.Weak())
+        DaoField(held): .DaoField(held.Weak())
+        DaoFields(held): .DaoFields(held.Weak())
+        DaoRecordset(held): .DaoRecordset(held.Weak())
+        MacroScope(held): .MacroScope(held.Weak())
+        MacroErrorObject(held): .MacroErrorObject(held.Weak())
+        ErrObject(held): .ErrObject(held.Weak())
+        TempVarsObject(held): .TempVarsObject(held.Weak())
+        CollectionObject(held): .CollectionObject(held.Weak())
+        DictionaryObject(held): .DictionaryObject(held.Weak())
+        DebugObject(held): .DebugObject(held.Weak())
+        OpenObjects(held): .OpenObjects(held.Weak())
+        ApplicationObject(held): .ApplicationObject(held.Weak())
+        DoCmdObject(held): .DoCmdObject(held.Weak())
+        ControlObject(held): .ControlObject(held.Weak())
+        FormObject(held): .FormObject(held.Weak())
+        ValueScope(held): .ValueScope(held.Weak())
+        FormAggregateScope(held): .FormAggregateScope(held.Weak())
+        ReportObject(held): .ReportObject(held.Weak())
+    }
+}
+
+struct scriptObjectData {
+    made bool
+}
+
+enum scriptObjectSort {
+    Plain
+    RowScope(cells.Cell<rowScopeData>)
+    ReportScope(cells.Cell<reportScopeData>)
+    DaoDatabase(cells.Cell<daoDatabaseData>)
+    DaoField(cells.Cell<daoFieldData>)
+    DaoFields(cells.Cell<daoFieldsData>)
+    DaoRecordset(cells.Cell<daoRecordsetData>)
+    MacroScope(cells.Cell<macroScopeData>)
+    MacroErrorObject(cells.Cell<macroErrorObjectData>)
+    ErrObject(cells.Cell<errObjectData>)
+    TempVarsObject(cells.Cell<tempVarsObjectData>)
+    CollectionObject(cells.Cell<collectionObjectData>)
+    DictionaryObject(cells.Cell<dictionaryObjectData>)
+    DebugObject(cells.Cell<debugObjectData>)
+    OpenObjects(cells.Cell<openObjectsData>)
+    ApplicationObject(cells.Cell<applicationObjectData>)
+    DoCmdObject(cells.Cell<doCmdObjectData>)
+    ControlObject(cells.Cell<controlObjectData>)
+    FormObject(cells.Cell<formObjectData>)
+    ValueScope(cells.Cell<valueScopeData>)
+    FormAggregateScope(cells.Cell<formAggregateScopeData>)
+    ReportObject(cells.Cell<reportObjectData>)
+}
+
+methods scriptObjectSort {
+    fn Clone(self) scriptObjectSort {
+        match self {
+            Plain: .Plain
+            RowScope(held): .RowScope(held.Clone())
+            ReportScope(held): .ReportScope(held.Clone())
+            DaoDatabase(held): .DaoDatabase(held.Clone())
+            DaoField(held): .DaoField(held.Clone())
+            DaoFields(held): .DaoFields(held.Clone())
+            DaoRecordset(held): .DaoRecordset(held.Clone())
+            MacroScope(held): .MacroScope(held.Clone())
+            MacroErrorObject(held): .MacroErrorObject(held.Clone())
+            ErrObject(held): .ErrObject(held.Clone())
+            TempVarsObject(held): .TempVarsObject(held.Clone())
+            CollectionObject(held): .CollectionObject(held.Clone())
+            DictionaryObject(held): .DictionaryObject(held.Clone())
+            DebugObject(held): .DebugObject(held.Clone())
+            OpenObjects(held): .OpenObjects(held.Clone())
+            ApplicationObject(held): .ApplicationObject(held.Clone())
+            DoCmdObject(held): .DoCmdObject(held.Clone())
+            ControlObject(held): .ControlObject(held.Clone())
+            FormObject(held): .FormObject(held.Clone())
+            ValueScope(held): .ValueScope(held.Clone())
+            FormAggregateScope(held): .FormAggregateScope(held.Clone())
+            ReportObject(held): .ReportObject(held.Clone())
+        }
+    }
+
+    fn asRowScope(self, node ScriptObject) RowScope {
+        match self {
+            RowScope(held): RowScope { base = node.Clone() cell = held.Clone() }
+            _: NoRowScope()
+        }
+    }
+
+    fn isRowScope(self) bool {
+        match self {
+            RowScope(_held): true
+            _: false
+        }
+    }
+
+    fn asReportScope(self, node ScriptObject) ReportScope {
+        match self {
+            ReportScope(held): ReportScope { base = node.Clone() cell = held.Clone() }
+            _: NoReportScope()
+        }
+    }
+
+    fn isReportScope(self) bool {
+        match self {
+            ReportScope(_held): true
+            _: false
+        }
+    }
+
+    fn asDaoDatabase(self, node ScriptObject) DaoDatabase {
+        match self {
+            DaoDatabase(held): DaoDatabase { base = node.Clone() cell = held.Clone() }
+            _: NoDaoDatabase()
+        }
+    }
+
+    fn isDaoDatabase(self) bool {
+        match self {
+            DaoDatabase(_held): true
+            _: false
+        }
+    }
+
+    fn asDaoField(self, node ScriptObject) DaoField {
+        match self {
+            DaoField(held): DaoField { base = node.Clone() cell = held.Clone() }
+            _: NoDaoField()
+        }
+    }
+
+    fn isDaoField(self) bool {
+        match self {
+            DaoField(_held): true
+            _: false
+        }
+    }
+
+    fn asDaoFields(self, node ScriptObject) DaoFields {
+        match self {
+            DaoFields(held): DaoFields { base = node.Clone() cell = held.Clone() }
+            _: NoDaoFields()
+        }
+    }
+
+    fn isDaoFields(self) bool {
+        match self {
+            DaoFields(_held): true
+            _: false
+        }
+    }
+
+    fn asDaoRecordset(self, node ScriptObject) DaoRecordset {
+        match self {
+            DaoRecordset(held): DaoRecordset { base = node.Clone() cell = held.Clone() }
+            _: NoDaoRecordset()
+        }
+    }
+
+    fn isDaoRecordset(self) bool {
+        match self {
+            DaoRecordset(_held): true
+            _: false
+        }
+    }
+
+    fn asMacroScope(self, node ScriptObject) MacroScope {
+        match self {
+            MacroScope(held): MacroScope { base = node.Clone() cell = held.Clone() }
+            _: NoMacroScope()
+        }
+    }
+
+    fn isMacroScope(self) bool {
+        match self {
+            MacroScope(_held): true
+            _: false
+        }
+    }
+
+    fn asMacroErrorObject(self, node ScriptObject) MacroErrorObject {
+        match self {
+            MacroErrorObject(held): MacroErrorObject { base = node.Clone() cell = held.Clone() }
+            _: NoMacroErrorObject()
+        }
+    }
+
+    fn isMacroErrorObject(self) bool {
+        match self {
+            MacroErrorObject(_held): true
+            _: false
+        }
+    }
+
+    fn asErrObject(self, node ScriptObject) ErrObject {
+        match self {
+            ErrObject(held): ErrObject { base = node.Clone() cell = held.Clone() }
+            _: NoErrObject()
+        }
+    }
+
+    fn isErrObject(self) bool {
+        match self {
+            ErrObject(_held): true
+            _: false
+        }
+    }
+
+    fn asTempVarsObject(self, node ScriptObject) TempVarsObject {
+        match self {
+            TempVarsObject(held): TempVarsObject { base = node.Clone() cell = held.Clone() }
+            _: NoTempVarsObject()
+        }
+    }
+
+    fn isTempVarsObject(self) bool {
+        match self {
+            TempVarsObject(_held): true
+            _: false
+        }
+    }
+
+    fn asCollectionObject(self, node ScriptObject) CollectionObject {
+        match self {
+            CollectionObject(held): CollectionObject { base = node.Clone() cell = held.Clone() }
+            _: NoCollectionObject()
+        }
+    }
+
+    fn isCollectionObject(self) bool {
+        match self {
+            CollectionObject(_held): true
+            _: false
+        }
+    }
+
+    fn asDictionaryObject(self, node ScriptObject) DictionaryObject {
+        match self {
+            DictionaryObject(held): DictionaryObject { base = node.Clone() cell = held.Clone() }
+            _: NoDictionaryObject()
+        }
+    }
+
+    fn isDictionaryObject(self) bool {
+        match self {
+            DictionaryObject(_held): true
+            _: false
+        }
+    }
+
+    fn asDebugObject(self, node ScriptObject) DebugObject {
+        match self {
+            DebugObject(held): DebugObject { base = node.Clone() cell = held.Clone() }
+            _: NoDebugObject()
+        }
+    }
+
+    fn isDebugObject(self) bool {
+        match self {
+            DebugObject(_held): true
+            _: false
+        }
+    }
+
+    fn asOpenObjects(self, node ScriptObject) OpenObjects {
+        match self {
+            OpenObjects(held): OpenObjects { base = node.Clone() cell = held.Clone() }
+            _: NoOpenObjects()
+        }
+    }
+
+    fn isOpenObjects(self) bool {
+        match self {
+            OpenObjects(_held): true
+            _: false
+        }
+    }
+
+    fn asApplicationObject(self, node ScriptObject) ApplicationObject {
+        match self {
+            ApplicationObject(held): ApplicationObject { base = node.Clone() cell = held.Clone() }
+            _: NoApplicationObject()
+        }
+    }
+
+    fn isApplicationObject(self) bool {
+        match self {
+            ApplicationObject(_held): true
+            _: false
+        }
+    }
+
+    fn asDoCmdObject(self, node ScriptObject) DoCmdObject {
+        match self {
+            DoCmdObject(held): DoCmdObject { base = node.Clone() cell = held.Clone() }
+            _: NoDoCmdObject()
+        }
+    }
+
+    fn isDoCmdObject(self) bool {
+        match self {
+            DoCmdObject(_held): true
+            _: false
+        }
+    }
+
+    fn asControlObject(self, node ScriptObject) ControlObject {
+        match self {
+            ControlObject(held): ControlObject { base = node.Clone() cell = held.Clone() }
+            _: NoControlObject()
+        }
+    }
+
+    fn isControlObject(self) bool {
+        match self {
+            ControlObject(_held): true
+            _: false
+        }
+    }
+
+    fn asFormObject(self, node ScriptObject) FormObject {
+        match self {
+            FormObject(held): FormObject { base = node.Clone() cell = held.Clone() }
+            _: NoFormObject()
+        }
+    }
+
+    fn isFormObject(self) bool {
+        match self {
+            FormObject(_held): true
+            _: false
+        }
+    }
+
+    fn asValueScope(self, node ScriptObject) ValueScope {
+        match self {
+            ValueScope(held): ValueScope { base = node.Clone() cell = held.Clone() }
+            _: NoValueScope()
+        }
+    }
+
+    fn isValueScope(self) bool {
+        match self {
+            ValueScope(_held): true
+            _: false
+        }
+    }
+
+    fn asFormAggregateScope(self, node ScriptObject) FormAggregateScope {
+        match self {
+            FormAggregateScope(held): FormAggregateScope { base = node.Clone() cell = held.Clone() }
+            _: NoFormAggregateScope()
+        }
+    }
+
+    fn isFormAggregateScope(self) bool {
+        match self {
+            FormAggregateScope(_held): true
+            _: false
+        }
+    }
+
+    fn asReportObject(self, node ScriptObject) ReportObject {
+        match self {
+            ReportObject(held): ReportObject { base = node.Clone() cell = held.Clone() }
+            _: NoReportObject()
+        }
+    }
+
+    fn isReportObject(self) bool {
+        match self {
+            ReportObject(_held): true
+            _: false
+        }
+    }
+}
+
+struct ScriptObject implements cells.Handle<ScriptObject> {
+    cell cells.Cell<scriptObjectData>
+    sort scriptObjectSort
+
+    fn Clone(self) ScriptObject { ScriptObject { cell = self.cell.Clone() sort = self.sort.Clone() } }
+
+    fn Same(self, other ScriptObject) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Weak(self) weakScriptObject { weakScriptObject { cell = self.cell.Weak() sort = weakenScriptObjectSort(self.sort) } }
+
+    fn TypeName(self) String {
+        if self.IsReportObject() return self.AsReportObject().TypeName()
+        if self.IsFormObject() return self.AsFormObject().TypeName()
+        if self.IsControlObject() return self.AsControlObject().TypeName()
+        if self.IsDoCmdObject() return self.AsDoCmdObject().TypeName()
+        if self.IsApplicationObject() return self.AsApplicationObject().TypeName()
+        if self.IsOpenObjects() return self.AsOpenObjects().TypeName()
+        if self.IsDebugObject() return self.AsDebugObject().TypeName()
+        if self.IsDictionaryObject() return self.AsDictionaryObject().TypeName()
+        if self.IsCollectionObject() return self.AsCollectionObject().TypeName()
+        if self.IsTempVarsObject() return self.AsTempVarsObject().TypeName()
+        if self.IsErrObject() return self.AsErrObject().TypeName()
+        if self.IsMacroScope() return self.AsMacroScope().TypeName()
+        if self.IsDaoRecordset() return self.AsDaoRecordset().TypeName()
+        if self.IsDaoFields() return self.AsDaoFields().TypeName()
+        if self.IsDaoField() return self.AsDaoField().TypeName()
+        if self.IsDaoDatabase() return self.AsDaoDatabase().TypeName()
+        if self.IsReportScope() return self.AsReportScope().TypeName()
+        self.ownTypeName()
+    }
+
+    fn ownTypeName(self) String {
+        return "Object"
+    }
+
+    fn HasMember(self, name String) bool {
+        if self.IsFormAggregateScope() return self.AsFormAggregateScope().HasMember(name)
+        if self.IsValueScope() return self.AsValueScope().HasMember(name)
+        if self.IsFormObject() return self.AsFormObject().HasMember(name)
+        if self.IsControlObject() return self.AsControlObject().HasMember(name)
+        if self.IsOpenObjects() return self.AsOpenObjects().HasMember(name)
+        if self.IsErrObject() return self.AsErrObject().HasMember(name)
+        if self.IsMacroScope() return self.AsMacroScope().HasMember(name)
+        if self.IsReportScope() return self.AsReportScope().HasMember(name)
+        if self.IsRowScope() return self.AsRowScope().HasMember(name)
+        self.ownHasMember(name)
+    }
+
+    fn ownHasMember(self, name String) bool {
+        return false
+    }
+
+    fn GetMember(self, name String, args cells.List<SValue>) Result<SValue, values.Fault> {
+        if self.IsReportObject() return self.AsReportObject().GetMember(name, args)
+        if self.IsFormAggregateScope() return self.AsFormAggregateScope().GetMember(name, args)
+        if self.IsValueScope() return self.AsValueScope().GetMember(name, args)
+        if self.IsFormObject() return self.AsFormObject().GetMember(name, args)
+        if self.IsControlObject() return self.AsControlObject().GetMember(name, args)
+        if self.IsDoCmdObject() return self.AsDoCmdObject().GetMember(name, args)
+        if self.IsApplicationObject() return self.AsApplicationObject().GetMember(name, args)
+        if self.IsOpenObjects() return self.AsOpenObjects().GetMember(name, args)
+        if self.IsDictionaryObject() return self.AsDictionaryObject().GetMember(name, args)
+        if self.IsCollectionObject() return self.AsCollectionObject().GetMember(name, args)
+        if self.IsTempVarsObject() return self.AsTempVarsObject().GetMember(name, args)
+        if self.IsErrObject() return self.AsErrObject().GetMember(name, args)
+        if self.IsMacroErrorObject() return self.AsMacroErrorObject().GetMember(name, args)
+        if self.IsMacroScope() return self.AsMacroScope().GetMember(name, args)
+        if self.IsDaoRecordset() return self.AsDaoRecordset().GetMember(name, args)
+        if self.IsDaoFields() return self.AsDaoFields().GetMember(name, args)
+        if self.IsDaoField() return self.AsDaoField().GetMember(name, args)
+        if self.IsDaoDatabase() return self.AsDaoDatabase().GetMember(name, args)
+        if self.IsReportScope() return self.AsReportScope().GetMember(name, args)
+        if self.IsRowScope() return self.AsRowScope().GetMember(name, args)
+        self.ownGetMember(name, args)
+    }
+
+    fn ownGetMember(self, name String, args cells.List<SValue>) Result<SValue, values.Fault> {
+        return .Err(ScriptFail(438, i18n.Fill1(i18n.Tr("The object does not support \"%s\"."), name)))
+    }
+
+    fn SetMember(self, name String, args cells.List<SValue>, valueValue SValue) Result<bool, values.Fault> {
+        if self.IsReportObject() return self.AsReportObject().SetMember(name, args, valueValue)
+        if self.IsFormObject() return self.AsFormObject().SetMember(name, args, valueValue)
+        if self.IsControlObject() return self.AsControlObject().SetMember(name, args, valueValue)
+        if self.IsDictionaryObject() return self.AsDictionaryObject().SetMember(name, args, valueValue)
+        if self.IsErrObject() return self.AsErrObject().SetMember(name, args, valueValue)
+        if self.IsMacroScope() return self.AsMacroScope().SetMember(name, args, valueValue)
+        if self.IsDaoRecordset() return self.AsDaoRecordset().SetMember(name, args, valueValue)
+        if self.IsDaoField() return self.AsDaoField().SetMember(name, args, valueValue)
+        self.ownSetMember(name, args, valueValue)
+    }
+
+    fn ownSetMember(self, name String, args cells.List<SValue>, valueValue SValue) Result<bool, values.Fault> {
+        return .Err(ScriptFail(438, i18n.Fill1(i18n.Tr("The object does not support \"%s\"."), name)))
+    }
+
+    fn CallMethod(self, name String, args cells.List<SValue>, names cells.List<String>) Result<SValue, values.Fault> {
+        if self.IsFormObject() return self.AsFormObject().CallMethod(name, args, names)
+        if self.IsControlObject() return self.AsControlObject().CallMethod(name, args, names)
+        if self.IsDoCmdObject() return self.AsDoCmdObject().CallMethod(name, args, names)
+        if self.IsApplicationObject() return self.AsApplicationObject().CallMethod(name, args, names)
+        if self.IsDebugObject() return self.AsDebugObject().CallMethod(name, args, names)
+        if self.IsDictionaryObject() return self.AsDictionaryObject().CallMethod(name, args, names)
+        if self.IsCollectionObject() return self.AsCollectionObject().CallMethod(name, args, names)
+        if self.IsTempVarsObject() return self.AsTempVarsObject().CallMethod(name, args, names)
+        if self.IsErrObject() return self.AsErrObject().CallMethod(name, args, names)
+        if self.IsDaoRecordset() return self.AsDaoRecordset().CallMethod(name, args, names)
+        if self.IsDaoDatabase() return self.AsDaoDatabase().CallMethod(name, args, names)
+        self.ownCallMethod(name, args, names)
+    }
+
+    fn ownCallMethod(self, name String, args cells.List<SValue>, names cells.List<String>) Result<SValue, values.Fault> {
+        const got = self.GetMember(name, args) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn GetDefault(self, args cells.List<SValue>) Result<SValue, values.Fault> {
+        if self.IsFormObject() return self.AsFormObject().GetDefault(args)
+        if self.IsControlObject() return self.AsControlObject().GetDefault(args)
+        if self.IsOpenObjects() return self.AsOpenObjects().GetDefault(args)
+        if self.IsDictionaryObject() return self.AsDictionaryObject().GetDefault(args)
+        if self.IsCollectionObject() return self.AsCollectionObject().GetDefault(args)
+        if self.IsTempVarsObject() return self.AsTempVarsObject().GetDefault(args)
+        if self.IsErrObject() return self.AsErrObject().GetDefault(args)
+        if self.IsMacroErrorObject() return self.AsMacroErrorObject().GetDefault(args)
+        if self.IsDaoRecordset() return self.AsDaoRecordset().GetDefault(args)
+        if self.IsDaoFields() return self.AsDaoFields().GetDefault(args)
+        if self.IsDaoField() return self.AsDaoField().GetDefault(args)
+        self.ownGetDefault(args)
+    }
+
+    fn ownGetDefault(self, args cells.List<SValue>) Result<SValue, values.Fault> {
+        return .Err(ScriptFail(438, i18n.Tr("The object has no default value.")))
+    }
+
+    fn SetDefault(self, args cells.List<SValue>, valueValue SValue) Result<bool, values.Fault> {
+        if self.IsControlObject() return self.AsControlObject().SetDefault(args, valueValue)
+        if self.IsDictionaryObject() return self.AsDictionaryObject().SetDefault(args, valueValue)
+        if self.IsTempVarsObject() return self.AsTempVarsObject().SetDefault(args, valueValue)
+        if self.IsDaoRecordset() return self.AsDaoRecordset().SetDefault(args, valueValue)
+        if self.IsDaoField() return self.AsDaoField().SetDefault(args, valueValue)
+        self.ownSetDefault(args, valueValue)
+    }
+
+    fn ownSetDefault(self, args cells.List<SValue>, valueValue SValue) Result<bool, values.Fault> {
+        return .Err(ScriptFail(438, i18n.Tr("The object has no default value.")))
+    }
+
+    fn Bang(self, name String) Result<SValue, values.Fault> {
+        if self.IsFormObject() return self.AsFormObject().Bang(name)
+        if self.IsOpenObjects() return self.AsOpenObjects().Bang(name)
+        if self.IsTempVarsObject() return self.AsTempVarsObject().Bang(name)
+        if self.IsDaoRecordset() return self.AsDaoRecordset().Bang(name)
+        if self.IsDaoFields() return self.AsDaoFields().Bang(name)
+        if self.IsReportScope() return self.AsReportScope().Bang(name)
+        if self.IsRowScope() return self.AsRowScope().Bang(name)
+        self.ownBang(name)
+    }
+
+    fn ownBang(self, name String) Result<SValue, values.Fault> {
+        const items = cells.Handles<SValue>()
+        items.Add(NewSValueStr(name))
+        const got = self.GetDefault(items) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn SetBang(self, name String, valueValue SValue) Result<bool, values.Fault> {
+        if self.IsFormObject() return self.AsFormObject().SetBang(name, valueValue)
+        if self.IsTempVarsObject() return self.AsTempVarsObject().SetBang(name, valueValue)
+        if self.IsDaoRecordset() return self.AsDaoRecordset().SetBang(name, valueValue)
+        self.ownSetBang(name, valueValue)
+    }
+
+    fn ownSetBang(self, name String, valueValue SValue) Result<bool, values.Fault> {
+        const items = cells.Handles<SValue>()
+        items.Add(NewSValueStr(name))
+        const done = self.SetDefault(items, valueValue) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn Items(self) cells.List<SValue> {
+        if self.IsOpenObjects() return self.AsOpenObjects().Items()
+        if self.IsDictionaryObject() return self.AsDictionaryObject().Items()
+        if self.IsCollectionObject() return self.AsCollectionObject().Items()
+        if self.IsDaoRecordset() return self.AsDaoRecordset().Items()
+        if self.IsDaoFields() return self.AsDaoFields().Items()
+        self.ownItems()
+    }
+
+    fn ownItems(self) cells.List<SValue> {
+        return cells.NullList<SValue>()
+    }
+
+    fn AsRowScope(self) RowScope { self.sort.asRowScope(self) }
+
+    fn IsRowScope(self) bool { self.sort.isRowScope() }
+
+    fn AsReportScope(self) ReportScope { self.sort.asReportScope(self) }
+
+    fn IsReportScope(self) bool { self.sort.isReportScope() }
+
+    fn AsDaoDatabase(self) DaoDatabase { self.sort.asDaoDatabase(self) }
+
+    fn IsDaoDatabase(self) bool { self.sort.isDaoDatabase() }
+
+    fn AsDaoField(self) DaoField { self.sort.asDaoField(self) }
+
+    fn IsDaoField(self) bool { self.sort.isDaoField() }
+
+    fn AsDaoFields(self) DaoFields { self.sort.asDaoFields(self) }
+
+    fn IsDaoFields(self) bool { self.sort.isDaoFields() }
+
+    fn AsDaoRecordset(self) DaoRecordset { self.sort.asDaoRecordset(self) }
+
+    fn IsDaoRecordset(self) bool { self.sort.isDaoRecordset() }
+
+    fn AsMacroScope(self) MacroScope { self.sort.asMacroScope(self) }
+
+    fn IsMacroScope(self) bool { self.sort.isMacroScope() }
+
+    fn AsMacroErrorObject(self) MacroErrorObject { self.sort.asMacroErrorObject(self) }
+
+    fn IsMacroErrorObject(self) bool { self.sort.isMacroErrorObject() }
+
+    fn AsErrObject(self) ErrObject { self.sort.asErrObject(self) }
+
+    fn IsErrObject(self) bool { self.sort.isErrObject() }
+
+    fn AsTempVarsObject(self) TempVarsObject { self.sort.asTempVarsObject(self) }
+
+    fn IsTempVarsObject(self) bool { self.sort.isTempVarsObject() }
+
+    fn AsCollectionObject(self) CollectionObject { self.sort.asCollectionObject(self) }
+
+    fn IsCollectionObject(self) bool { self.sort.isCollectionObject() }
+
+    fn AsDictionaryObject(self) DictionaryObject { self.sort.asDictionaryObject(self) }
+
+    fn IsDictionaryObject(self) bool { self.sort.isDictionaryObject() }
+
+    fn AsDebugObject(self) DebugObject { self.sort.asDebugObject(self) }
+
+    fn IsDebugObject(self) bool { self.sort.isDebugObject() }
+
+    fn AsOpenObjects(self) OpenObjects { self.sort.asOpenObjects(self) }
+
+    fn IsOpenObjects(self) bool { self.sort.isOpenObjects() }
+
+    fn AsApplicationObject(self) ApplicationObject { self.sort.asApplicationObject(self) }
+
+    fn IsApplicationObject(self) bool { self.sort.isApplicationObject() }
+
+    fn AsDoCmdObject(self) DoCmdObject { self.sort.asDoCmdObject(self) }
+
+    fn IsDoCmdObject(self) bool { self.sort.isDoCmdObject() }
+
+    fn AsControlObject(self) ControlObject { self.sort.asControlObject(self) }
+
+    fn IsControlObject(self) bool { self.sort.isControlObject() }
+
+    fn AsFormObject(self) FormObject { self.sort.asFormObject(self) }
+
+    fn IsFormObject(self) bool { self.sort.isFormObject() }
+
+    fn AsValueScope(self) ValueScope { self.sort.asValueScope(self) }
+
+    fn IsValueScope(self) bool { self.sort.isValueScope() }
+
+    fn AsFormAggregateScope(self) FormAggregateScope { self.sort.asFormAggregateScope(self) }
+
+    fn IsFormAggregateScope(self) bool { self.sort.isFormAggregateScope() }
+
+    fn AsReportObject(self) ReportObject { self.sort.asReportObject(self) }
+
+    fn IsReportObject(self) bool { self.sort.isReportObject() }
+}
+
+fn NoScriptObject() ScriptObject { ScriptObject { cell = cells.NullCell<scriptObjectData>() sort = .Plain } }
+
+fn scriptObjectFields() scriptObjectData {
+
+    scriptObjectData {
+        made = true
+    }
+}
+
+struct sValueData {
+    kind SKind
+    b bool
+    i i64
+    d f64
+    s String
+    obj ScriptObject
+    arr SArray
+}
+
+enum sValueSort {
+    Plain
+    MissingValue(cells.Cell<missingValueData>)
+}
+
+methods sValueSort {
+    fn Clone(self) sValueSort {
+        match self {
+            Plain: .Plain
+            MissingValue(held): .MissingValue(held.Clone())
+        }
+    }
+
+    fn asMissingValue(self, node SValue) MissingValue {
+        match self {
+            MissingValue(held): MissingValue { base = node.Clone() cell = held.Clone() }
+            _: NoMissingValue()
+        }
+    }
+
+    fn isMissingValue(self) bool {
+        match self {
+            MissingValue(_held): true
+            _: false
+        }
+    }
+}
+
+struct SValue implements cells.Handle<SValue> {
+    cell cells.Cell<sValueData>
+    sort sValueSort
+
+    fn Clone(self) SValue { SValue { cell = self.cell.Clone() sort = self.sort.Clone() } }
+
+    fn Same(self, other SValue) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) SKind { cells.Read(self.cell, fn(data sValueData) SKind { data.kind }) }
+
+    fn SetKind(self, value SKind) void { self.cell.Edit(fn(&data sValueData) void capture(value) { data.kind = value }) }
+
+    fn B(self) bool { cells.Read(self.cell, fn(data sValueData) bool { data.b }) }
+
+    fn SetB(self, value bool) void { self.cell.Edit(fn(&data sValueData) void capture(value) { data.b = value }) }
+
+    fn I(self) i64 { cells.Read(self.cell, fn(data sValueData) i64 { data.i }) }
+
+    fn SetI(self, value i64) void { self.cell.Edit(fn(&data sValueData) void capture(value) { data.i = value }) }
+
+    fn D(self) f64 { cells.Read(self.cell, fn(data sValueData) f64 { data.d }) }
+
+    fn SetD(self, value f64) void { self.cell.Edit(fn(&data sValueData) void capture(value) { data.d = value }) }
+
+    fn S(self) String { cells.Read(self.cell, fn(data sValueData) String { strings.Copy(data.s) }) }
+
+    fn SetS(self, value String) void { self.cell.Edit(fn(&data sValueData) void capture(value) { data.s = strings.Copy(value) }) }
+
+    fn Obj(self) ScriptObject { cells.Read(self.cell, fn(data sValueData) ScriptObject { data.obj.Clone() }) }
+
+    fn SetObj(self, value ScriptObject) void { self.cell.Edit(fn(&data sValueData) void capture(value) { data.obj = value.Clone() }) }
+
+    fn Arr(self) SArray { cells.Read(self.cell, fn(data sValueData) SArray { data.arr.Clone() }) }
+
+    fn SetArr(self, value SArray) void { self.cell.Edit(fn(&data sValueData) void capture(value) { data.arr = value.Clone() }) }
+
+    fn IsNullValue(self) bool {
+        return self.Kind() == SKind.Null
+    }
+
+    fn IsEmpty(self) bool {
+        return self.Kind() == SKind.Empty
+    }
+
+    fn IsNumeric(self) bool {
+        return self.Kind() == SKind.Int || self.Kind() == SKind.Double || self.Kind() == SKind.Bool || self.Kind() == SKind.Date
+    }
+
+    fn LooksNumeric(self) bool {
+        if self.IsNumeric() || self.Kind() == SKind.Empty return true
+        if self.Kind() != SKind.String return false
+        var x = 0.0
+        return ScriptParseNumber(self.S(), &x)
+    }
+
+    fn Copy(self) SValue {
+        const v = NewSValueEmpty()
+        v.SetKind(self.Kind())
+        v.SetB(self.B())
+        v.SetI(self.I())
+        v.SetD(self.D())
+        v.SetS(self.S())
+        v.SetObj(self.Obj())
+        v.SetArr(self.Arr())
+        return v
+    }
+
+    fn ToDouble(self) Result<f64, values.Fault> {
+        const subject = self.Kind()
+        if subject == SKind.Empty return .Ok(0.0)
+        if subject == SKind.Bool {
+            return .Ok(-1.0 if self.B() else 0.0)
+        }
+        if subject == SKind.Int return .Ok(values.RealOfI64(self.I()))
+        if subject == SKind.Double || subject == SKind.Date return .Ok(self.D())
+        if subject == SKind.String {
+            var x = 0.0
+            if ScriptParseNumber(self.S(), &x) return .Ok(x)
+            var serial = 0.0
+            if ScriptParseDateText(self.S(), &serial) return .Ok(serial)
+            return .Err(ScriptFail(13, i18n.Fill1(i18n.Tr("Type mismatch: \"%s\" is not a number."), self.S())))
+        }
+        if subject == SKind.Null return .Err(ScriptFail(94, i18n.Tr("Invalid use of Null")))
+        return .Err(ScriptFail(13, i18n.Tr("Type mismatch")))
+    }
+
+    fn ToInt(self) Result<i64, values.Fault> {
+        if self.Kind() == SKind.Int return .Ok(self.I())
+        const got = self.ToDouble() else fault { return .Err(fault) }
+        const x = got
+        return .Ok(values.LongOfF64(ScriptBankersRound(x)))
+    }
+
+    fn ToBool(self) Result<bool, values.Fault> {
+        const subject = self.Kind()
+        match subject {
+            Bool: {
+                return .Ok(self.B())
+            }
+            Empty: {
+                return .Ok(false)
+            }
+            Null: {
+                return .Ok(false)
+            }
+            String: {
+                const t = values.Down(cells.Strip(self.S()))
+                if t == "true" || t == "yes" || t == "on" return .Ok(true)
+                if t == "false" || t == "no" || t == "off" || t == "" return .Ok(false)
+                const got = self.ToDouble() else fault { return .Err(fault) }
+                return .Ok(got != 0.0)
+            }
+            _: {
+                const got = self.ToDouble() else fault { return .Err(fault) }
+                return .Ok(got != 0.0)
+            }
+        }
+    }
+
+    fn ToStr(self) Result<String, values.Fault> {
+        const subject = self.Kind()
+        match subject {
+            Empty: {
+                return .Ok("")
+            }
+            Null: {
+                return .Err(ScriptFail(94, i18n.Tr("Invalid use of Null")))
+            }
+            Bool: {
+                return .Ok("True" if self.B() else "False")
+            }
+            Int: {
+                return .Ok(format.I64(self.I()))
+            }
+            Double: {
+                return .Ok(ScriptFormatDouble(self.D()))
+            }
+            String: {
+                return .Ok(self.S())
+            }
+            Date: {
+                return .Ok(ScriptDateToDisplay(self.D()))
+            }
+            Nothing: {
+                return .Err(ScriptFail(91, i18n.Tr("Object variable not set")))
+            }
+            Object: {
+                const got = self.Obj().GetDefault(cells.Handles<SValue>()) else fault { return .Err(fault) }
+                const got2 = got.ToStr() else fault { return .Err(fault) }
+                return .Ok(strings.Copy(got2))
+            }
+            _: {
+                return .Err(ScriptFail(13, i18n.Tr("Type mismatch")))
+            }
+        }
+    }
+
+    fn ToText(self) String {
+        var failure Option<values.Fault> = .None
+        while true {
+            if self.Kind() == SKind.Null return ""
+            const got = self.ToStr() else fault {
+                failure = .Some(fault)
+                break
+            }
+            return strings.Copy(got)
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Database.ScriptError") {
+                    const e = raised.Clone()
+                    return ""
+                } else {
+                }
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn ToDate(self) Result<f64, values.Fault> {
+        const subject = self.Kind()
+        match subject {
+            Date: {
+                return .Ok(self.D())
+            }
+            String: {
+                var serial = 0.0
+                if ScriptParseDateText(self.S(), &serial) return .Ok(serial)
+                var x = 0.0
+                if ScriptParseNumber(self.S(), &x) return .Ok(x)
+                return .Err(ScriptFail(13, i18n.Fill1(i18n.Tr("Type mismatch: \"%s\" is not a date."), self.S())))
+            }
+            _: {
+                const got = self.ToDouble() else fault { return .Err(fault) }
+                return .Ok(got)
+            }
+        }
+    }
+
+    fn ResolvedOrSelf(self) SValue {
+        if self.Kind() != SKind.Object return self.Clone()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Obj().GetDefault(cells.Handles<SValue>()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            return got.Clone()
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Database.ScriptError") {
+                    const e = raised.Clone()
+                    return self.Clone()
+                } else {
+                }
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn Resolved(self) Result<SValue, values.Fault> {
+        if self.Kind() == SKind.Object {
+            const got = self.Obj().GetDefault(cells.Handles<SValue>()) else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        return .Ok(self.Clone())
+    }
+
+    fn ToDb(self) DbValue {
+        const subject = self.Kind()
+        if subject == SKind.Empty || subject == SKind.Null || subject == SKind.Nothing return NewDbValueNull()
+        if subject == SKind.Bool return NewDbValueBool(self.B())
+        if subject == SKind.Int return NewDbValueInt(self.I())
+        if subject == SKind.Double return NewDbValueReal(self.D())
+        if subject == SKind.Date return NewDbValueText(ScriptSerialToIso(self.D()))
+        if subject == SKind.String return NewDbValueText(self.S())
+        if subject == SKind.Object {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = self.Obj().GetDefault(cells.Handles<SValue>()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                return got.ToDb()
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("Singularity.Apps.Database.ScriptError") {
+                        const e = raised.Clone()
+                        return NewDbValueNull()
+                    } else {
+                    }
+                }
+                None: {}
+            }
+        }
+        if subject != SKind.Empty && subject != SKind.Null && subject != SKind.Nothing && subject != SKind.Bool && subject != SKind.Int && subject != SKind.Double && subject != SKind.Date && subject != SKind.String && subject != SKind.Object {
+            return NewDbValueNull()
+        }
+        panic("not reached")
+    }
+
+    fn Debug(self) String {
+        const subject = self.Kind()
+        match subject {
+            Empty: {
+                return "Empty"
+            }
+            Null: {
+                return "Null"
+            }
+            Nothing: {
+                return "Nothing"
+            }
+            Object: {
+                return self.Obj().TypeName()
+            }
+            Array: {
+                return "Array(" + format.I32(self.Arr().Items().Size()) + ")"
+            }
+            String: {
+                return self.S()
+            }
+            _: {
+                return self.ToText()
+            }
+        }
+    }
+
+    fn AsMissingValue(self) MissingValue { self.sort.asMissingValue(self) }
+
+    fn IsMissingValue(self) bool { self.sort.isMissingValue() }
+}
+
+fn NoSValue() SValue { SValue { cell = cells.NullCell<sValueData>() sort = .Plain } }
+
+fn sValueFields() sValueData {
+
+    sValueData {
+        kind = SKind.Empty
+        b = false
+        i = 0
+        d = 0.0
+        s = ""
+        obj = NoScriptObject()
+        arr = NoSArray()
+    }
+}
+
+fn freshSValue() SValue {
+
+    SValue { cell = cells.NewCell(sValueFields()) sort = .Plain }
+}
+
+fn NewSValueEmpty() SValue {
+    const made = freshSValue()
+    made.SetKind(SKind.Empty)
+    made
+}
+
+fn NewSValueNull() SValue {
+    const made = freshSValue()
+    made.SetKind(SKind.Null)
+    made
+}
+
+fn NewSValueNothing() SValue {
+    const made = freshSValue()
+    made.SetKind(SKind.Nothing)
+    made
+}
+
+fn NewSValueBool(v bool) SValue {
+    const made = freshSValue()
+    made.SetKind(SKind.Bool)
+    made.SetB(v)
+    made
+}
+
+fn NewSValueInt(v i64) SValue {
+    const made = freshSValue()
+    made.SetKind(SKind.Int)
+    made.SetI(v)
+    made
+}
+
+fn NewSValueDbl(v f64) SValue {
+    const made = freshSValue()
+    made.SetKind(SKind.Double)
+    made.SetD(v)
+    made
+}
+
+fn NewSValueStr(v String) SValue {
+    const made = freshSValue()
+    made.SetKind(SKind.String)
+    made.SetS(strings.Copy(v))
+    made
+}
+
+fn NewSValueDate(serial f64) SValue {
+    const made = freshSValue()
+    made.SetKind(SKind.Date)
+    made.SetD(serial)
+    made
+}
+
+fn NewSValueObject(o ScriptObject) SValue {
+    const made = freshSValue()
+    if o.IsNull() {
+        made.SetKind(SKind.Nothing)
+    } else {
+        made.SetKind(SKind.Object)
+        made.SetObj(o.Clone())
+    }
+    made
+}
+
+fn NewSValueArray(a SArray) SValue {
+    const made = freshSValue()
+    made.SetKind(SKind.Array)
+    made.SetArr(a.Clone())
+    made
+}
+
+fn NewSValue() SValue {
+    const made = freshSValue()
+    made
+}
+
+fn SValueFromDb(v DbValue, typeValue Option<FieldType>) SValue {
+    const subject = v.Kind()
+    match subject {
+        Null: {
+            return NewSValueNull()
+        }
+        Integer: {
+            if !typeValue.IsNone() && (typeValue.IsSome() && values.Must(typeValue) == FieldType.Boolean) return NewSValueBool(v.IntValue() != 0)
+            return NewSValueInt(v.IntValue())
+        }
+        Real: {
+            return NewSValueDbl(v.RealValue())
+        }
+        Text: {
+            if !typeValue.IsNone() && values.Must(typeValue).IsTemporal() {
+                var serial = 0.0
+                if ScriptIsoToSerial(cells.OrEmpty(v.TextValue()), &serial) return NewSValueDate(serial)
+            }
+            return NewSValueStr(cells.OrEmpty(v.TextValue()))
+        }
+        Blob: {
+            return NewSValueStr(v.ToString())
+        }
+    }
+    return NewSValueNull()
+}
+
+fn SValueFromField(v DbValue, f Field) SValue {
+    if f.IsNull() return SValueFromDb(v, .None)
+    return SValueFromDb(v, .Some(f.FieldType()))
+}
+
+struct scriptData {
+    made bool
+}
+
+struct Script implements cells.Handle<Script> {
+    cell cells.Cell<scriptData>
+
+    fn Clone(self) Script { Script { cell = self.cell.Clone() } }
+
+    fn Same(self, other Script) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoScript() Script { Script { cell = cells.NullCell<scriptData>() } }
+
+fn scriptFields() scriptData {
+
+    scriptData {
+        made = true
+    }
+}
+
+fn freshScript() Script {
+
+    Script { cell = cells.NewCell(scriptFields()) }
+}
+
+fn NewScript() Script {
+    const made = freshScript()
+    made
+}
+
+fn ScriptSerialEpoch() i64 { -25569 }
+
+@threadlocal
+var scriptLastErrorNumberKept i32 = 0
+
+fn ScriptLastErrorNumber() i32 { scriptLastErrorNumberKept.With(fn(value i32) i32 { value }) }
+
+fn SetScriptLastErrorNumber(fresh i32) void {
+    scriptLastErrorNumberKept.Edit(fn(&value i32) void capture(fresh) { value = fresh })
+}
+
+fn ScriptFail(number i32, message String) values.Fault {
+    SetScriptLastErrorNumber(number)
+    return values.NewFault("Singularity.Apps.Database.ScriptError.RUNTIME", message)
+}
+
+fn ScriptBankersRound(x f64) f64 {
+    const f = numeric.Floor(x)
+    const diff = x - f
+    if diff > 0.5 return f + 1.0
+    if diff < 0.5 return f
+    return f if values.LongOfF64(f) % 2 == 0 else f + 1.0
+}
+
+fn ScriptParseNumber(text String, &result f64) bool {
+    result = 0.0
+    const t = cells.Strip(text)
+    if t == "" return false
+    if strings.StartsWith(t, "&H") || strings.StartsWith(t, "&h") {
+        var v i64 = 0
+        if values.TryLongIn(cells.Substring(t, 2, -1), 16, &v) {
+            result = values.RealOfI64(v)
+            return true
+        }
+        return false
+    }
+    var digit = false
+    for k in range(0, cells.Length(t), 1) {
+        const c = cells.ByteAt(t, k)
+        if cells.IsDigit(values.UintOfI8(values.SmallOfU8(c))) {
+            digit = true
+        } else {
+            if c != 46 && c != 45 && c != 43 && c != 101 && c != 69 && c != 44 return false
+        }
+    }
+    if !digit return false
+    var n = strings.Copy(t)
+    const loc = LocaleGet()
+    if loc.DecimalSep() == 44 && !strings.Contains(t, ".") {
+        n = values.Replaced(t, ",", ".")
+    } else {
+        n = values.Replaced(t, ",", "")
+    }
+    return values.TryReal(n, &result)
+}
+
+fn ScriptFormatDouble(v f64) String {
+    if numeric.IsNaN(v) return "NaN"
+    if v == numeric.Floor(v) && numeric.Abs(v) < 1e15 return values.Fixed(v, 0)
+    var s = values.Replaced(values.General(v, 15), ",", ".")
+    if LocaleGet().DecimalSep() == 44 {
+        s = values.Replaced(s, ".", ",")
+    }
+    return s
+}
+
+fn ScriptDaysFromCivil(y i64, m i32, d i32) i64 {
+    var y2 = y
+    y2 = y2 - i64.From(1 if m <= 2 else 0)
+    const era = (y2 if y2 >= 0 else y2 - 399) / 400
+    const yoe = y2 - era * 400
+    const doy = i64.From((153 * (m + (-3 if m > 2 else 9)) + 2) / 5 + d - 1)
+    const doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    return era * 146097 + doe - 719468
+}
+
+fn ScriptCivilFromDays(z i64, &y i32, &m i32, &d i32) void {
+    var z2 = z
+    z2 = z2 + 719468
+    const era = (z2 if z2 >= 0 else z2 - 146096) / 146097
+    const doe = z2 - era * 146097
+    const yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    const yy = yoe + era * 400
+    const doy = doe - (i64.From(365) * yoe + yoe / 4 - yoe / 100)
+    const mp = (i64.From(5) * doy + 2) / 153
+    d = values.IntOfI64(doy - (i64.From(153) * mp + 2) / 5 + 1)
+    m = values.IntOfI64(mp + 3 if mp < 10 else mp - 9)
+    y = values.IntOfI64(yy + i64.From(1 if m <= 2 else 0))
+}
+
+fn ScriptMakeSerial(y i32, m i32, d i32, hh i32, mm i32, ss i32) f64 {
+    const days = ScriptDaysFromCivil(i64.From(y), m, d) - ScriptSerialEpoch()
+    return values.RealOfI64(days) + f64.From(hh * 3600 + mm * 60 + ss) / 86400.0
+}
+
+fn ScriptSplitSerial(serial f64, &y i32, &m i32, &d i32, &hh i32, &mm i32, &ss i32) void {
+    var day = numeric.Floor(serial)
+    const frac = serial - day
+    var secs = values.LongOfF64(numeric.Round(frac * 86400.0))
+    if secs >= 86400 {
+        secs = secs - 86400
+        day = day + 1.0
+    }
+    ScriptCivilFromDays(values.LongOfF64(day) + ScriptSerialEpoch(), &y, &m, &d)
+    hh = values.IntOfI64(secs / 3600)
+    mm = values.IntOfI64(secs / 60 % 60)
+    ss = values.IntOfI64(secs % 60)
+}
+
+fn ScriptIsoToSerial(iso String, &serial f64) bool {
+    serial = 0.0
+    var t = cells.Strip(iso)
+    var y = 0
+    var m = 0
+    var d = 0
+    var hh = 0
+    var mi = 0
+    var ss = 0
+    var hasDate = false
+    if cells.Length(t) >= 10 && cells.ByteAt(t, 4) == 45 && cells.ByteAt(t, 7) == 45 {
+        if !values.TryInt(cells.Substring(t, 0, 4), &y) || !values.TryInt(cells.Substring(t, 5, 2), &m) || !values.TryInt(cells.Substring(t, 8, 2), &d) return false
+        if m < 1 || m > 12 || d < 1 || d > ScriptFunctionsDaysInMonth(y, m) return false
+        hasDate = true
+        t = cells.Strip(cells.Substring(t, 10, -1))
+        if strings.StartsWith(t, "T") {
+            t = cells.Substring(t, 1, -1)
+        }
+    }
+    if cells.Length(t) >= 5 && cells.ByteAt(t, 2) == 58 {
+        if !values.TryInt(cells.Substring(t, 0, 2), &hh) || !values.TryInt(cells.Substring(t, 3, 2), &mi) return false
+        if cells.Length(t) >= 8 && cells.ByteAt(t, 5) == 58 {
+            discard values.TryInt(cells.Substring(t, 6, 2), &ss)
+        }
+        t = ""
+    }
+    if t != "" return false
+    if !hasDate {
+        serial = f64.From(hh * 3600 + mi * 60 + ss) / 86400.0
+        return true
+    }
+    serial = ScriptMakeSerial(y, m, d, hh, mi, ss)
+    return true
+}
+
+fn ScriptSerialToIso(serial f64) String {
+    var y = 0
+    var m = 0
+    var d = 0
+    var hh = 0
+    var mm = 0
+    var ss = 0
+    ScriptSplitSerial(serial, &y, &m, &d, &hh, &mm, &ss)
+    if serial >= 0.0 && serial < 1.0 && serial != 0.0 return values.PadZero(format.I32(hh), 2) + ":" + values.PadZero(format.I32(mm), 2) + ":" + values.PadZero(format.I32(ss), 2)
+    if hh == 0 && mm == 0 && ss == 0 return values.PadZero(format.I32(y), 4) + "-" + values.PadZero(format.I32(m), 2) + "-" + values.PadZero(format.I32(d), 2)
+    return values.PadZero(format.I32(y), 4) + "-" + values.PadZero(format.I32(m), 2) + "-" + values.PadZero(format.I32(d), 2) + " " + values.PadZero(format.I32(hh), 2) + ":" + values.PadZero(format.I32(mm), 2) + ":" + values.PadZero(format.I32(ss), 2)
+}
+
+fn ScriptDateToDisplay(serial f64) String {
+    var y = 0
+    var m = 0
+    var d = 0
+    var hh = 0
+    var mm = 0
+    var ss = 0
+    ScriptSplitSerial(serial, &y, &m, &d, &hh, &mm, &ss)
+    const time = hh != 0 || mm != 0 || ss != 0
+    const onlyTime = serial >= 0.0 && serial < 1.0
+    const date = values.PadZero(format.I32(d), 2) + "/" + values.PadZero(format.I32(m), 2) + "/" + values.PadZero(format.I32(y), 4) if LocaleGet().DayFirst() else format.I32(m) + "/" + format.I32(d) + "/" + values.PadZero(format.I32(y), 4)
+    if onlyTime && time return values.PadZero(format.I32(hh), 2) + ":" + values.PadZero(format.I32(mm), 2) + ":" + values.PadZero(format.I32(ss), 2)
+    if !time return date
+    return date + " " + values.PadZero(format.I32(hh), 2) + ":" + values.PadZero(format.I32(mm), 2) + ":" + values.PadZero(format.I32(ss), 2)
+}
+
+fn ScriptParseDateText(text String, &serial f64) bool {
+    serial = 0.0
+    const t = cells.Strip(text)
+    if t == "" return false
+    if ScriptIsoToSerial(t, &serial) return true
+    var iso Option<String> = .None
+    if strings.Contains(t, ":") {
+        var result String = ""
+        const outcome = CodecParseDatetime(t, &result)
+        iso = .Some(strings.Copy(result))
+        if outcome return ScriptIsoToSerial(cells.OrEmpty(iso), &serial)
+    }
+    var result String = ""
+    const outcome = CodecParseDate(t, &result)
+    iso = .Some(strings.Copy(result))
+    if outcome return ScriptIsoToSerial(cells.OrEmpty(iso), &serial)
+    var result2 String = ""
+    const outcome2 = CodecParseTime(t, &result2)
+    iso = .Some(strings.Copy(result2))
+    if outcome2 return ScriptIsoToSerial(cells.OrEmpty(iso), &serial)
+    const months = cells.TextsOf(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"])
+    const low = values.Replaced(values.Down(t), ",", " ")
+    var parts = cells.Texts()
+    for p in cells.Split(low, " ", 0).Items() {
+        if cells.Strip(p) != "" {
+            parts.Add(cells.Strip(p))
+        }
+    }
+    if parts.Size() == 3 {
+        var mi = -1
+        var day = -1
+        var year = -1
+        for p2 in parts.Items() {
+            for k in range(0, 12, 1) {
+                if strings.StartsWith(p2, months.At(k)) {
+                    mi = k + 1
+                }
+            }
+            var n = 0
+            if values.TryInt(p2, &n) {
+                if n > 31 {
+                    year = n
+                } else {
+                    if day < 0 {
+                        day = n
+                    } else {
+                        year = n
+                    }
+                }
+            }
+        }
+        if mi > 0 && day > 0 && year > 0 {
+            serial = ScriptMakeSerial((2000 + year if year < 30 else 1900 + year) if year < 100 else year, mi, day, 0, 0, 0)
+            return true
+        }
+    }
+    return false
+}
+
+fn ScriptNow() SValue {
+    const n = platform.DateTimeNowLocal()
+    return NewSValueDate(ScriptMakeSerial(n.GetYear(), n.GetMonth(), n.GetDayOfMonth(), n.GetHour(), n.GetMinute(), n.GetSecond()))
+}
+
+fn ScriptToday() SValue {
+    const n = platform.DateTimeNowLocal()
+    return NewSValueDate(ScriptMakeSerial(n.GetYear(), n.GetMonth(), n.GetDayOfMonth(), 0, 0, 0))
+}

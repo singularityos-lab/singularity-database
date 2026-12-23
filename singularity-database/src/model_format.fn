@@ -1,0 +1,1163 @@
+package database
+
+import sinty.cells
+import sinty.drawing
+import sinty.i18n
+import sinty.jsondoc
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit.gio
+import std.format
+import std.text as strings
+
+struct localeData {
+    decimalSep u8
+    thousandsSep u8
+    dayFirst bool
+    currency String
+    currencyAfter bool
+}
+
+struct Locale implements cells.Handle<Locale> {
+    cell cells.Cell<localeData>
+
+    fn Clone(self) Locale { Locale { cell = self.cell.Clone() } }
+
+    fn Same(self, other Locale) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn DecimalSep(self) u8 { cells.Read(self.cell, fn(data localeData) u8 { data.decimalSep }) }
+
+    fn SetDecimalSep(self, value u8) void { self.cell.Edit(fn(&data localeData) void capture(value) { data.decimalSep = value }) }
+
+    fn ThousandsSep(self) u8 { cells.Read(self.cell, fn(data localeData) u8 { data.thousandsSep }) }
+
+    fn SetThousandsSep(self, value u8) void { self.cell.Edit(fn(&data localeData) void capture(value) { data.thousandsSep = value }) }
+
+    fn DayFirst(self) bool { cells.Read(self.cell, fn(data localeData) bool { data.dayFirst }) }
+
+    fn SetDayFirst(self, value bool) void { self.cell.Edit(fn(&data localeData) void capture(value) { data.dayFirst = value }) }
+
+    fn Currency(self) String { cells.Read(self.cell, fn(data localeData) String { strings.Copy(data.currency) }) }
+
+    fn SetCurrency(self, value String) void { self.cell.Edit(fn(&data localeData) void capture(value) { data.currency = strings.Copy(value) }) }
+
+    fn CurrencyAfter(self) bool { cells.Read(self.cell, fn(data localeData) bool { data.currencyAfter }) }
+
+    fn SetCurrencyAfter(self, value bool) void { self.cell.Edit(fn(&data localeData) void capture(value) { data.currencyAfter = value }) }
+
+    fn DatePattern(self) String {
+        return "%d/%m/%Y" if self.DayFirst() else "%m/%d/%Y"
+    }
+}
+
+fn NoLocale() Locale { Locale { cell = cells.NullCell<localeData>() } }
+
+fn localeFields() localeData {
+
+    localeData {
+        decimalSep = 46
+        thousandsSep = 44
+        dayFirst = false
+        currency = "$"
+        currencyAfter = false
+    }
+}
+
+fn freshLocale() Locale {
+
+    Locale { cell = cells.NewCell(localeFields()) }
+}
+
+fn NewLocale() Locale {
+    const made = freshLocale()
+    made
+}
+
+@threadlocal
+var localeInstanceKept Locale = NoLocale()
+
+fn LocaleInstance() Locale { localeInstanceKept.With(fn(value Locale) Locale { value.Clone() }) }
+
+fn SetLocaleInstance(fresh Locale) void {
+    localeInstanceKept.Edit(fn(&value Locale) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn LocaleGet() Locale {
+    if LocaleInstance().IsNull() {
+        SetLocaleInstance(LocaleDetect())
+    }
+    return LocaleInstance()
+}
+
+fn LocaleSetDefault(l Locale) void {
+    SetLocaleInstance(l.Clone())
+}
+
+fn LocaleNeutral() Locale {
+    const l = NewLocale()
+    l.SetDayFirst(false)
+    return l
+}
+
+fn LocaleDetect() Locale {
+    const l = NewLocale()
+    const lang = cells.Or(i18n.CurrentLocale(.Numeric), "C")
+    const sample = values.Fixed(1.5, 1)
+    if strings.Contains(sample, ",") {
+        l.SetDecimalSep(44)
+        l.SetThousandsSep(46)
+        l.SetCurrency("€")
+        l.SetCurrencyAfter(true)
+    }
+    const tl = cells.OrEmpty(values.EitherText(i18n.CurrentLocale(.Time), .Some(strings.Copy(lang))))
+    if !(strings.StartsWith(tl, "en_US") || tl == "C" || tl == "POSIX" || strings.StartsWith(tl, "C.")) {
+        l.SetDayFirst(true)
+    }
+    if strings.StartsWith(tl, "en_GB") || strings.StartsWith(tl, "en_IE") {
+        l.SetCurrency("£")
+    }
+    if strings.StartsWith(tl, "en_GB") {
+        l.SetCurrencyAfter(false)
+    }
+    return l
+}
+
+struct codecData {
+    made bool
+}
+
+struct Codec implements cells.Handle<Codec> {
+    cell cells.Cell<codecData>
+
+    fn Clone(self) Codec { Codec { cell = self.cell.Clone() } }
+
+    fn Same(self, other Codec) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoCodec() Codec { Codec { cell = cells.NullCell<codecData>() } }
+
+fn codecFields() codecData {
+
+    codecData {
+        made = true
+    }
+}
+
+fn freshCodec() Codec {
+
+    Codec { cell = cells.NewCell(codecFields()) }
+}
+
+fn NewCodec() Codec {
+    const made = freshCodec()
+    made
+}
+
+fn CodecDecimalInt(s String, &valueValue i32) bool {
+    valueValue = 0
+    const t = cells.Strip(s)
+    if t == "" || cells.Length(t) > 9 return false
+    var v = 0
+    for i in range(0, cells.Length(t), 1) {
+        if !cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(t, i)))) return false
+        v = values.AddI32(values.MulI32(v, 10), i32.From(values.SmallOfU8(cells.ByteAt(t, i))) - 48)
+    }
+    valueValue = v
+    return true
+}
+
+fn CodecGroupDigits(integerPart String, sep u8) String {
+    const neg = strings.StartsWith(integerPart, "-")
+    const digits = cells.Substring(integerPart, 1, -1) if neg else strings.Copy(integerPart)
+    const sb = cells.NewWriter()
+    const n = cells.Length(digits)
+    for i in range(0, n, 1) {
+        if i > 0 && (n - i) % 3 == 0 {
+            sb.Append(values.ByteText(sep))
+        }
+        sb.Append(values.ByteText(cells.ByteAt(digits, i)))
+    }
+    return ("-" if neg else "") + sb.Text()
+}
+
+fn CodecFormatNumber(v f64, decimals i32, grouping bool) String {
+    const loc = LocaleGet()
+    var s Option<String> = .None
+    if decimals < 0 {
+        s = .Some(values.Replaced(values.General(v, 12), ",", "."))
+        if strings.Contains(cells.OrEmpty(s), "e") && numeric.Abs(v) >= 1e-4 && numeric.Abs(v) < 1e15 {
+            s = .Some(DbValueFormatReal(v))
+        }
+        if strings.Contains(cells.OrEmpty(s), "e") return cells.OrEmpty(s)
+    } else {
+        s = .Some(values.Fixed(v, decimals))
+        s = .Some(values.Replaced(cells.OrEmpty(s), ",", "."))
+    }
+    const dot = cells.IndexOf(cells.OrEmpty(s), ".", 0)
+    var ip Option<String> = .Some(cells.Substring(cells.OrEmpty(s), 0, dot)) if dot >= 0 else cells.CopyOption(s)
+    const fp = cells.Substring(cells.OrEmpty(s), dot + 1, -1) if dot >= 0 else ""
+    if grouping {
+        ip = .Some(CodecGroupDigits(cells.OrEmpty(ip), loc.ThousandsSep()))
+    }
+    return cells.OrEmpty(.Some(cells.OrEmpty(ip) + values.ByteText(loc.DecimalSep()) + fp) if fp != "" else cells.CopyOption(ip))
+}
+
+fn CodecFormatCurrency(v f64, decimals i32) String {
+    const loc = LocaleGet()
+    const d = 2 if decimals < 0 else decimals
+    const n = CodecFormatNumber(numeric.Abs(v), d, true)
+    const sign = "-" if v < 0.0 else ""
+    return sign + n + " " + loc.Currency() if loc.CurrencyAfter() else sign + loc.Currency() + n
+}
+
+fn CodecParseNumber(input String, &result f64) bool {
+    result = 0.0
+    const loc = LocaleGet()
+    var s = values.Replaced(values.Replaced(values.Replaced(cells.Strip(input), " ", ""), " ", ""), " ", "")
+    for sym in cells.TextsOf([loc.Currency(), "$", "€", "£", "¥", "%"]).Items() {
+        s = values.Replaced(s, sym, "")
+    }
+    if s == "" return false
+    var neg = false
+    if strings.StartsWith(s, "(") && strings.EndsWith(s, ")") {
+        neg = true
+        s = cells.Substring(s, 1, cells.Length(s) - 2)
+    }
+    const lastDot = values.LastIndexOf(s, ".", 0)
+    const lastComma = values.LastIndexOf(s, ",", 0)
+    if lastDot >= 0 && lastComma >= 0 {
+        if lastComma > lastDot {
+            s = values.Replaced(values.Replaced(s, ".", ""), ",", ".")
+        } else {
+            s = values.Replaced(s, ",", "")
+        }
+    } else {
+        if lastComma >= 0 {
+            const commas = cells.Split(s, ",", 0).Size() - 1
+            const after = cells.Substring(s, lastComma + 1, -1)
+            if loc.DecimalSep() == 44 || commas == 1 && cells.Length(after) != 3 {
+                s = values.Replaced(s, ",", ".")
+            } else {
+                s = values.Replaced(s, ",", "")
+            }
+        } else {
+            if lastDot >= 0 && loc.DecimalSep() == 44 {
+                const dots = cells.Split(s, ".", 0).Size() - 1
+                const after = cells.Substring(s, lastDot + 1, -1)
+                if dots > 1 || cells.Length(after) == 3 {
+                    s = values.Replaced(s, ".", "")
+                }
+            }
+        }
+    }
+    var v = 0.0
+    if !values.TryReal(s, &v) return false
+    result = -v if neg else v
+    return true
+}
+
+fn CodecValidYmd(y i32, m i32, d i32) bool {
+    if m < 1 || m > 12 || d < 1 || y < 1 || y > 9999 return false
+    return d <= platform.DaysInMonth(i32.From(values.UshortOfI32(y)), 0)
+}
+
+fn CodecParseDate(input String, &iso String) bool {
+    iso = ""
+    const s = cells.Strip(input)
+    if s == "" return false
+    const low = values.Down(s)
+    const now = platform.DateTimeNowLocal()
+    if low == "today" || low == "date()" || low == "now" {
+        iso = now.Format("%Y-%m-%d")
+        return true
+    }
+    if low == "tomorrow" {
+        iso = now.AddDays(1).Format("%Y-%m-%d")
+        return true
+    }
+    if low == "yesterday" {
+        iso = now.AddDays(-1).Format("%Y-%m-%d")
+        return true
+    }
+    var d = strings.Copy(s)
+    const sp = cells.IndexOfChar(d, 32, 0)
+    const tpos = cells.IndexOfChar(d, 84, 0)
+    if tpos == 10 {
+        d = cells.Substring(d, 0, 10)
+    } else {
+        if sp > 0 {
+            d = cells.Substring(d, 0, sp)
+        }
+    }
+    var parts = cells.NullList<String>()
+    if strings.Contains(d, "-") {
+        parts = cells.Split(d, "-", 0)
+    } else {
+        if strings.Contains(d, "/") {
+            parts = cells.Split(d, "/", 0)
+        } else {
+            if strings.Contains(d, ".") {
+                parts = cells.Split(d, ".", 0)
+            } else {
+                return false
+            }
+        }
+    }
+    if parts.Size() != 3 return false
+    for p in parts.Items() {
+        var tmp = 0
+        if !CodecDecimalInt(p, &tmp) return false
+    }
+    const a = numeric.ParseInt(parts.At(0))
+    const b = numeric.ParseInt(parts.At(1))
+    const c = numeric.ParseInt(parts.At(2))
+    var y = 0
+    var m = 0
+    var dd = 0
+    if cells.Length(parts.At(0)) == 4 {
+        y = a
+        m = b
+        dd = c
+    } else {
+        y = c
+        if cells.Length(parts.At(2)) <= 2 {
+            y = y + (2000 if y < 50 else 1900)
+        }
+        if LocaleGet().DayFirst() {
+            dd = a
+            m = b
+        } else {
+            m = a
+            dd = b
+        }
+        if m > 12 && dd <= 12 {
+            const t = m
+            m = dd
+            dd = t
+        }
+    }
+    if !CodecValidYmd(y, m, dd) return false
+    iso = values.PadZero(format.I32(y), 4) + "-" + values.PadZero(format.I32(m), 2) + "-" + values.PadZero(format.I32(dd), 2)
+    return true
+}
+
+fn CodecParseTime(input String, &iso String) bool {
+    iso = ""
+    var s = values.Down(cells.Strip(input))
+    var pm = false
+    var am = false
+    if strings.EndsWith(s, "pm") {
+        pm = true
+        s = cells.Strip(cells.Substring(s, 0, cells.Length(s) - 2))
+    } else {
+        if strings.EndsWith(s, "am") {
+            am = true
+            s = cells.Strip(cells.Substring(s, 0, cells.Length(s) - 2))
+        }
+    }
+    const parts = cells.Split(s, ":", 0)
+    if parts.Size() < 2 || parts.Size() > 3 return false
+    var h = 0
+    var m = 0
+    var sec = 0
+    if !CodecDecimalInt(parts.At(0), &h) || !CodecDecimalInt(parts.At(1), &m) return false
+    if parts.Size() == 3 {
+        var fs = 0.0
+        if !values.TryReal(parts.At(2), &fs) return false
+        sec = values.IntOfF64(fs)
+    }
+    if pm && h < 12 {
+        h += 12
+    }
+    if am && h == 12 {
+        h = 0
+    }
+    if h < 0 || h > 23 || m < 0 || m > 59 || sec < 0 || sec > 59 return false
+    iso = values.PadZero(format.I32(h), 2) + ":" + values.PadZero(format.I32(m), 2) + ":" + values.PadZero(format.I32(sec), 2)
+    return true
+}
+
+fn CodecParseDatetime(input String, &iso String) bool {
+    iso = ""
+    var s = values.Replaced(cells.Strip(input), "T", " ")
+    if strings.EndsWith(s, "Z") {
+        s = cells.Substring(s, 0, cells.Length(s) - 1)
+    }
+    if values.Down(s) == "now" {
+        iso = platform.DateTimeNowLocal().Format("%Y-%m-%d %H:%M:%S")
+        return true
+    }
+    const sp = cells.IndexOfChar(s, 32, 0)
+    const datePart = cells.Substring(s, 0, sp) if sp > 0 else strings.Copy(s)
+    const timePart = cells.Substring(s, sp + 1, -1) if sp > 0 else ""
+    var di Option<String> = .None
+    var ti Option<String> = .Some("00:00:00")
+    var result String = ""
+    const outcome = CodecParseDate(datePart, &result)
+    di = .Some(strings.Copy(result))
+    if !outcome return false
+    if cells.Strip(timePart) != "" {
+        const dot = cells.IndexOfChar(timePart, 46, 0)
+        var tp = cells.Substring(timePart, 0, dot) if dot > 0 && !strings.Contains(timePart, "m") else strings.Copy(timePart)
+        const plus = cells.IndexOfChar(tp, 43, 0)
+        if plus > 0 {
+            tp = cells.Substring(tp, 0, plus)
+        }
+        var result2 String = ""
+        const outcome2 = CodecParseTime(tp, &result2)
+        ti = .Some(strings.Copy(result2))
+        if !outcome2 return false
+    }
+    iso = cells.OrEmpty(di) + " " + cells.OrEmpty(ti)
+    return true
+}
+
+fn CodecParse(f Field, input String) Result<DbValue, values.Fault> {
+    var input2 = strings.Copy(input)
+    if f.IsCalculated() {
+        return .Err(values.NewFault("Singularity.Apps.Database.InputError.INVALID", i18n.Fill1(i18n.Tr("\"%s\" is calculated and cannot be edited."), f.Label())))
+    }
+    if f.MultiValue() {
+        const got = MultiValueParse(f, input2) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+    if f.InputMask() != "" && cells.Strip(input2) != "" {
+        const mask = InputMaskParse(f.InputMask())
+        if !mask.IsNull() && !mask.Password() {
+            const got = mask.Apply(input2) else fault { return .Err(fault) }
+            const stored = strings.Copy(got)
+            if f.FieldType().IsText() return .Ok(NewDbValueText(stored))
+            input2 = strings.Copy(stored)
+        }
+    }
+    var s = strings.Copy(input2)
+    if f.FieldType() != FieldType.LongText && f.FieldType() != FieldType.Text {
+        s = cells.Strip(input2)
+    }
+    if s == "" {
+        if f.FieldType().IsText() {
+            return .Ok(NewDbValueText("") if f.Required() else NewDbValueNull())
+        }
+        return .Ok(NewDbValueNull())
+    }
+    var num = 0.0
+    var iso Option<String> = .None
+    const subject = f.FieldType()
+    if subject == FieldType.Autonumber || subject == FieldType.Integer || subject == FieldType.Lookup {
+        if !CodecParseNumber(s, &num) || num != numeric.Floor(num) {
+            return .Err(values.NewFault("Singularity.Apps.Database.InputError.INVALID", i18n.Fill1(i18n.Tr("\"%s\" is not a whole number."), s)))
+        }
+        return .Ok(NewDbValueInt(values.LongOfF64(num)))
+    }
+    if subject == FieldType.Number || subject == FieldType.Currency {
+        if !CodecParseNumber(s, &num) {
+            return .Err(values.NewFault("Singularity.Apps.Database.InputError.INVALID", i18n.Fill1(i18n.Tr("\"%s\" is not a number."), s)))
+        }
+        return .Ok(NewDbValueReal(num))
+    }
+    if subject == FieldType.Percent {
+        if !CodecParseNumber(s, &num) {
+            return .Err(values.NewFault("Singularity.Apps.Database.InputError.INVALID", i18n.Fill1(i18n.Tr("\"%s\" is not a percentage."), s)))
+        }
+        return .Ok(NewDbValueReal(num / 100.0 if strings.Contains(s, "%") || numeric.Abs(num) > 1.0 else num))
+    }
+    if subject == FieldType.Date {
+        var result String = ""
+        const outcome = CodecParseDate(s, &result)
+        iso = .Some(strings.Copy(result))
+        if !outcome {
+            return .Err(values.NewFault("Singularity.Apps.Database.InputError.INVALID", i18n.Fill1(i18n.Tr("\"%s\" is not a date."), s)))
+        }
+        return .Ok(NewDbValueText(cells.OrEmpty(iso)))
+    }
+    if subject == FieldType.Datetime {
+        var result String = ""
+        const outcome = CodecParseDatetime(s, &result)
+        iso = .Some(strings.Copy(result))
+        if !outcome {
+            return .Err(values.NewFault("Singularity.Apps.Database.InputError.INVALID", i18n.Fill1(i18n.Tr("\"%s\" is not a date and time."), s)))
+        }
+        return .Ok(NewDbValueText(cells.OrEmpty(iso)))
+    }
+    if subject == FieldType.Time {
+        var result String = ""
+        const outcome = CodecParseTime(s, &result)
+        iso = .Some(strings.Copy(result))
+        if !outcome {
+            return .Err(values.NewFault("Singularity.Apps.Database.InputError.INVALID", i18n.Fill1(i18n.Tr("\"%s\" is not a time."), s)))
+        }
+        return .Ok(NewDbValueText(cells.OrEmpty(iso)))
+    }
+    if subject == FieldType.Boolean return .Ok(NewDbValueBool(NewDbValueText(s).AsBool()))
+    if subject == FieldType.Choice {
+        for c in f.Choices().Items() {
+            if platform.CaseFold(c) == platform.CaseFold(s) return .Ok(NewDbValueText(c))
+        }
+        return .Err(values.NewFault("Singularity.Apps.Database.InputError.INVALID", i18n.Fill1(i18n.Tr("\"%s\" is not one of the choices."), s)))
+    }
+    if subject == FieldType.Email {
+        if !strings.Contains(s, "@") || strings.Contains(s, " ") {
+            return .Err(values.NewFault("Singularity.Apps.Database.InputError.INVALID", i18n.Fill1(i18n.Tr("\"%s\" is not an email address."), s)))
+        }
+        return .Ok(NewDbValueText(s))
+    }
+    if subject == FieldType.Attachment {
+        return .Err(values.NewFault("Singularity.Apps.Database.InputError.INVALID", i18n.Tr("Attachments are added from a file.")))
+    }
+    if f.MaxLength() > 0 && cells.CharCount(s) > f.MaxLength() {
+        return .Err(values.NewFault("Singularity.Apps.Database.InputError.INVALID", i18n.Fill1(i18n.Tr("The text is longer than %d characters."), format.I32(f.MaxLength()))))
+    }
+    return .Ok(NewDbValueText(s))
+}
+
+fn CodecDisplay(f Field, v DbValue) String {
+    if v.IsNullValue() return ""
+    if f.IsNull() return v.ToString()
+    if f.MultiValue() return cells.Join("; ", MultiValueItems(v))
+    if f.RichText() && v.Kind() == ValueKind.Text return RichTextToPlain(cells.OrEmpty(v.TextValue()))
+    if f.Format() != "" && f.FieldType() != FieldType.Attachment {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = AccessFormatFormat(SValueFromDb(v, .Some(f.FieldType())), f.Format()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            return strings.Copy(got)
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Database.ScriptError") {
+                } else {
+                }
+            }
+            None: {}
+        }
+    }
+    if f.InputMask() != "" && v.Kind() == ValueKind.Text {
+        const mask = InputMaskParse(f.InputMask())
+        if !mask.IsNull() return mask.Display(cells.OrEmpty(v.TextValue()))
+    }
+    const subject = f.FieldType()
+    match subject {
+        Currency: {
+            if v.IsNumber() || v.Kind() == ValueKind.Text return CodecFormatCurrency(v.AsDouble(), f.Decimals())
+        }
+        Number: {
+            if v.IsNumber() return CodecFormatNumber(v.AsDouble(), f.Decimals(), true)
+        }
+        Integer: {
+            if v.IsNumber() return CodecFormatNumber(v.AsDouble(), 0, true)
+        }
+        Percent: {
+            if v.IsNumber() {
+                return CodecFormatNumber(v.AsDouble() * 100.0, 0 if f.Decimals() < 0 else f.Decimals(), true) + "%"
+            }
+        }
+        Date: {
+            return CodecDisplayDate(v.ToString())
+        }
+        Datetime: {
+            const s = v.ToString()
+            if cells.Length(s) >= 16 return CodecDisplayDate(cells.Substring(s, 0, 10)) + " " + cells.Substring(s, 11, 5)
+            return CodecDisplayDate(s)
+        }
+        Time: {
+            const t = v.ToString()
+            return cells.Substring(t, 0, 5) if cells.Length(t) >= 5 else strings.Copy(t)
+        }
+        Boolean: {
+            return i18n.Tr("Yes") if v.AsBool() else i18n.Tr("No")
+        }
+        Attachment: {
+            if v.Kind() == ValueKind.Blob return AttachmentDescribe(v.BlobValue())
+        }
+        _: {
+        }
+    }
+    return v.ToString()
+}
+
+fn CodecDisplayDate(iso String) String {
+    if cells.Length(iso) < 10 return strings.Copy(iso)
+    const y = numeric.ParseInt(cells.Substring(iso, 0, 4))
+    const m = numeric.ParseInt(cells.Substring(iso, 5, 2))
+    const d = numeric.ParseInt(cells.Substring(iso, 8, 2))
+    if !CodecValidYmd(y, m, d) return strings.Copy(iso)
+    return values.PadZero(format.I32(d), 2) + "/" + values.PadZero(format.I32(m), 2) + "/" + values.PadZero(format.I32(y), 4) if LocaleGet().DayFirst() else values.PadZero(format.I32(m), 2) + "/" + values.PadZero(format.I32(d), 2) + "/" + values.PadZero(format.I32(y), 4)
+}
+
+fn CodecEditText(f Field, v DbValue) String {
+    if v.IsNullValue() return ""
+    if f.IsNull() return v.ToString()
+    if f.MultiValue() return cells.Join("; ", MultiValueItems(v))
+    if f.InputMask() != "" && v.Kind() == ValueKind.Text {
+        const mask = InputMaskParse(f.InputMask())
+        if !mask.IsNull() && !mask.Password() return mask.Display(cells.OrEmpty(v.TextValue()))
+    }
+    const subject = f.FieldType()
+    if subject == FieldType.Number || subject == FieldType.Currency {
+        return CodecFormatNumber(v.AsDouble(), -1, false)
+    }
+    if subject == FieldType.Percent return CodecFormatNumber(v.AsDouble() * 100.0, -1, false) + "%"
+    if subject == FieldType.Date || subject == FieldType.Datetime return CodecDisplay(f, v)
+    if subject == FieldType.Time return v.ToString()
+    if subject == FieldType.Boolean {
+        return i18n.Tr("Yes") if v.AsBool() else i18n.Tr("No")
+    }
+    return v.ToString()
+}
+
+fn CodecInfer(samplesValue cells.List<String>) FieldType {
+    var n = 0
+    var ints = 0
+    var nums = 0
+    var dates = 0
+    var datetimes = 0
+    var bools = 0
+    var emails = 0
+    var urls = 0
+    var currencies = 0
+    var percents = 0
+    var longs = 0
+    const distinct = cells.TextSet()
+    for raw in samplesValue.Items() {
+        const s = cells.Strip(raw)
+        if s == "" continue
+        n += 1
+        discard distinct.Add(strings.Copy(s))
+        var d = 0.0
+        var iso Option<String> = .None
+        if cells.Length(s) > 255 || strings.Contains(s, "\n") {
+            longs += 1
+        }
+        const low = values.Down(s)
+        if low == "true" || low == "false" || low == "yes" || low == "no" {
+            bools += 1
+        }
+        if CodecParseNumber(s, &d) {
+            nums += 1
+            if d == numeric.Floor(d) && !strings.Contains(s, ".") && !strings.Contains(s, ",") && cells.Length(s) < 16 {
+                ints += 1
+            }
+            if strings.Contains(s, "$") || strings.Contains(s, "€") || strings.Contains(s, "£") {
+                currencies += 1
+            }
+            if strings.EndsWith(s, "%") {
+                percents += 1
+            }
+        } else {
+            var holds = cells.Length(s) >= 8
+            if holds {
+                var result String = ""
+                const outcome = CodecParseDate(s, &result)
+                iso = .Some(strings.Copy(result))
+                holds = outcome
+            }
+            if holds {
+                if strings.Contains(s, ":") {
+                    datetimes += 1
+                } else {
+                    dates += 1
+                }
+            } else {
+                if strings.Contains(s, "@") && !strings.Contains(s, " ") {
+                    emails += 1
+                } else {
+                    if strings.StartsWith(low, "http://") || strings.StartsWith(low, "https://") {
+                        urls += 1
+                    }
+                }
+            }
+        }
+    }
+    if n == 0 return FieldType.Text
+    if bools == n return FieldType.Boolean
+    if currencies == n return FieldType.Currency
+    if percents == n return FieldType.Percent
+    if ints == n return FieldType.Integer
+    if nums == n return FieldType.Number
+    if dates == n return FieldType.Date
+    if dates + datetimes == n return FieldType.Datetime
+    if emails == n return FieldType.Email
+    if urls == n return FieldType.Url
+    if longs > 0 return FieldType.LongText
+    return FieldType.Text
+}
+
+struct attachmentData {
+    made bool
+}
+
+struct Attachment implements cells.Handle<Attachment> {
+    cell cells.Cell<attachmentData>
+
+    fn Clone(self) Attachment { Attachment { cell = self.cell.Clone() } }
+
+    fn Same(self, other Attachment) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoAttachment() Attachment { Attachment { cell = cells.NullCell<attachmentData>() } }
+
+fn attachmentFields() attachmentData {
+
+    attachmentData {
+        made = true
+    }
+}
+
+fn freshAttachment() Attachment {
+
+    Attachment { cell = cells.NewCell(attachmentFields()) }
+}
+
+fn NewAttachment() Attachment {
+    const made = freshAttachment()
+    made
+}
+
+fn AttachmentPack(filename String, mime String, content values.Octets) values.Octets {
+    const b = values.NewOctets(0)
+    b.AddAll(values.OctetsOfText("SDBA1\n"))
+    b.AddAll(values.OctetsOfText(values.Replaced(filename, "\n", " ") + "\n"))
+    b.AddAll(values.OctetsOfText(values.Replaced(mime, "\n", " ") + "\n"))
+    b.AddAll(content)
+    return b.Copy()
+}
+
+fn AttachmentUnpack(data values.Octets, &filename String, &mime String, &content values.Octets) bool {
+    filename = ""
+    mime = "application/octet-stream"
+    content = data.Clone()
+    const d = data.Clone()
+    if d.Size() >= 6 && values.CompareBytes(d, 0, values.OctetsOfText("SDBA2\n"), 0, 6) == 0 {
+        const all = AttachmentUnpackAll(data)
+        if all.Size() == 0 return false
+        filename = all.At(0).Name()
+        mime = all.At(0).Mime()
+        content = all.At(0).Content()
+        return true
+    }
+    if d.Size() < 8 || values.CompareBytes(d, 0, values.OctetsOfText("SDBA1\n"), 0, 6) != 0 return false
+    const p = 6
+    var nl1 = -1
+    var nl2 = -1
+    for i in range(p, d.Size(), 1) {
+        if i32.From(d.At(i)) == 10 {
+            if nl1 < 0 {
+                nl1 = i
+            } else {
+                nl2 = i
+                break
+            }
+        }
+    }
+    if nl1 < 0 || nl2 < 0 return false
+    const sb = cells.NewWriter()
+    sb.Append(cells.Substring(values.TextFrom(d, p), 0, nl1 - p))
+    filename = sb.Text()
+    sb.Truncate(0)
+    sb.Append(cells.Substring(values.TextFrom(d, nl1 + 1), 0, nl2 - nl1 - 1))
+    mime = sb.Text()
+    content = data.Slice(nl2 + 1, nl2 + 1 + (d.Size() - nl2 - 1))
+    return true
+}
+
+fn AttachmentPackMany(files cells.List<AttachmentFile>) values.Octets {
+    if files.Size() == 1 return AttachmentPack(files.At(0).Name(), files.At(0).Mime(), files.At(0).Content())
+    const b = values.NewOctets(0)
+    b.AddAll(values.OctetsOfText("SDBA2\n"))
+    b.AddAll(values.OctetsOfText(format.I32(files.Size()) + "\n"))
+    for f in files.Items() {
+        b.AddAll(values.OctetsOfText(values.Replaced(f.Name(), "\n", " ") + "\n"))
+        b.AddAll(values.OctetsOfText(values.Replaced(f.Mime(), "\n", " ") + "\n"))
+        b.AddAll(values.OctetsOfText(format.I32(f.Content().Size()) + "\n"))
+        b.AddAll(f.Content())
+    }
+    return b.Copy()
+}
+
+fn AttachmentUnpackAll(data values.Octets) cells.List<AttachmentFile> {
+    const list = cells.Handles<AttachmentFile>()
+    if data.IsNull() || data.Size() == 0 return list
+    const d = data.Clone()
+    if d.Size() >= 6 && values.CompareBytes(d, 0, values.OctetsOfText("SDBA2\n"), 0, 6) == 0 {
+        var p = 6
+        const countS = AttachmentReadLine(d, &p)
+        const count = numeric.ParseInt(cells.OrEmpty(countS)) if !countS.IsNone() else 0
+        for i in range(0, count, 1) {
+            const name = AttachmentReadLine(d, &p)
+            const mime = AttachmentReadLine(d, &p)
+            const sizeS = AttachmentReadLine(d, &p)
+            if name.IsNone() || mime.IsNone() || sizeS.IsNone() break
+            const size = numeric.ParseInt64(cells.OrEmpty(sizeS))
+            if size < 0 || i64.From(p) + size > i64.From(d.Size()) break
+            list.Add(NewAttachmentFile(cells.OrEmpty(name), cells.OrEmpty(mime), data.Slice(p, p + (values.IntOfU64(values.UlongOfI64(size))))))
+            p += values.IntOfI64(size)
+        }
+        return list
+    }
+    var n Option<String> = .None
+    var m Option<String> = .None
+    var c = values.NoOctets()
+    var result String = ""
+    var result2 String = ""
+    const outcome = AttachmentUnpack(data, &result, &result2, &c)
+    n = .Some(strings.Copy(result))
+    m = .Some(strings.Copy(result2))
+    if outcome {
+        list.Add(NewAttachmentFile(cells.OrEmpty(n), cells.OrEmpty(m), c))
+    } else {
+        list.Add(NewAttachmentFile(i18n.Tr("File"), "application/octet-stream", data))
+    }
+    return list
+}
+
+fn AttachmentReadLine(d values.Octets, &p i32) Option<String> {
+    const start = (p + 0)
+    while p < d.Size() && i32.From(d.At(p)) != 10 {
+        p += 1
+    }
+    if p >= d.Size() return .None
+    const sb = cells.NewWriter()
+    sb.Append(cells.Substring(values.TextFrom(d, start), 0, p - start))
+    p += 1
+    return .Some(sb.Text())
+}
+
+fn AttachmentDescribe(data values.Octets) String {
+    const raw = data.Clone()
+    if raw.Size() >= 6 && values.CompareBytes(raw, 0, values.OctetsOfText("SDBA2\n"), 0, 6) == 0 {
+        const all = AttachmentUnpackAll(data)
+        if all.Size() == 1 return all.At(0).Name() + " (" + gio.FormatSize(values.UlongOfI32(all.At(0).Content().Size())) + ")"
+        var names = cells.Texts()
+        for f in all.Items() {
+            names.Add(f.Name())
+        }
+        return i18n.Fill2(i18n.TrN("%d file: %s", "%d files: %s", all.Size()), format.I32(all.Size()), cells.Join(", ", names))
+    }
+    var name Option<String> = .None
+    var mime Option<String> = .None
+    var content = values.NoOctets()
+    var result String = ""
+    var result2 String = ""
+    const outcome = AttachmentUnpack(data, &result, &result2, &content)
+    name = .Some(strings.Copy(result))
+    mime = .Some(strings.Copy(result2))
+    if outcome return cells.OrEmpty(name) + " (" + gio.FormatSize(values.UlongOfI32(content.Size())) + ")"
+    return gio.FormatSize(values.UlongOfI32(data.Size()))
+}
+
+struct attachmentFileData {
+    name String
+    mime String
+    content values.Octets
+}
+
+struct AttachmentFile implements cells.Handle<AttachmentFile> {
+    cell cells.Cell<attachmentFileData>
+
+    fn Clone(self) AttachmentFile { AttachmentFile { cell = self.cell.Clone() } }
+
+    fn Same(self, other AttachmentFile) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data attachmentFileData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data attachmentFileData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Mime(self) String { cells.Read(self.cell, fn(data attachmentFileData) String { strings.Copy(data.mime) }) }
+
+    fn SetMime(self, value String) void { self.cell.Edit(fn(&data attachmentFileData) void capture(value) { data.mime = strings.Copy(value) }) }
+
+    fn Content(self) values.Octets { cells.Read(self.cell, fn(data attachmentFileData) values.Octets { data.content.Clone() }) }
+
+    fn SetContent(self, value values.Octets) void { self.cell.Edit(fn(&data attachmentFileData) void capture(value) { data.content = value.Clone() }) }
+}
+
+fn NoAttachmentFile() AttachmentFile { AttachmentFile { cell = cells.NullCell<attachmentFileData>() } }
+
+fn attachmentFileFields() attachmentFileData {
+
+    attachmentFileData {
+        name = ""
+        mime = ""
+        content = values.NoOctets()
+    }
+}
+
+fn freshAttachmentFile() AttachmentFile {
+
+    AttachmentFile { cell = cells.NewCell(attachmentFileFields()) }
+}
+
+fn NewAttachmentFile(name String, mime String, content values.Octets) AttachmentFile {
+    const made = freshAttachmentFile()
+    made.SetName(strings.Copy(name))
+    made.SetMime(strings.Copy(mime))
+    made.SetContent(content.Clone())
+    made
+}
+
+struct multiValueData {
+    made bool
+}
+
+struct MultiValue implements cells.Handle<MultiValue> {
+    cell cells.Cell<multiValueData>
+
+    fn Clone(self) MultiValue { MultiValue { cell = self.cell.Clone() } }
+
+    fn Same(self, other MultiValue) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoMultiValue() MultiValue { MultiValue { cell = cells.NullCell<multiValueData>() } }
+
+fn multiValueFields() multiValueData {
+
+    multiValueData {
+        made = true
+    }
+}
+
+fn freshMultiValue() MultiValue {
+
+    MultiValue { cell = cells.NewCell(multiValueFields()) }
+}
+
+fn NewMultiValue() MultiValue {
+    const made = freshMultiValue()
+    made
+}
+
+fn MultiValueItems(v DbValue) cells.List<String> {
+    var list = cells.Texts()
+    if v.IsNullValue() return list.Copy()
+    const t = cells.Strip(v.ToString())
+    if strings.StartsWith(t, "[") {
+        var failure Option<values.Fault> = .None
+        while true {
+            const p = jsondoc.NewParser()
+            const got = p.LoadFromData(t) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const arr = p.GetRoot().GetArray()
+            var i u32 = 0
+            while i < arr.GetLength() {
+                const n = arr.GetElement(i)
+                if n.GetValueKind() == jsondoc.ValueKind.Text {
+                    list.Add(cells.OrEmpty(n.GetString()))
+                } else {
+                    if n.GetValueKind() == jsondoc.ValueKind.Int {
+                        list.Add(format.I64(n.GetInt()))
+                    } else {
+                        if n.GetValueKind() == jsondoc.ValueKind.Real {
+                            list.Add(DbValueFormatReal(n.GetDouble()))
+                        } else {
+                            list.Add(cells.Or(n.GetString(), ""))
+                        }
+                    }
+                }
+                i = values.AddU32(i, 1)
+            }
+            return list.Copy()
+        }
+    }
+    if t != "" {
+        list.Add(strings.Copy(t))
+    }
+    return list.Copy()
+}
+
+fn MultiValueEncode(valuesValue cells.List<String>) String {
+    const b = jsondoc.NewBuilder()
+    b.BeginArray()
+    for s in valuesValue.Items() {
+        b.AddStringValue(s)
+    }
+    b.EndArray()
+    return jsondoc.ToString(b.GetRoot(), false)
+}
+
+fn MultiValueParse(f Field, input String) Result<DbValue, values.Fault> {
+    var parts = cells.Texts()
+    for raw in cells.Split(input, ";", 0).Items() {
+        var p Option<String> = .Some(cells.Strip(raw))
+        if cells.IsText(p, "") continue
+        if f.FieldType() == FieldType.Choice && f.Choices().Size() > 0 {
+            var hit Option<String> = .None
+            for c in f.Choices().Items() {
+                if platform.CaseFold(c) == platform.CaseFold(cells.OrEmpty(p)) {
+                    hit = .Some(strings.Copy(c))
+                }
+            }
+            if hit.IsNone() {
+                return .Err(values.NewFault("Singularity.Apps.Database.InputError.INVALID", i18n.Fill1(i18n.Tr("\"%s\" is not one of the choices."), cells.OrEmpty(p))))
+            }
+            p = cells.CopyOption(hit)
+        }
+        var dup = false
+        for e in parts.Items() {
+            if cells.IsText(p, e) {
+                dup = true
+            }
+        }
+        if !dup {
+            parts.Add(cells.OrEmpty(p))
+        }
+    }
+    if parts.Size() == 0 return .Ok(NewDbValueNull())
+    return .Ok(NewDbValueText(MultiValueEncode(parts)))
+}
+
+fn MultiValueFromList(valuesValue cells.List<String>) DbValue {
+    if valuesValue.Size() == 0 return NewDbValueNull()
+    return NewDbValueText(MultiValueEncode(valuesValue))
+}
+
+struct richTextData {
+    made bool
+}
+
+struct RichText implements cells.Handle<RichText> {
+    cell cells.Cell<richTextData>
+
+    fn Clone(self) RichText { RichText { cell = self.cell.Clone() } }
+
+    fn Same(self, other RichText) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoRichText() RichText { RichText { cell = cells.NullCell<richTextData>() } }
+
+fn richTextFields() richTextData {
+
+    richTextData {
+        made = true
+    }
+}
+
+fn freshRichText() RichText {
+
+    RichText { cell = cells.NewCell(richTextFields()) }
+}
+
+fn NewRichText() RichText {
+    const made = freshRichText()
+    made
+}
+
+fn RichTextToPlain(html String) String {
+    if !strings.Contains(html, "<") return strings.Copy(html)
+    var t = values.Replaced(values.Replaced(values.Replaced(values.Replaced(values.Replaced(html, "<br>", "\n"), "<br/>", "\n"), "<br />", "\n"), "</div>", "\n"), "</p>", "\n")
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.NewRegex("<[^>]*>", 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const re = got.Clone()
+        const got2 = re.Replace(t, 0, "") else fault {
+            failure = .Some(fault)
+            break
+        }
+        t = strings.Copy(got2)
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.RegexError") {
+            } else {
+            }
+        }
+        None: {}
+    }
+    t = values.Replaced(values.Replaced(values.Replaced(values.Replaced(values.Replaced(values.Replaced(t, "&nbsp;", " "), "&lt;", "<"), "&gt;", ">"), "&quot;", "\""), "&#39;", "'"), "&amp;", "&")
+    return cells.Strip(t)
+}
+
+fn RichTextToMarkup(html String) String {
+    if !strings.Contains(html, "<") return cells.EscapeMarkup(html)
+    var t = strings.Copy(html)
+    const map = values.GridOf<String>(cells.TextsOf(["<strong>", "<b>", "</strong>", "</b>", "<em>", "<i>", "</em>", "</i>", "<br>", "\n", "<br/>", "\n", "<br />", "\n", "<div>", "", "</div>", "\n", "<p>", "", "</p>", "\n"]), 2)
+    var i = 0
+    while i < map.Rows() {
+        t = values.Replaced(t, map.At(i, 0), map.At(i, 1))
+        i += 1
+    }
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.NewRegex("<font color=[\"']?(#[0-9A-Fa-f]{6})[\"']?>", 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const fontre = got.Clone()
+        const got2 = fontre.Replace(t, 0, "<span foreground=\"\\1\">") else fault {
+            failure = .Some(fault)
+            break
+        }
+        t = strings.Copy(got2)
+        t = values.Replaced(t, "</font>", "</span>")
+        const got3 = platform.NewRegex("<(?!/?(b|i|u|s|span)[ >])[^>]*>", 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const other = got3.Clone()
+        const got4 = other.Replace(t, 0, "") else fault {
+            failure = .Some(fault)
+            break
+        }
+        t = strings.Copy(got4)
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.RegexError") {
+            } else {
+            }
+        }
+        None: {}
+    }
+    t = values.Replaced(t, "&nbsp;", " ")
+    var checked Option<String> = .None
+    var failure2 Option<values.Fault> = .None
+    while true {
+        const markup = drawing.ReadMarkup(t)
+        if markup.Message != "" {
+            failure2 = .Some(values.NewFault("GLib.MarkupError.PARSE", markup.Message))
+            break
+        }
+        checked = .Some(markup.Text)
+        return cells.Strip(t)
+    }
+    match failure2 {
+        Some(e): {
+            return cells.EscapeMarkup(RichTextToPlain(html))
+        }
+        None: {}
+    }
+    panic("not reached")
+}

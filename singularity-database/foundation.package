@@ -1,0 +1,30 @@
+format foundation.package/v1
+name singularity-database
+version 0.1.0
+language 1
+fcs strict
+target linux
+source src
+test_source tests
+native_source native/bridge.c target linux
+native_source native/office_aes.c target linux
+native_source native/crypt_vfs.c target linux
+native_link sqlite3 target linux
+native_link nettle target linux
+foreign c singularity-database-native 0.1.0 path native abi c/v1
+dependency sinty.collections ^0.1.2 registry foundation
+dependency sinty 0.1.62 path ../../libsinty-own/repo/sinty
+dependency sinty.cells 0.1.0 path ../../libsinty-own/repo/cells
+dependency sinty.values 0.1.0 path ../../libsinty-own/repo/values
+dependency sinty.platform 0.1.0 path ../../libsinty-own/repo/platform
+dependency sinty.jsondoc 0.1.0 path ../../libsinty-own/repo/jsondoc
+dependency sinty.xmldoc 0.1.0 path ../../libsinty-own/repo/xmldoc
+dependency sinty.drawing 0.1.0 path ../../libsinty-own/repo/drawing
+dependency sinty.fibers 0.1.0 path ../../libsinty-own/repo/fibers
+dependency sinty.streams 0.1.0 path ../../libsinty-own/repo/streams
+dependency sinty.sqlite 0.1.0 path ../../libsinty-own/repo/sqlite
+dependency sinty.i18n 0.1.6 path ../../libsinty-own/repo/i18n
+dependency sinty.numeric 0.1.4 path ../../libsinty-own/repo/numeric
+dependency sit 1.0.0 path ../../libsinty-own/sit/foundation/sit
+dependency sit.gio 1.0.0 path ../../libsinty-own/sit/foundation/gio
+dependency reals ^0.1.4 registry foundation

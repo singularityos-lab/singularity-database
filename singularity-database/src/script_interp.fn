@@ -1,0 +1,2163 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+enum SSignal {
+    None
+    ExitSub
+    ExitFor
+    ExitDo
+    Goto
+    End
+}
+
+methods SSignal {
+    fn Value(self) i32 {
+        match self {
+            None: 0
+            ExitSub: 1
+            ExitFor: 2
+            ExitDo: 3
+            Goto: 4
+            End: 5
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn SSignalOf(value i32) SSignal {
+    if value == 1 return SSignal.ExitSub
+    if value == 2 return SSignal.ExitFor
+    if value == 3 return SSignal.ExitDo
+    if value == 4 return SSignal.Goto
+    if value == 5 return SSignal.End
+    SSignal.None
+}
+
+struct macroHookData {
+    run fn(String) Result<bool, values.Fault>
+}
+
+struct MacroHook implements cells.Handle<MacroHook> {
+    cell cells.Cell<macroHookData>
+
+    fn Clone(self) MacroHook { MacroHook { cell = self.cell.Clone() } }
+
+    fn Same(self, other MacroHook) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, name String) Result<bool, values.Fault> { cells.Read(self.cell, fn(data macroHookData) Result<bool, values.Fault> capture(name) { runMacroHook(data.run, name) }) }
+}
+
+fn NoMacroHook() MacroHook { MacroHook { cell = cells.NullCell<macroHookData>() } }
+
+fn NewMacroHook($run fn(String) Result<bool, values.Fault>) MacroHook { MacroHook { cell = cells.NewCell<macroHookData>(macroHookData { run = run }) } }
+
+fn runMacroHook(call fn(String) Result<bool, values.Fault>, name String) Result<bool, values.Fault> { call(name) }
+
+struct sVarData {
+    value SValue
+    isConst bool
+}
+
+enum sVarSort {
+    Plain
+    MissingVar(cells.Cell<missingVarData>)
+}
+
+methods sVarSort {
+    fn Clone(self) sVarSort {
+        match self {
+            Plain: .Plain
+            MissingVar(held): .MissingVar(held.Clone())
+        }
+    }
+
+    fn asMissingVar(self, node SVar) MissingVar {
+        match self {
+            MissingVar(held): MissingVar { base = node.Clone() cell = held.Clone() }
+            _: NoMissingVar()
+        }
+    }
+
+    fn isMissingVar(self) bool {
+        match self {
+            MissingVar(_held): true
+            _: false
+        }
+    }
+}
+
+struct SVar implements cells.Handle<SVar> {
+    cell cells.Cell<sVarData>
+    sort sVarSort
+
+    fn Clone(self) SVar { SVar { cell = self.cell.Clone() sort = self.sort.Clone() } }
+
+    fn Same(self, other SVar) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Value(self) SValue { cells.Read(self.cell, fn(data sVarData) SValue { data.value.Clone() }) }
+
+    fn SetValue(self, value SValue) void { self.cell.Edit(fn(&data sVarData) void capture(value) { data.value = value.Clone() }) }
+
+    fn IsConst(self) bool { cells.Read(self.cell, fn(data sVarData) bool { data.isConst }) }
+
+    fn SetIsConst(self, value bool) void { self.cell.Edit(fn(&data sVarData) void capture(value) { data.isConst = value }) }
+
+    fn AsMissingVar(self) MissingVar { self.sort.asMissingVar(self) }
+
+    fn IsMissingVar(self) bool { self.sort.isMissingVar() }
+}
+
+fn NoSVar() SVar { SVar { cell = cells.NullCell<sVarData>() sort = .Plain } }
+
+fn sVarFields() sVarData {
+
+    sVarData {
+        value = NoSValue()
+        isConst = false
+    }
+}
+
+fn freshSVar() SVar {
+
+    SVar { cell = cells.NewCell(sVarFields()) sort = .Plain }
+}
+
+fn NewSVar(v SValue) SVar {
+    const made = freshSVar()
+    made.SetValue(v.Clone())
+    made
+}
+
+struct sFrameData {
+    moduleValue SModule
+    proc SProcedure
+    locals cells.Map<String, SVar>
+    me ScriptObject
+    context ScriptObject
+    aggregates AggregateProvider
+    withStack cells.List<SValue>
+    onError String
+    errorLabel String
+    inHandler bool
+    resumeIndex i32
+    gotoLabel String
+    strict bool
+}
+
+struct SFrame implements cells.Handle<SFrame> {
+    cell cells.Cell<sFrameData>
+
+    fn Clone(self) SFrame { SFrame { cell = self.cell.Clone() } }
+
+    fn Same(self, other SFrame) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Module(self) SModule { cells.Read(self.cell, fn(data sFrameData) SModule { data.moduleValue.Clone() }) }
+
+    fn SetModule(self, value SModule) void { self.cell.Edit(fn(&data sFrameData) void capture(value) { data.moduleValue = value.Clone() }) }
+
+    fn Proc(self) SProcedure { cells.Read(self.cell, fn(data sFrameData) SProcedure { data.proc.Clone() }) }
+
+    fn SetProc(self, value SProcedure) void { self.cell.Edit(fn(&data sFrameData) void capture(value) { data.proc = value.Clone() }) }
+
+    fn Locals(self) cells.Map<String, SVar> { cells.Read(self.cell, fn(data sFrameData) cells.Map<String, SVar> { data.locals.Clone() }) }
+
+    fn SetLocals(self, value cells.Map<String, SVar>) void { self.cell.Edit(fn(&data sFrameData) void capture(value) { data.locals = value.Clone() }) }
+
+    fn Me(self) ScriptObject { cells.Read(self.cell, fn(data sFrameData) ScriptObject { data.me.Clone() }) }
+
+    fn SetMe(self, value ScriptObject) void { self.cell.Edit(fn(&data sFrameData) void capture(value) { data.me = value.Clone() }) }
+
+    fn Context(self) ScriptObject { cells.Read(self.cell, fn(data sFrameData) ScriptObject { data.context.Clone() }) }
+
+    fn SetContext(self, value ScriptObject) void { self.cell.Edit(fn(&data sFrameData) void capture(value) { data.context = value.Clone() }) }
+
+    fn Aggregates(self) AggregateProvider { cells.Read(self.cell, fn(data sFrameData) AggregateProvider { data.aggregates.Clone() }) }
+
+    fn SetAggregates(self, value AggregateProvider) void { self.cell.Edit(fn(&data sFrameData) void capture(value) { data.aggregates = value.Clone() }) }
+
+    fn WithStack(self) cells.List<SValue> { cells.Read(self.cell, fn(data sFrameData) cells.List<SValue> { data.withStack.Clone() }) }
+
+    fn SetWithStack(self, value cells.List<SValue>) void { self.cell.Edit(fn(&data sFrameData) void capture(value) { data.withStack = value.Clone() }) }
+
+    fn OnError(self) String { cells.Read(self.cell, fn(data sFrameData) String { strings.Copy(data.onError) }) }
+
+    fn SetOnError(self, value String) void { self.cell.Edit(fn(&data sFrameData) void capture(value) { data.onError = strings.Copy(value) }) }
+
+    fn ErrorLabel(self) String { cells.Read(self.cell, fn(data sFrameData) String { strings.Copy(data.errorLabel) }) }
+
+    fn SetErrorLabel(self, value String) void { self.cell.Edit(fn(&data sFrameData) void capture(value) { data.errorLabel = strings.Copy(value) }) }
+
+    fn InHandler(self) bool { cells.Read(self.cell, fn(data sFrameData) bool { data.inHandler }) }
+
+    fn SetInHandler(self, value bool) void { self.cell.Edit(fn(&data sFrameData) void capture(value) { data.inHandler = value }) }
+
+    fn ResumeIndex(self) i32 { cells.Read(self.cell, fn(data sFrameData) i32 { data.resumeIndex }) }
+
+    fn SetResumeIndex(self, value i32) void { self.cell.Edit(fn(&data sFrameData) void capture(value) { data.resumeIndex = value }) }
+
+    fn GotoLabel(self) String { cells.Read(self.cell, fn(data sFrameData) String { strings.Copy(data.gotoLabel) }) }
+
+    fn SetGotoLabel(self, value String) void { self.cell.Edit(fn(&data sFrameData) void capture(value) { data.gotoLabel = strings.Copy(value) }) }
+
+    fn Strict(self) bool { cells.Read(self.cell, fn(data sFrameData) bool { data.strict }) }
+
+    fn SetStrict(self, value bool) void { self.cell.Edit(fn(&data sFrameData) void capture(value) { data.strict = value }) }
+}
+
+fn NoSFrame() SFrame { SFrame { cell = cells.NullCell<sFrameData>() } }
+
+fn sFrameFields() sFrameData {
+
+    sFrameData {
+        moduleValue = NoSModule()
+        proc = NoSProcedure()
+        locals = cells.TextMap<SVar>(fn(value SVar) SVar { value.Clone() })
+        me = NoScriptObject()
+        context = NoScriptObject()
+        aggregates = NoAggregateProvider()
+        withStack = cells.Handles<SValue>()
+        onError = "none"
+        errorLabel = ""
+        inHandler = false
+        resumeIndex = -1
+        gotoLabel = ""
+        strict = false
+    }
+}
+
+fn freshSFrame() SFrame {
+
+    SFrame { cell = cells.NewCell(sFrameFields()) }
+}
+
+fn NewSFrame() SFrame {
+    const made = freshSFrame()
+    made
+}
+
+struct weakScriptRuntime {
+    cell cells.Weak<scriptRuntimeData>
+
+    fn Clone(self) weakScriptRuntime { weakScriptRuntime { cell = self.cell.Clone() } }
+
+    fn Get(self) ScriptRuntime { ScriptRuntime { cell = self.cell.Get() } }
+}
+
+struct scriptRuntimeData {
+    db Database
+    host ScriptHost
+    modules cells.List<SModule>
+    globals cells.Map<String, SVar>
+    moduleVars cells.Map<SModule, cells.Map<String, SVar>>
+    err ErrObject
+    tempVars TempVarsObject
+    warnings bool
+    steps i64
+    maxSteps i64
+    depth i32
+    output cells.Writer
+    statics cells.Map<String, SVar>
+    eventCancelled bool
+    macroRunner MacroHook
+}
+
+struct ScriptRuntime implements cells.Handle<ScriptRuntime> {
+    cell cells.Cell<scriptRuntimeData>
+
+    fn Clone(self) ScriptRuntime { ScriptRuntime { cell = self.cell.Clone() } }
+
+    fn Same(self, other ScriptRuntime) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Weak(self) weakScriptRuntime { weakScriptRuntime { cell = self.cell.Weak() } }
+
+    fn Db(self) Database { cells.Read(self.cell, fn(data scriptRuntimeData) Database { data.db.Clone() }) }
+
+    fn SetDb(self, value Database) void { self.cell.Edit(fn(&data scriptRuntimeData) void capture(value) { data.db = value.Clone() }) }
+
+    fn Host(self) ScriptHost { cells.Read(self.cell, fn(data scriptRuntimeData) ScriptHost { data.host.Clone() }) }
+
+    fn SetHost(self, value ScriptHost) void { self.cell.Edit(fn(&data scriptRuntimeData) void capture(value) { data.host = value.Clone() }) }
+
+    fn Modules(self) cells.List<SModule> { cells.Read(self.cell, fn(data scriptRuntimeData) cells.List<SModule> { data.modules.Clone() }) }
+
+    fn SetModules(self, value cells.List<SModule>) void { self.cell.Edit(fn(&data scriptRuntimeData) void capture(value) { data.modules = value.Clone() }) }
+
+    fn Globals(self) cells.Map<String, SVar> { cells.Read(self.cell, fn(data scriptRuntimeData) cells.Map<String, SVar> { data.globals.Clone() }) }
+
+    fn SetGlobals(self, value cells.Map<String, SVar>) void { self.cell.Edit(fn(&data scriptRuntimeData) void capture(value) { data.globals = value.Clone() }) }
+
+    fn ModuleVars(self) cells.Map<SModule, cells.Map<String, SVar>> { cells.Read(self.cell, fn(data scriptRuntimeData) cells.Map<SModule, cells.Map<String, SVar>> { data.moduleVars.Clone() }) }
+
+    fn SetModuleVars(self, value cells.Map<SModule, cells.Map<String, SVar>>) void { self.cell.Edit(fn(&data scriptRuntimeData) void capture(value) { data.moduleVars = value.Clone() }) }
+
+    fn Err(self) ErrObject { cells.Read(self.cell, fn(data scriptRuntimeData) ErrObject { data.err.Clone() }) }
+
+    fn SetErr(self, value ErrObject) void { self.cell.Edit(fn(&data scriptRuntimeData) void capture(value) { data.err = value.Clone() }) }
+
+    fn TempVars(self) TempVarsObject { cells.Read(self.cell, fn(data scriptRuntimeData) TempVarsObject { data.tempVars.Clone() }) }
+
+    fn SetTempVars(self, value TempVarsObject) void { self.cell.Edit(fn(&data scriptRuntimeData) void capture(value) { data.tempVars = value.Clone() }) }
+
+    fn Warnings(self) bool { cells.Read(self.cell, fn(data scriptRuntimeData) bool { data.warnings }) }
+
+    fn SetWarnings(self, value bool) void { self.cell.Edit(fn(&data scriptRuntimeData) void capture(value) { data.warnings = value }) }
+
+    fn Steps(self) i64 { cells.Read(self.cell, fn(data scriptRuntimeData) i64 { data.steps }) }
+
+    fn SetSteps(self, value i64) void { self.cell.Edit(fn(&data scriptRuntimeData) void capture(value) { data.steps = value }) }
+
+    fn MaxSteps(self) i64 { cells.Read(self.cell, fn(data scriptRuntimeData) i64 { data.maxSteps }) }
+
+    fn SetMaxSteps(self, value i64) void { self.cell.Edit(fn(&data scriptRuntimeData) void capture(value) { data.maxSteps = value }) }
+
+    fn Depth(self) i32 { cells.Read(self.cell, fn(data scriptRuntimeData) i32 { data.depth }) }
+
+    fn SetDepth(self, value i32) void { self.cell.Edit(fn(&data scriptRuntimeData) void capture(value) { data.depth = value }) }
+
+    fn Output(self) cells.Writer { cells.Read(self.cell, fn(data scriptRuntimeData) cells.Writer { data.output.Clone() }) }
+
+    fn SetOutput(self, value cells.Writer) void { self.cell.Edit(fn(&data scriptRuntimeData) void capture(value) { data.output = value.Clone() }) }
+
+    fn Statics(self) cells.Map<String, SVar> { cells.Read(self.cell, fn(data scriptRuntimeData) cells.Map<String, SVar> { data.statics.Clone() }) }
+
+    fn SetStatics(self, value cells.Map<String, SVar>) void { self.cell.Edit(fn(&data scriptRuntimeData) void capture(value) { data.statics = value.Clone() }) }
+
+    fn EventCancelled(self) bool { cells.Read(self.cell, fn(data scriptRuntimeData) bool { data.eventCancelled }) }
+
+    fn SetEventCancelled(self, value bool) void { self.cell.Edit(fn(&data scriptRuntimeData) void capture(value) { data.eventCancelled = value }) }
+
+    fn MacroRunner(self) MacroHook { cells.Read(self.cell, fn(data scriptRuntimeData) MacroHook { data.macroRunner.Clone() }) }
+
+    fn SetMacroRunner(self, value MacroHook) void { self.cell.Edit(fn(&data scriptRuntimeData) void capture(value) { data.macroRunner = value.Clone() }) }
+
+    fn LoadModule(self, source String, name String) Result<SModule, values.Fault> {
+        const got = ScriptParserParseModule(source, name) else fault { return .Err(fault) }
+        const m = got.Clone()
+        const done = self.AddModule(m) else fault { return .Err(fault) }
+        discard done
+        return .Ok(m)
+    }
+
+    fn AddModule(self, m SModule) Result<bool, values.Fault> {
+        var i = 0
+        while i < self.Modules().Size() {
+            if self.Modules().At(i).Name() != "" && strings.Compare(values.AsciiDown(self.Modules().At(i).Name()), values.AsciiDown(m.Name())) == 0 {
+                discard self.ModuleVars().Unset(self.Modules().At(i))
+                discard self.Modules().RemoveAt(i)
+                break
+            }
+            i += 1
+        }
+        self.Modules().Add(m.Clone())
+        const vars = cells.TextMap<SVar>(fn(value SVar) SVar { value.Clone() })
+        self.ModuleVars().Set(m.Clone(), vars.Clone())
+        const frame = NewSFrame()
+        frame.SetModule(m.Clone())
+        for d in m.Declarations().Items() {
+            const dim = d.AsSDim()
+            var i2 = 0
+            while i2 < dim.Vars().Size() {
+                const v = dim.Vars().At(i2)
+                var chosen SValue = NoSValue()
+                if !dim.Values().At(i2).IsNull() {
+                    const got = self.Eval(dim.Values().At(i2), frame) else fault { return .Err(fault) }
+                    chosen = got.Clone()
+                } else {
+                    const got2 = self.Initial(v, frame) else fault { return .Err(fault) }
+                    chosen = got2.Clone()
+                }
+                const valueValue = chosen.Clone()
+                const sv = NewSVar(valueValue)
+                sv.SetIsConst(dim.IsConst())
+                const key = values.Down(v.Name())
+                if m.PrivateNames().Has(key) && !dim.IsConst() {
+                    vars.Set(strings.Copy(key), sv.Clone())
+                } else {
+                    if m.PrivateNames().Has(key) {
+                        vars.Set(strings.Copy(key), sv.Clone())
+                    } else {
+                        self.Globals().Set(strings.Copy(key), sv.Clone())
+                    }
+                }
+                i2 += 1
+            }
+        }
+        .Ok(true)
+    }
+
+    fn RemoveModule(self, name String) void {
+        var i = 0
+        while i < self.Modules().Size() {
+            if strings.Compare(values.AsciiDown(self.Modules().At(i).Name()), values.AsciiDown(name)) == 0 {
+                discard self.ModuleVars().Unset(self.Modules().At(i))
+                discard self.Modules().RemoveAt(i)
+                return
+            }
+            i += 1
+        }
+    }
+
+    fn FindModule(self, name String) SModule {
+        for m in self.Modules().Items() {
+            if strings.Compare(values.AsciiDown(m.Name()), values.AsciiDown(name)) == 0 return m
+        }
+        return NoSModule()
+    }
+
+    fn FindProcedure(self, name String, prefer SModule) SProcedure {
+        if !prefer.IsNull() {
+            const p = prefer.Find(name, .None)
+            if !p.IsNull() return p
+        }
+        const dot = cells.IndexOf(name, ".", 0)
+        if dot > 0 {
+            const m = self.FindModule(cells.Substring(name, 0, dot))
+            if !m.IsNull() return m.Find(cells.Substring(name, dot + 1, -1), .None)
+        }
+        for m in self.Modules().Items() {
+            if strings.StartsWith(m.Name(), "Form_") || strings.StartsWith(m.Name(), "Report_") continue
+            const p = m.Find(name, .None)
+            if !p.IsNull() && p.IsPublic() return p
+        }
+        return NoSProcedure()
+    }
+
+    fn Call(self, name String, args cells.List<SValue>, me ScriptObject, prefer SModule) Result<SValue, values.Fault> {
+        const p = self.FindProcedure(name, prefer)
+        if p.IsNull() {
+            return .Err(ScriptFail(35, i18n.Fill1(i18n.Tr("The procedure \"%s\" does not exist."), name)))
+        }
+        const items = cells.Handles<SVar>()
+        items.Resize(args.Size(), NoSVar())
+        const vars = items.Clone()
+        for i in range(0, args.Size(), 1) {
+            vars.Set(i, NewSVar(args.At(i)))
+        }
+        self.SetSteps(0)
+        const got = self.Invoke(p, vars, values.TextsFilled(args.Size(), ""), me) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn CallWithRefs(self, p SProcedure, args cells.List<SVar>, me ScriptObject) Result<SValue, values.Fault> {
+        const got = self.Invoke(p, args, values.TextsFilled(args.Size(), ""), me) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn Evaluate(self, expression String, context ScriptObject, me ScriptObject, aggregates AggregateProvider) Result<SValue, values.Fault> {
+        const got = ScriptParserParseExpression(expression) else fault { return .Err(fault) }
+        const e = got.Clone()
+        const got2 = self.EvalWith(e, context, me, aggregates) else fault { return .Err(fault) }
+        return .Ok(got2.Clone())
+    }
+
+    fn EvalWith(self, e SExpr, context ScriptObject, me ScriptObject, aggregates AggregateProvider) Result<SValue, values.Fault> {
+        const f = NewSFrame()
+        f.SetContext(context.Clone())
+        f.SetMe(me.Clone())
+        f.SetAggregates(aggregates.Clone())
+        f.SetStrict(true)
+        if !me.IsNull() {
+            f.SetModule(self.ModuleFor(me))
+        }
+        self.SetSteps(0)
+        const got = self.Eval(e, f) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn AssignExpression(self, target SExpr, valueValue SValue, context ScriptObject) Result<bool, values.Fault> {
+        const f = NewSFrame()
+        f.SetContext(context.Clone())
+        f.SetMe(context.Clone())
+        const done = self.Assign(target, valueValue, f, valueValue.Kind() == SKind.Object) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn RunStatements(self, source String, me ScriptObject) Result<bool, values.Fault> {
+        const got = ScriptParserParseStatements(source) else fault { return .Err(fault) }
+        const body = got.Clone()
+        const f = NewSFrame()
+        f.SetMe(me.Clone())
+        if !me.IsNull() {
+            f.SetModule(self.ModuleFor(me))
+        }
+        self.SetSteps(0)
+        const done = self.RunBody(body, f) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn ModuleFor(self, me ScriptObject) SModule {
+        const n = me.TypeName()
+        return self.FindModule(n)
+    }
+
+    fn Initial(self, v SDimVar, f SFrame) Result<SValue, values.Fault> {
+        if v.IsArray() {
+            if v.Bounds().Size() == 0 return .Ok(NewSValueArray(NewSArray(0, -1)))
+            const got = self.Eval(v.Lower().At(0), f) else fault { return .Err(fault) }
+            const got2 = got.ToInt() else fault { return .Err(fault) }
+            const lo = values.IntOfI64(got2)
+            const got3 = self.Eval(v.Bounds().At(0), f) else fault { return .Err(fault) }
+            const got4 = got3.ToInt() else fault { return .Err(fault) }
+            const hi = values.IntOfI64(got4)
+            const arr = NewSArray(lo, hi)
+            if v.Bounds().Size() > 1 {
+                var total = hi - lo + 1
+                var dims = cells.IntsOf([total])
+                var k = 1
+                while k < v.Bounds().Size() {
+                    const got5 = self.Eval(v.Lower().At(k), f) else fault { return .Err(fault) }
+                    const got6 = got5.ToInt() else fault { return .Err(fault) }
+                    const lk = values.IntOfI64(got6)
+                    const got7 = self.Eval(v.Bounds().At(k), f) else fault { return .Err(fault) }
+                    const got8 = got7.ToInt() else fault { return .Err(fault) }
+                    const hk = values.IntOfI64(got8)
+                    dims.Add(hk - lk + 1)
+                    total *= hk - lk + 1
+                    k += 1
+                }
+                arr.Items().Clear()
+                for k2 in range(0, total, 1) {
+                    arr.Items().Add(NewSValueEmpty())
+                }
+                arr.SetDims(dims.Copy())
+            }
+            return .Ok(NewSValueArray(arr))
+        }
+        if v.IsNew() {
+            const got = self.CreateObject(v.TypeName()) else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        const t = values.Down(v.TypeName())
+        if t == "integer" || t == "long" || t == "byte" || t == "longlong" || t == "longptr" {
+            return .Ok(NewSValueInt(0))
+        }
+        if t == "double" || t == "single" || t == "currency" || t == "decimal" return .Ok(NewSValueDbl(0.0))
+        if t == "string" return .Ok(NewSValueStr(""))
+        if t == "boolean" return .Ok(NewSValueBool(false))
+        if t == "date" return .Ok(NewSValueDate(0.0))
+        if t == "variant" || t == "" return .Ok(NewSValueEmpty())
+        return .Ok(NewSValueNothing())
+    }
+
+    fn CreateObject(self, typeName String) Result<SValue, values.Fault> {
+        const t = values.Down(typeName)
+        if strings.EndsWith(t, "collection") return .Ok(NewSValueObject(NewCollectionObject().base))
+        if strings.EndsWith(t, "dictionary") return .Ok(NewSValueObject(NewDictionaryObject().base))
+        return .Err(ScriptFail(429, i18n.Fill1(i18n.Tr("The object type \"%s\" is not available."), typeName)))
+    }
+
+    fn Tick(self) Result<bool, values.Fault> {
+        self.SetSteps(self.Steps() + 1)
+        if self.Steps() > self.MaxSteps() {
+            return .Err(ScriptFail(28, i18n.Tr("The code ran for too long and was stopped.")))
+        }
+        .Ok(true)
+    }
+
+    fn Invoke(self, p SProcedure, args cells.List<SVar>, names cells.List<String>, me ScriptObject) Result<SValue, values.Fault> {
+        self.SetDepth(self.Depth() + 1)
+        if self.Depth() > 200 {
+            self.SetDepth(self.Depth() - 1)
+            return .Err(ScriptFail(28, i18n.Tr("Out of stack space")))
+        }
+        var left Option<values.Fault> = .None
+        while true {
+            const f = NewSFrame()
+            f.SetModule(p.Module())
+            f.SetProc(p.Clone())
+            f.SetMe(me.Clone())
+            const positional = cells.Handles<SVar>()
+            const named = cells.TextMap<SVar>(fn(value SVar) SVar { value.Clone() })
+            for i in range(0, args.Size(), 1) {
+                if i < names.Size() && !false && names.At(i) != "" {
+                    named.Set(values.Down(names.At(i)), args.At(i))
+                } else {
+                    positional.Add(args.At(i))
+                }
+            }
+            var i = 0
+            while i < p.Params().Size() {
+                const prm = p.Params().At(i)
+                const key = values.Down(prm.Name())
+                if prm.ParamArray() {
+                    const list = cells.Handles<SValue>()
+                    for k in range(i, positional.Size(), 1) {
+                        if !positional.At(k).IsNull() {
+                            list.Add(positional.At(k).Value())
+                        }
+                    }
+                    f.Locals().Set(strings.Copy(key), NewSVar(NewSValueArray(NewSArrayFromList(list))))
+                    break
+                }
+                const given = values.ValueOr<SVar>(named.Get(key), NoSVar()) if named.Has(key) else (positional.At(i) if i < positional.Size() else NoSVar())
+                if given.IsNull() || given.Value().Kind() == SKind.Empty && given.IsMissingVar() {
+                    if !prm.Optional() {
+                        left = .Some(ScriptFail(449, i18n.Fill2(i18n.Tr("Argument \"%s\" of %s is not optional."), prm.Name(), p.Name())))
+                        break
+                    }
+                    var chosen SValue = NoSValue()
+                    if !prm.DefaultValue().IsNull() {
+                        const got = self.Eval(prm.DefaultValue(), f) else fault {
+                            left = .Some(fault)
+                            break
+                        }
+                        chosen = got.Clone()
+                    } else {
+                        chosen = NewSValueEmpty()
+                    }
+                    const mv = NewMissingVar(chosen)
+                    mv.SetMissing(prm.DefaultValue().IsNull())
+                    f.Locals().Set(strings.Copy(key), mv.base.Clone())
+                    i += 1
+                    continue
+                }
+                f.Locals().Set(strings.Copy(key), NewSVar(given.Value().Copy()) if prm.ByVal() else given.Clone())
+                i += 1
+            }
+            if !left.IsNone() break
+            if p.Kind() == "function" || p.Kind() == "get" {
+                f.Locals().Set(values.Down(p.Name()), NewSVar(NewSValueEmpty()))
+            }
+            const done = self.RunBody(p.Body(), f) else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done
+            if p.Kind() == "function" || p.Kind() == "get" {
+                const result = values.ValueOr<SVar>(f.Locals().Get(values.Down(p.Name())), NoSVar()).Value()
+                self.SetDepth(self.Depth() - 1)
+                return .Ok(result)
+            }
+            const result = NewSValueEmpty()
+            self.SetDepth(self.Depth() - 1)
+            return .Ok(result)
+        }
+        self.SetDepth(self.Depth() - 1)
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn RunBody(self, body cells.List<SStmt>, f SFrame) Result<bool, values.Fault> {
+        const labels = cells.TextMap<i32>(fn(value i32) i32 { value })
+        for i in range(0, body.Size(), 1) {
+            const l = body.At(i).AsSLabel()
+            if !l.IsNull() {
+                labels.Set(values.Down(l.Name()), i)
+            }
+        }
+        var i = 0
+        while i < body.Size() {
+            var sig = SSignal.None
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = self.Exec(body.At(i), f) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                sig = got
+                break
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("Singularity.Apps.Database.ScriptError") {
+                        const e = raised.Clone()
+                        if e.Matches("Singularity.Apps.Database.ScriptError.CANCELLED") {
+                            return .Err(e.Clone())
+                        }
+                        if f.OnError() == "goto" && !f.InHandler() && labels.Has(values.Down(f.ErrorLabel())) {
+                            self.Err().SetFrom(e)
+                            f.SetResumeIndex(i)
+                            f.SetInHandler(true)
+                            i = values.ValueOr<i32>(labels.Get(values.Down(f.ErrorLabel())), 0)
+                            continue
+                        }
+                        return .Err(e.Clone())
+                    } else {
+                        return .Err(raised.Clone())
+                    }
+                }
+                None: {}
+            }
+            if sig == SSignal.Goto {
+                const target = values.Down(f.GotoLabel())
+                if strings.StartsWith(target, cells.CharText(1)) {
+                    const idx = numeric.ParseInt(cells.Substring(target, 1, -1))
+                    f.SetInHandler(false)
+                    i = idx
+                    continue
+                }
+                if !labels.Has(target) {
+                    return .Err(ScriptFail(0, i18n.Fill1(i18n.Tr("The label \"%s\" does not exist."), f.GotoLabel())))
+                }
+                if f.InHandler() && f.GotoLabel() != "" {
+                    f.SetInHandler(false)
+                }
+                i = values.ValueOr<i32>(labels.Get(target), 0)
+                continue
+            }
+            if sig == SSignal.ExitSub return .Ok(true)
+            if sig == SSignal.End {
+                return .Err(values.NewFault("Singularity.Apps.Database.ScriptError.CANCELLED", "end"))
+            }
+            i += 1
+        }
+        .Ok(true)
+    }
+
+    fn ExecBlock(self, body cells.List<SStmt>, f SFrame) Result<SSignal, values.Fault> {
+        for s in body.Items() {
+            var sig = SSignal.None
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = self.Exec(s, f) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                sig = got
+                break
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("Singularity.Apps.Database.ScriptError") {
+                        const e = raised.Clone()
+                        if e.Matches("Singularity.Apps.Database.ScriptError.CANCELLED") {
+                            return .Err(e.Clone())
+                        }
+                        if f.OnError() == "resume-next" {
+                            self.Err().SetFrom(e)
+                            continue
+                        }
+                        return .Err(e.Clone())
+                    } else {
+                        return .Err(raised.Clone())
+                    }
+                }
+                None: {}
+            }
+            if sig != SSignal.None return .Ok(sig)
+        }
+        return .Ok(SSignal.None)
+    }
+
+    fn Exec(self, s SStmt, f SFrame) Result<SSignal, values.Fault> {
+        const done = self.Tick() else fault { return .Err(fault) }
+        discard done
+        if f.OnError() == "resume-next" && !(s.IsSIf() || s.IsSFor() || s.IsSForEach() || s.IsSDo() || s.IsSSelect() || s.IsSWith()) {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = self.ExecInner(s, f) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                return .Ok(got)
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("Singularity.Apps.Database.ScriptError") {
+                        const e = raised.Clone()
+                        if e.Matches("Singularity.Apps.Database.ScriptError.CANCELLED") {
+                            return .Err(e.Clone())
+                        }
+                        self.Err().SetFrom(e)
+                        return .Ok(SSignal.None)
+                    } else {
+                        return .Err(raised.Clone())
+                    }
+                }
+                None: {}
+            }
+        }
+        const got = self.ExecInner(s, f) else fault { return .Err(fault) }
+        return .Ok(got)
+    }
+
+    fn ExecInner(self, s SStmt, f SFrame) Result<SSignal, values.Fault> {
+        if s.IsSAssign() {
+            const a = s.AsSAssign()
+            const got = self.Eval(a.Value(), f) else fault { return .Err(fault) }
+            var v = got.Clone()
+            if !a.IsSet() && v.Kind() == SKind.Object {
+                const got2 = v.Obj().GetDefault(cells.Handles<SValue>()) else fault { return .Err(fault) }
+                v = got2.Clone()
+            }
+            const done = self.Assign(a.Target(), v, f, a.IsSet()) else fault { return .Err(fault) }
+            discard done
+            return .Ok(SSignal.None)
+        }
+        if s.IsSExprStmt() {
+            const e = s.AsSExprStmt().Expr()
+            const call = e.AsSCall()
+            if !call.IsNull() {
+                const got = self.EvalCall(call, f, true) else fault { return .Err(fault) }
+            } else {
+                const got = self.Eval(e, f) else fault { return .Err(fault) }
+            }
+            return .Ok(SSignal.None)
+        }
+        if s.IsSIf() {
+            for br in s.AsSIf().Branches().Items() {
+                var holds = br.Condition().IsNull()
+                if !holds {
+                    const got = self.Eval(br.Condition(), f) else fault { return .Err(fault) }
+                    const got2 = ScriptRuntimeTruth(got) else fault { return .Err(fault) }
+                    holds = got2
+                }
+                if holds {
+                    const got3 = self.ExecBlock(br.Body(), f) else fault { return .Err(fault) }
+                    return .Ok(got3)
+                }
+            }
+            return .Ok(SSignal.None)
+        }
+        if s.IsSSelect() {
+            const got = self.ExecSelect(s.AsSSelect(), f) else fault { return .Err(fault) }
+            return .Ok(got)
+        }
+        if s.IsSFor() {
+            const got = self.ExecFor(s.AsSFor(), f) else fault { return .Err(fault) }
+            return .Ok(got)
+        }
+        if s.IsSForEach() {
+            const got = self.ExecForeach(s.AsSForEach(), f) else fault { return .Err(fault) }
+            return .Ok(got)
+        }
+        if s.IsSDo() {
+            const got = self.ExecDo(s.AsSDo(), f) else fault { return .Err(fault) }
+            return .Ok(got)
+        }
+        if s.IsSExit() {
+            const subject = s.AsSExit().What()
+            if subject == "sub" || subject == "function" || subject == "property" return .Ok(SSignal.ExitSub)
+            if subject == "for" return .Ok(SSignal.ExitFor)
+            if subject == "do" return .Ok(SSignal.ExitDo)
+            return .Ok(SSignal.End)
+        }
+        if s.IsSDim() {
+            const done = self.ExecDim(s.AsSDim(), f) else fault { return .Err(fault) }
+            discard done
+            return .Ok(SSignal.None)
+        }
+        if s.IsSWith() {
+            const w = s.AsSWith()
+            const got = self.Eval(w.Target(), f) else fault { return .Err(fault) }
+            f.WithStack().Add(got.Clone())
+            var left Option<values.Fault> = .None
+            while true {
+                const got2 = self.ExecBlock(w.Body(), f) else fault {
+                    left = .Some(fault)
+                    break
+                }
+                const result = got2
+                discard f.WithStack().RemoveAt(f.WithStack().Size() - 1)
+                return .Ok(result)
+            }
+            discard f.WithStack().RemoveAt(f.WithStack().Size() - 1)
+            match left {
+                Some(raised): {
+                    return .Err(raised)
+                }
+                None: {}
+            }
+        }
+        if s.IsSOnError() {
+            const o = s.AsSOnError()
+            f.SetOnError(o.Mode())
+            f.SetErrorLabel(o.Label())
+            if o.Mode() == "none" {
+                self.Err().Clear()
+            }
+            return .Ok(SSignal.None)
+        }
+        if s.IsSResume() {
+            const r = s.AsSResume()
+            self.Err().Clear()
+            if r.Mode() == "next" {
+                f.SetGotoLabel(cells.CharText(1) + format.I32(f.ResumeIndex() + 1))
+            } else {
+                if r.Mode() == "retry" {
+                    f.SetGotoLabel(cells.CharText(1) + format.I32(f.ResumeIndex()))
+                } else {
+                    f.SetGotoLabel(r.Label())
+                    f.SetInHandler(false)
+                }
+            }
+            return .Ok(SSignal.Goto)
+        }
+        if s.IsSGoTo() {
+            f.SetGotoLabel(s.AsSGoTo().Label())
+            return .Ok(SSignal.Goto)
+        }
+        if s.IsSLabel() return .Ok(SSignal.None)
+        return .Ok(SSignal.None)
+    }
+
+    fn ExecDim(self, d SDim, f SFrame) Result<bool, values.Fault> {
+        var i = 0
+        while i < d.Vars().Size() {
+            const v = d.Vars().At(i)
+            const key = values.Down(v.Name())
+            if d.Redim() {
+                const existing = self.LookupVar(key, f)
+                const got = self.Eval(v.Bounds().At(v.Bounds().Size() - 1), f) else fault { return .Err(fault) }
+                const got2 = got.ToInt() else fault { return .Err(fault) }
+                const hi = values.IntOfI64(got2)
+                const got3 = self.Eval(v.Lower().At(v.Lower().Size() - 1), f) else fault { return .Err(fault) }
+                const got4 = got3.ToInt() else fault { return .Err(fault) }
+                const lo = values.IntOfI64(got4)
+                if !existing.IsNull() && existing.Value().Kind() == SKind.Array && d.Preserve() {
+                    existing.Value().Arr().Resize(hi, true)
+                } else {
+                    if v.Bounds().Size() > 1 {
+                        const got5 = self.Initial(v, f) else fault { return .Err(fault) }
+                        const fresh = got5.Clone()
+                        if !existing.IsNull() {
+                            existing.SetValue(fresh.Clone())
+                        } else {
+                            f.Locals().Set(strings.Copy(key), NewSVar(fresh))
+                        }
+                    } else {
+                        const arr = NewSArray(lo, hi)
+                        if !existing.IsNull() {
+                            existing.SetValue(NewSValueArray(arr))
+                        } else {
+                            f.Locals().Set(strings.Copy(key), NewSVar(NewSValueArray(arr)))
+                        }
+                    }
+                }
+                i += 1
+                continue
+            }
+            if d.IsStatic() && !f.Proc().IsNull() {
+                const sk = (f.Module().Name() if !f.Module().IsNull() else "") + "." + f.Proc().Name() + "." + key
+                if !self.Statics().Has(sk) {
+                    var chosen SValue = NoSValue()
+                    if !d.Values().At(i).IsNull() {
+                        const got = self.Eval(d.Values().At(i), f) else fault { return .Err(fault) }
+                        chosen = got.Clone()
+                    } else {
+                        const got2 = self.Initial(v, f) else fault { return .Err(fault) }
+                        chosen = got2.Clone()
+                    }
+                    self.Statics().Set(strings.Copy(sk), NewSVar(chosen))
+                }
+                f.Locals().Set(strings.Copy(key), values.ValueOr<SVar>(self.Statics().Get(sk), NoSVar()))
+                i += 1
+                continue
+            }
+            var chosen SValue = NoSValue()
+            if !d.Values().At(i).IsNull() {
+                const got = self.Eval(d.Values().At(i), f) else fault { return .Err(fault) }
+                chosen = got.Clone()
+            } else {
+                const got2 = self.Initial(v, f) else fault { return .Err(fault) }
+                chosen = got2.Clone()
+            }
+            const valueValue = chosen.Clone()
+            const sv = NewSVar(valueValue)
+            sv.SetIsConst(d.IsConst())
+            f.Locals().Set(strings.Copy(key), sv.Clone())
+            i += 1
+        }
+        .Ok(true)
+    }
+
+    fn ExecSelect(self, s SSelect, f SFrame) Result<SSignal, values.Fault> {
+        const got = self.Eval(s.Subject(), f) else fault { return .Err(fault) }
+        const got2 = got.Resolved() else fault { return .Err(fault) }
+        const subject = got2.Clone()
+        for c in s.Cases().Items() {
+            var hit = c.IsElse()
+            for t in c.Tests().Items() {
+                if hit break
+                if t.Kind() == "range" {
+                    const got3 = self.Eval(t.A(), f) else fault { return .Err(fault) }
+                    const got4 = ScriptRuntimeCompare(subject, got3) else fault { return .Err(fault) }
+                    var holds = got4 >= 0
+                    if holds {
+                        const got5 = self.Eval(t.B(), f) else fault { return .Err(fault) }
+                        const got6 = ScriptRuntimeCompare(subject, got5) else fault { return .Err(fault) }
+                        holds = got6 <= 0
+                    }
+                    hit = holds
+                } else {
+                    if t.Kind() == "is" {
+                        const got3 = self.Eval(t.A(), f) else fault { return .Err(fault) }
+                        const got4 = self.Binary(t.Op(), subject, got3) else fault { return .Err(fault) }
+                        const got5 = ScriptRuntimeTruth(got4) else fault { return .Err(fault) }
+                        hit = got5
+                    } else {
+                        const got3 = self.Eval(t.A(), f) else fault { return .Err(fault) }
+                        const got4 = self.Binary("=", subject, got3) else fault { return .Err(fault) }
+                        const r = got4.Clone()
+                        hit = r.Kind() == SKind.Bool && r.B()
+                    }
+                }
+            }
+            if hit {
+                const got3 = self.ExecBlock(c.Body(), f) else fault { return .Err(fault) }
+                return .Ok(got3)
+            }
+        }
+        return .Ok(SSignal.None)
+    }
+
+    fn ExecFor(self, s SFor, f SFrame) Result<SSignal, values.Fault> {
+        const got = self.Eval(s.From(), f) else fault { return .Err(fault) }
+        const from = got.Clone()
+        const got2 = self.Eval(s.To(), f) else fault { return .Err(fault) }
+        const to = got2.Clone()
+        var chosen SValue = NoSValue()
+        if !s.Step().IsNull() {
+            const got3 = self.Eval(s.Step(), f) else fault { return .Err(fault) }
+            chosen = got3.Clone()
+        } else {
+            chosen = NewSValueInt(1)
+        }
+        const step = chosen.Clone()
+        const ints = from.Kind() == SKind.Int && to.Kind() == SKind.Int && step.Kind() == SKind.Int
+        const got4 = step.ToDouble() else fault { return .Err(fault) }
+        const st = got4
+        const got5 = to.ToDouble() else fault { return .Err(fault) }
+        const end = got5
+        const done = self.Assign(s.Variable(), from, f, false) else fault { return .Err(fault) }
+        discard done
+        while true {
+            const done2 = self.Tick() else fault { return .Err(fault) }
+            discard done2
+            const got6 = self.Eval(s.Variable(), f) else fault { return .Err(fault) }
+            const got7 = got6.ToDouble() else fault { return .Err(fault) }
+            const cur = got7
+            if cur > end if st >= 0.0 else cur < end break
+            const got8 = self.ExecBlock(s.Body(), f) else fault { return .Err(fault) }
+            const sig = got8
+            if sig == SSignal.ExitFor break
+            if sig != SSignal.None return .Ok(sig)
+            const got9 = self.Eval(s.Variable(), f) else fault { return .Err(fault) }
+            const got10 = got9.ToDouble() else fault { return .Err(fault) }
+            const nv = got10 + st
+            const done3 = self.Assign(s.Variable(), NewSValueInt(values.LongOfF64(nv)) if ints else NewSValueDbl(nv), f, false) else fault { return .Err(fault) }
+            discard done3
+        }
+        return .Ok(SSignal.None)
+    }
+
+    fn ExecForeach(self, s SForEach, f SFrame) Result<SSignal, values.Fault> {
+        const got = self.Eval(s.Collection(), f) else fault { return .Err(fault) }
+        const coll = got.Clone()
+        var items = cells.NullList<SValue>()
+        if coll.Kind() == SKind.Array {
+            items = coll.Arr().Items()
+        } else {
+            if coll.Kind() == SKind.Object {
+                items = coll.Obj().Items()
+            }
+        }
+        if items.IsNull() {
+            return .Err(ScriptFail(451, i18n.Tr("The value cannot be used in For Each.")))
+        }
+        const snapshot = cells.Handles<SValue>()
+        snapshot.AddAll(items)
+        for item in snapshot.Items() {
+            const done = self.Assign(s.Variable(), item, f, true) else fault { return .Err(fault) }
+            discard done
+            const got2 = self.ExecBlock(s.Body(), f) else fault { return .Err(fault) }
+            const sig = got2
+            if sig == SSignal.ExitFor break
+            if sig != SSignal.None return .Ok(sig)
+        }
+        return .Ok(SSignal.None)
+    }
+
+    fn ExecDo(self, s SDo, f SFrame) Result<SSignal, values.Fault> {
+        while true {
+            const done = self.Tick() else fault { return .Err(fault) }
+            discard done
+            if !s.Pre().IsNull() {
+                const got = self.Eval(s.Pre(), f) else fault { return .Err(fault) }
+                const got2 = ScriptRuntimeTruth(got) else fault { return .Err(fault) }
+                const c = got2
+                if c if s.PreUntil() else !c break
+            }
+            const got = self.ExecBlock(s.Body(), f) else fault { return .Err(fault) }
+            const sig = got
+            if sig == SSignal.ExitDo break
+            if sig != SSignal.None return .Ok(sig)
+            if !s.Post().IsNull() {
+                const got2 = self.Eval(s.Post(), f) else fault { return .Err(fault) }
+                const got3 = ScriptRuntimeTruth(got2) else fault { return .Err(fault) }
+                const c = got3
+                if c if s.PostUntil() else !c break
+            }
+        }
+        return .Ok(SSignal.None)
+    }
+
+    fn LookupVar(self, key String, f SFrame) SVar {
+        if f.Locals().Has(key) return values.ValueOr<SVar>(f.Locals().Get(key), NoSVar())
+        if !f.Module().IsNull() && self.ModuleVars().Has(f.Module()) {
+            const mv = values.ValueOr<cells.Map<String, SVar>>(self.ModuleVars().Get(f.Module()), cells.NullMap<String, SVar>())
+            if mv.Has(key) return values.ValueOr<SVar>(mv.Get(key), NoSVar())
+        }
+        if self.Globals().Has(key) return values.ValueOr<SVar>(self.Globals().Get(key), NoSVar())
+        return NoSVar()
+    }
+
+    fn Assign(self, target SExpr, valueValue SValue, f SFrame, isSet bool) Result<bool, values.Fault> {
+        if target.IsSName() {
+            const name = target.AsSName().Name()
+            const key = values.Down(name)
+            const v = self.LookupVar(key, f)
+            if !v.IsNull() {
+                if v.IsConst() {
+                    return .Err(ScriptFail(0, i18n.Fill1(i18n.Tr("\"%s\" is a constant and cannot be changed."), name)))
+                }
+                v.SetValue(valueValue.Clone())
+                return .Ok(true)
+            }
+            if !f.Me().IsNull() && f.Me().HasMember(name) {
+                const got = f.Me().GetMember(name, cells.Handles<SValue>()) else fault { return .Err(fault) }
+                const cur = got.Clone()
+                if !isSet && cur.Kind() == SKind.Object {
+                    const done = cur.Obj().SetDefault(cells.Handles<SValue>(), valueValue) else fault { return .Err(fault) }
+                    discard done
+                } else {
+                    const done = f.Me().SetMember(name, cells.Handles<SValue>(), valueValue) else fault { return .Err(fault) }
+                    discard done
+                }
+                return .Ok(true)
+            }
+            if !f.Context().IsNull() && f.Context().HasMember(name) {
+                const done = f.Context().SetMember(name, cells.Handles<SValue>(), valueValue) else fault { return .Err(fault) }
+                discard done
+                return .Ok(true)
+            }
+            if strings.Compare(values.AsciiDown(name), values.AsciiDown("TempVars")) == 0 {
+                return .Err(ScriptFail(0, i18n.Tr("TempVars cannot be replaced.")))
+            }
+            f.Locals().Set(strings.Copy(key), NewSVar(valueValue))
+            return .Ok(true)
+        }
+        if target.IsSMember() {
+            const m = target.AsSMember()
+            var chosen SValue = NoSValue()
+            if !m.Target().IsNull() {
+                const got = self.Eval(m.Target(), f) else fault { return .Err(fault) }
+                chosen = got.Clone()
+            } else {
+                const got2 = self.WithObject(f) else fault { return .Err(fault) }
+                chosen = got2.Clone()
+            }
+            const obj = chosen.Clone()
+            if obj.Kind() != SKind.Object {
+                return .Err(ScriptFail(424, i18n.Tr("Object required")))
+            }
+            if m.Bang() {
+                const done = obj.Obj().SetBang(m.Name(), valueValue) else fault { return .Err(fault) }
+                discard done
+                return .Ok(true)
+            }
+            if !isSet {
+                var cur = NoSValue()
+                var objMember = false
+                var failure Option<values.Fault> = .None
+                while true {
+                    const got3 = obj.Obj().GetMember(m.Name(), cells.Handles<SValue>()) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    cur = got3.Clone()
+                    objMember = cur.Kind() == SKind.Object
+                    break
+                }
+                match failure {
+                    Some(raised): {
+                        if raised.Matches("Singularity.Apps.Database.ScriptError") {
+                            const e = raised.Clone()
+                            cur = NewSValueEmpty()
+                        } else {
+                            return .Err(raised.Clone())
+                        }
+                    }
+                    None: {}
+                }
+                if objMember {
+                    const done = cur.Obj().SetDefault(cells.Handles<SValue>(), valueValue) else fault { return .Err(fault) }
+                    discard done
+                    return .Ok(true)
+                }
+            }
+            const done = obj.Obj().SetMember(m.Name(), cells.Handles<SValue>(), valueValue) else fault { return .Err(fault) }
+            discard done
+            return .Ok(true)
+        }
+        if target.IsSCall() {
+            const c = target.AsSCall()
+            const got = self.EvalArgs(c, f) else fault { return .Err(fault) }
+            const args = got.Clone()
+            if c.Target().IsSName() {
+                const key = values.Down(c.Target().AsSName().Name())
+                const v = self.LookupVar(key, f)
+                if !v.IsNull() && v.Value().Kind() == SKind.Array {
+                    const got2 = self.ArrayIndex(v.Value().Arr(), args) else fault { return .Err(fault) }
+                    const done = v.Value().Arr().SetAt(got2, valueValue) else fault { return .Err(fault) }
+                    discard done
+                    return .Ok(true)
+                }
+                if !v.IsNull() && v.Value().Kind() == SKind.Object {
+                    const done = v.Value().Obj().SetDefault(args, valueValue) else fault { return .Err(fault) }
+                    discard done
+                    return .Ok(true)
+                }
+            }
+            if c.Target().IsSMember() {
+                const m = c.Target().AsSMember()
+                var chosen SValue = NoSValue()
+                if !m.Target().IsNull() {
+                    const got2 = self.Eval(m.Target(), f) else fault { return .Err(fault) }
+                    chosen = got2.Clone()
+                } else {
+                    const got3 = self.WithObject(f) else fault { return .Err(fault) }
+                    chosen = got3.Clone()
+                }
+                const obj = chosen.Clone()
+                if obj.Kind() != SKind.Object {
+                    return .Err(ScriptFail(424, i18n.Tr("Object required")))
+                }
+                const done = obj.Obj().SetMember(m.Name(), args, valueValue) else fault { return .Err(fault) }
+                discard done
+                return .Ok(true)
+            }
+            const got2 = self.Eval(c.Target(), f) else fault { return .Err(fault) }
+            const t = got2.Clone()
+            if t.Kind() == SKind.Object {
+                const done = t.Obj().SetDefault(args, valueValue) else fault { return .Err(fault) }
+                discard done
+                return .Ok(true)
+            }
+            if t.Kind() == SKind.Array {
+                const got3 = self.ArrayIndex(t.Arr(), args) else fault { return .Err(fault) }
+                const done = t.Arr().SetAt(got3, valueValue) else fault { return .Err(fault) }
+                discard done
+                return .Ok(true)
+            }
+        }
+        return .Err(ScriptFail(0, i18n.Tr("This expression cannot be assigned.")))
+    }
+
+    fn ArrayIndex(self, arr SArray, args cells.List<SValue>) Result<i32, values.Fault> {
+        if args.Size() == 1 {
+            const got = args.At(0).ToInt() else fault { return .Err(fault) }
+            return .Ok(values.IntOfI64(got))
+        }
+        var idx = 0
+        var mult = 1
+        for k in range(args.Size() - 1, 0 - 1, -1) {
+            const d = arr.Dims().At(k) if k < arr.Dims().Size() else 1
+            const got = args.At(k).ToInt() else fault { return .Err(fault) }
+            const a = values.IntOfI64(got) - arr.Lower()
+            if a < 0 || a >= d {
+                return .Err(ScriptFail(9, i18n.Tr("Subscript out of range")))
+            }
+            idx += a * mult
+            mult *= d
+        }
+        return .Ok(idx + arr.Lower())
+    }
+
+    fn WithObject(self, f SFrame) Result<SValue, values.Fault> {
+        if f.WithStack().Size() == 0 {
+            return .Err(ScriptFail(0, i18n.Tr("A member starting with \".\" needs a With block.")))
+        }
+        return .Ok(f.WithStack().At(f.WithStack().Size() - 1))
+    }
+
+    fn Eval(self, e SExpr, f SFrame) Result<SValue, values.Fault> {
+        if e.IsSLiteral() return .Ok(e.AsSLiteral().Value())
+        if e.IsSParen() {
+            const got = self.Eval(e.AsSParen().Inner(), f) else fault { return .Err(fault) }
+            const v = got.Clone()
+            var chosen SValue = NoSValue()
+            if v.Kind() == SKind.Object {
+                const got2 = v.Obj().GetDefault(cells.Handles<SValue>()) else fault { return .Err(fault) }
+                chosen = got2.Clone()
+            } else {
+                chosen = v.Clone()
+            }
+            return .Ok(chosen.Clone())
+        }
+        if e.IsSName() {
+            const got = self.EvalName(e.AsSName().Name(), f) else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        if e.IsSBinary() {
+            const b = e.AsSBinary()
+            if b.Op() == "and" || b.Op() == "or" {
+                const got = self.Eval(b.Left(), f) else fault { return .Err(fault) }
+                const got2 = got.Resolved() else fault { return .Err(fault) }
+                const l = got2.Clone()
+                const got3 = self.Eval(b.Right(), f) else fault { return .Err(fault) }
+                const got4 = got3.Resolved() else fault { return .Err(fault) }
+                const r = got4.Clone()
+                const got5 = self.Logic(b.Op(), l, r) else fault { return .Err(fault) }
+                return .Ok(got5.Clone())
+            }
+            const got = self.Eval(b.Left(), f) else fault { return .Err(fault) }
+            const got2 = got.Resolved() else fault { return .Err(fault) }
+            const got3 = self.Eval(b.Right(), f) else fault { return .Err(fault) }
+            const got4 = got3.Resolved() else fault { return .Err(fault) }
+            const got5 = self.Binary(b.Op(), got2, got4) else fault { return .Err(fault) }
+            return .Ok(got5.Clone())
+        }
+        if e.IsSUnary() {
+            const u = e.AsSUnary()
+            const got = self.Eval(u.Operand(), f) else fault { return .Err(fault) }
+            const got2 = got.Resolved() else fault { return .Err(fault) }
+            const v = got2.Clone()
+            if u.Op() == "neg" {
+                if v.IsNullValue() return .Ok(v)
+                if v.Kind() == SKind.Int return .Ok(NewSValueInt(-v.I()))
+                if v.Kind() == SKind.Bool {
+                    return .Ok(NewSValueInt(1 if v.B() else 0))
+                }
+                const got3 = v.ToDouble() else fault { return .Err(fault) }
+                return .Ok(NewSValueDbl(-got3))
+            }
+            if v.IsNullValue() return .Ok(v)
+            if v.Kind() == SKind.Int return .Ok(NewSValueInt(~v.I()))
+            const got3 = v.ToBool() else fault { return .Err(fault) }
+            return .Ok(NewSValueBool(!got3))
+        }
+        if e.IsSMember() {
+            const m = e.AsSMember()
+            var chosen SValue = NoSValue()
+            if !m.Target().IsNull() {
+                const got = self.Eval(m.Target(), f) else fault { return .Err(fault) }
+                chosen = got.Clone()
+            } else {
+                const got2 = self.WithObject(f) else fault { return .Err(fault) }
+                chosen = got2.Clone()
+            }
+            const obj = chosen.Clone()
+            if obj.Kind() == SKind.Nothing {
+                return .Err(ScriptFail(91, i18n.Tr("Object variable not set")))
+            }
+            if obj.Kind() != SKind.Object {
+                return .Err(ScriptFail(424, i18n.Tr("Object required")))
+            }
+            if m.Bang() {
+                const got3 = obj.Obj().Bang(m.Name()) else fault { return .Err(fault) }
+                return .Ok(got3.Clone())
+            }
+            const got3 = obj.Obj().GetMember(m.Name(), cells.Handles<SValue>()) else fault { return .Err(fault) }
+            return .Ok(got3.Clone())
+        }
+        if e.IsSCall() {
+            const got = self.EvalCall(e.AsSCall(), f, false) else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        if e.IsSNew() {
+            const got = self.CreateObject(e.AsSNew().ClassName()) else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        if e.IsSTypeOf() {
+            const t = e.AsSTypeOf()
+            const got = self.Eval(t.Operand(), f) else fault { return .Err(fault) }
+            const v = got.Clone()
+            return .Ok(NewSValueBool(v.Kind() == SKind.Object && strings.Compare(values.AsciiDown(v.Obj().TypeName()), values.AsciiDown(t.TypeName())) == 0))
+        }
+        return .Err(ScriptFail(0, i18n.Tr("Unknown expression.")))
+    }
+
+    fn EvalName(self, name String, f SFrame) Result<SValue, values.Fault> {
+        const key = values.Down(name)
+        const v = self.LookupVar(key, f)
+        if !v.IsNull() return .Ok(v.Value())
+        var c = NoSValue()
+        if ScriptConstantsLookup(key, &c) return .Ok(c)
+        if key == "me" {
+            if f.Me().IsNull() {
+                return .Err(ScriptFail(0, i18n.Tr("\"Me\" can be used only in form and report code.")))
+            }
+            return .Ok(NewSValueObject(f.Me()))
+        }
+        if !f.Me().IsNull() && f.Me().HasMember(name) {
+            const got = f.Me().GetMember(name, cells.Handles<SValue>()) else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        if !f.Context().IsNull() && f.Context().HasMember(name) {
+            const got = f.Context().GetMember(name, cells.Handles<SValue>()) else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        var b = NoSValue()
+        if self.BuiltinObject(key, &b) return .Ok(b)
+        const p = self.FindProcedure(name, f.Module())
+        if !p.IsNull() {
+            const got = self.Invoke(p, cells.Handles<SVar>(), cells.Texts(), f.Me()) else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        if !f.Aggregates().IsNull() {
+            var r = NoSValue()
+            const got = f.Aggregates().Aggregate(name, NoSExpr(), self, f, &r) else fault { return .Err(fault) }
+            if got return .Ok(r)
+        }
+        var fr = NoSValue()
+        const got = ScriptFunctionsCall(self, f, name, cells.Handles<SArg>(), cells.Handles<SValue>(), &fr) else fault { return .Err(fault) }
+        if got return .Ok(fr)
+        if f.Strict() {
+            return .Err(ScriptFail(2465, i18n.Fill1(i18n.Tr("The name \"%s\" is not known."), name)))
+        }
+        return .Ok(NewSValueEmpty())
+    }
+
+    fn BuiltinObject(self, key String, &result SValue) bool {
+        result = NewSValueEmpty()
+        if key == "docmd" {
+            result = NewSValueObject(NewDoCmdObject(self).base)
+            return true
+        }
+        if key == "currentdb" || key == "codedb" {
+            if self.Db().IsNull() return false
+            result = NewSValueObject(NewDaoDatabase(self).base)
+            return true
+        }
+        if key == "forms" {
+            result = NewSValueObject(NewOpenObjects(self, "form").base)
+            return true
+        }
+        if key == "reports" {
+            result = NewSValueObject(NewOpenObjects(self, "report").base)
+            return true
+        }
+        if key == "err" {
+            result = NewSValueObject(self.Err().base)
+            return true
+        }
+        if key == "debug" {
+            result = NewSValueObject(NewDebugObject(self).base)
+            return true
+        }
+        if key == "tempvars" {
+            result = NewSValueObject(self.TempVars().base)
+            return true
+        }
+        if key == "application" || key == "screen" || key == "currentproject" {
+            result = NewSValueObject(NewApplicationObject(self).base)
+            return true
+        }
+        return false
+    }
+
+    fn EvalArgs(self, c SCall, f SFrame) Result<cells.List<SValue>, values.Fault> {
+        const items = cells.Handles<SValue>()
+        items.Resize(c.Args().Size(), NoSValue())
+        const args = items.Clone()
+        var i = 0
+        while i < c.Args().Size() {
+            const a = c.Args().At(i)
+            var chosen SValue = NoSValue()
+            if !a.Value().IsNull() {
+                const got = self.Eval(a.Value(), f) else fault { return .Err(fault) }
+                chosen = got.Clone()
+            } else {
+                chosen = NewMissingValue().base.Clone()
+            }
+            args.Set(i, chosen.Clone())
+            i += 1
+        }
+        return .Ok(args.Copy())
+    }
+
+    fn ArgNames(self, c SCall) cells.List<String> {
+        const names = values.TextsFilled(c.Args().Size(), "")
+        for i in range(0, c.Args().Size(), 1) {
+            names.Set(i, cells.Or(c.Args().At(i).Name(), ""))
+        }
+        return names.Copy()
+    }
+
+    fn EvalCall(self, c SCall, f SFrame, statement bool) Result<SValue, values.Fault> {
+        if c.Target().IsSName() {
+            const name = c.Target().AsSName().Name()
+            const key = values.Down(name)
+            var v = self.LookupVar(key, f)
+            if !v.IsNull() && !f.Proc().IsNull() && c.Args().Size() > 0 && key == values.Down(f.Proc().Name()) && v.Value().Kind() != SKind.Array {
+                v = NoSVar()
+            }
+            if !v.IsNull() {
+                const got = self.EvalArgs(c, f) else fault { return .Err(fault) }
+                const args = got.Clone()
+                if v.Value().Kind() == SKind.Array {
+                    const got2 = self.ArrayIndex(v.Value().Arr(), args) else fault { return .Err(fault) }
+                    const got3 = v.Value().Arr().GetAt(got2) else fault { return .Err(fault) }
+                    return .Ok(got3.Clone())
+                }
+                if v.Value().Kind() == SKind.Object {
+                    const got2 = v.Value().Obj().GetDefault(args) else fault { return .Err(fault) }
+                    return .Ok(got2.Clone())
+                }
+                if args.Size() == 0 return .Ok(v.Value())
+                return .Err(ScriptFail(13, i18n.Fill1(i18n.Tr("\"%s\" is not an array or a function."), name)))
+            }
+            if !f.Me().IsNull() && f.Me().HasMember(name) {
+                const got = self.EvalArgs(c, f) else fault { return .Err(fault) }
+                const args = got.Clone()
+                const got2 = f.Me().GetMember(name, cells.Handles<SValue>()) else fault { return .Err(fault) }
+                const m = got2.Clone()
+                if args.Size() == 0 return .Ok(m)
+                if m.Kind() == SKind.Object {
+                    const got3 = m.Obj().GetDefault(args) else fault { return .Err(fault) }
+                    return .Ok(got3.Clone())
+                }
+            }
+            if !f.Aggregates().IsNull() && c.Args().Size() <= 1 {
+                var r = NoSValue()
+                const got = f.Aggregates().Aggregate(name, c.Args().At(0).Value() if c.Args().Size() == 1 else NoSExpr(), self, f, &r) else fault { return .Err(fault) }
+                if got return .Ok(r)
+            }
+            const p = self.FindProcedure(name, f.Module())
+            if !p.IsNull() {
+                const items = cells.Handles<SVar>()
+                items.Resize(c.Args().Size(), NoSVar())
+                const refs = items.Clone()
+                var i = 0
+                while i < c.Args().Size() {
+                    const a = c.Args().At(i)
+                    if a.Value().IsNull() {
+                        refs.Set(i, NewMissingVar(NewSValueEmpty()).base.Clone())
+                        i += 1
+                        continue
+                    }
+                    if a.Value().IsSName() {
+                        const existing = self.LookupVar(values.Down(a.Value().AsSName().Name()), f)
+                        if !existing.IsNull() {
+                            refs.Set(i, existing.Clone())
+                            i += 1
+                            continue
+                        }
+                    }
+                    const got = self.Eval(a.Value(), f) else fault { return .Err(fault) }
+                    refs.Set(i, NewSVar(got))
+                    i += 1
+                }
+                const got = self.Invoke(p, refs, self.ArgNames(c), f.Me()) else fault { return .Err(fault) }
+                return .Ok(got.Clone())
+            }
+            var b = NoSValue()
+            if self.BuiltinObject(key, &b) {
+                const got = self.EvalArgs(c, f) else fault { return .Err(fault) }
+                const args = got.Clone()
+                if args.Size() == 0 return .Ok(b)
+                const got2 = b.Obj().GetDefault(args) else fault { return .Err(fault) }
+                return .Ok(got2.Clone())
+            }
+            if !f.Context().IsNull() && f.Context().HasMember(name) {
+                const got = f.Context().GetMember(name, cells.Handles<SValue>()) else fault { return .Err(fault) }
+                const m = got.Clone()
+                const got2 = self.EvalArgs(c, f) else fault { return .Err(fault) }
+                const args = got2.Clone()
+                if args.Size() == 0 return .Ok(m)
+                if m.Kind() == SKind.Object {
+                    const got3 = m.Obj().GetDefault(args) else fault { return .Err(fault) }
+                    return .Ok(got3.Clone())
+                }
+            }
+            var result = NoSValue()
+            const got = self.EvalArgs(c, f) else fault { return .Err(fault) }
+            const got2 = ScriptFunctionsCall(self, f, name, c.Args(), got, &result) else fault { return .Err(fault) }
+            if got2 return .Ok(result)
+            return .Err(ScriptFail(35, i18n.Fill1(i18n.Tr("The function \"%s\" does not exist."), name)))
+        }
+        if c.Target().IsSMember() {
+            const m = c.Target().AsSMember()
+            var chosen SValue = NoSValue()
+            if !m.Target().IsNull() {
+                const got = self.Eval(m.Target(), f) else fault { return .Err(fault) }
+                chosen = got.Clone()
+            } else {
+                const got2 = self.WithObject(f) else fault { return .Err(fault) }
+                chosen = got2.Clone()
+            }
+            const obj = chosen.Clone()
+            if obj.Kind() == SKind.Nothing {
+                return .Err(ScriptFail(91, i18n.Tr("Object variable not set")))
+            }
+            if obj.Kind() != SKind.Object {
+                return .Err(ScriptFail(424, i18n.Tr("Object required")))
+            }
+            const got3 = self.EvalArgs(c, f) else fault { return .Err(fault) }
+            const args = got3.Clone()
+            if m.Bang() {
+                const got4 = obj.Obj().Bang(m.Name()) else fault { return .Err(fault) }
+                const bv = got4.Clone()
+                if bv.Kind() == SKind.Object {
+                    const got5 = bv.Obj().GetDefault(args) else fault { return .Err(fault) }
+                    return .Ok(got5.Clone())
+                }
+                return .Ok(bv)
+            }
+            const got4 = obj.Obj().CallMethod(m.Name(), args, self.ArgNames(c)) else fault { return .Err(fault) }
+            return .Ok(got4.Clone())
+        }
+        const got = self.Eval(c.Target(), f) else fault { return .Err(fault) }
+        const t = got.Clone()
+        const got2 = self.EvalArgs(c, f) else fault { return .Err(fault) }
+        const args = got2.Clone()
+        if t.Kind() == SKind.Object {
+            const got3 = t.Obj().GetDefault(args) else fault { return .Err(fault) }
+            return .Ok(got3.Clone())
+        }
+        if t.Kind() == SKind.Array {
+            const got3 = self.ArrayIndex(t.Arr(), args) else fault { return .Err(fault) }
+            const got4 = t.Arr().GetAt(got3) else fault { return .Err(fault) }
+            return .Ok(got4.Clone())
+        }
+        return .Err(ScriptFail(13, i18n.Tr("Type mismatch")))
+    }
+
+    fn Logic(self, op String, l SValue, r SValue) Result<SValue, values.Fault> {
+        if l.Kind() == SKind.Int && r.Kind() == SKind.Int {
+            return .Ok(NewSValueInt(l.I() & r.I() if op == "and" else l.I() | r.I()))
+        }
+        if op == "and" {
+            if l.IsNullValue() || r.IsNullValue() {
+                var holds = !l.IsNullValue()
+                if holds {
+                    const got = l.ToBool() else fault { return .Err(fault) }
+                    holds = !got
+                }
+                var holds3 = holds
+                if !holds3 {
+                    var holds2 = !r.IsNullValue()
+                    if holds2 {
+                        const got2 = r.ToBool() else fault { return .Err(fault) }
+                        holds2 = !got2
+                    }
+                    holds3 = holds2
+                }
+                if holds3 return .Ok(NewSValueBool(false))
+                return .Ok(NewSValueNull())
+            }
+            const got = l.ToBool() else fault { return .Err(fault) }
+            var holds = got
+            if holds {
+                const got2 = r.ToBool() else fault { return .Err(fault) }
+                holds = got2
+            }
+            return .Ok(NewSValueBool(holds))
+        }
+        if l.IsNullValue() || r.IsNullValue() {
+            var holds = !l.IsNullValue()
+            if holds {
+                const got = l.ToBool() else fault { return .Err(fault) }
+                holds = got
+            }
+            var holds3 = holds
+            if !holds3 {
+                var holds2 = !r.IsNullValue()
+                if holds2 {
+                    const got2 = r.ToBool() else fault { return .Err(fault) }
+                    holds2 = got2
+                }
+                holds3 = holds2
+            }
+            if holds3 return .Ok(NewSValueBool(true))
+            return .Ok(NewSValueNull())
+        }
+        const got = l.ToBool() else fault { return .Err(fault) }
+        var holds = got
+        if !holds {
+            const got2 = r.ToBool() else fault { return .Err(fault) }
+            holds = got2
+        }
+        return .Ok(NewSValueBool(holds))
+    }
+
+    fn Binary(self, op String, l SValue, r SValue) Result<SValue, values.Fault> {
+        if op == "&" {
+            if l.IsNullValue() && r.IsNullValue() return .Ok(NewSValueNull())
+            return .Ok(NewSValueStr(l.ToText() + r.ToText()))
+        }
+        if op == "=" || op == "<>" || op == "<" || op == ">" || op == "<=" || op == ">=" {
+            if l.IsNullValue() || r.IsNullValue() return .Ok(NewSValueNull())
+            const got = ScriptRuntimeCompare(l, r) else fault { return .Err(fault) }
+            const c = got
+            if op == "=" return .Ok(NewSValueBool(c == 0))
+            if op == "<>" return .Ok(NewSValueBool(c != 0))
+            if op == "<" return .Ok(NewSValueBool(c < 0))
+            if op == ">" return .Ok(NewSValueBool(c > 0))
+            if op == "<=" return .Ok(NewSValueBool(c <= 0))
+            return .Ok(NewSValueBool(c >= 0))
+        }
+        if op == "like" {
+            if l.IsNullValue() || r.IsNullValue() return .Ok(NewSValueNull())
+            const got = l.ToStr() else fault { return .Err(fault) }
+            const got2 = r.ToStr() else fault { return .Err(fault) }
+            return .Ok(NewSValueBool(ScriptFunctionsLike(got, got2)))
+        }
+        if op == "is" {
+            if l.Kind() == SKind.Nothing || r.Kind() == SKind.Nothing return .Ok(NewSValueBool(l.Kind() == r.Kind()))
+            return .Ok(NewSValueBool(l.Kind() == SKind.Object && r.Kind() == SKind.Object && l.Obj().Same(r.Obj())))
+        }
+        if op == "xor" {
+            if l.IsNullValue() || r.IsNullValue() return .Ok(NewSValueNull())
+            if l.Kind() == SKind.Int && r.Kind() == SKind.Int return .Ok(NewSValueInt(l.I() ^ r.I()))
+            const got = l.ToBool() else fault { return .Err(fault) }
+            const got2 = r.ToBool() else fault { return .Err(fault) }
+            return .Ok(NewSValueBool(got != got2))
+        }
+        if op == "eqv" {
+            if l.IsNullValue() || r.IsNullValue() return .Ok(NewSValueNull())
+            const got = l.ToBool() else fault { return .Err(fault) }
+            const got2 = r.ToBool() else fault { return .Err(fault) }
+            return .Ok(NewSValueBool(got == got2))
+        }
+        if op == "imp" {
+            if l.IsNullValue() || r.IsNullValue() return .Ok(NewSValueNull())
+            const got = l.ToBool() else fault { return .Err(fault) }
+            var holds = !got
+            if !holds {
+                const got2 = r.ToBool() else fault { return .Err(fault) }
+                holds = got2
+            }
+            return .Ok(NewSValueBool(holds))
+        }
+        if l.IsNullValue() || r.IsNullValue() return .Ok(NewSValueNull())
+        if op == "+" && l.Kind() == SKind.String && r.Kind() == SKind.String return .Ok(NewSValueStr(l.S() + r.S()))
+        if op == "+" && (l.Kind() == SKind.String && !l.LooksNumeric() && r.Kind() != SKind.Date || r.Kind() == SKind.String && !r.LooksNumeric() && l.Kind() != SKind.Date) {
+            if l.Kind() == SKind.String && r.Kind() == SKind.String return .Ok(NewSValueStr(l.S() + r.S()))
+            return .Err(ScriptFail(13, i18n.Tr("Type mismatch")))
+        }
+        const dateL = l.Kind() == SKind.Date
+        const dateR = r.Kind() == SKind.Date
+        if op == "+" {
+            if dateL || dateR {
+                const got = l.ToDouble() else fault { return .Err(fault) }
+                const got2 = r.ToDouble() else fault { return .Err(fault) }
+                return .Ok(NewSValueDate(got + got2))
+            }
+            if l.Kind() == SKind.Int && r.Kind() == SKind.Int return .Ok(ScriptRuntimeIntOrDouble(values.RealOfI64(l.I()) + values.RealOfI64(r.I()), l.I() + r.I()))
+            const got = l.ToDouble() else fault { return .Err(fault) }
+            const got2 = r.ToDouble() else fault { return .Err(fault) }
+            return .Ok(NewSValueDbl(got + got2))
+        }
+        if op == "-" {
+            if dateL && !dateR {
+                const got = l.ToDouble() else fault { return .Err(fault) }
+                const got2 = r.ToDouble() else fault { return .Err(fault) }
+                return .Ok(NewSValueDate(got - got2))
+            }
+            if l.Kind() == SKind.Int && r.Kind() == SKind.Int return .Ok(ScriptRuntimeIntOrDouble(values.RealOfI64(l.I()) - values.RealOfI64(r.I()), l.I() - r.I()))
+            const got = l.ToDouble() else fault { return .Err(fault) }
+            const got2 = r.ToDouble() else fault { return .Err(fault) }
+            return .Ok(NewSValueDbl(got - got2))
+        }
+        if op == "*" {
+            if l.Kind() == SKind.Int && r.Kind() == SKind.Int return .Ok(ScriptRuntimeIntOrDouble(values.RealOfI64(l.I()) * values.RealOfI64(r.I()), l.I() * r.I()))
+            const got = l.ToDouble() else fault { return .Err(fault) }
+            const got2 = r.ToDouble() else fault { return .Err(fault) }
+            return .Ok(NewSValueDbl(got * got2))
+        }
+        if op == "/" {
+            const got = r.ToDouble() else fault { return .Err(fault) }
+            const den = got
+            if den == 0.0 {
+                return .Err(ScriptFail(11, i18n.Tr("Division by zero")))
+            }
+            const got2 = l.ToDouble() else fault { return .Err(fault) }
+            return .Ok(NewSValueDbl(got2 / den))
+        }
+        if op == "\\" {
+            const got = r.ToDouble() else fault { return .Err(fault) }
+            const dd = values.LongOfF64(ScriptBankersRound(got))
+            if dd == 0 {
+                return .Err(ScriptFail(11, i18n.Tr("Division by zero")))
+            }
+            const got2 = l.ToDouble() else fault { return .Err(fault) }
+            return .Ok(NewSValueInt(values.LongOfF64(ScriptBankersRound(got2)) / dd))
+        }
+        if op == "mod" {
+            const got = r.ToDouble() else fault { return .Err(fault) }
+            const md = values.LongOfF64(ScriptBankersRound(got))
+            if md == 0 {
+                return .Err(ScriptFail(11, i18n.Tr("Division by zero")))
+            }
+            const got2 = l.ToDouble() else fault { return .Err(fault) }
+            return .Ok(NewSValueInt(values.LongOfF64(ScriptBankersRound(got2)) % md))
+        }
+        if op == "^" {
+            const got = l.ToDouble() else fault { return .Err(fault) }
+            const got2 = r.ToDouble() else fault { return .Err(fault) }
+            return .Ok(NewSValueDbl(numeric.Pow(got, got2)))
+        }
+        return .Err(ScriptFail(0, i18n.Fill1(i18n.Tr("Unknown operator \"%s\"."), op)))
+    }
+}
+
+fn NoScriptRuntime() ScriptRuntime { ScriptRuntime { cell = cells.NullCell<scriptRuntimeData>() } }
+
+fn scriptRuntimeFields() scriptRuntimeData {
+
+    scriptRuntimeData {
+        db = NoDatabase()
+        host = NoScriptHost()
+        modules = cells.Handles<SModule>()
+        globals = cells.TextMap<SVar>(fn(value SVar) SVar { value.Clone() })
+        moduleVars = cells.NewMap<SModule, cells.Map<String, SVar>>(fn(value SModule) SModule { value.Clone() }, fn(left SModule, right SModule) bool { left.Same(right) }, fn(value SModule) u64 { value.Id() }, fn(value cells.Map<String, SVar>) cells.Map<String, SVar> { value.Clone() })
+        err = NewErrObject()
+        tempVars = NewTempVarsObject()
+        warnings = true
+        steps = 0
+        maxSteps = 20000000
+        depth = 0
+        output = cells.NewWriter()
+        statics = cells.TextMap<SVar>(fn(value SVar) SVar { value.Clone() })
+        eventCancelled = false
+        macroRunner = NoMacroHook()
+    }
+}
+
+fn freshScriptRuntime() ScriptRuntime {
+
+    ScriptRuntime { cell = cells.NewCell(scriptRuntimeFields()) }
+}
+
+fn NewScriptRuntime(db Database, host ScriptHost) ScriptRuntime {
+    const made = freshScriptRuntime()
+    made.SetDb(db.Clone())
+    made.SetHost(host.Clone())
+    made
+}
+
+fn ScriptRuntimeTruth(v SValue) Result<bool, values.Fault> {
+    const got = v.Resolved() else fault { return .Err(fault) }
+    const r = got.Clone()
+    if r.Kind() == SKind.Null return .Ok(false)
+    const got2 = r.ToBool() else fault { return .Err(fault) }
+    return .Ok(got2)
+}
+
+fn ScriptRuntimeCompare(a0 SValue, b0 SValue) Result<i32, values.Fault> {
+    const got = a0.Resolved() else fault { return .Err(fault) }
+    const a = got.Clone()
+    const got2 = b0.Resolved() else fault { return .Err(fault) }
+    const b = got2.Clone()
+    if a.Kind() == SKind.String && b.Kind() == SKind.String return .Ok(values.Collate(platform.CaseFold(a.S()), platform.CaseFold(b.S())))
+    if a.Kind() == SKind.Empty && b.Kind() == SKind.String return .Ok(values.Collate("", platform.CaseFold(b.S())))
+    if b.Kind() == SKind.Empty && a.Kind() == SKind.String return .Ok(values.Collate(platform.CaseFold(a.S()), ""))
+    if a.Kind() == SKind.String && !a.LooksNumeric() && b.Kind() != SKind.Date {
+        const got3 = b.ToStr() else fault { return .Err(fault) }
+        return .Ok(values.Collate(platform.CaseFold(a.S()), platform.CaseFold(got3)))
+    }
+    if b.Kind() == SKind.String && !b.LooksNumeric() && a.Kind() != SKind.Date {
+        const got3 = a.ToStr() else fault { return .Err(fault) }
+        return .Ok(values.Collate(platform.CaseFold(got3), platform.CaseFold(b.S())))
+    }
+    var chosen f64 = 0.0
+    if a.Kind() == SKind.Date || b.Kind() == SKind.Date {
+        const got3 = a.ToDate() else fault { return .Err(fault) }
+        chosen = got3
+    } else {
+        const got4 = a.ToDouble() else fault { return .Err(fault) }
+        chosen = got4
+    }
+    const x = chosen
+    var chosen2 f64 = 0.0
+    if a.Kind() == SKind.Date || b.Kind() == SKind.Date {
+        const got5 = b.ToDate() else fault { return .Err(fault) }
+        chosen2 = got5
+    } else {
+        const got6 = b.ToDouble() else fault { return .Err(fault) }
+        chosen2 = got6
+    }
+    const y = chosen2
+    return .Ok(-1 if x < y else (1 if x > y else 0))
+}
+
+fn ScriptRuntimeIntOrDouble(exact f64, wrapped i64) SValue {
+    if numeric.Abs(exact) < 9.0e18 return NewSValueInt(wrapped)
+    return NewSValueDbl(exact)
+}
+
+struct missingValueData {
+    made bool
+}
+
+struct MissingValue implements cells.Handle<MissingValue> {
+    base SValue
+    cell cells.Cell<missingValueData>
+
+    fn Clone(self) MissingValue { MissingValue { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other MissingValue) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoMissingValue() MissingValue { MissingValue { base = NoSValue() cell = cells.NullCell<missingValueData>() } }
+
+fn missingValueFields() missingValueData {
+
+    missingValueData {
+        made = true
+    }
+}
+
+fn freshMissingValue() MissingValue {
+    const cell0 = cells.NewCell(missingValueFields())
+    MissingValue { base = SValue { cell = cells.NewCell(sValueFields()) sort = .MissingValue(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewMissingValue() MissingValue {
+    const made = freshMissingValue()
+    made.base.SetKind(SKind.Empty)
+    made
+}
+
+struct missingVarData {
+    missing bool
+}
+
+struct MissingVar implements cells.Handle<MissingVar> {
+    base SVar
+    cell cells.Cell<missingVarData>
+
+    fn Clone(self) MissingVar { MissingVar { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other MissingVar) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Missing(self) bool { cells.Read(self.cell, fn(data missingVarData) bool { data.missing }) }
+
+    fn SetMissing(self, value bool) void { self.cell.Edit(fn(&data missingVarData) void capture(value) { data.missing = value }) }
+}
+
+fn NoMissingVar() MissingVar { MissingVar { base = NoSVar() cell = cells.NullCell<missingVarData>() } }
+
+fn missingVarFields() missingVarData {
+
+    missingVarData {
+        missing = true
+    }
+}
+
+fn freshMissingVar() MissingVar {
+    const cell0 = cells.NewCell(missingVarFields())
+    MissingVar { base = SVar { cell = cells.NewCell(sVarFields()) sort = .MissingVar(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewMissingVar(v SValue) MissingVar {
+    const made = freshMissingVar()
+    const v2 = v.Clone()
+    made.base.SetValue(v2.Clone())
+    made
+}
+
+struct scriptHostData {
+    made bool
+}
+
+enum scriptHostSort {
+    Plain
+    DbHost(cells.Cell<dbHostData>)
+}
+
+methods scriptHostSort {
+    fn Clone(self) scriptHostSort {
+        match self {
+            Plain: .Plain
+            DbHost(held): .DbHost(held.Clone())
+        }
+    }
+
+    fn asDbHost(self, node ScriptHost) DbHost {
+        match self {
+            DbHost(held): DbHost { base = node.Clone() cell = held.Clone() }
+            _: NoDbHost()
+        }
+    }
+
+    fn isDbHost(self) bool {
+        match self {
+            DbHost(_held): true
+            _: false
+        }
+    }
+}
+
+struct ScriptHost implements cells.Handle<ScriptHost> {
+    cell cells.Cell<scriptHostData>
+    sort scriptHostSort
+
+    fn Clone(self) ScriptHost { ScriptHost { cell = self.cell.Clone() sort = self.sort.Clone() } }
+
+    fn Same(self, other ScriptHost) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn MessageBox(self, prompt String, buttons i32, title String) i32 {
+        if self.IsDbHost() return self.AsDbHost().MessageBox(prompt, buttons, title)
+        panic("abstract")
+    }
+
+    fn InputBox(self, prompt String, title String, defaultValue String) Option<String> {
+        if self.IsDbHost() return self.AsDbHost().InputBox(prompt, title, defaultValue)
+        panic("abstract")
+    }
+
+    fn RunCommand(self, command String, args cells.List<SValue>, names cells.List<String>) Result<bool, values.Fault> {
+        if self.IsDbHost() return self.AsDbHost().RunCommand(command, args, names)
+        panic("abstract")
+    }
+
+    fn FindObject(self, kind String, name String) ScriptObject {
+        if self.IsDbHost() return self.AsDbHost().FindObject(kind, name)
+        panic("abstract")
+    }
+
+    fn OpenObjects(self, kind String) cells.List<String> {
+        if self.IsDbHost() return self.AsDbHost().OpenObjects(kind)
+        panic("abstract")
+    }
+
+    fn DebugPrint(self, text String) void {
+        if self.IsDbHost() {
+            self.AsDbHost().DebugPrint(text)
+            return
+        }
+        panic("abstract")
+    }
+
+    fn AsDbHost(self) DbHost { self.sort.asDbHost(self) }
+
+    fn IsDbHost(self) bool { self.sort.isDbHost() }
+}
+
+fn NoScriptHost() ScriptHost { ScriptHost { cell = cells.NullCell<scriptHostData>() sort = .Plain } }
+
+fn scriptHostFields() scriptHostData {
+
+    scriptHostData {
+        made = true
+    }
+}
+
+struct aggregateProviderData {
+    made bool
+}
+
+enum aggregateProviderSort {
+    Plain
+    SpanAggregates(cells.Cell<spanAggregatesData>)
+    FormAggregates(cells.Cell<formAggregatesData>)
+}
+
+methods aggregateProviderSort {
+    fn Clone(self) aggregateProviderSort {
+        match self {
+            Plain: .Plain
+            SpanAggregates(held): .SpanAggregates(held.Clone())
+            FormAggregates(held): .FormAggregates(held.Clone())
+        }
+    }
+
+    fn asSpanAggregates(self, node AggregateProvider) SpanAggregates {
+        match self {
+            SpanAggregates(held): SpanAggregates { base = node.Clone() cell = held.Clone() }
+            _: NoSpanAggregates()
+        }
+    }
+
+    fn isSpanAggregates(self) bool {
+        match self {
+            SpanAggregates(_held): true
+            _: false
+        }
+    }
+
+    fn asFormAggregates(self, node AggregateProvider) FormAggregates {
+        match self {
+            FormAggregates(held): FormAggregates { base = node.Clone() cell = held.Clone() }
+            _: NoFormAggregates()
+        }
+    }
+
+    fn isFormAggregates(self) bool {
+        match self {
+            FormAggregates(_held): true
+            _: false
+        }
+    }
+}
+
+struct AggregateProvider implements cells.Handle<AggregateProvider> {
+    cell cells.Cell<aggregateProviderData>
+    sort aggregateProviderSort
+
+    fn Clone(self) AggregateProvider { AggregateProvider { cell = self.cell.Clone() sort = self.sort.Clone() } }
+
+    fn Same(self, other AggregateProvider) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Aggregate(self, function String, argument SExpr, rt ScriptRuntime, frame SFrame, &result SValue) Result<bool, values.Fault> {
+        if self.IsFormAggregates() return self.AsFormAggregates().Aggregate(function, argument, rt, frame, &result)
+        if self.IsSpanAggregates() return self.AsSpanAggregates().Aggregate(function, argument, rt, frame, &result)
+        panic("abstract")
+    }
+
+    fn AsSpanAggregates(self) SpanAggregates { self.sort.asSpanAggregates(self) }
+
+    fn IsSpanAggregates(self) bool { self.sort.isSpanAggregates() }
+
+    fn AsFormAggregates(self) FormAggregates { self.sort.asFormAggregates(self) }
+
+    fn IsFormAggregates(self) bool { self.sort.isFormAggregates() }
+}
+
+fn NoAggregateProvider() AggregateProvider { AggregateProvider { cell = cells.NullCell<aggregateProviderData>() sort = .Plain } }
+
+fn aggregateProviderFields() aggregateProviderData {
+
+    aggregateProviderData {
+        made = true
+    }
+}

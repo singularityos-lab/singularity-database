@@ -1,0 +1,871 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+import std.format
+import std.text as strings
+
+struct accessFormatData {
+    made bool
+}
+
+struct AccessFormat implements cells.Handle<AccessFormat> {
+    cell cells.Cell<accessFormatData>
+
+    fn Clone(self) AccessFormat { AccessFormat { cell = self.cell.Clone() } }
+
+    fn Same(self, other AccessFormat) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoAccessFormat() AccessFormat { AccessFormat { cell = cells.NullCell<accessFormatData>() } }
+
+fn accessFormatFields() accessFormatData {
+
+    accessFormatData {
+        made = true
+    }
+}
+
+fn freshAccessFormat() AccessFormat {
+
+    AccessFormat { cell = cells.NewCell(accessFormatFields()) }
+}
+
+fn NewAccessFormat() AccessFormat {
+    const made = freshAccessFormat()
+    made
+}
+
+fn AccessFormatMonths() cells.List<String> {
+    return cells.TextsOf([i18n.Tr("January"), i18n.Tr("February"), i18n.Tr("March"), i18n.Tr("April"), i18n.Tr("May"), i18n.Tr("June"), i18n.Tr("July"), i18n.Tr("August"), i18n.Tr("September"), i18n.Tr("October"), i18n.Tr("November"), i18n.Tr("December")])
+}
+
+fn AccessFormatDays() cells.List<String> {
+    return cells.TextsOf([i18n.Tr("Sunday"), i18n.Tr("Monday"), i18n.Tr("Tuesday"), i18n.Tr("Wednesday"), i18n.Tr("Thursday"), i18n.Tr("Friday"), i18n.Tr("Saturday")])
+}
+
+fn AccessFormatMonthName(m i32, abbrev bool) String {
+    if m < 1 || m > 12 return ""
+    const n = AccessFormatMonths().At(m - 1)
+    return cells.Substring(n, 0, cells.CharOffset(n, numeric.MinInt(3, cells.CharCount(n)))) if abbrev else strings.Copy(n)
+}
+
+fn AccessFormatDayName(wd i32, abbrev bool) String {
+    if wd < 1 || wd > 7 return ""
+    const n = AccessFormatDays().At(wd - 1)
+    return cells.Substring(n, 0, cells.CharOffset(n, numeric.MinInt(3, cells.CharCount(n)))) if abbrev else strings.Copy(n)
+}
+
+fn AccessFormatWeekday(serial f64, firstDay i32) i32 {
+    const days = values.LongOfF64(numeric.Floor(serial))
+    const wd = values.IntOfI64(((days - 1) % 7 + 7) % 7) + 1
+    return ((wd - firstDay) % 7 + 7) % 7 + 1
+}
+
+fn AccessFormatIsDateFormat(fmt String) bool {
+    const f = values.Down(fmt)
+    if f == "general date" || f == "long date" || f == "medium date" || f == "short date" || f == "long time" || f == "medium time" || f == "short time" {
+        return true
+    }
+    var quote = false
+    var i = 0
+    while i < cells.Length(f) {
+        const c = cells.ByteAt(f, i)
+        if c == 34 {
+            quote = !quote
+        }
+        if quote {
+            i += 1
+            continue
+        }
+        if c == 92 {
+            i += 1
+            i += 1
+            continue
+        }
+        if c == 100 || c == 121 || c == 104 || c == 110 || c == 115 || c == 119 || c == 113 || c == 109 {
+            if c == 109 && !strings.Contains(f, "d") && !strings.Contains(f, "y") && !strings.Contains(f, "h") {
+                i += 1
+                continue
+            }
+            return true
+        }
+        i += 1
+    }
+    return false
+}
+
+fn AccessFormatFormat(valueValue SValue, fmt String) Result<String, values.Fault> {
+    const got = valueValue.Resolved() else fault { return .Err(fault) }
+    const v = got.Clone()
+    const f = strings.Copy(fmt)
+    const sections = AccessFormatSplitSections(f)
+    if v.IsNullValue() {
+        if sections.Size() >= 4 return .Ok(AccessFormatRenderLiteral(sections.At(3)))
+        return .Ok("")
+    }
+    const low = values.Down(cells.Strip(f))
+    if cells.Strip(f) == "" {
+        if v.Kind() == SKind.Date return .Ok(ScriptDateToDisplay(v.D()))
+        return .Ok(v.ToText())
+    }
+    if low == "general number" {
+        const got2 = v.ToDouble() else fault { return .Err(fault) }
+        return .Ok(ScriptFormatDouble(got2))
+    }
+    if low == "currency" {
+        const got2 = v.ToDouble() else fault { return .Err(fault) }
+        return .Ok(CodecFormatCurrency(got2, 2))
+    }
+    if low == "euro" {
+        const got2 = v.ToDouble() else fault { return .Err(fault) }
+        return .Ok("€" + CodecFormatNumber(got2, 2, true))
+    }
+    if low == "fixed" {
+        const got2 = v.ToDouble() else fault { return .Err(fault) }
+        return .Ok(CodecFormatNumber(got2, 2, false))
+    }
+    if low == "standard" {
+        const got2 = v.ToDouble() else fault { return .Err(fault) }
+        return .Ok(CodecFormatNumber(got2, 2, true))
+    }
+    if low == "percent" {
+        const got2 = v.ToDouble() else fault { return .Err(fault) }
+        return .Ok(CodecFormatNumber(got2 * 100.0, 2, false) + "%")
+    }
+    if low == "scientific" {
+        const got2 = v.ToDouble() else fault { return .Err(fault) }
+        return .Ok(AccessFormatScientific(got2, 2))
+    }
+    if low == "yes/no" {
+        return .Ok(i18n.Tr("Yes") if AccessFormatTruthy(v) else i18n.Tr("No"))
+    }
+    if low == "true/false" {
+        return .Ok(i18n.Tr("True") if AccessFormatTruthy(v) else i18n.Tr("False"))
+    }
+    if low == "on/off" {
+        return .Ok(i18n.Tr("On") if AccessFormatTruthy(v) else i18n.Tr("Off"))
+    }
+    if low == "general date" {
+        const got2 = v.ToDate() else fault { return .Err(fault) }
+        return .Ok(ScriptDateToDisplay(got2))
+    }
+    if low == "long date" {
+        const got2 = v.ToDate() else fault { return .Err(fault) }
+        return .Ok(AccessFormatDatePattern(got2, "dddd, mmmm d, yyyy"))
+    }
+    if low == "medium date" {
+        const got2 = v.ToDate() else fault { return .Err(fault) }
+        return .Ok(AccessFormatDatePattern(got2, "dd-mmm-yy"))
+    }
+    if low == "short date" {
+        const got2 = v.ToDate() else fault { return .Err(fault) }
+        return .Ok(AccessFormatDatePattern(got2, "dd/mm/yyyy" if LocaleGet().DayFirst() else "m/d/yyyy"))
+    }
+    if low == "long time" {
+        const got2 = v.ToDate() else fault { return .Err(fault) }
+        return .Ok(AccessFormatDatePattern(got2, "h:nn:ss AM/PM"))
+    }
+    if low == "medium time" {
+        const got2 = v.ToDate() else fault { return .Err(fault) }
+        return .Ok(AccessFormatDatePattern(got2, "hh:nn AM/PM"))
+    }
+    if low == "short time" {
+        const got2 = v.ToDate() else fault { return .Err(fault) }
+        return .Ok(AccessFormatDatePattern(got2, "hh:nn"))
+    }
+    if AccessFormatIsDateFormat(f) && (v.Kind() == SKind.Date || v.Kind() == SKind.String || v.IsNumeric()) {
+        var serial = 0.0
+        var failure Option<values.Fault> = .None
+        while true {
+            const got2 = v.ToDate() else fault {
+                failure = .Some(fault)
+                break
+            }
+            serial = got2
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Database.ScriptError") {
+                    const e = raised.Clone()
+                    return .Ok(v.ToText())
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        return .Ok(AccessFormatDatePattern(serial, f))
+    }
+    if AccessFormatIsTextFormat(f) || v.Kind() == SKind.String && !v.LooksNumeric() return .Ok(AccessFormatTextPattern(v.ToText(), sections.At(0)))
+    var x = 0.0
+    var failure Option<values.Fault> = .None
+    while true {
+        const got2 = v.ToDouble() else fault {
+            failure = .Some(fault)
+            break
+        }
+        x = got2
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.ScriptError") {
+                const e = raised.Clone()
+                return .Ok(AccessFormatTextPattern(v.ToText(), sections.At(0)))
+            } else {
+                return .Err(raised.Clone())
+            }
+        }
+        None: {}
+    }
+    var sec = sections.At(0)
+    var negSection = false
+    if x < 0.0 && sections.Size() >= 2 && sections.At(1) != "" {
+        sec = sections.At(1)
+        negSection = true
+    } else {
+        if x == 0.0 && sections.Size() >= 3 && sections.At(2) != "" {
+            sec = sections.At(2)
+        }
+    }
+    const r = AccessFormatNumberPattern(-x if negSection else x, sec)
+    return .Ok(r)
+}
+
+fn AccessFormatTruthy(v SValue) bool {
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = v.ToBool() else fault {
+            failure = .Some(fault)
+            break
+        }
+        return got
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.ScriptError") {
+                const e = raised.Clone()
+                return false
+            } else {
+            }
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn AccessFormatScientific(x f64, decimals i32) String {
+    if x == 0.0 return "0." + values.RepeatText(48, decimals) + "E+00"
+    var exp = values.IntOfF64(numeric.Floor(numeric.Log10(numeric.Abs(x))))
+    var mant = x / numeric.Pow(10.0, f64.From(exp))
+    if numeric.Abs(numeric.Round(mant * numeric.Pow(10.0, f64.From(decimals))) / numeric.Pow(10.0, f64.From(decimals))) >= 10.0 {
+        exp += 1
+        mant = mant / 10.0
+    }
+    var m = values.Replaced(values.Fixed(mant, decimals), ",", ".")
+    if LocaleGet().DecimalSep() == 44 {
+        m = values.Replaced(m, ".", ",")
+    }
+    return m + "E" + ("-" if exp < 0 else "+") + values.PadZero(format.I32(values.AbsI32(exp)), 2)
+}
+
+fn AccessFormatSplitSections(f String) cells.List<String> {
+    var parts = cells.Texts()
+    const sb = cells.NewWriter()
+    var quote = false
+    var i = 0
+    while i < cells.Length(f) {
+        const c = cells.ByteAt(f, i)
+        if c == 34 {
+            quote = !quote
+        }
+        if !quote && c == 92 && i + 1 < cells.Length(f) {
+            sb.Append(values.ByteText(c))
+            i += 1
+            sb.Append(values.ByteText(cells.ByteAt(f, i)))
+            i += 1
+            continue
+        }
+        if !quote && c == 59 {
+            parts.Add(sb.Text())
+            sb.Truncate(0)
+            i += 1
+            continue
+        }
+        sb.Append(values.ByteText(c))
+        i += 1
+    }
+    parts.Add(sb.Text())
+    return parts.Copy()
+}
+
+fn AccessFormatRenderLiteral(sec String) String {
+    const sb = cells.NewWriter()
+    var quote = false
+    var i = 0
+    while i < cells.Length(sec) {
+        const c = cells.ByteAt(sec, i)
+        if c == 34 {
+            quote = !quote
+            i += 1
+            continue
+        }
+        if !quote && c == 92 && i + 1 < cells.Length(sec) {
+            i += 1
+            sb.Append(values.ByteText(cells.ByteAt(sec, i)))
+            i += 1
+            continue
+        }
+        sb.Append(values.ByteText(c))
+        i += 1
+    }
+    return sb.Text()
+}
+
+fn AccessFormatIsTextFormat(f String) bool {
+    var quote = false
+    var i = 0
+    while i < cells.Length(f) {
+        const c = cells.ByteAt(f, i)
+        if c == 34 {
+            quote = !quote
+        }
+        if quote {
+            i += 1
+            continue
+        }
+        if c == 92 {
+            i += 1
+            i += 1
+            continue
+        }
+        if c == 64 || c == 38 || c == 60 || c == 62 || c == 33 return true
+        if c == 48 || c == 35 return false
+        i += 1
+    }
+    return false
+}
+
+fn AccessFormatTextPattern(text String, pattern String) String {
+    var slots = 0
+    var leftToRight = false
+    var upper = false
+    var lower = false
+    var quote = false
+    var i = 0
+    while i < cells.Length(pattern) {
+        const c = cells.ByteAt(pattern, i)
+        if c == 34 {
+            quote = !quote
+            i += 1
+            continue
+        }
+        if quote {
+            i += 1
+            continue
+        }
+        if c == 92 {
+            i += 1
+            i += 1
+            continue
+        }
+        if c == 64 || c == 38 {
+            slots += 1
+        } else {
+            if c == 33 {
+                leftToRight = true
+            } else {
+                if c == 60 {
+                    lower = true
+                } else {
+                    if c == 62 {
+                        upper = true
+                    }
+                }
+            }
+        }
+        i += 1
+    }
+    var t = strings.Copy(text)
+    if upper {
+        t = values.Up(text)
+    } else {
+        if lower {
+            t = values.Down(text)
+        }
+    }
+    if slots == 0 return t
+    var chars = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+    var ci = 0
+    var uc u32 = 0
+    while cells.NextChar(t, &ci, &uc) {
+        chars.Add(uc)
+    }
+    const takeFrom = 0 if leftToRight else numeric.MaxInt(0, chars.Size() - slots)
+    var head = ""
+    if !leftToRight && chars.Size() > slots {
+        const hb = cells.NewWriter()
+        for k in range(0, chars.Size() - slots, 1) {
+            hb.AppendChar(chars.At(k))
+        }
+        head = hb.Text()
+    }
+    const items = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+    items.Resize(slots, 0)
+    const outChars = items.Clone()
+    const avail = chars.Size() - (0 if leftToRight else takeFrom)
+    if leftToRight {
+        var k = 0
+        while k < slots && k < chars.Size() {
+            outChars.Set(k, chars.At(k))
+            k += 1
+        }
+    } else {
+        const pad = slots - numeric.MinInt(avail, slots)
+        for k in range(0, slots, 1) {
+            const src = takeFrom + k - pad
+            if k >= pad && src < chars.Size() {
+                outChars.Set(k, chars.At(src))
+            }
+        }
+    }
+    const sb = cells.NewWriterWith(head)
+    var slot = 0
+    quote = false
+    var i2 = 0
+    while i2 < cells.Length(pattern) {
+        const c = cells.ByteAt(pattern, i2)
+        if c == 34 {
+            quote = !quote
+            i2 += 1
+            continue
+        }
+        if quote {
+            sb.Append(values.ByteText(c))
+            i2 += 1
+            continue
+        }
+        if c == 92 && i2 + 1 < cells.Length(pattern) {
+            i2 += 1
+            sb.Append(values.ByteText(cells.ByteAt(pattern, i2)))
+            i2 += 1
+            continue
+        }
+        if c == 64 || c == 38 {
+            const before = slot
+            slot += 1
+            const ch = outChars.At(before)
+            if !values.IsGap(ch) {
+                sb.AppendChar(ch)
+            } else {
+                if c == 64 {
+                    sb.AppendChar(32)
+                }
+            }
+            i2 += 1
+            continue
+        }
+        if c == 33 || c == 60 || c == 62 {
+            i2 += 1
+            continue
+        }
+        sb.Append(values.ByteText(c))
+        i2 += 1
+    }
+    if leftToRight && chars.Size() > slots {
+        for k in range(slots, chars.Size(), 1) {
+            sb.AppendChar(chars.At(k))
+        }
+    }
+    return sb.Text()
+}
+
+fn AccessFormatNumberPattern(x f64, pattern String) String {
+    const p = strings.Copy(pattern)
+    var percent = false
+    var quote = false
+    var i = 0
+    while i < cells.Length(p) {
+        if cells.ByteAt(p, i) == 34 {
+            quote = !quote
+        } else {
+            if !quote && cells.ByteAt(p, i) == 92 {
+                i += 1
+            } else {
+                if !quote && cells.ByteAt(p, i) == 37 {
+                    percent = true
+                }
+            }
+        }
+        i += 1
+    }
+    const v = x * 100.0 if percent else x
+    var intZeros = 0
+    var intDigits = 0
+    var decZeros = 0
+    var decHashes = 0
+    var grouping = false
+    var dot = false
+    var sci = false
+    var sciDigits = 0
+    var sciPlus = false
+    var firstPh = -1
+    var lastPh = -1
+    quote = false
+    var i2 = 0
+    while i2 < cells.Length(p) {
+        const c = cells.ByteAt(p, i2)
+        if c == 34 {
+            quote = !quote
+            i2 += 1
+            continue
+        }
+        if quote {
+            i2 += 1
+            continue
+        }
+        if c == 92 {
+            i2 += 1
+            i2 += 1
+            continue
+        }
+        if sci {
+            if c == 48 || c == 35 {
+                sciDigits += 1
+                lastPh = i2
+            }
+            i2 += 1
+            continue
+        }
+        if c == 48 || c == 35 {
+            if firstPh < 0 {
+                firstPh = i2
+            }
+            lastPh = i2
+            if dot {
+                if c == 48 {
+                    decZeros = decZeros + decHashes + 1
+                } else {
+                    decHashes += 1
+                }
+            } else {
+                intDigits += 1
+                if c == 48 {
+                    intZeros += 1
+                }
+            }
+        } else {
+            if c == 46 && !dot {
+                dot = true
+                if firstPh < 0 {
+                    firstPh = i2
+                }
+                lastPh = i2
+            } else {
+                if c == 44 && !dot && firstPh >= 0 {
+                    grouping = true
+                } else {
+                    if (c == 69 || c == 101) && i2 + 1 < cells.Length(p) && (cells.ByteAt(p, i2 + 1) == 43 || cells.ByteAt(p, i2 + 1) == 45) {
+                        sci = true
+                        sciPlus = cells.ByteAt(p, i2 + 1) == 43
+                        i2 += 1
+                    }
+                }
+            }
+        }
+        i2 += 1
+    }
+    if firstPh < 0 return AccessFormatRenderLiteral(p)
+    const decimals = decZeros + decHashes
+    var body Option<String> = .None
+    const neg = v < 0.0
+    const av = numeric.Abs(v)
+    if sci {
+        var exp = 0 if av == 0.0 else values.IntOfF64(numeric.Floor(numeric.Log10(av)))
+        const mant = 0.0 if av == 0.0 else av / numeric.Pow(10.0, f64.From(exp - (intDigits - 1 if intDigits > 0 else 0)))
+        if intDigits > 1 {
+            exp -= intDigits - 1
+        }
+        const ms = values.Replaced(values.Fixed(mant, decimals), ",", ".")
+        body = .Some(AccessFormatLocalize(ms, false, intZeros) + "E" + ("-" if exp < 0 else ("+" if sciPlus else "")) + values.PadZero(format.I32(values.AbsI32(exp)), numeric.MaxInt(1, sciDigits)))
+    } else {
+        const s = values.Replaced(values.Fixed(av, decimals), ",", ".")
+        const d = cells.IndexOf(s, ".", 0)
+        var ip = cells.Substring(s, 0, d) if d >= 0 else strings.Copy(s)
+        var fp = cells.Substring(s, d + 1, -1) if d >= 0 else ""
+        while cells.Length(fp) > decZeros && strings.EndsWith(fp, "0") {
+            fp = cells.Substring(fp, 0, cells.Length(fp) - 1)
+        }
+        if ip == "0" && intZeros == 0 {
+            ip = ""
+        }
+        while cells.Length(ip) < intZeros {
+            ip = "0" + ip
+        }
+        if grouping && ip != "" {
+            ip = CodecGroupDigits(ip, LocaleGet().ThousandsSep())
+        }
+        body = .Some(strings.Copy(ip))
+        if dot && (fp != "" || decZeros > 0 || decimals == 0) {
+            if fp != "" || decZeros > 0 {
+                body = .Some(cells.OrEmpty(body) + (values.ByteText(LocaleGet().DecimalSep()) + fp))
+            } else {
+                if decimals == 0 && dot && cells.IndexOf(p, ".", 0) < lastPh {
+                    body = .Some(cells.OrEmpty(body) + "")
+                }
+            }
+        }
+        if dot && decimals == 0 && lastPh == cells.IndexOf(p, ".", 0) {
+            body = .Some(cells.OrEmpty(body) + values.ByteText(LocaleGet().DecimalSep()))
+        }
+    }
+    const sb = cells.NewWriter()
+    var placed = false
+    quote = false
+    var i3 = 0
+    while i3 < cells.Length(p) {
+        const c = cells.ByteAt(p, i3)
+        if c == 34 {
+            quote = !quote
+            i3 += 1
+            continue
+        }
+        if quote {
+            sb.Append(values.ByteText(c))
+            i3 += 1
+            continue
+        }
+        if c == 92 && i3 + 1 < cells.Length(p) {
+            i3 += 1
+            sb.Append(values.ByteText(cells.ByteAt(p, i3)))
+            i3 += 1
+            continue
+        }
+        if i3 >= firstPh && i3 <= lastPh {
+            if !placed {
+                if neg {
+                    sb.AppendChar(45)
+                }
+                sb.Append(cells.OrEmpty(body))
+                placed = true
+            }
+            i3 += 1
+            continue
+        }
+        if sci && (c == 69 || c == 101 || c == 43 || c == 45) && i3 > firstPh && i3 <= lastPh + 1 {
+            i3 += 1
+            continue
+        }
+        if c == 44 && i3 > firstPh && i3 < lastPh {
+            i3 += 1
+            continue
+        }
+        if c == 36 {
+            sb.Append(LocaleGet().Currency())
+            i3 += 1
+            continue
+        }
+        sb.Append(values.ByteText(c))
+        i3 += 1
+    }
+    return sb.Text()
+}
+
+fn AccessFormatLocalize(s String, grouping bool, minInt i32) String {
+    var r = strings.Copy(s)
+    if LocaleGet().DecimalSep() == 44 {
+        r = values.Replaced(r, ".", ",")
+    }
+    return r
+}
+
+fn AccessFormatDatePattern(serial f64, pattern String) String {
+    var y = 0
+    var m = 0
+    var d = 0
+    var hh = 0
+    var mm = 0
+    var ss = 0
+    ScriptSplitSerial(serial, &y, &m, &d, &hh, &mm, &ss)
+    const low = values.Down(pattern)
+    const ampm = strings.Contains(low, "am/pm") || strings.Contains(low, "a/p") || strings.Contains(low, "ampm")
+    const sb = cells.NewWriter()
+    var i = 0
+    const n = cells.Length(pattern)
+    var lastWasHour = false
+    while i < n {
+        const c = cells.ByteAt(pattern, i)
+        const lc = values.ByteOfU32(values.LowerChar(values.UintOfI8(values.SmallOfU8(c))))
+        if c == 34 {
+            var close = cells.IndexOfChar(pattern, 34, i + 1)
+            if close < 0 {
+                close = n
+            }
+            sb.Append(cells.Substring(pattern, i + 1, close - i - 1))
+            i = close + 1
+            continue
+        }
+        if c == 92 && i + 1 < n {
+            sb.Append(values.ByteText(cells.ByteAt(pattern, i + 1)))
+            i += 2
+            continue
+        }
+        var run = 1
+        while i + run < n && values.LowerChar(values.UintOfI8(values.SmallOfU8(cells.ByteAt(pattern, i + run)))) == values.UintOfI8(values.SmallOfU8(lc)) {
+            run += 1
+        }
+        if lc == 97 && (strings.StartsWith(cells.Substring(low, i, -1), "am/pm") || strings.StartsWith(cells.Substring(low, i, -1), "a/p") || strings.StartsWith(cells.Substring(low, i, -1), "ampm")) {
+            const rest = cells.Substring(pattern, i, -1)
+            const isUpper = cells.ByteAt(rest, 0) == 65
+            if strings.StartsWith(cells.Substring(low, i, -1), "am/pm") {
+                const t = "AM" if hh < 12 else "PM"
+                sb.Append(strings.Copy(t) if isUpper else values.Down(t))
+                i += 5
+            } else {
+                if strings.StartsWith(cells.Substring(low, i, -1), "ampm") {
+                    sb.Append("AM" if hh < 12 else "PM")
+                    i += 4
+                } else {
+                    const t = "A" if hh < 12 else "P"
+                    sb.Append(strings.Copy(t) if isUpper else values.Down(t))
+                    i += 3
+                }
+            }
+            continue
+        }
+        if lc == 121 {
+            if run >= 3 {
+                sb.Append(values.PadZero(format.I32(y), 4))
+            } else {
+                if run == 2 {
+                    sb.Append(values.PadZero(format.I32(y % 100), 2))
+                } else {
+                    sb.Append(format.I32(values.IntOfF64(serial - ScriptMakeSerial(y, 1, 1, 0, 0, 0)) + 1))
+                }
+            }
+        }
+        if lc == 109 {
+            if lastWasHour || run <= 2 && AccessFormatNextIsSeconds(low, i + run) {
+                sb.Append(values.PadZero(format.I32(mm), 2) if run >= 2 else format.I32(mm))
+            } else {
+                if run >= 4 {
+                    sb.Append(AccessFormatMonthName(m, false))
+                } else {
+                    if run == 3 {
+                        sb.Append(AccessFormatMonthName(m, true))
+                    } else {
+                        if run == 2 {
+                            sb.Append(values.PadZero(format.I32(m), 2))
+                        } else {
+                            sb.Append(format.I32(m))
+                        }
+                    }
+                }
+            }
+        }
+        if lc == 100 {
+            if run >= 6 {
+                sb.Append(AccessFormatDatePattern(serial, "dddd, mmmm d, yyyy"))
+            } else {
+                if run == 5 {
+                    sb.Append(AccessFormatDatePattern(serial, "dd/mm/yyyy" if LocaleGet().DayFirst() else "m/d/yyyy"))
+                } else {
+                    if run == 4 {
+                        sb.Append(AccessFormatDayName(AccessFormatWeekday(serial, 1), false))
+                    } else {
+                        if run == 3 {
+                            sb.Append(AccessFormatDayName(AccessFormatWeekday(serial, 1), true))
+                        } else {
+                            if run == 2 {
+                                sb.Append(values.PadZero(format.I32(d), 2))
+                            } else {
+                                sb.Append(format.I32(d))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if lc == 119 {
+            if run >= 2 {
+                sb.Append(format.I32(AccessFormatWeekOfYear(serial, 1)))
+            } else {
+                sb.Append(format.I32(AccessFormatWeekday(serial, 1)))
+            }
+        }
+        if lc == 113 {
+            sb.Append(format.I32((m - 1) / 3 + 1))
+        }
+        if lc == 104 {
+            var h12 = hh
+            if ampm {
+                h12 = hh % 12
+                if h12 == 0 {
+                    h12 = 12
+                }
+            }
+            sb.Append(values.PadZero(format.I32(h12), 2) if run >= 2 else format.I32(h12))
+        }
+        if lc == 110 {
+            sb.Append(values.PadZero(format.I32(mm), 2) if run >= 2 else format.I32(mm))
+        }
+        if lc == 115 {
+            sb.Append(values.PadZero(format.I32(ss), 2) if run >= 2 else format.I32(ss))
+        }
+        if lc == 116 {
+            while true {
+                if run >= 5 {
+                    sb.Append(AccessFormatDatePattern(serial, "h:nn:ss AM/PM"))
+                    break
+                }
+                for k in range(0, run, 1) {
+                    sb.Append(values.ByteText(c))
+                }
+                break
+            }
+        }
+        if lc == 99 {
+            sb.Append(ScriptDateToDisplay(serial))
+        }
+        if lc != 121 && lc != 109 && lc != 100 && lc != 119 && lc != 113 && lc != 104 && lc != 110 && lc != 115 && lc != 116 && lc != 99 {
+            for k in range(0, run, 1) {
+                sb.Append(values.ByteText(c))
+            }
+        }
+        lastWasHour = lc == 104 || lastWasHour && (c == 58 || c == 32)
+        if lc != 104 && c != 58 && c != 32 {
+            lastWasHour = false
+        }
+        i += run
+    }
+    return sb.Text()
+}
+
+fn AccessFormatNextIsSeconds(low String, from i32) bool {
+    var i = from
+    while i < cells.Length(low) && (cells.ByteAt(low, i) == 58 || cells.ByteAt(low, i) == 32 || cells.ByteAt(low, i) == 46) {
+        i += 1
+    }
+    return i < cells.Length(low) && cells.ByteAt(low, i) == 115
+}
+
+fn AccessFormatWeekOfYear(serial f64, firstDay i32) i32 {
+    var y = 0
+    var m = 0
+    var d = 0
+    var hh = 0
+    var mm = 0
+    var ss = 0
+    ScriptSplitSerial(serial, &y, &m, &d, &hh, &mm, &ss)
+    const jan1 = ScriptMakeSerial(y, 1, 1, 0, 0, 0)
+    const offset = AccessFormatWeekday(jan1, firstDay) - 1
+    return values.IntOfF64((numeric.Floor(serial) - jan1 + f64.From(offset)) / 7.0) + 1
+}

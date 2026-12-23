@@ -1,0 +1,1383 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+import std.format
+import std.text as strings
+
+struct scriptParserData {
+    toks cells.List<SToken>
+    pos i32
+    pendingLeft SExpr
+}
+
+struct ScriptParser implements cells.Handle<ScriptParser> {
+    cell cells.Cell<scriptParserData>
+
+    fn Clone(self) ScriptParser { ScriptParser { cell = self.cell.Clone() } }
+
+    fn Same(self, other ScriptParser) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Toks(self) cells.List<SToken> { cells.Read(self.cell, fn(data scriptParserData) cells.List<SToken> { data.toks.Clone() }) }
+
+    fn SetToks(self, value cells.List<SToken>) void { self.cell.Edit(fn(&data scriptParserData) void capture(value) { data.toks = value.Clone() }) }
+
+    fn Pos(self) i32 { cells.Read(self.cell, fn(data scriptParserData) i32 { data.pos }) }
+
+    fn SetPos(self, value i32) void { self.cell.Edit(fn(&data scriptParserData) void capture(value) { data.pos = value }) }
+
+    fn PendingLeft(self) SExpr { cells.Read(self.cell, fn(data scriptParserData) SExpr { data.pendingLeft.Clone() }) }
+
+    fn SetPendingLeft(self, value SExpr) void { self.cell.Edit(fn(&data scriptParserData) void capture(value) { data.pendingLeft = value.Clone() }) }
+
+    fn Peek(self, ahead i32) SToken {
+        const i = numeric.MinInt(self.Pos() + ahead, self.Toks().Size() - 1)
+        return self.Toks().At(i)
+    }
+
+    fn Next(self) SToken {
+        const t = self.Toks().At(self.Pos())
+        if self.Pos() < self.Toks().Size() - 1 {
+            self.SetPos(self.Pos() + 1)
+        }
+        return t
+    }
+
+    fn At(self, word String, ahead i32) bool {
+        return self.Peek(ahead).Is(word)
+    }
+
+    fn Accept(self, word String) bool {
+        if self.At(word, 0) {
+            discard self.Next()
+            return true
+        }
+        return false
+    }
+
+    fn Error(self, msg String) values.Fault {
+        return values.NewFault("Singularity.Apps.Database.ScriptError.SYNTAX", i18n.Fill2(i18n.Tr("Line %d: %s"), format.I32(self.Peek(0).Line()), msg))
+    }
+
+    fn Expect(self, word String) Result<bool, values.Fault> {
+        if !self.Accept(word) {
+            return .Err(self.Error(i18n.Fill2(i18n.Tr("Expected \"%s\" but found \"%s\"."), word, (i18n.Tr("end of line") if self.Peek(0).Kind() == STok.Eol else self.Peek(0).Text()))))
+        }
+        .Ok(true)
+    }
+
+    fn Ident(self) Result<String, values.Fault> {
+        const t = self.Peek(0)
+        if t.Kind() != STok.Ident {
+            return .Err(self.Error(i18n.Fill1(i18n.Tr("Expected a name but found \"%s\"."), t.Text())))
+        }
+        discard self.Next()
+        return .Ok(t.Text())
+    }
+
+    fn AtEol(self) bool {
+        const k = self.Peek(0).Kind()
+        return k == STok.Eol || k == STok.Eof
+    }
+
+    fn SkipEol(self) void {
+        while self.Peek(0).Kind() == STok.Eol {
+            discard self.Next()
+        }
+    }
+
+    fn EndStatement(self) Result<bool, values.Fault> {
+        if self.Peek(0).Kind() == STok.Eof return .Ok(true)
+        if self.Peek(0).Kind() != STok.Eol {
+            return .Err(self.Error(i18n.Fill1(i18n.Tr("Unexpected \"%s\"."), self.Peek(0).Text())))
+        }
+        self.SkipEol()
+        .Ok(true)
+    }
+
+    fn Module(self) Result<SModule, values.Fault> {
+        const m = NewSModule()
+        self.SkipEol()
+        while self.Peek(0).Kind() != STok.Eof {
+            if self.At("Option", 0) || self.At("Attribute", 0) || self.At("VERSION", 0) || self.At("DefInt", 0) || self.At("DefLng", 0) || self.At("DefStr", 0) || self.At("DefDbl", 0) || self.At("DefBool", 0) || self.At("DefVar", 0) || self.At("DefObj", 0) || self.At("DefDate", 0) || self.At("DefCur", 0) {
+                while !self.AtEol() {
+                    discard self.Next()
+                }
+                self.SkipEol()
+                continue
+            }
+            if self.At("BEGIN", 0) {
+                while !(self.At("END", 0) && self.Peek(1).Kind() == STok.Eol) && self.Peek(0).Kind() != STok.Eof {
+                    discard self.Next()
+                }
+                if self.Peek(0).Kind() != STok.Eof {
+                    discard self.Next()
+                }
+                self.SkipEol()
+                continue
+            }
+            var isPublic = true
+            const save = self.Pos()
+            if self.Accept("Private") {
+                isPublic = false
+            } else {
+                if self.Accept("Public") || self.Accept("Friend") || self.Accept("Global") {
+                    isPublic = true
+                }
+            }
+            discard self.Accept("Static")
+            if self.At("Sub", 0) || self.At("Function", 0) || self.At("Property", 0) {
+                const got = self.Procedure() else fault { return .Err(fault) }
+                const proc = got.Clone()
+                proc.SetIsPublic(isPublic)
+                proc.SetModule(m.Clone())
+                m.Procedures().Add(proc.Clone())
+                self.SkipEol()
+                continue
+            }
+            if self.At("Declare", 0) || self.At("Type", 0) || self.At("Enum", 0) || self.At("Event", 0) || self.At("Implements", 0) {
+                const closing = "Type" if self.At("Type", 0) else ("Enum" if self.At("Enum", 0) else "")
+                if closing != "" {
+                    if closing == "Enum" {
+                        const got = self.EnumBlock() else fault { return .Err(fault) }
+                        m.Declarations().Add(got.Clone())
+                        self.SkipEol()
+                        continue
+                    }
+                    while !(self.At("End", 0) && self.Peek(1).Is(closing)) && self.Peek(0).Kind() != STok.Eof {
+                        discard self.Next()
+                    }
+                    discard self.Next()
+                    discard self.Next()
+                }
+                while !self.AtEol() {
+                    discard self.Next()
+                }
+                self.SkipEol()
+                continue
+            }
+            self.SetPos(save)
+            if self.At("Dim", 0) || self.At("Private", 0) || self.At("Public", 0) || self.At("Global", 0) || self.At("Const", 0) || self.At("Static", 0) {
+                const got = self.DimStatement() else fault { return .Err(fault) }
+                const d = got.Clone()
+                if !isPublic {
+                    for v in d.AsSDim().Vars().Items() {
+                        discard m.PrivateNames().Add(values.Down(v.Name()))
+                    }
+                }
+                m.Declarations().Add(d.Clone())
+                const done = self.EndStatement() else fault { return .Err(fault) }
+                discard done
+                continue
+            }
+            return .Err(self.Error(i18n.Tr("Only declarations and procedures can be written outside a Sub or Function.")))
+        }
+        return .Ok(m)
+    }
+
+    fn EnumBlock(self) Result<SStmt, values.Fault> {
+        const done = self.Expect("Enum") else fault { return .Err(fault) }
+        discard done
+        const got = self.Ident() else fault { return .Err(fault) }
+        self.SkipEol()
+        const d = NewSDim()
+        d.SetIsConst(true)
+        var counter i64 = 0
+        while !(self.At("End", 0) && self.Peek(1).Is("Enum")) && self.Peek(0).Kind() != STok.Eof {
+            const v = NewSDimVar()
+            const got2 = self.Ident() else fault { return .Err(fault) }
+            v.SetName(strings.Copy(got2))
+            var valueValue = NoSExpr()
+            if self.Accept("=") {
+                const got3 = self.Expr() else fault { return .Err(fault) }
+                valueValue = got3.Clone()
+            } else {
+                valueValue = NewSLiteral(NewSValueInt(counter)).base.Clone()
+            }
+            const lit = valueValue.AsSLiteral()
+            if !lit.IsNull() {
+                var failure Option<values.Fault> = .None
+                while true {
+                    const got3 = lit.Value().ToInt() else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    counter = got3 + 1
+                    break
+                }
+                match failure {
+                    Some(raised): {
+                        if raised.Matches("Singularity.Apps.Database.ScriptError") {
+                        } else {
+                            return .Err(raised.Clone())
+                        }
+                    }
+                    None: {}
+                }
+            } else {
+                counter = counter + 1
+            }
+            d.Vars().Add(v.Clone())
+            d.Values().Add(valueValue.Clone())
+            self.SkipEol()
+        }
+        const done2 = self.Expect("End") else fault { return .Err(fault) }
+        discard done2
+        const done3 = self.Expect("Enum") else fault { return .Err(fault) }
+        discard done3
+        return .Ok(d.base.Clone())
+    }
+
+    fn Procedure(self) Result<SProcedure, values.Fault> {
+        const p = NewSProcedure()
+        p.SetLine(self.Peek(0).Line())
+        var closing Option<String> = .None
+        if self.Accept("Sub") {
+            p.SetKind("sub")
+            closing = .Some("Sub")
+        } else {
+            if self.Accept("Function") {
+                p.SetKind("function")
+                closing = .Some("Function")
+            } else {
+                const done = self.Expect("Property") else fault { return .Err(fault) }
+                discard done
+                closing = .Some("Property")
+                if self.Accept("Get") {
+                    p.SetKind("get")
+                } else {
+                    if self.Accept("Let") {
+                        p.SetKind("let")
+                    } else {
+                        const done2 = self.Expect("Set") else fault { return .Err(fault) }
+                        discard done2
+                        p.SetKind("set")
+                    }
+                }
+            }
+        }
+        const got = self.Ident() else fault { return .Err(fault) }
+        p.SetName(strings.Copy(got))
+        if self.Accept("(") {
+            if !self.At(")", 0) {
+                while true {
+                    const prm = NewSParam()
+                    while true {
+                        if self.Accept("Optional") {
+                            prm.SetOptional(true)
+                        } else {
+                            if self.Accept("ByVal") {
+                                prm.SetByVal(true)
+                            } else {
+                                if self.Accept("ByRef") {
+                                    prm.SetByVal(false)
+                                } else {
+                                    if self.Accept("ParamArray") {
+                                        prm.SetParamArray(true)
+                                    } else {
+                                        break
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    const got2 = self.Ident() else fault { return .Err(fault) }
+                    prm.SetName(strings.Copy(got2))
+                    if self.Accept("(") {
+                        const done = self.Expect(")") else fault { return .Err(fault) }
+                        discard done
+                        prm.SetIsArray(true)
+                    }
+                    if self.Accept("As") {
+                        const got3 = self.TypeName() else fault { return .Err(fault) }
+                    }
+                    if self.Accept("=") {
+                        const got3 = self.Expr() else fault { return .Err(fault) }
+                        prm.SetDefaultValue(got3.Clone())
+                    }
+                    p.Params().Add(prm.Clone())
+                    if !self.Accept(",") break
+                }
+            }
+            const done = self.Expect(")") else fault { return .Err(fault) }
+            discard done
+        }
+        if self.Accept("As") {
+            const got2 = self.TypeName() else fault { return .Err(fault) }
+        }
+        const done = self.EndStatement() else fault { return .Err(fault) }
+        discard done
+        const got2 = self.Block(cells.TextsOf(["End " + cells.OrEmpty(closing)])) else fault { return .Err(fault) }
+        p.SetBody(got2.Clone())
+        const done2 = self.Expect("End") else fault { return .Err(fault) }
+        discard done2
+        const done3 = self.Expect(cells.OrEmpty(closing)) else fault { return .Err(fault) }
+        discard done3
+        if !self.AtEol() {
+            return .Err(self.Error(i18n.Fill1(i18n.Tr("Unexpected \"%s\"."), self.Peek(0).Text())))
+        }
+        return .Ok(p)
+    }
+
+    fn TypeName(self) Result<String, values.Fault> {
+        discard self.Accept("New")
+        const got = self.Ident() else fault { return .Err(fault) }
+        var n = strings.Copy(got)
+        while self.Accept(".") {
+            const got2 = self.Ident() else fault { return .Err(fault) }
+            n += "." + got2
+        }
+        if self.Accept("*") {
+            const got2 = self.ExprPrimary() else fault { return .Err(fault) }
+        }
+        return .Ok(n)
+    }
+
+    fn AtTerminator(self, terms cells.List<String>) bool {
+        if self.Peek(0).Kind() == STok.Eof return true
+        for t in terms.Items() {
+            const words = cells.Split(t, " ", 0)
+            var all = true
+            for k in range(0, words.Size(), 1) {
+                if !self.At(words.At(k), k) {
+                    all = false
+                    break
+                }
+            }
+            if all return true
+        }
+        return false
+    }
+
+    fn Block(self, terms cells.List<String>) Result<cells.List<SStmt>, values.Fault> {
+        const list = cells.Handles<SStmt>()
+        self.SkipEol()
+        while !self.AtTerminator(terms) {
+            if self.At("End", 0) && (self.At("Sub", 1) || self.At("Function", 1) || self.At("Property", 1) || self.At("If", 1) || self.At("Select", 1) || self.At("With", 1)) {
+                return .Err(self.Error(i18n.Fill1(i18n.Tr("\"End %s\" does not match an open block."), self.Peek(1).Text())))
+            }
+            const got = self.Statement() else fault { return .Err(fault) }
+            const s = got.Clone()
+            if !s.IsNull() {
+                list.Add(s.Clone())
+            }
+            if s.IsSLabel() {
+                self.SkipEol()
+                continue
+            }
+            const done = self.EndStatement() else fault { return .Err(fault) }
+            discard done
+        }
+        return .Ok(list)
+    }
+
+    fn Statement(self) Result<SStmt, values.Fault> {
+        const line = self.Peek(0).Line()
+        const got = self.StatementInner() else fault { return .Err(fault) }
+        const s = got.Clone()
+        if !s.IsNull() {
+            s.SetLine(line)
+        }
+        return .Ok(s)
+    }
+
+    fn StatementInner(self) Result<SStmt, values.Fault> {
+        const t = self.Peek(0)
+        if t.Kind() == STok.Ident && !t.Bracketed() && self.Peek(1).Kind() == STok.Eol && self.Peek(1).Text() == ":" && !ScriptParserIsKeyword(t.Text()) {
+            discard self.Next()
+            discard self.Next()
+            const l = NewSLabel()
+            l.SetName(t.Text())
+            return .Ok(l.base.Clone())
+        }
+        if t.Kind() == STok.Number && self.Peek(1).Kind() != STok.Eol {
+            discard self.Next()
+        }
+        if self.At("Dim", 0) || self.At("ReDim", 0) || self.At("Const", 0) || self.At("Static", 0) || (self.At("Private", 0) || self.At("Public", 0)) && !self.At("Sub", 1) && !self.At("Function", 1) {
+            const got = self.DimStatement() else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        if self.At("If", 0) {
+            const got = self.IfStatement() else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        if self.At("Select", 0) {
+            const got = self.SelectStatement() else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        if self.At("For", 0) {
+            const got = self.ForStatement() else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        if self.At("Do", 0) {
+            const got = self.DoStatement() else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        if self.At("While", 0) {
+            const got = self.WhileStatement() else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        if self.At("With", 0) {
+            const got = self.WithStatement() else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        if self.Accept("Exit") {
+            const e = NewSExit()
+            const got = self.Ident() else fault { return .Err(fault) }
+            e.SetWhat(values.Down(got))
+            return .Ok(e.base.Clone())
+        }
+        if self.At("On", 0) && (self.At("Error", 1) || self.At("Local", 1)) {
+            discard self.Next()
+            discard self.Accept("Local")
+            const done = self.Expect("Error") else fault { return .Err(fault) }
+            discard done
+            const o = NewSOnError()
+            if self.Accept("Resume") {
+                const done2 = self.Expect("Next") else fault { return .Err(fault) }
+                discard done2
+                o.SetMode("resume-next")
+            } else {
+                const done2 = self.Expect("GoTo") else fault { return .Err(fault) }
+                discard done2
+                const lt = self.Next()
+                if lt.Kind() == STok.Number && lt.Text() == "0" {
+                    o.SetMode("none")
+                } else {
+                    if lt.Kind() == STok.Op && lt.Text() == "-" {
+                        discard self.Next()
+                        o.SetMode("none")
+                    } else {
+                        o.SetMode("goto")
+                        o.SetLabel(lt.Text())
+                    }
+                }
+            }
+            return .Ok(o.base.Clone())
+        }
+        if self.Accept("Resume") {
+            const r = NewSResume()
+            if self.Accept("Next") {
+                r.SetMode("next")
+            } else {
+                if self.AtEol() || self.At("Else", 0) {
+                    r.SetMode("retry")
+                } else {
+                    const lt = self.Next()
+                    r.SetMode("retry" if lt.Text() == "0" else "label")
+                    r.SetLabel(lt.Text())
+                }
+            }
+            return .Ok(r.base.Clone())
+        }
+        if self.Accept("GoTo") {
+            const g = NewSGoTo()
+            g.SetLabel(self.Next().Text())
+            return .Ok(g.base.Clone())
+        }
+        if self.At("End", 0) && self.AtEolAhead(1) {
+            discard self.Next()
+            const e = NewSExit()
+            e.SetWhat("end")
+            return .Ok(e.base.Clone())
+        }
+        if self.Accept("Stop") {
+            const e = NewSExit()
+            e.SetWhat("stop")
+            return .Ok(e.base.Clone())
+        }
+        if self.Accept("Call") {
+            const got = self.Postfix() else fault { return .Err(fault) }
+            const target = got.Clone()
+            const st = NewSExprStmt()
+            st.SetExpr(target.Clone() if target.IsSCall() else NewSCall(target).base.Clone())
+            return .Ok(st.base.Clone())
+        }
+        var isSet = false
+        if self.Accept("Set") {
+            isSet = true
+        } else {
+            discard self.Accept("Let")
+        }
+        if self.At("Debug", 0) && self.At(".", 1) && self.At("Print", 2) {
+            discard self.Next()
+            discard self.Next()
+            discard self.Next()
+            const call = NewSCall(NewSMember(NewSName("Debug").base, "Print", false).base)
+            call.SetParens(false)
+            const parts = cells.Handles<SExpr>()
+            while !self.AtEol() && !self.At("Else", 0) {
+                if self.Accept(";") || self.Accept(",") continue
+                const got = self.Expr() else fault { return .Err(fault) }
+                parts.Add(got.Clone())
+            }
+            var joined = NoSExpr()
+            for part in parts.Items() {
+                joined = part.Clone() if joined.IsNull() else NewSBinary("&", joined, part).base.Clone()
+            }
+            const found = joined.Clone()
+            call.Args().Add(NewSArg(found.Clone() if !found.IsNull() else NewSLiteral(NewSValueStr("")).base.Clone(), .None))
+            const st = NewSExprStmt()
+            st.SetExpr(call.base.Clone())
+            return .Ok(st.base.Clone())
+        }
+        const got = self.Postfix() else fault { return .Err(fault) }
+        const target = got.Clone()
+        if self.Accept("=") {
+            const a = NewSAssign()
+            a.SetTarget(target.Clone())
+            const got2 = self.Expr() else fault { return .Err(fault) }
+            a.SetValue(got2.Clone())
+            a.SetIsSet(isSet)
+            return .Ok(a.base.Clone())
+        }
+        if isSet {
+            return .Err(self.Error(i18n.Tr("Expected \"=\" after Set.")))
+        }
+        const st = NewSExprStmt()
+        if self.AtEol() || self.At("Else", 0) {
+            if target.IsSCall() {
+                st.SetExpr(target.Clone())
+            } else {
+                const c = NewSCall(target)
+                c.SetParens(false)
+                st.SetExpr(c.base.Clone())
+            }
+            return .Ok(st.base.Clone())
+        }
+        var call = NoSCall()
+        const pc = target.AsSCall()
+        if !pc.IsNull() && pc.Parens() && pc.Args().Size() == 1 && pc.Args().At(0).Name().IsNone() && (self.At(",", 0) || !self.AtEol()) {
+            call = NewSCall(pc.Target())
+            call.SetParens(false)
+            var chosen SExpr = NoSExpr()
+            if !pc.Args().At(0).Value().IsNull() {
+                const got2 = self.ContinueExpr(NewSParen(pc.Args().At(0).Value()).base) else fault { return .Err(fault) }
+                chosen = got2.Clone()
+            } else {
+                chosen = NoSExpr()
+            }
+            const first = chosen.Clone()
+            call.Args().Add(NewSArg(first, .None))
+            if self.Accept(",") {
+                const done = self.ParseArgsInto(call, false) else fault { return .Err(fault) }
+                discard done
+            }
+        } else {
+            call = NewSCall(target)
+            call.SetParens(false)
+            const done = self.ParseArgsInto(call, false) else fault { return .Err(fault) }
+            discard done
+        }
+        st.SetExpr(call.base.Clone())
+        return .Ok(st.base.Clone())
+    }
+
+    fn ContinueExpr(self, left SExpr) Result<SExpr, values.Fault> {
+        self.SetPendingLeft(left.Clone())
+        const got = self.Expr() else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn AtEolAhead(self, k i32) bool {
+        const kk = self.Peek(k).Kind()
+        return kk == STok.Eol || kk == STok.Eof
+    }
+
+    fn DimStatement(self) Result<SStmt, values.Fault> {
+        const d = NewSDim()
+        if self.Accept("ReDim") {
+            d.SetRedim(true)
+            if self.Accept("Preserve") {
+                d.SetPreserve(true)
+            }
+        } else {
+            if self.Accept("Const") {
+                d.SetIsConst(true)
+            } else {
+                if self.Accept("Static") {
+                    d.SetIsStatic(true)
+                } else {
+                    if !self.Accept("Dim") {
+                        if !self.Accept("Private") && !self.Accept("Public") {
+                            discard self.Accept("Global")
+                        }
+                    }
+                }
+                if self.Accept("Const") {
+                    d.SetIsConst(true)
+                }
+                discard self.Accept("WithEvents")
+            }
+        }
+        while true {
+            const v = NewSDimVar()
+            const got = self.Ident() else fault { return .Err(fault) }
+            v.SetName(strings.Copy(got))
+            if self.Accept("(") {
+                v.SetIsArray(true)
+                if !self.At(")", 0) {
+                    while true {
+                        const got2 = self.Expr() else fault { return .Err(fault) }
+                        const a = got2.Clone()
+                        if self.Accept("To") {
+                            v.Lower().Add(a.Clone())
+                            const got3 = self.Expr() else fault { return .Err(fault) }
+                            v.Bounds().Add(got3.Clone())
+                        } else {
+                            v.Lower().Add(NewSLiteral(NewSValueInt(0)).base.Clone())
+                            v.Bounds().Add(a.Clone())
+                        }
+                        if !self.Accept(",") break
+                    }
+                }
+                const done = self.Expect(")") else fault { return .Err(fault) }
+                discard done
+            }
+            if self.Accept("As") {
+                if self.Accept("New") {
+                    v.SetIsNew(true)
+                }
+                const got2 = self.TypeName() else fault { return .Err(fault) }
+                v.SetTypeName(strings.Copy(got2))
+            }
+            var valueValue = NoSExpr()
+            if self.Accept("=") {
+                const got2 = self.Expr() else fault { return .Err(fault) }
+                valueValue = got2.Clone()
+            }
+            d.Vars().Add(v.Clone())
+            d.Values().Add(valueValue.Clone())
+            if !self.Accept(",") break
+        }
+        return .Ok(d.base.Clone())
+    }
+
+    fn IfStatement(self) Result<SStmt, values.Fault> {
+        const done = self.Expect("If") else fault { return .Err(fault) }
+        discard done
+        const s = NewSIf()
+        const br = NewSIfBranch()
+        const got = self.Expr() else fault { return .Err(fault) }
+        br.SetCondition(got.Clone())
+        const done2 = self.Expect("Then") else fault { return .Err(fault) }
+        discard done2
+        s.Branches().Add(br.Clone())
+        if !self.AtEol() || self.Peek(0).Kind() == STok.Eol && self.Peek(0).Text() == ":" {
+            if self.Peek(0).Kind() == STok.Eol && self.Peek(0).Text() == ":" {
+                discard self.Next()
+            }
+            const got2 = self.InlineBlock() else fault { return .Err(fault) }
+            br.SetBody(got2.Clone())
+            if self.Accept("Else") {
+                const eb = NewSIfBranch()
+                const got3 = self.InlineBlock() else fault { return .Err(fault) }
+                eb.SetBody(got3.Clone())
+                s.Branches().Add(eb.Clone())
+            }
+            self.AcceptEndIfInline()
+            return .Ok(s.base.Clone())
+        }
+        const got2 = self.Block(cells.TextsOf(["ElseIf", "Else", "End If"])) else fault { return .Err(fault) }
+        br.SetBody(got2.Clone())
+        while true {
+            if self.Accept("ElseIf") {
+                const b = NewSIfBranch()
+                const got3 = self.Expr() else fault { return .Err(fault) }
+                b.SetCondition(got3.Clone())
+                const done3 = self.Expect("Then") else fault { return .Err(fault) }
+                discard done3
+                const got4 = self.Block(cells.TextsOf(["ElseIf", "Else", "End If"])) else fault { return .Err(fault) }
+                b.SetBody(got4.Clone())
+                s.Branches().Add(b.Clone())
+                continue
+            }
+            if self.Accept("Else") {
+                if self.At("If", 0) {
+                    discard self.Next()
+                    const b = NewSIfBranch()
+                    const got3 = self.Expr() else fault { return .Err(fault) }
+                    b.SetCondition(got3.Clone())
+                    const done3 = self.Expect("Then") else fault { return .Err(fault) }
+                    discard done3
+                    const got4 = self.Block(cells.TextsOf(["ElseIf", "Else", "End If"])) else fault { return .Err(fault) }
+                    b.SetBody(got4.Clone())
+                    s.Branches().Add(b.Clone())
+                    continue
+                }
+                const b = NewSIfBranch()
+                const got3 = self.Block(cells.TextsOf(["End If"])) else fault { return .Err(fault) }
+                b.SetBody(got3.Clone())
+                s.Branches().Add(b.Clone())
+            }
+            break
+        }
+        const done3 = self.Expect("End") else fault { return .Err(fault) }
+        discard done3
+        const done4 = self.Expect("If") else fault { return .Err(fault) }
+        discard done4
+        return .Ok(s.base.Clone())
+    }
+
+    fn AcceptEndIfInline(self) void {
+        if self.At("End", 0) && self.At("If", 1) {
+            discard self.Next()
+            discard self.Next()
+        }
+    }
+
+    fn InlineBlock(self) Result<cells.List<SStmt>, values.Fault> {
+        const list = cells.Handles<SStmt>()
+        while !(self.Peek(0).Kind() == STok.Eol && self.Peek(0).Text() == "\n") && self.Peek(0).Kind() != STok.Eof && !self.At("Else", 0) {
+            if self.Peek(0).Kind() == STok.Eol {
+                discard self.Next()
+                continue
+            }
+            const got = self.Statement() else fault { return .Err(fault) }
+            const s = got.Clone()
+            if !s.IsNull() {
+                list.Add(s.Clone())
+            }
+        }
+        return .Ok(list)
+    }
+
+    fn SelectStatement(self) Result<SStmt, values.Fault> {
+        const done = self.Expect("Select") else fault { return .Err(fault) }
+        discard done
+        const done2 = self.Expect("Case") else fault { return .Err(fault) }
+        discard done2
+        const s = NewSSelect()
+        const got = self.Expr() else fault { return .Err(fault) }
+        s.SetSubject(got.Clone())
+        const done3 = self.EndStatement() else fault { return .Err(fault) }
+        discard done3
+        while self.Accept("Case") {
+            const c = NewSCase()
+            if self.Accept("Else") {
+                c.SetIsElse(true)
+            } else {
+                while true {
+                    const t = NewSCaseTest()
+                    if self.Accept("Is") {
+                        t.SetKind("is")
+                        t.SetOp(self.Next().Text())
+                        const got2 = self.Expr() else fault { return .Err(fault) }
+                        t.SetA(got2.Clone())
+                    } else {
+                        const got2 = self.Expr() else fault { return .Err(fault) }
+                        t.SetA(got2.Clone())
+                        if self.Accept("To") {
+                            t.SetKind("range")
+                            const got3 = self.Expr() else fault { return .Err(fault) }
+                            t.SetB(got3.Clone())
+                        }
+                    }
+                    c.Tests().Add(t.Clone())
+                    if !self.Accept(",") break
+                }
+            }
+            const got2 = self.Block(cells.TextsOf(["Case", "End Select"])) else fault { return .Err(fault) }
+            c.SetBody(got2.Clone())
+            s.Cases().Add(c.Clone())
+        }
+        const done4 = self.Expect("End") else fault { return .Err(fault) }
+        discard done4
+        const done5 = self.Expect("Select") else fault { return .Err(fault) }
+        discard done5
+        return .Ok(s.base.Clone())
+    }
+
+    fn ForStatement(self) Result<SStmt, values.Fault> {
+        const done = self.Expect("For") else fault { return .Err(fault) }
+        discard done
+        if self.Accept("Each") {
+            const fe = NewSForEach()
+            const got = self.Ident() else fault { return .Err(fault) }
+            fe.SetVariable(NewSName(got).base.Clone())
+            const done2 = self.Expect("In") else fault { return .Err(fault) }
+            discard done2
+            const got2 = self.Expr() else fault { return .Err(fault) }
+            fe.SetCollection(got2.Clone())
+            const done3 = self.EndStatement() else fault { return .Err(fault) }
+            discard done3
+            const got3 = self.Block(cells.TextsOf(["Next"])) else fault { return .Err(fault) }
+            fe.SetBody(got3.Clone())
+            const done4 = self.Expect("Next") else fault { return .Err(fault) }
+            discard done4
+            if !self.AtEol() {
+                const got4 = self.Ident() else fault { return .Err(fault) }
+            }
+            return .Ok(fe.base.Clone())
+        }
+        const f = NewSFor()
+        const got = self.Ident() else fault { return .Err(fault) }
+        f.SetVariable(NewSName(got).base.Clone())
+        const done2 = self.Expect("=") else fault { return .Err(fault) }
+        discard done2
+        const got2 = self.Expr() else fault { return .Err(fault) }
+        f.SetFrom(got2.Clone())
+        const done3 = self.Expect("To") else fault { return .Err(fault) }
+        discard done3
+        const got3 = self.Expr() else fault { return .Err(fault) }
+        f.SetTo(got3.Clone())
+        if self.Accept("Step") {
+            const got4 = self.Expr() else fault { return .Err(fault) }
+            f.SetStep(got4.Clone())
+        }
+        const done4 = self.EndStatement() else fault { return .Err(fault) }
+        discard done4
+        const got4 = self.Block(cells.TextsOf(["Next"])) else fault { return .Err(fault) }
+        f.SetBody(got4.Clone())
+        const done5 = self.Expect("Next") else fault { return .Err(fault) }
+        discard done5
+        if !self.AtEol() && self.Peek(0).Kind() == STok.Ident {
+            const got5 = self.Ident() else fault { return .Err(fault) }
+            while self.Accept(",") {
+                const got6 = self.Ident() else fault { return .Err(fault) }
+            }
+        }
+        return .Ok(f.base.Clone())
+    }
+
+    fn DoStatement(self) Result<SStmt, values.Fault> {
+        const done = self.Expect("Do") else fault { return .Err(fault) }
+        discard done
+        const d = NewSDo()
+        if self.Accept("While") {
+            const got = self.Expr() else fault { return .Err(fault) }
+            d.SetPre(got.Clone())
+        } else {
+            if self.Accept("Until") {
+                const got = self.Expr() else fault { return .Err(fault) }
+                d.SetPre(got.Clone())
+                d.SetPreUntil(true)
+            }
+        }
+        const done2 = self.EndStatement() else fault { return .Err(fault) }
+        discard done2
+        const got = self.Block(cells.TextsOf(["Loop"])) else fault { return .Err(fault) }
+        d.SetBody(got.Clone())
+        const done3 = self.Expect("Loop") else fault { return .Err(fault) }
+        discard done3
+        if self.Accept("While") {
+            const got2 = self.Expr() else fault { return .Err(fault) }
+            d.SetPost(got2.Clone())
+        } else {
+            if self.Accept("Until") {
+                const got2 = self.Expr() else fault { return .Err(fault) }
+                d.SetPost(got2.Clone())
+                d.SetPostUntil(true)
+            }
+        }
+        return .Ok(d.base.Clone())
+    }
+
+    fn WhileStatement(self) Result<SStmt, values.Fault> {
+        const done = self.Expect("While") else fault { return .Err(fault) }
+        discard done
+        const d = NewSDo()
+        const got = self.Expr() else fault { return .Err(fault) }
+        d.SetPre(got.Clone())
+        const done2 = self.EndStatement() else fault { return .Err(fault) }
+        discard done2
+        const got2 = self.Block(cells.TextsOf(["Wend"])) else fault { return .Err(fault) }
+        d.SetBody(got2.Clone())
+        const done3 = self.Expect("Wend") else fault { return .Err(fault) }
+        discard done3
+        return .Ok(d.base.Clone())
+    }
+
+    fn WithStatement(self) Result<SStmt, values.Fault> {
+        const done = self.Expect("With") else fault { return .Err(fault) }
+        discard done
+        const w = NewSWith()
+        const got = self.Expr() else fault { return .Err(fault) }
+        w.SetTarget(got.Clone())
+        const done2 = self.EndStatement() else fault { return .Err(fault) }
+        discard done2
+        const got2 = self.Block(cells.TextsOf(["End With"])) else fault { return .Err(fault) }
+        w.SetBody(got2.Clone())
+        const done3 = self.Expect("End") else fault { return .Err(fault) }
+        discard done3
+        const done4 = self.Expect("With") else fault { return .Err(fault) }
+        discard done4
+        return .Ok(w.base.Clone())
+    }
+
+    fn Expr(self) Result<SExpr, values.Fault> {
+        const got = self.ExprImp() else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn ExprImp(self) Result<SExpr, values.Fault> {
+        const got = self.ExprEqv() else fault { return .Err(fault) }
+        var l = got.Clone()
+        while self.At("Imp", 0) {
+            discard self.Next()
+            const got2 = self.ExprEqv() else fault { return .Err(fault) }
+            l = NewSBinary("imp", l, got2).base.Clone()
+        }
+        return .Ok(l)
+    }
+
+    fn ExprEqv(self) Result<SExpr, values.Fault> {
+        const got = self.ExprXor() else fault { return .Err(fault) }
+        var l = got.Clone()
+        while self.At("Eqv", 0) {
+            discard self.Next()
+            const got2 = self.ExprXor() else fault { return .Err(fault) }
+            l = NewSBinary("eqv", l, got2).base.Clone()
+        }
+        return .Ok(l)
+    }
+
+    fn ExprXor(self) Result<SExpr, values.Fault> {
+        const got = self.ExprOr() else fault { return .Err(fault) }
+        var l = got.Clone()
+        while self.At("Xor", 0) {
+            discard self.Next()
+            const got2 = self.ExprOr() else fault { return .Err(fault) }
+            l = NewSBinary("xor", l, got2).base.Clone()
+        }
+        return .Ok(l)
+    }
+
+    fn ExprOr(self) Result<SExpr, values.Fault> {
+        const got = self.ExprAnd() else fault { return .Err(fault) }
+        var l = got.Clone()
+        while self.At("Or", 0) || self.At("OrElse", 0) {
+            discard self.Next()
+            const got2 = self.ExprAnd() else fault { return .Err(fault) }
+            l = NewSBinary("or", l, got2).base.Clone()
+        }
+        return .Ok(l)
+    }
+
+    fn ExprAnd(self) Result<SExpr, values.Fault> {
+        const got = self.ExprNot() else fault { return .Err(fault) }
+        var l = got.Clone()
+        while self.At("And", 0) || self.At("AndAlso", 0) {
+            discard self.Next()
+            const got2 = self.ExprNot() else fault { return .Err(fault) }
+            l = NewSBinary("and", l, got2).base.Clone()
+        }
+        return .Ok(l)
+    }
+
+    fn ExprNot(self) Result<SExpr, values.Fault> {
+        if self.PendingLeft().IsNull() && self.Accept("Not") {
+            const got = self.ExprNot() else fault { return .Err(fault) }
+            return .Ok(NewSUnary("not", got).base.Clone())
+        }
+        const got = self.ExprCompare() else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn ExprCompare(self) Result<SExpr, values.Fault> {
+        const got = self.ExprConcat() else fault { return .Err(fault) }
+        var l = got.Clone()
+        while true {
+            const t = self.Peek(0)
+            if t.Kind() == STok.Op && (t.Text() == "=" || t.Text() == "<>" || t.Text() == "<" || t.Text() == ">" || t.Text() == "<=" || t.Text() == ">=") {
+                discard self.Next()
+                const got2 = self.ExprConcat() else fault { return .Err(fault) }
+                l = NewSBinary(t.Text(), l, got2).base.Clone()
+            } else {
+                if self.At("Like", 0) {
+                    discard self.Next()
+                    const got2 = self.ExprConcat() else fault { return .Err(fault) }
+                    l = NewSBinary("like", l, got2).base.Clone()
+                } else {
+                    if self.At("Is", 0) {
+                        discard self.Next()
+                        if self.Accept("Not") {
+                            const got2 = self.ExprConcat() else fault { return .Err(fault) }
+                            const r = got2.Clone()
+                            l = NewSUnary("not", NewSBinary("is", l, r).base).base.Clone()
+                        } else {
+                            const got2 = self.ExprConcat() else fault { return .Err(fault) }
+                            l = NewSBinary("is", l, got2).base.Clone()
+                        }
+                    } else {
+                        if self.At("Between", 0) {
+                            discard self.Next()
+                            const got2 = self.ExprConcat() else fault { return .Err(fault) }
+                            const lo = got2.Clone()
+                            const done = self.Expect("And") else fault { return .Err(fault) }
+                            discard done
+                            const got3 = self.ExprConcat() else fault { return .Err(fault) }
+                            const hi = got3.Clone()
+                            l = NewSBinary("and", NewSBinary(">=", l, lo).base, NewSBinary("<=", l, hi).base).base.Clone()
+                        } else {
+                            if self.At("In", 0) && self.At("(", 1) {
+                                discard self.Next()
+                                discard self.Next()
+                                var any = NoSExpr()
+                                while true {
+                                    const got2 = self.Expr() else fault { return .Err(fault) }
+                                    const cmp = NewSBinary("=", l, got2)
+                                    any = (cmp.Clone() if any.IsNull() else NewSBinary("or", any, cmp.base)).base.Clone()
+                                    if !self.Accept(",") break
+                                }
+                                const done = self.Expect(")") else fault { return .Err(fault) }
+                                discard done
+                                const found = any.Clone()
+                                l = found.Clone() if !found.IsNull() else NewSLiteral(NewSValueBool(false)).base.Clone()
+                            } else {
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return .Ok(l)
+    }
+
+    fn ExprConcat(self) Result<SExpr, values.Fault> {
+        const got = self.ExprAdd() else fault { return .Err(fault) }
+        var l = got.Clone()
+        while self.Peek(0).Kind() == STok.Op && self.Peek(0).Text() == "&" {
+            discard self.Next()
+            const got2 = self.ExprAdd() else fault { return .Err(fault) }
+            l = NewSBinary("&", l, got2).base.Clone()
+        }
+        return .Ok(l)
+    }
+
+    fn ExprAdd(self) Result<SExpr, values.Fault> {
+        const got = self.ExprMod() else fault { return .Err(fault) }
+        var l = got.Clone()
+        while self.Peek(0).Kind() == STok.Op && (self.Peek(0).Text() == "+" || self.Peek(0).Text() == "-") {
+            const op = self.Next().Text()
+            const got2 = self.ExprMod() else fault { return .Err(fault) }
+            l = NewSBinary(op, l, got2).base.Clone()
+        }
+        return .Ok(l)
+    }
+
+    fn ExprMod(self) Result<SExpr, values.Fault> {
+        const got = self.ExprIntdiv() else fault { return .Err(fault) }
+        var l = got.Clone()
+        while self.At("Mod", 0) {
+            discard self.Next()
+            const got2 = self.ExprIntdiv() else fault { return .Err(fault) }
+            l = NewSBinary("mod", l, got2).base.Clone()
+        }
+        return .Ok(l)
+    }
+
+    fn ExprIntdiv(self) Result<SExpr, values.Fault> {
+        const got = self.ExprMul() else fault { return .Err(fault) }
+        var l = got.Clone()
+        while self.Peek(0).Kind() == STok.Op && self.Peek(0).Text() == "\\" {
+            discard self.Next()
+            const got2 = self.ExprMul() else fault { return .Err(fault) }
+            l = NewSBinary("\\", l, got2).base.Clone()
+        }
+        return .Ok(l)
+    }
+
+    fn ExprMul(self) Result<SExpr, values.Fault> {
+        const got = self.ExprUnary() else fault { return .Err(fault) }
+        var l = got.Clone()
+        while self.Peek(0).Kind() == STok.Op && (self.Peek(0).Text() == "*" || self.Peek(0).Text() == "/") {
+            const op = self.Next().Text()
+            const got2 = self.ExprUnary() else fault { return .Err(fault) }
+            l = NewSBinary(op, l, got2).base.Clone()
+        }
+        return .Ok(l)
+    }
+
+    fn ExprUnary(self) Result<SExpr, values.Fault> {
+        if self.PendingLeft().IsNull() && self.Peek(0).Kind() == STok.Op && (self.Peek(0).Text() == "-" || self.Peek(0).Text() == "+") {
+            const op = self.Next().Text()
+            const got = self.ExprUnary() else fault { return .Err(fault) }
+            const operand = got.Clone()
+            return .Ok(NewSUnary("neg", operand).base.Clone() if op == "-" else operand.Clone())
+        }
+        const got = self.ExprPow() else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn ExprPow(self) Result<SExpr, values.Fault> {
+        const got = self.Postfix() else fault { return .Err(fault) }
+        var l = got.Clone()
+        while self.Peek(0).Kind() == STok.Op && self.Peek(0).Text() == "^" {
+            discard self.Next()
+            var r = NoSExpr()
+            if self.Peek(0).Kind() == STok.Op && self.Peek(0).Text() == "-" {
+                discard self.Next()
+                const got2 = self.Postfix() else fault { return .Err(fault) }
+                r = NewSUnary("neg", got2).base.Clone()
+            } else {
+                const got2 = self.Postfix() else fault { return .Err(fault) }
+                r = got2.Clone()
+            }
+            l = NewSBinary("^", l, r).base.Clone()
+        }
+        return .Ok(l)
+    }
+
+    fn Postfix(self) Result<SExpr, values.Fault> {
+        var e = NoSExpr()
+        if !self.PendingLeft().IsNull() {
+            e = self.PendingLeft()
+            self.SetPendingLeft(NoSExpr())
+        } else {
+            const got = self.ExprPrimary() else fault { return .Err(fault) }
+            e = got.Clone()
+        }
+        while true {
+            const t = self.Peek(0)
+            if t.Kind() == STok.Op && t.Text() == "." && self.Peek(1).Kind() == STok.Ident {
+                discard self.Next()
+                const name = self.Next()
+                e = NewSMember(e, name.Text(), false).base.Clone()
+                continue
+            }
+            if t.Kind() == STok.Op && t.Text() == "!" && self.Peek(1).Kind() == STok.Ident {
+                discard self.Next()
+                const name = self.Next()
+                e = NewSMember(e, name.Text(), true).base.Clone()
+                continue
+            }
+            if t.Kind() == STok.Op && t.Text() == "(" {
+                discard self.Next()
+                const call = NewSCall(e)
+                if self.Peek(0).Kind() == STok.Op && self.Peek(0).Text() == "*" && self.Peek(1).Kind() == STok.Op && self.Peek(1).Text() == ")" {
+                    discard self.Next()
+                    call.Args().Add(NewSArg(NewSName("*").base, .None))
+                } else {
+                    if !self.At(")", 0) {
+                        const done = self.ParseArgsInto(call, true) else fault { return .Err(fault) }
+                        discard done
+                    }
+                }
+                const done = self.Expect(")") else fault { return .Err(fault) }
+                discard done
+                e = call.base.Clone()
+                continue
+            }
+            break
+        }
+        return .Ok(e)
+    }
+
+    fn ParseArgsInto(self, call SCall, inParens bool) Result<bool, values.Fault> {
+        while true {
+            if self.At(",", 0) {
+                call.Args().Add(NewSArg(NoSExpr(), .None))
+                discard self.Next()
+                if inParens && self.At(")", 0) {
+                    call.Args().Add(NewSArg(NoSExpr(), .None))
+                    return .Ok(true)
+                }
+                if !inParens && self.AtEol() return .Ok(true)
+                continue
+            }
+            if inParens && self.At(")", 0) return .Ok(true)
+            if !inParens && (self.AtEol() || self.At("Else", 0)) return .Ok(true)
+            var name Option<String> = .None
+            if self.Peek(0).Kind() == STok.Ident && self.Peek(1).Kind() == STok.Op && self.Peek(1).Text() == ":=" {
+                name = .Some(self.Next().Text())
+                discard self.Next()
+            }
+            if self.Accept("ByVal") {
+            }
+            const got = self.Expr() else fault { return .Err(fault) }
+            call.Args().Add(NewSArg(got, name))
+            if !self.Accept(",") return .Ok(true)
+            if inParens && self.At(")", 0) || !inParens && self.AtEol() {
+                call.Args().Add(NewSArg(NoSExpr(), .None))
+                return .Ok(true)
+            }
+        }
+        .Ok(true)
+    }
+
+    fn ExprPrimary(self) Result<SExpr, values.Fault> {
+        const t = self.Peek(0)
+        const line = t.Line()
+        var e = NoSExpr()
+        const subject = t.Kind()
+        match subject {
+            Number: {
+                discard self.Next()
+                e = NewSLiteral(NewSValueInt(values.LongOfF64(t.Number())) if t.Integer() else NewSValueDbl(t.Number())).base.Clone()
+            }
+            String: {
+                discard self.Next()
+                e = NewSLiteral(NewSValueStr(t.Text())).base.Clone()
+            }
+            Date: {
+                discard self.Next()
+                var serial = 0.0
+                if !ScriptParseDateText(t.Text(), &serial) {
+                    var iso Option<String> = .None
+                    var result String = ""
+                    const outcome = CodecParseDate(t.Text(), &result)
+                    iso = .Some(strings.Copy(result))
+                    if outcome {
+                        discard ScriptIsoToSerial(cells.OrEmpty(iso), &serial)
+                    } else {
+                        return .Err(self.Error(i18n.Fill1(i18n.Tr("\"%s\" is not a date."), t.Text())))
+                    }
+                }
+                e = NewSLiteral(NewSValueDate(serial)).base.Clone()
+            }
+            Op: {
+                if t.Text() == "(" {
+                    discard self.Next()
+                    const got = self.Expr() else fault { return .Err(fault) }
+                    const inner = got.Clone()
+                    const done = self.Expect(")") else fault { return .Err(fault) }
+                    discard done
+                    e = NewSParen(inner).base.Clone()
+                } else {
+                    if t.Text() == "." || t.Text() == "!" {
+                        discard self.Next()
+                        const bang = t.Text() == "!"
+                        const got = self.Ident() else fault { return .Err(fault) }
+                        const name = strings.Copy(got)
+                        e = NewSMember(NoSExpr(), name, bang).base.Clone()
+                    } else {
+                        return .Err(self.Error(i18n.Fill1(i18n.Tr("Unexpected \"%s\"."), t.Text())))
+                    }
+                }
+            }
+            Ident: {
+                while true {
+                    if !t.Bracketed() {
+                        if t.Is("True") {
+                            discard self.Next()
+                            e = NewSLiteral(NewSValueBool(true)).base.Clone()
+                            break
+                        }
+                        if t.Is("False") {
+                            discard self.Next()
+                            e = NewSLiteral(NewSValueBool(false)).base.Clone()
+                            break
+                        }
+                        if t.Is("Null") {
+                            discard self.Next()
+                            e = NewSLiteral(NewSValueNull()).base.Clone()
+                            break
+                        }
+                        if t.Is("Nothing") {
+                            discard self.Next()
+                            e = NewSLiteral(NewSValueNothing()).base.Clone()
+                            break
+                        }
+                        if t.Is("Empty") {
+                            discard self.Next()
+                            e = NewSLiteral(NewSValueEmpty()).base.Clone()
+                            break
+                        }
+                        if t.Is("New") {
+                            discard self.Next()
+                            const got = self.TypeName() else fault { return .Err(fault) }
+                            e = NewSNew(got).base.Clone()
+                            break
+                        }
+                        if t.Is("TypeOf") {
+                            discard self.Next()
+                            const got = self.Postfix() else fault { return .Err(fault) }
+                            const operand = got.Clone()
+                            const done = self.Expect("Is") else fault { return .Err(fault) }
+                            discard done
+                            const got2 = self.TypeName() else fault { return .Err(fault) }
+                            e = NewSTypeOf(operand, got2).base.Clone()
+                            break
+                        }
+                        if t.Is("AddressOf") {
+                            discard self.Next()
+                            const got = self.Ident() else fault { return .Err(fault) }
+                            e = NewSLiteral(NewSValueStr(got)).base.Clone()
+                            break
+                        }
+                    }
+                    discard self.Next()
+                    e = NewSName(t.Text()).base.Clone()
+                    break
+                }
+            }
+            _: {
+                return .Err(self.Error(i18n.Tr("An expression is missing.") if self.AtEol() else i18n.Fill1(i18n.Tr("Unexpected \"%s\"."), t.Text())))
+            }
+        }
+        e.SetLine(line)
+        return .Ok(e)
+    }
+}
+
+fn NoScriptParser() ScriptParser { ScriptParser { cell = cells.NullCell<scriptParserData>() } }
+
+fn scriptParserFields() scriptParserData {
+
+    scriptParserData {
+        toks = cells.NullList<SToken>()
+        pos = 0
+        pendingLeft = NoSExpr()
+    }
+}
+
+fn freshScriptParser() ScriptParser {
+
+    ScriptParser { cell = cells.NewCell(scriptParserFields()) }
+}
+
+fn NewScriptParser(toks cells.List<SToken>) ScriptParser {
+    const made = freshScriptParser()
+    made.SetToks(toks.Clone())
+    made.SetPos(0)
+    made
+}
+
+fn ScriptParserParseModule(source String, name String) Result<SModule, values.Fault> {
+    const got = ScriptLexerTokenize(source) else fault { return .Err(fault) }
+    const p = NewScriptParser(got)
+    const got2 = p.Module() else fault { return .Err(fault) }
+    const m = got2.Clone()
+    m.SetName(strings.Copy(name))
+    return .Ok(m)
+}
+
+fn ScriptParserParseExpression(source String) Result<SExpr, values.Fault> {
+    const got = ScriptLexerTokenize(source) else fault { return .Err(fault) }
+    const p = NewScriptParser(got)
+    p.SkipEol()
+    const got2 = p.Expr() else fault { return .Err(fault) }
+    const e = got2.Clone()
+    p.SkipEol()
+    if p.Peek(0).Kind() != STok.Eof {
+        return .Err(p.Error(i18n.Fill1(i18n.Tr("Unexpected \"%s\" after the expression."), p.Peek(0).Text())))
+    }
+    return .Ok(e)
+}
+
+fn ScriptParserParseStatements(source String) Result<cells.List<SStmt>, values.Fault> {
+    const got = ScriptLexerTokenize(source) else fault { return .Err(fault) }
+    const p = NewScriptParser(got)
+    const got2 = p.Block(cells.Texts()) else fault { return .Err(fault) }
+    const list = got2.Clone()
+    if p.Peek(0).Kind() != STok.Eof {
+        return .Err(p.Error(i18n.Fill1(i18n.Tr("Unexpected \"%s\"."), p.Peek(0).Text())))
+    }
+    return .Ok(list)
+}
+
+fn ScriptParserIsKeyword(w String) bool {
+    const kws = cells.TextsOf(["Else", "End", "Loop", "Next", "Wend", "Case", "Then", "Do", "Resume", "Exit"])
+    for k in kws.Items() {
+        if strings.Compare(values.AsciiDown(k), values.AsciiDown(w)) == 0 return true
+    }
+    return false
+}

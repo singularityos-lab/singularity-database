@@ -1,0 +1,2938 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.numeric
+import sinty.platform
+import sinty.sqlite
+import sinty.values
+import std.format
+import std.text as strings
+
+struct undoEntryData {
+    label String
+    design bool
+    before cells.List<Snapshot>
+    after cells.List<Snapshot>
+    redoSql cells.List<String>
+    undoSql cells.List<String>
+}
+
+struct UndoEntry implements cells.Handle<UndoEntry> {
+    cell cells.Cell<undoEntryData>
+
+    fn Clone(self) UndoEntry { UndoEntry { cell = self.cell.Clone() } }
+
+    fn Same(self, other UndoEntry) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Label(self) String { cells.Read(self.cell, fn(data undoEntryData) String { strings.Copy(data.label) }) }
+
+    fn SetLabel(self, value String) void { self.cell.Edit(fn(&data undoEntryData) void capture(value) { data.label = strings.Copy(value) }) }
+
+    fn Design(self) bool { cells.Read(self.cell, fn(data undoEntryData) bool { data.design }) }
+
+    fn SetDesign(self, value bool) void { self.cell.Edit(fn(&data undoEntryData) void capture(value) { data.design = value }) }
+
+    fn Before(self) cells.List<Snapshot> { cells.Read(self.cell, fn(data undoEntryData) cells.List<Snapshot> { data.before.Clone() }) }
+
+    fn SetBefore(self, value cells.List<Snapshot>) void { self.cell.Edit(fn(&data undoEntryData) void capture(value) { data.before = value.Clone() }) }
+
+    fn After(self) cells.List<Snapshot> { cells.Read(self.cell, fn(data undoEntryData) cells.List<Snapshot> { data.after.Clone() }) }
+
+    fn SetAfter(self, value cells.List<Snapshot>) void { self.cell.Edit(fn(&data undoEntryData) void capture(value) { data.after = value.Clone() }) }
+
+    fn RedoSql(self) cells.List<String> { cells.Read(self.cell, fn(data undoEntryData) cells.List<String> { data.redoSql.Clone() }) }
+
+    fn SetRedoSql(self, value cells.List<String>) void { self.cell.Edit(fn(&data undoEntryData) void capture(value) { data.redoSql = value.Clone() }) }
+
+    fn UndoSql(self) cells.List<String> { cells.Read(self.cell, fn(data undoEntryData) cells.List<String> { data.undoSql.Clone() }) }
+
+    fn SetUndoSql(self, value cells.List<String>) void { self.cell.Edit(fn(&data undoEntryData) void capture(value) { data.undoSql = value.Clone() }) }
+}
+
+fn NoUndoEntry() UndoEntry { UndoEntry { cell = cells.NullCell<undoEntryData>() } }
+
+fn undoEntryFields() undoEntryData {
+
+    undoEntryData {
+        label = ""
+        design = false
+        before = cells.NullList<Snapshot>()
+        after = cells.NullList<Snapshot>()
+        redoSql = cells.Texts()
+        undoSql = cells.Texts()
+    }
+}
+
+fn freshUndoEntry() UndoEntry {
+
+    UndoEntry { cell = cells.NewCell(undoEntryFields()) }
+}
+
+fn NewUndoEntry(label String, design bool) UndoEntry {
+    const made = freshUndoEntry()
+    made.SetLabel(strings.Copy(label))
+    made.SetDesign(design)
+    made
+}
+
+struct snapshotData {
+    name String
+    kind String
+    def TableDef
+    createSql String
+    extraSql cells.List<String>
+    backup String
+    meta cells.Map<String, Option<String>>
+    metaKeys cells.List<String>
+}
+
+struct Snapshot implements cells.Handle<Snapshot> {
+    cell cells.Cell<snapshotData>
+
+    fn Clone(self) Snapshot { Snapshot { cell = self.cell.Clone() } }
+
+    fn Same(self, other Snapshot) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data snapshotData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data snapshotData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Kind(self) String { cells.Read(self.cell, fn(data snapshotData) String { strings.Copy(data.kind) }) }
+
+    fn SetKind(self, value String) void { self.cell.Edit(fn(&data snapshotData) void capture(value) { data.kind = strings.Copy(value) }) }
+
+    fn Def(self) TableDef { cells.Read(self.cell, fn(data snapshotData) TableDef { data.def.Clone() }) }
+
+    fn SetDef(self, value TableDef) void { self.cell.Edit(fn(&data snapshotData) void capture(value) { data.def = value.Clone() }) }
+
+    fn CreateSql(self) String { cells.Read(self.cell, fn(data snapshotData) String { strings.Copy(data.createSql) }) }
+
+    fn SetCreateSql(self, value String) void { self.cell.Edit(fn(&data snapshotData) void capture(value) { data.createSql = strings.Copy(value) }) }
+
+    fn ExtraSql(self) cells.List<String> { cells.Read(self.cell, fn(data snapshotData) cells.List<String> { data.extraSql.Clone() }) }
+
+    fn SetExtraSql(self, value cells.List<String>) void { self.cell.Edit(fn(&data snapshotData) void capture(value) { data.extraSql = value.Clone() }) }
+
+    fn Backup(self) String { cells.Read(self.cell, fn(data snapshotData) String { strings.Copy(data.backup) }) }
+
+    fn SetBackup(self, value String) void { self.cell.Edit(fn(&data snapshotData) void capture(value) { data.backup = strings.Copy(value) }) }
+
+    fn Meta(self) cells.Map<String, Option<String>> { cells.Read(self.cell, fn(data snapshotData) cells.Map<String, Option<String>> { data.meta.Clone() }) }
+
+    fn SetMeta(self, value cells.Map<String, Option<String>>) void { self.cell.Edit(fn(&data snapshotData) void capture(value) { data.meta = value.Clone() }) }
+
+    fn MetaKeys(self) cells.List<String> { cells.Read(self.cell, fn(data snapshotData) cells.List<String> { data.metaKeys.Clone() }) }
+
+    fn SetMetaKeys(self, value cells.List<String>) void { self.cell.Edit(fn(&data snapshotData) void capture(value) { data.metaKeys = value.Clone() }) }
+}
+
+fn NoSnapshot() Snapshot { Snapshot { cell = cells.NullCell<snapshotData>() } }
+
+fn snapshotFields() snapshotData {
+
+    snapshotData {
+        name = ""
+        kind = ""
+        def = NoTableDef()
+        createSql = ""
+        extraSql = cells.Texts()
+        backup = ""
+        meta = cells.TextMap<Option<String>>(fn(value Option<String>) Option<String> { cells.CopyOption(value) })
+        metaKeys = cells.Texts()
+    }
+}
+
+fn freshSnapshot() Snapshot {
+
+    Snapshot { cell = cells.NewCell(snapshotFields()) }
+}
+
+fn NewSnapshot() Snapshot {
+    const made = freshSnapshot()
+    made
+}
+
+struct designOpData {
+    run fn() Result<bool, values.Fault>
+}
+
+struct DesignOp implements cells.Handle<DesignOp> {
+    cell cells.Cell<designOpData>
+
+    fn Clone(self) DesignOp { DesignOp { cell = self.cell.Clone() } }
+
+    fn Same(self, other DesignOp) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) Result<bool, values.Fault> { cells.Read(self.cell, fn(data designOpData) Result<bool, values.Fault> { runDesignOp(data.run) }) }
+}
+
+fn NoDesignOp() DesignOp { DesignOp { cell = cells.NullCell<designOpData>() } }
+
+fn NewDesignOp($run fn() Result<bool, values.Fault>) DesignOp { DesignOp { cell = cells.NewCell<designOpData>(designOpData { run = run }) } }
+
+fn runDesignOp(call fn() Result<bool, values.Fault>) Result<bool, values.Fault> { call() }
+
+struct weakDatabase {
+    cell cells.Weak<databaseData>
+
+    fn Clone(self) weakDatabase { weakDatabase { cell = self.cell.Clone() } }
+
+    fn Get(self) Database { Database { cell = self.cell.Get() } }
+}
+
+struct databaseData {
+    db sqlite.Database
+    undoStack cells.List<UndoEntry>
+    redoStack cells.List<UndoEntry>
+    backupCounter i32
+    recording bool
+    tableCache cells.Map<String, TableDef>
+    linked cells.Map<String, LinkDef>
+    serverData cells.Map<String, ServerSnapshot>
+    linkChanges cells.List<LinkChange>
+    password Option<String>
+    watcher ChangeWatcher
+    locks RecordLocks
+    path String
+    isSdb bool
+    readOnly bool
+    isEncrypted bool
+    schemaChangedEvent cells.Signal<bool>
+    dataChangedEvent cells.Signal<String>
+    historyChangedEvent cells.Signal<bool>
+    dataRecordedEvent cells.Signal<cells.List<String>>
+    designRecordedEvent cells.Signal<bool>
+    linkChangedEvent cells.Signal<bool>
+    externalChangeEvent cells.Signal<bool>
+}
+
+struct Database implements cells.Handle<Database> {
+    cell cells.Cell<databaseData>
+
+    fn Clone(self) Database { Database { cell = self.cell.Clone() } }
+
+    fn Same(self, other Database) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Weak(self) weakDatabase { weakDatabase { cell = self.cell.Weak() } }
+
+    fn Db(self) sqlite.Database { cells.Read(self.cell, fn(data databaseData) sqlite.Database { data.db.Clone() }) }
+
+    fn SetDb(self, value sqlite.Database) void { self.cell.Edit(fn(&data databaseData) void capture(value) { data.db = value.Clone() }) }
+
+    fn UndoStack(self) cells.List<UndoEntry> { cells.Read(self.cell, fn(data databaseData) cells.List<UndoEntry> { data.undoStack.Clone() }) }
+
+    fn SetUndoStack(self, value cells.List<UndoEntry>) void { self.cell.Edit(fn(&data databaseData) void capture(value) { data.undoStack = value.Clone() }) }
+
+    fn RedoStack(self) cells.List<UndoEntry> { cells.Read(self.cell, fn(data databaseData) cells.List<UndoEntry> { data.redoStack.Clone() }) }
+
+    fn SetRedoStack(self, value cells.List<UndoEntry>) void { self.cell.Edit(fn(&data databaseData) void capture(value) { data.redoStack = value.Clone() }) }
+
+    fn BackupCounter(self) i32 { cells.Read(self.cell, fn(data databaseData) i32 { data.backupCounter }) }
+
+    fn SetBackupCounter(self, value i32) void { self.cell.Edit(fn(&data databaseData) void capture(value) { data.backupCounter = value }) }
+
+    fn Recording(self) bool { cells.Read(self.cell, fn(data databaseData) bool { data.recording }) }
+
+    fn SetRecording(self, value bool) void { self.cell.Edit(fn(&data databaseData) void capture(value) { data.recording = value }) }
+
+    fn TableCache(self) cells.Map<String, TableDef> { cells.Read(self.cell, fn(data databaseData) cells.Map<String, TableDef> { data.tableCache.Clone() }) }
+
+    fn SetTableCache(self, value cells.Map<String, TableDef>) void { self.cell.Edit(fn(&data databaseData) void capture(value) { data.tableCache = value.Clone() }) }
+
+    fn Linked(self) cells.Map<String, LinkDef> { cells.Read(self.cell, fn(data databaseData) cells.Map<String, LinkDef> { data.linked.Clone() }) }
+
+    fn SetLinked(self, value cells.Map<String, LinkDef>) void { self.cell.Edit(fn(&data databaseData) void capture(value) { data.linked = value.Clone() }) }
+
+    fn ServerData(self) cells.Map<String, ServerSnapshot> { cells.Read(self.cell, fn(data databaseData) cells.Map<String, ServerSnapshot> { data.serverData.Clone() }) }
+
+    fn SetServerData(self, value cells.Map<String, ServerSnapshot>) void { self.cell.Edit(fn(&data databaseData) void capture(value) { data.serverData = value.Clone() }) }
+
+    fn LinkChanges(self) cells.List<LinkChange> { cells.Read(self.cell, fn(data databaseData) cells.List<LinkChange> { data.linkChanges.Clone() }) }
+
+    fn SetLinkChanges(self, value cells.List<LinkChange>) void { self.cell.Edit(fn(&data databaseData) void capture(value) { data.linkChanges = value.Clone() }) }
+
+    fn Password(self) Option<String> { cells.Read(self.cell, fn(data databaseData) Option<String> { cells.CopyOption(data.password) }) }
+
+    fn SetPassword(self, value Option<String>) void { self.cell.Edit(fn(&data databaseData) void capture(value) { data.password = cells.CopyOption(value) }) }
+
+    fn Watcher(self) ChangeWatcher { cells.Read(self.cell, fn(data databaseData) ChangeWatcher { data.watcher.Clone() }) }
+
+    fn SetWatcher(self, value ChangeWatcher) void { self.cell.Edit(fn(&data databaseData) void capture(value) { data.watcher = value.Clone() }) }
+
+    fn Locks(self) RecordLocks { cells.Read(self.cell, fn(data databaseData) RecordLocks { data.locks.Clone() }) }
+
+    fn SetLocks(self, value RecordLocks) void { self.cell.Edit(fn(&data databaseData) void capture(value) { data.locks = value.Clone() }) }
+
+    fn Path(self) String { cells.Read(self.cell, fn(data databaseData) String { strings.Copy(data.path) }) }
+
+    fn SetPath(self, value String) void { self.cell.Edit(fn(&data databaseData) void capture(value) { data.path = strings.Copy(value) }) }
+
+    fn IsSdb(self) bool { cells.Read(self.cell, fn(data databaseData) bool { data.isSdb }) }
+
+    fn SetIsSdb(self, value bool) void { self.cell.Edit(fn(&data databaseData) void capture(value) { data.isSdb = value }) }
+
+    fn ReadOnly(self) bool { cells.Read(self.cell, fn(data databaseData) bool { data.readOnly }) }
+
+    fn SetReadOnly(self, value bool) void { self.cell.Edit(fn(&data databaseData) void capture(value) { data.readOnly = value }) }
+
+    fn IsEncrypted(self) bool { cells.Read(self.cell, fn(data databaseData) bool { data.isEncrypted }) }
+
+    fn SetIsEncrypted(self, value bool) void { self.cell.Edit(fn(&data databaseData) void capture(value) { data.isEncrypted = value }) }
+
+    fn OnSchemaChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data databaseData) cells.Signal<bool> { data.schemaChangedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitSchemaChanged(self) void { cells.Read(self.cell, fn(data databaseData) cells.Signal<bool> { data.schemaChangedEvent.Clone() }).Emit(true) }
+
+    fn ForgetSchemaChanged(self, id u64) void { cells.Read(self.cell, fn(data databaseData) cells.Signal<bool> { data.schemaChangedEvent.Clone() }).Disconnect(id) }
+
+    fn OnDataChanged(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data databaseData) cells.Signal<String> { data.dataChangedEvent.Clone() }).Connect($handler) }
+
+    fn EmitDataChanged(self, table String) void { cells.Read(self.cell, fn(data databaseData) cells.Signal<String> { data.dataChangedEvent.Clone() }).Emit(table) }
+
+    fn ForgetDataChanged(self, id u64) void { cells.Read(self.cell, fn(data databaseData) cells.Signal<String> { data.dataChangedEvent.Clone() }).Disconnect(id) }
+
+    fn OnHistoryChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data databaseData) cells.Signal<bool> { data.historyChangedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitHistoryChanged(self) void { cells.Read(self.cell, fn(data databaseData) cells.Signal<bool> { data.historyChangedEvent.Clone() }).Emit(true) }
+
+    fn ForgetHistoryChanged(self, id u64) void { cells.Read(self.cell, fn(data databaseData) cells.Signal<bool> { data.historyChangedEvent.Clone() }).Disconnect(id) }
+
+    fn OnDataRecorded(self, $handler fn(cells.List<String>) void) u64 { cells.Read(self.cell, fn(data databaseData) cells.Signal<cells.List<String>> { data.dataRecordedEvent.Clone() }).Connect($handler) }
+
+    fn EmitDataRecorded(self, stmts cells.List<String>) void { cells.Read(self.cell, fn(data databaseData) cells.Signal<cells.List<String>> { data.dataRecordedEvent.Clone() }).Emit(stmts) }
+
+    fn ForgetDataRecorded(self, id u64) void { cells.Read(self.cell, fn(data databaseData) cells.Signal<cells.List<String>> { data.dataRecordedEvent.Clone() }).Disconnect(id) }
+
+    fn OnDesignRecorded(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data databaseData) cells.Signal<bool> { data.designRecordedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitDesignRecorded(self) void { cells.Read(self.cell, fn(data databaseData) cells.Signal<bool> { data.designRecordedEvent.Clone() }).Emit(true) }
+
+    fn ForgetDesignRecorded(self, id u64) void { cells.Read(self.cell, fn(data databaseData) cells.Signal<bool> { data.designRecordedEvent.Clone() }).Disconnect(id) }
+
+    fn OnLinkChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data databaseData) cells.Signal<bool> { data.linkChangedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitLinkChanged(self) void { cells.Read(self.cell, fn(data databaseData) cells.Signal<bool> { data.linkChangedEvent.Clone() }).Emit(true) }
+
+    fn ForgetLinkChanged(self, id u64) void { cells.Read(self.cell, fn(data databaseData) cells.Signal<bool> { data.linkChangedEvent.Clone() }).Disconnect(id) }
+
+    fn OnExternalChange(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data databaseData) cells.Signal<bool> { data.externalChangeEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitExternalChange(self) void { cells.Read(self.cell, fn(data databaseData) cells.Signal<bool> { data.externalChangeEvent.Clone() }).Emit(true) }
+
+    fn ForgetExternalChange(self, id u64) void { cells.Read(self.cell, fn(data databaseData) cells.Signal<bool> { data.externalChangeEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data databaseData) cells.Signal<bool> { data.schemaChangedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data databaseData) cells.Signal<String> { data.dataChangedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data databaseData) cells.Signal<bool> { data.historyChangedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data databaseData) cells.Signal<cells.List<String>> { data.dataRecordedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data databaseData) cells.Signal<bool> { data.designRecordedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data databaseData) cells.Signal<bool> { data.linkChangedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data databaseData) cells.Signal<bool> { data.externalChangeEvent.Clone() }).Disconnect(id)
+    }
+
+    fn CanUndo(self) bool {
+        return self.UndoStack().Size() > 0
+    }
+
+    fn CanRedo(self) bool {
+        return self.RedoStack().Size() > 0
+    }
+
+    fn UndoLabel(self) String {
+        return self.UndoStack().At(self.UndoStack().Size() - 1).Label() if self.UndoStack().Size() > 0 else ""
+    }
+
+    fn RedoLabel(self) String {
+        return self.RedoStack().At(self.RedoStack().Size() - 1).Label() if self.RedoStack().Size() > 0 else ""
+    }
+
+    fn RecordLocks(self) RecordLocks {
+        if self.Locks().IsNull() {
+            self.SetLocks(NewRecordLocks(self, .None))
+        }
+        return self.Locks()
+    }
+
+    fn Handle(self) sqlite.Database {
+        return self.Db()
+    }
+
+    fn DisplayName(self) String {
+        if self.Path() == ":memory:" return i18n.Tr("Untitled Database")
+        const b = values.BaseName(self.Path())
+        const dot = values.LastIndexOf(b, ".", 0)
+        return cells.Substring(b, 0, dot) if dot > 0 else strings.Copy(b)
+    }
+
+    fn Exec(self, sql String) Result<bool, values.Fault> {
+        var err Option<String> = .None
+        var problem = ""
+        const code = self.Db().ExecMessage(sql, &problem)
+        err = .Some(problem)
+        const rc = code
+        if rc != sqlite.Ok() {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", cells.Or(err, self.Db().Errmsg())))
+        }
+        .Ok(true)
+    }
+
+    fn Prepare(self, sql String) Result<sqlite.Statement, values.Fault> {
+        var stmt = sqlite.NilStatement()
+        var made = sqlite.NilStatement()
+        const code = self.Db().PrepareV2(sql, &made)
+        stmt = made.Clone()
+        const rc = code
+        if rc != sqlite.Ok() {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", self.Db().Errmsg()))
+        }
+        return .Ok(stmt)
+    }
+
+    fn Check(self, rc i32) Result<bool, values.Fault> {
+        if rc != sqlite.Ok() && rc != sqlite.Done() && rc != sqlite.Row() {
+            const basic = rc & 0xff
+            if basic == sqlite.Constraint() {
+                return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.CONSTRAINT", self.ValidationMessage(self.Db().Errmsg())))
+            }
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", self.Db().Errmsg()))
+        }
+        .Ok(true)
+    }
+
+    fn ValidationMessage(self, msg String) String {
+        const key = "CHECK constraint failed: "
+        const at = cells.IndexOf(msg, key, 0)
+        if at < 0 return DatabaseFriendlyConstraint(msg)
+        const name = cells.Strip(cells.Substring(msg, at + cells.Length(key), -1))
+        var failure Option<values.Fault> = .None
+        while true {
+            if strings.StartsWith(name, "vr:") {
+                var rest = cells.Substring(name, 3, -1)
+                if strings.StartsWith(rest, "_sdb_new_") {
+                    rest = cells.Substring(rest, 9, -1)
+                }
+                const dot = values.LastIndexOf(rest, ".", 0)
+                if dot > 0 {
+                    const got = self.LoadTable(cells.Substring(rest, 0, dot)) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const def = got.Clone()
+                    const f = def.Find(cells.Substring(rest, dot + 1, -1))
+                    if !f.IsNull() {
+                        if f.ValidationText() != "" return f.ValidationText()
+                        return i18n.Fill2(i18n.Tr("The value entered for \"%s\" is not allowed by its validation rule %s."), f.Label(), (f.ValidationRule() if f.ValidationRule() != "" else f.Validation()))
+                    }
+                }
+            } else {
+                if strings.StartsWith(name, "tvr:") {
+                    var t = cells.Substring(name, 4, -1)
+                    if strings.StartsWith(t, "_sdb_new_") {
+                        t = cells.Substring(t, 9, -1)
+                    }
+                    const got = self.LoadTable(t) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const def = got.Clone()
+                    if def.ValidationText() != "" return def.ValidationText()
+                    return i18n.Fill1(i18n.Tr("The record is not allowed by the table validation rule %s."), def.ValidationRule())
+                }
+            }
+            break
+        }
+        return DatabaseFriendlyConstraint(msg)
+    }
+
+    fn Query(self, sql String, args cells.List<DbValue>, limit i32) Result<ResultSet, values.Fault> {
+        const got = self.Prepare(sql) else fault { return .Err(fault) }
+        const stmt = got.Clone()
+        if !args.IsNull() {
+            for i in range(0, args.Size(), 1) {
+                DatabaseBind(stmt, i + 1, args.At(i))
+            }
+        }
+        const rs = NewResultSet()
+        const n = stmt.ColumnCount()
+        const cols = values.TextsFilled(n, "")
+        for i in range(0, n, 1) {
+            const found = stmt.ColumnName(i)
+            cols.Set(i, strings.Copy(found) if !false else "")
+        }
+        rs.SetColumns(cols.Copy())
+        var rc = 0
+        var count = 0
+        while true {
+            rc = stmt.Step()
+            if !(rc == sqlite.Row()) break
+            if limit >= 0 && count >= limit break
+            const items = cells.Handles<DbValue>()
+            items.Resize(n, NoDbValue())
+            const vals = items.Clone()
+            for i in range(0, n, 1) {
+                vals.Set(i, DatabaseColumn(stmt, i))
+            }
+            rs.Rows().Add(NewRow(i64.From(count), vals))
+            count += 1
+        }
+        if rc != sqlite.Row() {
+            const done = self.Check(rc) else fault { return .Err(fault) }
+            discard done
+        }
+        rs.SetChanges(self.Db().Changes())
+        return .Ok(rs)
+    }
+
+    fn QueryInt(self, sql String, args cells.List<DbValue>) Result<i64, values.Fault> {
+        const got = self.Query(sql, args, 1) else fault { return .Err(fault) }
+        const rs = got.Clone()
+        if rs.Rows().Size() == 0 return .Ok(0)
+        return .Ok(rs.Rows().At(0).Get(0).AsInt())
+    }
+
+    fn Run(self, sql String, args cells.List<DbValue>) Result<i32, values.Fault> {
+        const got = self.Prepare(sql) else fault { return .Err(fault) }
+        const stmt = got.Clone()
+        if !args.IsNull() {
+            for i in range(0, args.Size(), 1) {
+                DatabaseBind(stmt, i + 1, args.At(i))
+            }
+        }
+        var rc = 0
+        while true {
+            rc = stmt.Step()
+            if !(rc == sqlite.Row()) break
+        }
+        const done = self.Check(rc) else fault { return .Err(fault) }
+        discard done
+        return .Ok(self.Db().Changes())
+    }
+
+    fn LastInsertRowid(self) i64 {
+        return self.Db().LastInsertRowid()
+    }
+
+    fn TotalChanges(self) i32 {
+        return self.Db().TotalChanges()
+    }
+
+    fn Begin(self) Result<bool, values.Fault> {
+        const done = self.Exec("SAVEPOINT sdb_op") else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn Commit(self) Result<bool, values.Fault> {
+        const done = self.Exec("RELEASE sdb_op") else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn Rollback(self) void {
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.Exec("ROLLBACK TO sdb_op") else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            const done2 = self.Exec("RELEASE sdb_op") else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done2
+            break
+        }
+    }
+
+    fn EnsureMeta(self) Result<bool, values.Fault> {
+        const done = self.Exec("CREATE TABLE IF NOT EXISTS " + MetaTable() + " (key TEXT PRIMARY KEY, value TEXT)") else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn HasMetaTable(self) bool {
+        var failure Option<values.Fault> = .None
+        while true {
+            const items = cells.Handles<DbValue>()
+            items.Add(NewDbValueText(MetaTable()))
+            const got = self.QueryInt("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?", items) else fault {
+                failure = .Some(fault)
+                break
+            }
+            return got > 0
+        }
+        match failure {
+            Some(e): {
+                return false
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn GetMeta(self, key String) Option<String> {
+        if !self.HasMetaTable() return .None
+        var failure Option<values.Fault> = .None
+        while true {
+            const items = cells.Handles<DbValue>()
+            items.Add(NewDbValueText(key))
+            const got = self.Query("SELECT value FROM " + MetaTable() + " WHERE key = ?", items, -1) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const rs = got.Clone()
+            if rs.Rows().Size() == 0 return .None
+            const v = rs.Rows().At(0).Get(0)
+            return .None if v.IsNullValue() else .Some(v.ToString())
+        }
+        match failure {
+            Some(e): {
+                return .None
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn SetMeta(self, key String, valueValue Option<String>) Result<bool, values.Fault> {
+        if valueValue.IsNone() {
+            if self.HasMetaTable() {
+                const items = cells.Handles<DbValue>()
+                items.Add(NewDbValueText(key))
+                const got = self.Run("DELETE FROM " + MetaTable() + " WHERE key = ?", items) else fault { return .Err(fault) }
+            }
+            return .Ok(true)
+        }
+        const done = self.EnsureMeta() else fault { return .Err(fault) }
+        discard done
+        const items = cells.Handles<DbValue>()
+        items.Add(NewDbValueText(key))
+        items.Add(NewDbValueText(cells.OrEmpty(valueValue)))
+        const got = self.Run("INSERT OR REPLACE INTO " + MetaTable() + " (key, value) VALUES (?, ?)", items) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn MetaKeys(self, prefix String) cells.List<String> {
+        const list = cells.Texts()
+        if !self.HasMetaTable() return list
+        var failure Option<values.Fault> = .None
+        while true {
+            const items = cells.Handles<DbValue>()
+            items.Add(NewDbValueInt(i64.From(cells.Length(prefix))))
+            items.Add(NewDbValueText(prefix))
+            const got = self.Query("SELECT key FROM " + MetaTable() + " WHERE substr(key, 1, ?) = ? ORDER BY key", items, -1) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const rs = got.Clone()
+            for r in rs.Rows().Items() {
+                list.Add(r.Get(0).ToString())
+            }
+            break
+        }
+        return list
+    }
+
+    fn RegisterLinkHook(self) void {
+        const data = self.Clone()
+        const data2 = data.Clone()
+        const call = fn(ctx sqlite.Context, args cells.List<sqlite.Value>, userData Database) void {
+            const selfValue = userData.Clone()
+            const c = NewLinkChange()
+            c.SetLink(cells.Or(args.At(0).ToText(), ""))
+            c.SetOp(cells.Or(args.At(1).ToText(), ""))
+            if args.At(2).ToType() != sqlite.Null() {
+                c.SetKey(MetaParseObject(args.At(2).ToText()))
+            }
+            if args.At(3).ToType() != sqlite.Null() {
+                c.SetValues(MetaParseObject(args.At(3).ToText()))
+            }
+            selfValue.LinkChanges().Add(c.Clone())
+            selfValue.EmitLinkChanged()
+            ctx.ResultNull()
+        }
+        discard self.Db().CreateFunction("sdb_link_change", 4, sqlite.Utf8(), fn(context sqlite.Context, given sqlite.Values) void capture($call, $data2) { call(context, given.All(), data2) })
+    }
+
+    fn LinkOf(self, name String) LinkDef {
+        const l = values.ValueOr<LinkDef>(self.Linked().Get(platform.CaseFold(name)), NoLinkDef())
+        return l.Clone() if !l.IsNull() && l.Available() else NoLinkDef()
+    }
+
+    fn IsLinked(self, name String) bool {
+        if self.LinkOf(name).IsNull() return false
+        var failure Option<values.Fault> = .None
+        while true {
+            const items = cells.Handles<DbValue>()
+            items.Add(NewDbValueText(name))
+            const got = self.QueryInt("SELECT count(*) FROM main.sqlite_master WHERE type = 'table' AND name = ? COLLATE NOCASE", items) else fault {
+                failure = .Some(fault)
+                break
+            }
+            return got == 0
+        }
+        match failure {
+            Some(e): {
+                return false
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn TableNames(self) cells.List<String> {
+        const list = cells.Texts()
+        const seen = cells.TextSet()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Query("SELECT name FROM main.sqlite_master WHERE type = 'table' ORDER BY name COLLATE NOCASE", cells.NullList<DbValue>(), -1) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const rs = got.Clone()
+            for r in rs.Rows().Items() {
+                const n = r.Get(0).ToString()
+                if !DatabaseIsInternal(n) {
+                    list.Add(strings.Copy(n))
+                    discard seen.Add(platform.CaseFold(n))
+                }
+            }
+            break
+        }
+        var added = false
+        for l in self.Linked().Values().Items() {
+            if l.Available() && seen.Add(platform.CaseFold(l.Name())) {
+                list.Add(l.Name())
+                added = true
+            }
+        }
+        if added {
+            list.Sort(fn(a String, b String) i32 {
+                values.Collate(platform.CaseFold(a), platform.CaseFold(b))
+            })
+        }
+        return list
+    }
+
+    fn ViewNames(self) cells.List<String> {
+        const list = cells.Texts()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Query("SELECT name FROM sqlite_master WHERE type = 'view' ORDER BY name COLLATE NOCASE", cells.NullList<DbValue>(), -1) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const rs = got.Clone()
+            for r in rs.Rows().Items() {
+                const n = r.Get(0).ToString()
+                if !DatabaseIsInternal(n) {
+                    list.Add(strings.Copy(n))
+                }
+            }
+            break
+        }
+        return list
+    }
+
+    fn ObjectExists(self, name String, typeValue Option<String>) bool {
+        if (typeValue.IsNone() || cells.IsText(typeValue, "table")) && !self.LinkOf(name).IsNull() return true
+        var failure Option<values.Fault> = .None
+        while true {
+            if !typeValue.IsNone() {
+                const items = cells.Handles<DbValue>()
+                items.Add(NewDbValueText(name))
+                items.Add(NewDbValueText(cells.OrEmpty(typeValue)))
+                const got = self.QueryInt("SELECT count(*) FROM sqlite_master WHERE name = ? COLLATE NOCASE AND type = ?", items) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                return got > 0
+            }
+            const items = cells.Handles<DbValue>()
+            items.Add(NewDbValueText(name))
+            const got = self.QueryInt("SELECT count(*) FROM sqlite_master WHERE name = ? COLLATE NOCASE AND type IN ('table', 'view')", items) else fault {
+                failure = .Some(fault)
+                break
+            }
+            return got > 0
+        }
+        match failure {
+            Some(e): {
+                return false
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn ObjectSql(self, name String) Option<String> {
+        const link = self.LinkOf(name)
+        if !link.IsNull() && self.IsLinked(name) {
+            var failure Option<values.Fault> = .None
+            while true {
+                const items = cells.Handles<DbValue>()
+                items.Add(NewDbValueText(link.StoredName()))
+                const got = self.Query("SELECT sql FROM " + SqlQuoteIdent(link.Schema()) + ".sqlite_master WHERE name = ? COLLATE NOCASE", items, -1) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const lr = got.Clone()
+                if lr.Rows().Size() > 0 return .Some(lr.Rows().At(0).Get(0).ToString())
+                break
+            }
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const items = cells.Handles<DbValue>()
+            items.Add(NewDbValueText(name))
+            const got = self.Query("SELECT sql FROM sqlite_master WHERE name = ? COLLATE NOCASE", items, -1) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const rs = got.Clone()
+            if rs.Rows().Size() == 0 return .None
+            return .Some(rs.Rows().At(0).Get(0).ToString())
+        }
+        match failure {
+            Some(e): {
+                return .None
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn UniqueObjectName(self, baseName String) String {
+        if !self.ObjectExists(baseName, .None) && self.GetMeta("form:" + baseName).IsNone() && self.GetMeta("report:" + baseName).IsNone() return strings.Copy(baseName)
+        var i = 2
+        while true {
+            const n = baseName + " " + format.I32(i)
+            if !self.ObjectExists(n, .None) && self.GetMeta("form:" + n).IsNone() && self.GetMeta("report:" + n).IsNone() return n
+            i += 1
+        }
+        panic("not reached")
+    }
+
+    fn CountRows(self, table String) i64 {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.QueryInt("SELECT count(*) FROM " + SqlQuoteIdent(table), cells.NullList<DbValue>()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            return got
+        }
+        match failure {
+            Some(e): {
+                return 0
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn Invalidate(self) void {
+        self.TableCache().Clear()
+    }
+
+    fn LoadTable(self, name String) Result<TableDef, values.Fault> {
+        const key = platform.CaseFold(name)
+        if self.TableCache().Has(key) return .Ok(values.ValueOr<TableDef>(self.TableCache().Get(key), NoTableDef()).Copy())
+        const got = self.Introspect(name) else fault { return .Err(fault) }
+        const def = got.Clone()
+        self.TableCache().Set(strings.Copy(key), def.Clone())
+        return .Ok(def.Copy())
+    }
+
+    fn Introspect(self, name String) Result<TableDef, values.Fault> {
+        const link = self.LinkOf(name) if self.IsLinked(name) else NoLinkDef()
+        const sp = SqlQuoteIdent(link.Schema()) + "." if !link.IsNull() else "main."
+        const items = cells.Handles<DbValue>()
+        items.Add(NewDbValueText(link.StoredName() if !link.IsNull() else strings.Copy(name)))
+        const got = self.Query("SELECT name, sql FROM " + sp + "sqlite_master WHERE type = 'table' AND name = ? COLLATE NOCASE", items, -1) else fault { return .Err(fault) }
+        const rs0 = got.Clone()
+        if rs0.Rows().Size() == 0 {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.NOT_FOUND", i18n.Fill1(i18n.Tr("The table \"%s\" does not exist."), name)))
+        }
+        const realName = rs0.Rows().At(0).Get(0).ToString()
+        const create = rs0.Rows().At(0).Get(1).ToString()
+        const def = NewTableDef(realName)
+        if !link.IsNull() {
+            def.SetLinkPath(link.Path())
+            def.SetLinkTable(link.Table())
+        }
+        const q = SqlQuoteIdent(realName)
+        const got2 = self.Query("PRAGMA " + sp + "table_xinfo(" + q + ")", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+        const info = got2.Clone()
+        var pkCount = 0
+        for r in info.Rows().Items() {
+            if r.Get(5).AsInt() > 0 {
+                pkCount += 1
+            }
+        }
+        const checks = SchemaParserColumnChecks(create)
+        const autoinc = strings.Contains(values.Up(create), "AUTOINCREMENT")
+        for r2 in info.Rows().Items() {
+            const colValue = r2.Get(1).ToString()
+            const decl = r2.Get(2).ToString()
+            const hidden = r2.Get(6).AsInt()
+            if hidden == 1 continue
+            const f = NewField(colValue, FieldTypeFromDeclared(decl))
+            f.SetTableName(strings.Copy(realName))
+            if hidden == 2 || hidden == 3 {
+                f.SetExpression(SchemaParserGeneratedExpression(create, colValue))
+            }
+            f.SetRequired(r2.Get(3).AsInt() != 0)
+            const dv = r2.Get(4)
+            if !dv.IsNullValue() {
+                f.SetDefaultValue(SchemaParserDefaultToInput(dv.ToString()))
+            }
+            f.SetPrimaryKey(r2.Get(5).AsInt() > 0)
+            if f.PrimaryKey() && pkCount == 1 && values.Up(decl) == "INTEGER" && (autoinc || !def.WithoutRowid()) {
+                f.SetFieldType(FieldType.Autonumber)
+            }
+            const paren = cells.IndexOf(decl, "(", 0)
+            if paren > 0 && f.FieldType().IsText() {
+                const close = cells.IndexOf(decl, ")", paren)
+                if close > paren {
+                    f.SetMaxLength(numeric.ParseInt(cells.Substring(decl, paren + 1, close - paren - 1)))
+                }
+            }
+            const ck = values.ValueOr<ColumnCheck>(checks.Get(platform.CaseFold(colValue)), NoColumnCheck())
+            if !ck.IsNull() {
+                if ck.Choices().Size() > 0 && f.FieldType() == FieldType.Text {
+                    f.SetFieldType(FieldType.Choice)
+                    f.SetChoices(ck.Choices().Copy())
+                } else {
+                    if ck.Choices().Size() > 0 && f.FieldType() == FieldType.Choice {
+                        f.SetChoices(ck.Choices().Copy())
+                    }
+                }
+                if ck.MaxLength() > 0 {
+                    f.SetMaxLength(ck.MaxLength())
+                }
+                f.SetValidation(ck.Other())
+            }
+            def.Fields().Add(f.Clone())
+        }
+        def.SetWithoutRowid(strings.Contains(values.Up(create), "WITHOUT ROWID"))
+        const got3 = self.Query("PRAGMA " + sp + "index_list(" + q + ")", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+        const idx = got3.Clone()
+        for r3 in idx.Rows().Items() {
+            const iname = r3.Get(1).ToString()
+            const unique = r3.Get(2).AsInt() != 0
+            const origin = r3.Get(3).ToString()
+            const got4 = self.Query("PRAGMA " + sp + "index_info(" + SqlQuoteIdent(iname) + ")", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+            const cols = got4.Clone()
+            var names = cells.Texts()
+            for c in cols.Rows().Items() {
+                names.Add(c.Get(2).ToString())
+            }
+            if origin == "pk" continue
+            if origin == "u" && names.Size() == 1 {
+                const f = def.Find(names.At(0))
+                if !f.IsNull() {
+                    f.SetUnique(true)
+                }
+                continue
+            }
+            if origin == "u" {
+                def.Indexes().Add(NewIndexDef(iname, names, true))
+                continue
+            }
+            if names.Size() == 1 && !unique && strings.StartsWith(iname, "idx_" + realName + "_") {
+                const f = def.Find(names.At(0))
+                if !f.IsNull() {
+                    f.SetIndexed(true)
+                    continue
+                }
+            }
+            def.Indexes().Add(NewIndexDef(iname, names, unique))
+        }
+        const got4 = self.Query("PRAGMA " + sp + "foreign_key_list(" + q + ")", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+        const fks = got4.Clone()
+        const byId = cells.IntMap<Relationship>(fn(value Relationship) Relationship { value.Clone() }).Ordered(cells.CompareInts)
+        for r4 in fks.Rows().Items() {
+            const id = values.IntOfI64(r4.Get(0).AsInt())
+            const refTable = r4.Get(2).ToString()
+            const from = r4.Get(3).ToString()
+            const toV = r4.Get(4)
+            const to = "" if toV.IsNullValue() else toV.ToString()
+            var rel = NoRelationship()
+            if !byId.Has(id) {
+                rel = NewRelationship(realName, from, refTable, to)
+                rel.SetOnUpdate(RefActionParse(r4.Get(5).ToString()))
+                rel.SetOnDelete(RefActionParse(r4.Get(6).ToString()))
+                byId.Set(id, rel.Clone())
+            } else {
+                rel = values.ValueOr<Relationship>(byId.Get(id), NoRelationship())
+                var a = rel.Columns().Copy()
+                a.Add(strings.Copy(from))
+                rel.SetColumns(a.Copy())
+                var b = rel.RefColumns().Copy()
+                b.Add(strings.Copy(to))
+                rel.SetRefColumns(b.Copy())
+            }
+        }
+        for rel in byId.Values().Items() {
+            var i = 0
+            while i < rel.RefColumns().Size() {
+                if rel.RefColumns().At(i) == "" {
+                    var failure Option<values.Fault> = .None
+                    while true {
+                        const got5 = self.PrimaryKeyOf(rel.RefTable()) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        const pk = got5.Clone()
+                        if i < pk.Size() {
+                            const rc = rel.RefColumns().Copy()
+                            rc.Set(i, pk.At(i))
+                            rel.SetRefColumns(rc.Copy())
+                        }
+                        break
+                    }
+                }
+                i += 1
+            }
+            def.Relationships().Add(rel.Clone())
+        }
+        if !link.IsNull() {
+            var failure Option<values.Fault> = .None
+            while true {
+                const items2 = cells.Handles<DbValue>()
+                items2.Add(NewDbValueText("table:" + realName))
+                const got5 = self.Query("SELECT value FROM " + SqlQuoteIdent(link.Schema()) + "._sdb_meta WHERE key = ?", items2, -1) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const mr = got5.Clone()
+                if mr.Rows().Size() > 0 {
+                    MetaApplyTable(def, mr.Rows().At(0).Get(0).ToString())
+                }
+                break
+            }
+            self.DeriveLookups(def)
+            return .Ok(def)
+        }
+        self.ApplyMeta(def)
+        return .Ok(def)
+    }
+
+    fn PrimaryKeyOf(self, table String) Result<cells.List<String>, values.Fault> {
+        const got = self.Query("PRAGMA table_info(" + SqlQuoteIdent(table) + ")", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+        const info = got.Clone()
+        const ordered = cells.IntMap<String>(fn(value String) String { strings.Copy(value) }).Ordered(cells.CompareInts)
+        for r in info.Rows().Items() {
+            const k = values.IntOfI64(r.Get(5).AsInt())
+            if k > 0 {
+                ordered.Set(k, r.Get(1).ToString())
+            }
+        }
+        var list = cells.Texts()
+        for v in ordered.Values().Items() {
+            list.Add(strings.Copy(v))
+        }
+        if list.Size() == 0 {
+            list.Add("rowid")
+        }
+        return .Ok(list.Copy())
+    }
+
+    fn ApplyMeta(self, def TableDef) void {
+        const jsonValue = self.GetMeta("table:" + def.Name())
+        if jsonValue.IsNone() {
+            self.DeriveLookups(def)
+            return
+        }
+        MetaApplyTable(def, cells.OrEmpty(jsonValue))
+        self.DeriveLookups(def)
+    }
+
+    fn DeriveLookups(self, def TableDef) void {
+        for rel in def.Relationships().Items() {
+            if rel.Columns().Size() != 1 continue
+            const f = def.Find(rel.Columns().At(0))
+            if f.IsNull() continue
+            if f.FieldType() == FieldType.Lookup {
+                if f.LookupTable() == "" {
+                    f.SetLookupTable(rel.RefTable())
+                }
+                if f.LookupField() == "" {
+                    f.SetLookupField(rel.RefColumns().At(0))
+                }
+            }
+        }
+        const keep = cells.Handles<Relationship>()
+        for rel2 in def.Relationships().Items() {
+            var fromLookup = false
+            if rel2.Columns().Size() == 1 {
+                const f = def.Find(rel2.Columns().At(0))
+                if !f.IsNull() && f.FieldType() == FieldType.Lookup && platform.CaseFold(f.LookupTable()) == platform.CaseFold(rel2.RefTable()) && platform.CaseFold(f.LookupField()) == platform.CaseFold(rel2.RefColumns().At(0)) && rel2.OnDelete() == RefAction.NoAction && rel2.OnUpdate() == RefAction.NoAction {
+                    fromLookup = true
+                }
+            }
+            if !fromLookup {
+                keep.Add(rel2.Clone())
+            }
+        }
+        def.SetRelationships(keep.Clone())
+    }
+
+    fn AllRelationships(self) cells.List<Relationship> {
+        const list = cells.Handles<Relationship>()
+        for t in self.TableNames().Items() {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = self.LoadTable(t) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const def = got.Clone()
+                for r in def.EffectiveRelationships().Items() {
+                    list.Add(r.Clone())
+                }
+                break
+            }
+        }
+        list.AddAll(self.SoftRelationships())
+        return list
+    }
+
+    fn SoftRelationships(self) cells.List<Relationship> {
+        const list = cells.Handles<Relationship>()
+        const jsonValue = self.GetMeta("relationships:soft")
+        if jsonValue.IsNone() return list
+        var failure Option<values.Fault> = .None
+        while true {
+            const p = jsondoc.NewParser()
+            const got = p.LoadFromData(cells.OrEmpty(jsonValue)) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const owner = self.Clone()
+            const list2 = list.Clone()
+            p.GetRoot().GetArray().ForeachElement(fn(a jsondoc.Array, i u32, n jsondoc.Node) void capture($owner, $list2) {
+                const o = n.GetObject()
+                const r = NewRelationship(o.GetStringMemberWithDefault("table", ""), "", o.GetStringMemberWithDefault("ref-table", ""), "")
+                r.SetColumns(MetaStringArray(o, "columns"))
+                r.SetRefColumns(MetaStringArray(o, "ref-columns"))
+                r.SetEnforce(false)
+                if r.Columns().Size() > 0 && r.RefColumns().Size() == r.Columns().Size() && owner.ObjectExists(r.Table(), .Some("table")) && owner.ObjectExists(r.RefTable(), .Some("table")) {
+                    list2.Add(r.Clone())
+                }
+            })
+            break
+        }
+        return list
+    }
+
+    fn SaveSoftRelationships(self, list cells.List<Relationship>) Result<bool, values.Fault> {
+        const b = jsondoc.NewBuilder()
+        b.BeginArray()
+        for r in list.Items() {
+            b.BeginObject()
+            b.SetMemberName("table")
+            b.AddStringValue(r.Table())
+            b.SetMemberName("ref-table")
+            b.AddStringValue(r.RefTable())
+            b.SetMemberName("columns")
+            b.BeginArray()
+            for c in r.Columns().Items() {
+                b.AddStringValue(c)
+            }
+            b.EndArray()
+            b.SetMemberName("ref-columns")
+            b.BeginArray()
+            for c2 in r.RefColumns().Items() {
+                b.AddStringValue(c2)
+            }
+            b.EndArray()
+            b.EndObject()
+        }
+        b.EndArray()
+        const done = self.SaveObjectMeta(i18n.Tr("Change Relationships"), "relationships:", "soft", .Some(jsondoc.ToString(b.GetRoot(), false)) if list.Size() > 0 else .None, .None) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn RelationshipsTo(self, table String) cells.List<Relationship> {
+        const list = cells.Handles<Relationship>()
+        for r in self.AllRelationships().Items() {
+            if platform.CaseFold(r.RefTable()) == platform.CaseFold(table) {
+                list.Add(r.Clone())
+            }
+        }
+        return list
+    }
+
+    fn ViewColumns(self, name String) cells.List<String> {
+        var cols = cells.Texts()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Prepare("SELECT * FROM " + SqlQuoteIdent(name) + " LIMIT 0") else fault {
+                failure = .Some(fault)
+                break
+            }
+            const stmt = got.Clone()
+            var i = 0
+            while i < stmt.ColumnCount() {
+                cols.Add(stmt.ColumnName(i))
+                i += 1
+            }
+            break
+        }
+        return cols.Copy()
+    }
+
+    fn ColumnsOf(self, name String) cells.List<String> {
+        if self.ObjectExists(name, .Some("table")) {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = self.LoadTable(name) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const def = got.Clone()
+                var cols = cells.Texts()
+                for f in def.Fields().Items() {
+                    cols.Add(f.Name())
+                }
+                return cols.Copy()
+            }
+        }
+        return self.ViewColumns(name)
+    }
+
+    fn Capture(self, name String, metaPrefixes cells.List<String>) Result<Snapshot, values.Fault> {
+        const s = NewSnapshot()
+        s.SetName(strings.Copy(name))
+        const items = cells.Handles<DbValue>()
+        items.Add(NewDbValueText(name))
+        const got = self.Query("SELECT type, sql, name FROM sqlite_master WHERE name = ? COLLATE NOCASE AND type IN ('table', 'view')", items, -1) else fault { return .Err(fault) }
+        const rs = got.Clone()
+        if rs.Rows().Size() > 0 {
+            s.SetKind(rs.Rows().At(0).Get(0).ToString())
+            s.SetCreateSql(rs.Rows().At(0).Get(1).ToString())
+            s.SetName(rs.Rows().At(0).Get(2).ToString())
+            if s.Kind() == "table" {
+                const got2 = self.LoadTable(s.Name()) else fault { return .Err(fault) }
+                s.SetDef(got2.Clone())
+                self.SetBackupCounter(self.BackupCounter() + 1)
+                s.SetBackup("_sdb_undo_" + format.I32(self.BackupCounter()))
+                var keep = cells.Texts()
+                for f in s.Def().Fields().Items() {
+                    if !f.IsCalculated() {
+                        keep.Add(SqlQuoteIdent(f.Name()))
+                    }
+                }
+                const done = self.Exec("CREATE TEMP TABLE " + SqlQuoteIdent(s.Backup()) + " AS SELECT rowid AS _sdb_rowid, " + (cells.Join(", ", keep) if keep.Size() > 0 else "*") + " FROM main." + SqlQuoteIdent(s.Name())) else fault { return .Err(fault) }
+                discard done
+                const items2 = cells.Handles<DbValue>()
+                items2.Add(NewDbValueText(s.Name()))
+                const got3 = self.Query("SELECT sql FROM sqlite_master WHERE type IN ('index', 'trigger') AND tbl_name = ? COLLATE NOCASE AND sql IS NOT NULL", items2, -1) else fault { return .Err(fault) }
+                const ix = got3.Clone()
+                var extra = cells.Texts()
+                for r in ix.Rows().Items() {
+                    extra.Add(r.Get(0).ToString())
+                }
+                s.SetExtraSql(extra.Copy())
+            }
+        }
+        var keys = cells.Texts()
+        for p in metaPrefixes.Items() {
+            const k = p + name
+            keys.Add(strings.Copy(k))
+            s.Meta().Set(strings.Copy(k), self.GetMeta(k))
+        }
+        s.SetMetaKeys(keys.Copy())
+        return .Ok(s)
+    }
+
+    fn Restore(self, s Snapshot) Result<bool, values.Fault> {
+        const items = cells.Handles<DbValue>()
+        items.Add(NewDbValueText(s.Name()))
+        const got = self.Query("SELECT type, name FROM sqlite_master WHERE name = ? COLLATE NOCASE AND type IN ('table', 'view')", items, -1) else fault { return .Err(fault) }
+        const cur = got.Clone()
+        if cur.Rows().Size() > 0 {
+            const t = cur.Rows().At(0).Get(0).ToString()
+            const done = self.Exec("DROP " + ("VIEW" if t == "view" else "TABLE") + " main." + SqlQuoteIdent(cur.Rows().At(0).Get(1).ToString())) else fault { return .Err(fault) }
+            discard done
+        }
+        if s.Kind() == "view" {
+            const done = self.Exec(s.CreateSql()) else fault { return .Err(fault) }
+            discard done
+        } else {
+            if s.Kind() == "table" {
+                const done = self.Exec(s.CreateSql()) else fault { return .Err(fault) }
+                discard done
+                var cols = cells.Texts()
+                for f in s.Def().Fields().Items() {
+                    if !f.IsCalculated() {
+                        cols.Add(SqlQuoteIdent(f.Name()))
+                    }
+                }
+                const list = cells.Join(", ", cols)
+                const rowid = "" if s.Def().WithoutRowid() else "rowid, "
+                const rowsrc = "" if s.Def().WithoutRowid() else "_sdb_rowid, "
+                const done2 = self.Exec("INSERT INTO main." + SqlQuoteIdent(s.Name()) + " (" + rowid + list + ") SELECT " + rowsrc + list + " FROM temp." + SqlQuoteIdent(s.Backup())) else fault { return .Err(fault) }
+                discard done2
+                for x in s.ExtraSql().Items() {
+                    const done3 = self.Exec(x) else fault { return .Err(fault) }
+                    discard done3
+                }
+            }
+        }
+        for k in s.MetaKeys().Items() {
+            const done = self.SetMeta(k, values.ValueOr<Option<String>>(s.Meta().Get(k), .None)) else fault { return .Err(fault) }
+            discard done
+        }
+        .Ok(true)
+    }
+
+    fn DropBackup(self, s Snapshot) void {
+        if s.Backup() == "" return
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.Exec("DROP TABLE IF EXISTS temp." + SqlQuoteIdent(s.Backup())) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+    }
+
+    fn DesignChange(self, label String, names cells.List<String>, op DesignOp, metaPrefixes cells.List<String>) Result<bool, values.Fault> {
+        const found = metaPrefixes.Clone()
+        const prefixes = found.Clone() if !found.IsNull() else DatabaseTableMeta()
+        const before = cells.Handles<Snapshot>()
+        const done = self.Exec("PRAGMA foreign_keys = OFF") else fault { return .Err(fault) }
+        discard done
+        const done2 = self.Exec("PRAGMA legacy_alter_table = ON") else fault { return .Err(fault) }
+        discard done2
+        var left Option<values.Fault> = .None
+        while true {
+            const done3 = self.Begin() else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done3
+            var failure Option<values.Fault> = .None
+            while true {
+                if self.Recording() {
+                    for n in names.Items() {
+                        const got = self.Capture(n, prefixes) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        before.Add(got.Clone())
+                    }
+                    if !failure.IsNone() break
+                }
+                const done4 = op.Call() else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done4
+                const got = self.Query("PRAGMA foreign_key_check", cells.NullList<DbValue>(), -1) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const violations = got.Clone()
+                if violations.Rows().Size() > 0 {
+                    var related = false
+                    for v in violations.Rows().Items() {
+                        const vt = v.Get(0).ToString()
+                        for n in names.Items() {
+                            if platform.CaseFold(vt) == platform.CaseFold(n) {
+                                related = true
+                            }
+                        }
+                    }
+                    if related {
+                        failure = .Some(values.NewFault("Singularity.Apps.Database.SchemaError.CONSTRAINT", i18n.Fill1(i18n.TrN("%d record does not match the relationship rules, so the change was not applied.", "%d records do not match the relationship rules, so the change was not applied.", violations.Rows().Size()), format.I32(violations.Rows().Size()))))
+                        break
+                    }
+                }
+                const done5 = self.Commit() else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done5
+                break
+            }
+            match failure {
+                Some(e): {
+                    self.Rollback()
+                    for s in before.Items() {
+                        self.DropBackup(s)
+                    }
+                    self.Invalidate()
+                    left = .Some(e.Clone())
+                    break
+                }
+                None: {}
+            }
+            break
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const done3 = self.Exec("PRAGMA legacy_alter_table = OFF") else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done3
+            const done4 = self.Exec("PRAGMA foreign_keys = ON") else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done4
+            break
+        }
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        self.Invalidate()
+        if self.Recording() {
+            const entry = NewUndoEntry(label, true)
+            entry.SetBefore(before.Clone())
+            self.PushUndo(entry)
+        }
+        self.EmitSchemaChanged()
+        self.EmitDesignRecorded()
+        .Ok(true)
+    }
+
+    fn PushUndo(self, e UndoEntry) void {
+        self.UndoStack().Add(e.Clone())
+        if self.UndoStack().Size() > 100 {
+            const old = self.UndoStack().RemoveAt(0)
+            self.Release(old)
+        }
+        for r in self.RedoStack().Items() {
+            self.Release(r)
+        }
+        self.RedoStack().Clear()
+        self.EmitHistoryChanged()
+    }
+
+    fn Release(self, e UndoEntry) void {
+        if !e.Before().IsNull() {
+            for s in e.Before().Items() {
+                self.DropBackup(s)
+            }
+        }
+        if !e.After().IsNull() {
+            for s in e.After().Items() {
+                self.DropBackup(s)
+            }
+        }
+    }
+
+    fn RecordData(self, label String, undoSql cells.List<String>, redoSql cells.List<String>) void {
+        if !self.Recording() return
+        const e = NewUndoEntry(label, false)
+        e.SetUndoSql(undoSql.Copy())
+        e.SetRedoSql(redoSql.Copy())
+        self.PushUndo(e)
+        self.EmitDataRecorded(redoSql)
+    }
+
+    fn ApplyRemoteSql(self, stmts cells.List<String>) Result<bool, values.Fault> {
+        const was = self.Recording()
+        self.SetRecording(false)
+        var left Option<values.Fault> = .None
+        while true {
+            const done = self.RunScript(stmts) else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        self.SetRecording(was)
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        self.EmitDataChanged("")
+        .Ok(true)
+    }
+
+    fn ExportCopy(self) Result<values.Octets, values.Fault> {
+        const tmp = values.JoinPath([values.TemporaryDirectory(), "database-share-" + values.NewUuid() + ".db"])
+        var left Option<values.Fault> = .None
+        while true {
+            const done = self.Exec("VACUUM INTO '" + values.Replaced(tmp, "'", "''") + "'") else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done
+            var data = values.NoOctets()
+            const got = values.ReadFile(tmp) else fault {
+                left = .Some(fault)
+                break
+            }
+            data = got.Clone()
+            const result = data.Copy()
+            discard values.RemoveFile(tmp)
+            return .Ok(result)
+        }
+        discard values.RemoveFile(tmp)
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn Swap(self, target cells.List<Snapshot>) Result<cells.List<Snapshot>, values.Fault> {
+        const current = cells.Handles<Snapshot>()
+        const done = self.Exec("PRAGMA foreign_keys = OFF") else fault { return .Err(fault) }
+        discard done
+        const done2 = self.Exec("PRAGMA legacy_alter_table = ON") else fault { return .Err(fault) }
+        discard done2
+        var left Option<values.Fault> = .None
+        while true {
+            const done3 = self.Begin() else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done3
+            var failure Option<values.Fault> = .None
+            while true {
+                for s in target.Items() {
+                    var prefixes = cells.Texts()
+                    for k in s.MetaKeys().Items() {
+                        prefixes.Add(cells.Substring(k, 0, cells.Length(k) - cells.Length(s.Name())))
+                    }
+                    const got = self.Capture(s.Name(), prefixes) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    current.Add(got.Clone())
+                }
+                if !failure.IsNone() break
+                for s2 in target.Items() {
+                    const done4 = self.Restore(s2) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done4
+                }
+                if !failure.IsNone() break
+                const done4 = self.Commit() else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done4
+                break
+            }
+            match failure {
+                Some(e): {
+                    self.Rollback()
+                    for s in current.Items() {
+                        self.DropBackup(s)
+                    }
+                    left = .Some(e.Clone())
+                    break
+                }
+                None: {}
+            }
+            break
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const done3 = self.Exec("PRAGMA legacy_alter_table = OFF") else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done3
+            const done4 = self.Exec("PRAGMA foreign_keys = ON") else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done4
+            break
+        }
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        for s in target.Items() {
+            self.DropBackup(s)
+        }
+        self.Invalidate()
+        return .Ok(current)
+    }
+
+    fn RunScript(self, stmts cells.List<String>) Result<bool, values.Fault> {
+        const done = self.Begin() else fault { return .Err(fault) }
+        discard done
+        var failure Option<values.Fault> = .None
+        while true {
+            for s in stmts.Items() {
+                const done2 = self.Exec(s) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done2
+            }
+            if !failure.IsNone() break
+            const done2 = self.Commit() else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done2
+            break
+        }
+        match failure {
+            Some(e): {
+                self.Rollback()
+                return .Err(e.Clone())
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+
+    fn Undo(self) Result<bool, values.Fault> {
+        if self.UndoStack().Size() == 0 return .Ok(true)
+        const e = self.UndoStack().At(self.UndoStack().Size() - 1)
+        if e.Design() {
+            const got = self.Swap(e.Before()) else fault { return .Err(fault) }
+            e.SetAfter(got.Clone())
+            e.SetBefore(cells.NullList<Snapshot>())
+            self.EmitSchemaChanged()
+            self.EmitDesignRecorded()
+        } else {
+            const done = self.RunScript(e.UndoSql()) else fault { return .Err(fault) }
+            discard done
+            self.EmitDataChanged("")
+            self.EmitDataRecorded(e.UndoSql())
+        }
+        discard self.UndoStack().RemoveAt(self.UndoStack().Size() - 1)
+        self.RedoStack().Add(e.Clone())
+        self.EmitHistoryChanged()
+        .Ok(true)
+    }
+
+    fn Redo(self) Result<bool, values.Fault> {
+        if self.RedoStack().Size() == 0 return .Ok(true)
+        const e = self.RedoStack().At(self.RedoStack().Size() - 1)
+        if e.Design() {
+            const got = self.Swap(e.After()) else fault { return .Err(fault) }
+            e.SetBefore(got.Clone())
+            e.SetAfter(cells.NullList<Snapshot>())
+            self.EmitSchemaChanged()
+            self.EmitDesignRecorded()
+        } else {
+            const done = self.RunScript(e.RedoSql()) else fault { return .Err(fault) }
+            discard done
+            self.EmitDataChanged("")
+            self.EmitDataRecorded(e.RedoSql())
+        }
+        discard self.RedoStack().RemoveAt(self.RedoStack().Size() - 1)
+        self.UndoStack().Add(e.Clone())
+        self.EmitHistoryChanged()
+        .Ok(true)
+    }
+
+    fn ClearHistory(self) void {
+        for e in self.UndoStack().Items() {
+            self.Release(e)
+        }
+        for e2 in self.RedoStack().Items() {
+            self.Release(e2)
+        }
+        self.UndoStack().Clear()
+        self.RedoStack().Clear()
+        self.EmitHistoryChanged()
+    }
+
+    fn CreateTable(self, def TableDef) Result<bool, values.Fault> {
+        const done = def.Validate() else fault { return .Err(fault) }
+        discard done
+        if self.ObjectExists(def.Name(), .None) {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("An object named \"%s\" already exists."), def.Name())))
+        }
+        const done2 = self.CheckLookups(def) else fault { return .Err(fault) }
+        discard done2
+        const owner = self.Clone()
+        const def2 = def.Clone()
+        const done3 = self.DesignChange(i18n.Tr("Create Table"), cells.TextsOf([def.Name()]), NewDesignOp(fn() Result<bool, values.Fault> capture($owner, $def2) {
+            const done3 = owner.Exec(def2.CreateSql(.None)) else fault { return .Err(fault) }
+            discard done3
+            for s in def2.IndexSql().Items() {
+                const done4 = owner.Exec(s) else fault { return .Err(fault) }
+                discard done4
+            }
+            const done4 = owner.WriteTableMeta(def2) else fault { return .Err(fault) }
+            discard done4
+            .Ok(true)
+        }), cells.NullList<String>()) else fault { return .Err(fault) }
+        discard done3
+        .Ok(true)
+    }
+
+    fn CheckLookups(self, def TableDef) Result<bool, values.Fault> {
+        for r in def.EffectiveRelationships().Items() {
+            if platform.CaseFold(r.RefTable()) == platform.CaseFold(def.Name()) {
+                for c in r.RefColumns().Items() {
+                    if def.Find(c).IsNull() {
+                        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("The related field \"%s\" does not exist."), c)))
+                    }
+                }
+                continue
+            }
+            if !self.ObjectExists(r.RefTable(), .Some("table")) {
+                return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("The related table \"%s\" does not exist."), r.RefTable())))
+            }
+            if r.Enforce() && self.IsLinked(r.RefTable()) {
+                return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("Referential integrity cannot be enforced with the linked table \"%s\". Create the relationship in its database."), r.RefTable())))
+            }
+            const got = self.LoadTable(r.RefTable()) else fault { return .Err(fault) }
+            const other = got.Clone()
+            for c in r.RefColumns().Items() {
+                const f = other.Find(c)
+                if f.IsNull() {
+                    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill2(i18n.Tr("The related field \"%s\" does not exist in \"%s\"."), c, r.RefTable())))
+                }
+            }
+            if r.Enforce() && !DatabaseReferencesUnique(other, r.RefColumns()) {
+                return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill2(i18n.Tr("To enforce the relationship, \"%s\" in \"%s\" must be a primary key or unique."), cells.Join(", ", r.RefColumns()), r.RefTable())))
+            }
+        }
+        .Ok(true)
+    }
+
+    fn WriteTableMeta(self, def TableDef) Result<bool, values.Fault> {
+        if !self.IsSdb() && !self.HasMetaTable() && !MetaNeedsMeta(def) return .Ok(true)
+        const done = self.SetMeta("table:" + def.Name(), .Some(MetaTableJson(def))) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn AlterTable(self, oldName String, def TableDef, renames cells.Map<String, String>, label String) Result<bool, values.Fault> {
+        if self.IsLinked(oldName) {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("\"%s\" is a linked table. Open its database to change the design."), oldName)))
+        }
+        const done = def.Validate() else fault { return .Err(fault) }
+        discard done
+        if platform.CaseFold(def.Name()) != platform.CaseFold(oldName) && self.ObjectExists(def.Name(), .None) {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("An object named \"%s\" already exists."), def.Name())))
+        }
+        const done2 = self.CheckLookups(def) else fault { return .Err(fault) }
+        discard done2
+        const got = self.LoadTable(oldName) else fault { return .Err(fault) }
+        const old = got.Clone()
+        var names = cells.TextsOf([old.Name()])
+        const renamed = platform.CaseFold(def.Name()) != platform.CaseFold(old.Name())
+        if renamed {
+            names.Add(def.Name())
+        }
+        const children = cells.Handles<TableDef>()
+        if renamed {
+            for t in self.TableNames().Items() {
+                if platform.CaseFold(t) == platform.CaseFold(old.Name()) continue
+                const got2 = self.LoadTable(t) else fault { return .Err(fault) }
+                const cdef = got2.Clone()
+                var refers = false
+                for r in cdef.Relationships().Items() {
+                    if platform.CaseFold(r.RefTable()) == platform.CaseFold(old.Name()) {
+                        r.SetRefTable(def.Name())
+                        refers = true
+                    }
+                }
+                for f in cdef.Fields().Items() {
+                    if f.FieldType() == FieldType.Lookup && platform.CaseFold(f.LookupTable()) == platform.CaseFold(old.Name()) {
+                        f.SetLookupTable(def.Name())
+                        refers = true
+                    }
+                }
+                if refers {
+                    children.Add(cdef.Clone())
+                    names.Add(cdef.Name())
+                }
+            }
+        }
+        const owner = self.Clone()
+        const old2 = old.Clone()
+        const def2 = def.Clone()
+        const renames2 = renames.Clone()
+        const children2 = children.Clone()
+        const done3 = self.DesignChange(strings.Copy(label) if label != "" else i18n.Tr("Change Table Design"), names, NewDesignOp(fn() Result<bool, values.Fault> capture($owner, $old2, $def2, $renames2, $children2) {
+            const done3 = owner.Rebuild(old2, def2, renames2) else fault { return .Err(fault) }
+            discard done3
+            for cdef in children2.Items() {
+                const got2 = owner.LoadTable(cdef.Name()) else fault { return .Err(fault) }
+                const cold = got2.Clone()
+                const done4 = owner.Rebuild(cold, cdef, cells.NullMap<String, String>()) else fault { return .Err(fault) }
+                discard done4
+            }
+            .Ok(true)
+        }), cells.NullList<String>()) else fault { return .Err(fault) }
+        discard done3
+        .Ok(true)
+    }
+
+    fn Rebuild(self, old TableDef, def TableDef, renames cells.Map<String, String>) Result<bool, values.Fault> {
+        const tmp = "_sdb_new_" + def.Name()
+        const done = self.Exec(def.CreateSql(.Some(strings.Copy(tmp)))) else fault { return .Err(fault) }
+        discard done
+        var dst = cells.Texts()
+        var src = cells.Texts()
+        for f in def.Fields().Items() {
+            if f.IsCalculated() continue
+            var from Option<String> = .None
+            if !renames.IsNull() && renames.Has(f.Name()) {
+                from = renames.Get(f.Name())
+            } else {
+                if !old.Find(f.Name()).IsNull() {
+                    from = .Some(old.Find(f.Name()).Name())
+                }
+            }
+            if from.IsNone() || old.Find(cells.OrEmpty(from)).IsNull() || old.Find(cells.OrEmpty(from)).IsCalculated() continue
+            dst.Add(SqlQuoteIdent(f.Name()))
+            src.Add(DatabaseConvertExpr(old.Find(cells.OrEmpty(from)), f))
+        }
+        if dst.Size() > 0 {
+            const rowidD = "" if def.WithoutRowid() || old.WithoutRowid() else "rowid, "
+            const done2 = self.Exec("INSERT INTO " + SqlQuoteIdent(tmp) + " (" + rowidD + cells.Join(", ", dst) + ") SELECT " + rowidD + cells.Join(", ", src) + " FROM " + SqlQuoteIdent(old.Name())) else fault { return .Err(fault) }
+            discard done2
+        }
+        const items = cells.Handles<DbValue>()
+        items.Add(NewDbValueText(old.Name()))
+        const got = self.Query("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ? COLLATE NOCASE", items, -1) else fault { return .Err(fault) }
+        const triggers = got.Clone()
+        const done2 = self.Exec("DROP TABLE " + SqlQuoteIdent(old.Name())) else fault { return .Err(fault) }
+        discard done2
+        const done3 = self.Exec("ALTER TABLE " + SqlQuoteIdent(tmp) + " RENAME TO " + SqlQuoteIdent(def.Name())) else fault { return .Err(fault) }
+        discard done3
+        for s in def.IndexSql().Items() {
+            const done4 = self.Exec(s) else fault { return .Err(fault) }
+            discard done4
+        }
+        if def.Name() == old.Name() {
+            for r in triggers.Rows().Items() {
+                var failure Option<values.Fault> = .None
+                while true {
+                    const done4 = self.Exec(r.Get(0).ToString()) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done4
+                    break
+                }
+            }
+        }
+        if platform.CaseFold(old.Name()) != platform.CaseFold(def.Name()) {
+            const done4 = self.SetMeta("table:" + old.Name(), .None) else fault { return .Err(fault) }
+            discard done4
+            const views = self.GetMeta("views:" + old.Name())
+            const done5 = self.SetMeta("views:" + old.Name(), .None) else fault { return .Err(fault) }
+            discard done5
+            if !views.IsNone() {
+                const done6 = self.SetMeta("views:" + def.Name(), views) else fault { return .Err(fault) }
+                discard done6
+            }
+        }
+        const done4 = self.WriteTableMeta(def) else fault { return .Err(fault) }
+        discard done4
+        .Ok(true)
+    }
+
+    fn DropObject(self, name String) Result<bool, values.Fault> {
+        if self.IsLinked(name) || self.LinkOf(name).IsNull() && self.Linked().Has(platform.CaseFold(name)) {
+            const done = LinksRemove(self, name) else fault { return .Err(fault) }
+            discard done
+            return .Ok(true)
+        }
+        const isView = self.ObjectExists(name, .Some("view"))
+        if !isView && !self.ObjectExists(name, .Some("table")) {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.NOT_FOUND", i18n.Fill1(i18n.Tr("\"%s\" does not exist."), name)))
+        }
+        const prefixes = cells.TextsOf(["query:"]) if isView else DatabaseTableMeta().Copy()
+        if isView {
+            LinksUnshadow(self)
+        }
+        const owner = self.Clone()
+        const name2 = strings.Copy(name)
+        const prefixes2 = prefixes.Clone()
+        const done = self.DesignChange(i18n.Tr("Delete Query") if isView else i18n.Tr("Delete Table"), cells.TextsOf([strings.Copy(name)]), NewDesignOp(fn() Result<bool, values.Fault> capture($owner, isView, $name2, $prefixes2) {
+            const done = owner.Exec("DROP " + ("VIEW" if isView else "TABLE") + " " + SqlQuoteIdent(name2)) else fault { return .Err(fault) }
+            discard done
+            for p in prefixes2.Items() {
+                const done2 = owner.SetMeta(p + name2, .None) else fault { return .Err(fault) }
+                discard done2
+            }
+            .Ok(true)
+        }), prefixes) else fault { return .Err(fault) }
+        discard done
+        if isView {
+            LinksShadowViews(self)
+        }
+        .Ok(true)
+    }
+
+    fn RenameTable(self, oldName String, newName String) Result<bool, values.Fault> {
+        const got = self.LoadTable(oldName) else fault { return .Err(fault) }
+        const def = got.Clone()
+        def.SetName(strings.Copy(newName))
+        const done = self.AlterTable(oldName, def, cells.NullMap<String, String>(), i18n.Tr("Rename Table")) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn SaveQuery(self, q QueryDef, oldName Option<String>) Result<bool, values.Fault> {
+        if cells.Strip(q.Name()) == "" {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("The query needs a name.")))
+        }
+        if DatabaseIsInternal(q.Name()) {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("This name is reserved.")))
+        }
+        const stmt = values.NewTextVar(cells.Strip(q.Sql()))
+        while strings.EndsWith(stmt.Get(), ";") {
+            stmt.Set(cells.Strip(cells.Substring(stmt.Get(), 0, cells.Length(stmt.Get()) - 1)))
+        }
+        if !SqlIsReadOnly(stmt.Get()) || strings.StartsWith(values.Up(stmt.Get()), "PRAGMA") || strings.StartsWith(values.Up(stmt.Get()), "EXPLAIN") {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Only SELECT queries can be saved as queries. Run action queries from the SQL view.")))
+        }
+        const renaming = !oldName.IsNone() && platform.CaseFold(cells.OrEmpty(oldName)) != platform.CaseFold(q.Name())
+        if (oldName.IsNone() || renaming) && self.ObjectExists(q.Name(), .None) {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("An object named \"%s\" already exists."), q.Name())))
+        }
+        var names = cells.TextsOf([q.Name()])
+        if !oldName.IsNone() && renaming {
+            names.Add(cells.OrEmpty(oldName))
+        }
+        LinksUnshadow(self)
+        const oldName2 = cells.CopyOption(oldName)
+        const owner = self.Clone()
+        const q2 = q.Clone()
+        const stmt2 = stmt.Clone()
+        const done = self.DesignChange(i18n.Tr("Save Query") if oldName.IsNone() else i18n.Tr("Change Query"), names, NewDesignOp(fn() Result<bool, values.Fault> capture($oldName2, $owner, $q2, $stmt2) {
+            if !oldName2.IsNone() {
+                const done = owner.Exec("DROP VIEW IF EXISTS " + SqlQuoteIdent(cells.OrEmpty(oldName2))) else fault { return .Err(fault) }
+                discard done
+                const done2 = owner.SetMeta("query:" + cells.OrEmpty(oldName2), .None) else fault { return .Err(fault) }
+                discard done2
+            }
+            const done = owner.Exec("CREATE VIEW " + SqlQuoteIdent(q2.Name()) + " AS " + stmt2.Get()) else fault { return .Err(fault) }
+            discard done
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = owner.Prepare("SELECT * FROM " + SqlQuoteIdent(q2.Name()) + " LIMIT 0") else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const check = got.Clone()
+                discard check.Step()
+                break
+            }
+            match failure {
+                Some(e): {
+                    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", e.Message))
+                }
+                None: {}
+            }
+            const b = jsondoc.NewBuilder()
+            b.BeginObject()
+            b.SetMemberName("design")
+            b.AddStringValue(q2.Design())
+            b.SetMemberName("description")
+            b.AddStringValue(q2.Description())
+            b.EndObject()
+            if q2.Design() != "" || q2.Description() != "" || owner.HasMetaTable() || owner.IsSdb() {
+                const done2 = owner.SetMeta("query:" + q2.Name(), .Some(jsondoc.ToString(b.GetRoot(), false))) else fault { return .Err(fault) }
+                discard done2
+            }
+            .Ok(true)
+        }), cells.TextsOf(["query:"])) else fault { return .Err(fault) }
+        discard done
+        LinksShadowViews(self)
+        .Ok(true)
+    }
+
+    fn LoadQuery(self, name String) QueryDef {
+        const sql = self.ObjectSql(name)
+        if sql.IsNone() return NoQueryDef()
+        const toks = SqlTokenize(cells.OrEmpty(sql), true)
+        var asPos = -1
+        var words = 0
+        for t in toks.Items() {
+            if t.Kind() == TokenKind.Whitespace || t.Kind() == TokenKind.Comment continue
+            words += 1
+            if t.Kind() == TokenKind.Keyword && values.Up(t.Text()) == "AS" && words >= 3 {
+                asPos = t.End()
+                break
+            }
+        }
+        const body Option<String> = .Some(cells.Strip(cells.Substring(cells.OrEmpty(sql), asPos, -1))) if asPos >= 0 else cells.CopyOption(sql)
+        const q = NewQueryDef(name, cells.OrEmpty(body))
+        const meta = self.GetMeta("query:" + name)
+        if !meta.IsNone() {
+            var failure Option<values.Fault> = .None
+            while true {
+                const p = jsondoc.NewParser()
+                const got = p.LoadFromData(cells.OrEmpty(meta)) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const o = p.GetRoot().GetObject()
+                q.SetDesign(o.GetStringMember("design") if o.HasMember("design") else "")
+                q.SetDescription(o.GetStringMember("description") if o.HasMember("description") else "")
+                break
+            }
+        }
+        return q
+    }
+
+    fn SaveObjectMeta(self, label String, prefix String, name String, jsonValue Option<String>, oldName Option<String>) Result<bool, values.Fault> {
+        var names = cells.TextsOf([strings.Copy(name)])
+        if !oldName.IsNone() && !cells.IsText(oldName, name) {
+            names.Add(cells.OrEmpty(oldName))
+        }
+        const oldName2 = cells.CopyOption(oldName)
+        const name2 = strings.Copy(name)
+        const owner = self.Clone()
+        const prefix2 = strings.Copy(prefix)
+        const jsonValue2 = cells.CopyOption(jsonValue)
+        const done = self.DesignChange(label, names, NewDesignOp(fn() Result<bool, values.Fault> capture($oldName2, $name2, $owner, $prefix2, $jsonValue2) {
+            if !oldName2.IsNone() && !cells.IsText(oldName2, name2) {
+                const done = owner.SetMeta(prefix2 + cells.OrEmpty(oldName2), .None) else fault { return .Err(fault) }
+                discard done
+            }
+            const done = owner.SetMeta(prefix2 + name2, jsonValue2) else fault { return .Err(fault) }
+            discard done
+            .Ok(true)
+        }), cells.TextsOf([strings.Copy(prefix)])) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn ObjectNames(self, prefix String) cells.List<String> {
+        const list = cells.Texts()
+        for k in self.MetaKeys(prefix).Items() {
+            list.Add(cells.Substring(k, cells.Length(prefix), -1))
+        }
+        list.Sort(fn(a String, b String) i32 {
+            values.Collate(a, b)
+        })
+        return list
+    }
+
+    fn InsertRow(self, table String, columns cells.List<String>, valuesValue cells.List<DbValue>) Result<i64, values.Fault> {
+        var q = cells.Texts()
+        var ph = cells.Texts()
+        for c in columns.Items() {
+            q.Add(SqlQuoteIdent(c))
+            ph.Add("?")
+        }
+        const sql = "INSERT INTO " + SqlQuoteIdent(table) + " DEFAULT VALUES" if columns.Size() == 0 else "INSERT INTO " + SqlQuoteIdent(table) + " (" + cells.Join(", ", q) + ") VALUES (" + cells.Join(", ", ph) + ")"
+        const got = self.Run(sql, valuesValue) else fault { return .Err(fault) }
+        const id = self.LastInsertRowid()
+        const got2 = self.FullRowInsert(table, id) else fault { return .Err(fault) }
+        const redo = strings.Copy(got2)
+        self.RecordData(i18n.Tr("Add Record"), cells.TextsOf(["DELETE FROM " + SqlQuoteIdent(table) + " WHERE rowid = " + format.I64(id)]), cells.TextsOf([strings.Copy(redo)]))
+        self.EmitDataChanged(table)
+        return .Ok(id)
+    }
+
+    fn StoredColumns(self, table String) cells.List<String> {
+        var cols = cells.Texts()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.LoadTable(table) else fault {
+                failure = .Some(fault)
+                break
+            }
+            for f in got.Fields().Items() {
+                if !f.IsCalculated() {
+                    cols.Add(f.Name())
+                }
+            }
+            break
+        }
+        return cols.Copy()
+    }
+
+    fn FullRowInsert(self, table String, rowid i64) Result<String, values.Fault> {
+        var stored = cells.Texts()
+        for c in self.StoredColumns(table).Items() {
+            stored.Add(SqlQuoteIdent(c))
+        }
+        const items = cells.Handles<DbValue>()
+        items.Add(NewDbValueInt(rowid))
+        const got = self.Query("SELECT rowid, " + (cells.Join(", ", stored) if stored.Size() > 0 else "*") + " FROM " + SqlQuoteIdent(table) + " WHERE rowid = ?", items, -1) else fault { return .Err(fault) }
+        const rs = got.Clone()
+        if rs.Rows().Size() == 0 return .Ok("SELECT 1")
+        var cols = cells.Texts()
+        var vals = cells.Texts()
+        var i = 0
+        while i < rs.Columns().Size() {
+            cols.Add("rowid" if i == 0 else SqlQuoteIdent(rs.Columns().At(i)))
+            vals.Add(rs.Rows().At(0).Get(i).SqlLiteral())
+            i += 1
+        }
+        return .Ok("INSERT INTO " + SqlQuoteIdent(table) + " (" + cells.Join(", ", cols) + ") VALUES (" + cells.Join(", ", vals) + ")")
+    }
+
+    fn UpdateValue(self, table String, rowid i64, column String, valueValue DbValue) Result<bool, values.Fault> {
+        const items = cells.Handles<DbValue>()
+        items.Add(NewDbValueInt(rowid))
+        const got = self.Query("SELECT " + SqlQuoteIdent(column) + " FROM " + SqlQuoteIdent(table) + " WHERE rowid = ?", items, -1) else fault { return .Err(fault) }
+        const old = got.Clone()
+        if old.Rows().Size() == 0 {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.NOT_FOUND", i18n.Tr("Record deleted.")))
+        }
+        const prev = old.Rows().At(0).Get(0)
+        if prev.Kind() == valueValue.Kind() && prev.Equals(valueValue) return .Ok(true)
+        const items2 = cells.Handles<DbValue>()
+        items2.Add(valueValue.Clone())
+        items2.Add(NewDbValueInt(rowid))
+        const got2 = self.Run("UPDATE " + SqlQuoteIdent(table) + " SET " + SqlQuoteIdent(column) + " = ? WHERE rowid = ?", items2) else fault { return .Err(fault) }
+        const tq = SqlQuoteIdent(table)
+        const cq = SqlQuoteIdent(column)
+        var newRowid = rowid
+        var failure Option<values.Fault> = .None
+        while true {
+            const got3 = self.LoadTable(table) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const def = got3.Clone()
+            const f = def.Find(column)
+            if !f.IsNull() && f.FieldType() == FieldType.Autonumber && valueValue.Kind() == ValueKind.Integer {
+                newRowid = valueValue.IntValue()
+            }
+            break
+        }
+        self.RecordData(i18n.Tr("Edit Value"), cells.TextsOf(["UPDATE " + tq + " SET " + cq + " = " + prev.SqlLiteral() + " WHERE rowid = " + format.I64(newRowid)]), cells.TextsOf(["UPDATE " + tq + " SET " + cq + " = " + valueValue.SqlLiteral() + " WHERE rowid = " + format.I64(rowid)]))
+        self.EmitDataChanged(table)
+        .Ok(true)
+    }
+
+    fn DeleteRows(self, table String, rowids cells.List<i64>) Result<i32, values.Fault> {
+        if rowids.Size() == 0 return .Ok(0)
+        var undo = cells.Texts()
+        var redo = cells.Texts()
+        const done = self.Begin() else fault { return .Err(fault) }
+        discard done
+        var failure Option<values.Fault> = .None
+        while true {
+            const before = self.TotalChanges()
+            for id in rowids.Items() {
+                const got = self.FullRowInsert(table, id) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                undo.Add(strings.Copy(got))
+                redo.Add("DELETE FROM " + SqlQuoteIdent(table) + " WHERE rowid = " + format.I64(id))
+                const items = cells.Handles<DbValue>()
+                items.Add(NewDbValueInt(id))
+                const got2 = self.Run("DELETE FROM " + SqlQuoteIdent(table) + " WHERE rowid = ?", items) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+            }
+            if !failure.IsNone() break
+            const cascaded = self.TotalChanges() - before - rowids.Size()
+            const done2 = self.Commit() else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done2
+            if cascaded > 0 {
+                self.ClearHistory()
+            } else {
+                self.RecordData(i18n.TrN("Delete Record", "Delete Records", rowids.Size()), undo, redo)
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                self.Rollback()
+                return .Err(e.Clone())
+            }
+            None: {}
+        }
+        self.EmitDataChanged(table)
+        return .Ok(rowids.Size())
+    }
+
+    fn ExecuteScript(self, script String, &lastResult ResultSet) Result<i32, values.Fault> {
+        lastResult = NoResultSet()
+        const stmts = SqlSplitStatements(script)
+        var changed = 0
+        var ddl = false
+        for s in stmts.Items() {
+            const u = values.Up(cells.Strip(s))
+            if strings.StartsWith(u, "CREATE") || strings.StartsWith(u, "DROP") || strings.StartsWith(u, "ALTER") {
+                ddl = true
+            }
+            if SqlIsReadOnly(s) {
+                const got = self.Query(s, cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+                lastResult = got.Clone()
+            } else {
+                const got = self.Run(s, cells.NullList<DbValue>()) else fault { return .Err(fault) }
+                changed += got
+            }
+        }
+        if ddl {
+            self.Invalidate()
+            self.ClearHistory()
+            self.EmitSchemaChanged()
+        } else {
+            if changed > 0 {
+                self.ClearHistory()
+                self.EmitDataChanged("")
+            }
+        }
+        return .Ok(changed)
+    }
+
+    fn Close(self) void {
+        self.ClearHistory()
+        self.StopChangeWatch()
+        self.SetDb(sqlite.NilDatabase())
+        if self.IsEncrypted() {
+            CryptClearKey(self.Path())
+        }
+    }
+
+    fn VacuumInto(self, target String) Result<bool, values.Fault> {
+        if values.FileExists(target) {
+            discard values.RemoveFile(target)
+        }
+        if self.IsEncrypted() {
+            const done = self.EncryptedCopy(target, self.Password()) else fault { return .Err(fault) }
+            discard done
+            return .Ok(true)
+        }
+        const items = cells.Handles<DbValue>()
+        items.Add(NewDbValueText(target))
+        const got = self.Run("VACUUM INTO ?", items) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn Compact(self) Result<bool, values.Fault> {
+        self.ClearHistory()
+        const done = self.Exec("VACUUM") else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn IntegrityCheck(self) Result<String, values.Fault> {
+        const got = self.Query("PRAGMA integrity_check", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+        const rs = got.Clone()
+        const sb = cells.NewWriter()
+        for r in rs.Rows().Items() {
+            if sb.Len() > 0 {
+                sb.Append("\n")
+            }
+            sb.Append(r.Get(0).ToString())
+        }
+        const got2 = self.Query("PRAGMA foreign_key_check", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+        const fk = got2.Clone()
+        if fk.Rows().Size() > 0 {
+            sb.Append("\n")
+            sb.Append(i18n.Fill1(i18n.TrN("%d record breaks a relationship.", "%d records break relationships.", fk.Rows().Size()), format.I32(fk.Rows().Size())))
+        }
+        return .Ok(sb.Text())
+    }
+
+    fn SetupHandle(self) Result<bool, values.Fault> {
+        discard self.Db().BusyTimeout(3000)
+        discard self.Db().ExtendedResultCodes(1)
+        const done = self.Exec("PRAGMA foreign_keys = ON") else fault { return .Err(fault) }
+        discard done
+        const done2 = self.Exec("PRAGMA temp_store = MEMORY") else fault { return .Err(fault) }
+        discard done2
+        const done3 = self.Exec("SELECT count(*) FROM sqlite_master") else fault { return .Err(fault) }
+        discard done3
+        const got = self.QueryInt("PRAGMA application_id", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+        self.SetIsSdb(got == i64.From(ApplicationId()) || DatabasePathIsSdb(self.Path()))
+        SqlFunctionsRegister(self.Db())
+        .Ok(true)
+    }
+
+    fn OpenEncrypted(self) Result<bool, values.Fault> {
+        const done = CryptSetKey(self.Path(), cells.OrEmpty(self.Password())) else fault { return .Err(fault) }
+        discard done
+        self.SetReadOnly(false)
+        var made = sqlite.NilDatabase()
+        const code = sqlite.OpenV2(self.Path(), &made, sqlite.OpenReadWrite(), "")
+        self.SetDb(made.Clone())
+        var rc = code
+        if rc != sqlite.Ok() && (rc & 0xff) != sqlite.NotADb() {
+            var made2 = sqlite.NilDatabase()
+            const code2 = sqlite.OpenV2(self.Path(), &made2, sqlite.OpenReadOnly(), "")
+            self.SetDb(made2.Clone())
+            rc = code2
+            self.SetReadOnly(true)
+        }
+        if rc != sqlite.Ok() {
+            self.SetDb(sqlite.NilDatabase())
+            CryptClearKey(self.Path())
+            if (rc & 0xff) == sqlite.NotADb() {
+                return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Wrong password.")))
+            }
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.Tr("Couldn't open the database.")))
+        }
+        self.SetIsEncrypted(true)
+        var failure Option<values.Fault> = .None
+        while true {
+            const done2 = self.SetupHandle() else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done2
+            break
+        }
+        match failure {
+            Some(e): {
+                const wrong = (self.Db().Errcode() & 0xff) == sqlite.NotADb()
+                self.SetDb(sqlite.NilDatabase())
+                self.SetIsEncrypted(false)
+                CryptClearKey(self.Path())
+                if wrong {
+                    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Wrong password.")))
+                }
+                return .Err(e.Clone())
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+
+    fn Reopen(self) Result<bool, values.Fault> {
+        if self.IsEncrypted() {
+            const done = self.OpenEncrypted() else fault { return .Err(fault) }
+            discard done
+            return .Ok(true)
+        }
+        self.SetReadOnly(false)
+        var made = sqlite.NilDatabase()
+        const code = sqlite.OpenV2(self.Path(), &made, sqlite.OpenReadWrite(), "")
+        self.SetDb(made.Clone())
+        var rc = code
+        if rc != sqlite.Ok() {
+            var made2 = sqlite.NilDatabase()
+            const code2 = sqlite.OpenV2(self.Path(), &made2, sqlite.OpenReadOnly(), "")
+            self.SetDb(made2.Clone())
+            rc = code2
+            self.SetReadOnly(true)
+        }
+        if rc != sqlite.Ok() {
+            self.SetDb(sqlite.NilDatabase())
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.Tr("Couldn't open the database.")))
+        }
+        const done = self.SetupHandle() else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn EncryptedCopy(self, target String, newPassword Option<String>) Result<bool, values.Fault> {
+        const done = CryptRegister() else fault { return .Err(fault) }
+        discard done
+        if values.FileExists(target) {
+            discard values.RemoveFile(target)
+        }
+        if !newPassword.IsNone() {
+            const done2 = CryptSetKey(target, cells.OrEmpty(newPassword)) else fault { return .Err(fault) }
+            discard done2
+        }
+        var left Option<values.Fault> = .None
+        while true {
+            var h = sqlite.NilDatabase()
+            var made = sqlite.NilDatabase()
+            const code = sqlite.OpenV2(self.Path(), &made, sqlite.OpenReadOnly(), "")
+            h = made.Clone()
+            if code != sqlite.Ok() {
+                left = .Some(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.Tr("Couldn't open the database.")))
+                break
+            }
+            discard h.BusyTimeout(3000)
+            if !newPassword.IsNone() {
+                const done2 = CryptSetReserve(h, CryptReserve()) else fault {
+                    left = .Some(fault)
+                    break
+                }
+                discard done2
+            }
+            var err Option<String> = .None
+            var problem = ""
+            const code2 = h.ExecMessage("VACUUM INTO " + SqlQuoteString(target), &problem)
+            err = .Some(problem)
+            if code2 != sqlite.Ok() {
+                discard values.RemoveFile(target)
+                left = .Some(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", cells.Or(err, h.Errmsg())))
+                break
+            }
+            break
+        }
+        if !newPassword.IsNone() {
+            CryptClearKey(target)
+        }
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+
+    fn ApplyPassword(self, newPassword Option<String>) Result<bool, values.Fault> {
+        if self.Db().IsNull() || self.Path() == ":memory:" {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Save the database to a file before setting a password.")))
+        }
+        if self.ReadOnly() {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("The database is read-only, so its password cannot be changed.")))
+        }
+        if !newPassword.IsNone() && cells.IsText(newPassword, "") {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("The password cannot be empty.")))
+        }
+        if newPassword.IsNone() && !self.IsEncrypted() return .Ok(true)
+        const tmp = CryptTempPath(self.Path(), "rekey")
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.EncryptedCopy(tmp, newPassword) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            const done2 = DatabaseVerifyCopy(tmp, newPassword) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done2
+            break
+        }
+        match failure {
+            Some(e): {
+                if values.FileExists(tmp) {
+                    discard values.RemoveFile(tmp)
+                }
+                return .Err(e.Clone())
+            }
+            None: {}
+        }
+        const watching = !self.Watcher().IsNull() && self.Watcher().Running()
+        self.ClearHistory()
+        self.StopChangeWatch()
+        self.SetDb(sqlite.NilDatabase())
+        if values.RenameFile(tmp, self.Path()) != 0 {
+            discard values.RemoveFile(tmp)
+            const done = self.Reopen() else fault { return .Err(fault) }
+            discard done
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.Tr("The database file could not be replaced.")))
+        }
+        if self.IsEncrypted() {
+            CryptClearKey(self.Path())
+        }
+        self.SetIsEncrypted(!newPassword.IsNone())
+        self.SetPassword(cells.CopyOption(newPassword))
+        const done = self.Reopen() else fault { return .Err(fault) }
+        discard done
+        if watching {
+            self.StartChangeWatch(self.Watcher().IntervalSeconds())
+        }
+        .Ok(true)
+    }
+
+    fn CompactAndRepair(self) Result<cells.List<String>, values.Fault> {
+        var notes = cells.Texts()
+        var healthy = false
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Query("PRAGMA integrity_check", cells.NullList<DbValue>(), -1) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const rs = got.Clone()
+            healthy = rs.Rows().Size() == 1 && rs.Rows().At(0).Get(0).ToString() == "ok"
+            break
+        }
+        match failure {
+            Some(e): {
+                healthy = false
+            }
+            None: {}
+        }
+        if healthy {
+            const done = self.Compact() else fault { return .Err(fault) }
+            discard done
+            notes.Add(i18n.Tr("No problems were found. The database was compacted."))
+            return .Ok(notes.Copy())
+        }
+        if self.Path() == ":memory:" {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Only databases saved in a file can be repaired.")))
+        }
+        if self.ReadOnly() {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("The database is read-only, so it cannot be repaired.")))
+        }
+        const tmp = CryptTempPath(self.Path(), "repair")
+        const watching = !self.Watcher().IsNull() && self.Watcher().Running()
+        self.ClearHistory()
+        self.StopChangeWatch()
+        self.SetDb(sqlite.NilDatabase())
+        var found = cells.NullList<String>()
+        var failure2 Option<values.Fault> = .None
+        while true {
+            const done = RepairRun(self.Path(), tmp, &found, self.Password() if self.IsEncrypted() else .None) else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure2 {
+            Some(e): {
+                if values.FileExists(tmp) {
+                    discard values.RemoveFile(tmp)
+                }
+                const done = self.Reopen() else fault { return .Err(fault) }
+                discard done
+                return .Err(e.Clone())
+            }
+            None: {}
+        }
+        const baseName = values.BaseName(self.Path())
+        const dot = values.LastIndexOf(baseName, ".", 0)
+        const stamp = platform.DateTimeNowLocal().Format("%Y%m%d-%H%M%S")
+        const damaged = cells.Substring(baseName, 0, dot) + ".damaged-" + stamp + cells.Substring(baseName, dot, -1) if dot > 0 else baseName + ".damaged-" + stamp
+        const backup = values.JoinPath([values.DirectoryName(self.Path()), strings.Copy(damaged)])
+        if values.RenameFile(self.Path(), backup) != 0 {
+            discard values.RemoveFile(tmp)
+            const done = self.Reopen() else fault { return .Err(fault) }
+            discard done
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.Tr("The damaged database could not be moved aside.")))
+        }
+        if values.FileExists(self.Path() + "-journal") {
+            discard values.RenameFile(self.Path() + "-journal", backup + "-journal")
+        }
+        if values.RenameFile(tmp, self.Path()) != 0 {
+            discard values.RenameFile(backup, self.Path())
+            const done = self.Reopen() else fault { return .Err(fault) }
+            discard done
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.Tr("The repaired database could not be put in place.")))
+        }
+        const done = self.Reopen() else fault { return .Err(fault) }
+        discard done
+        for n in found.Items() {
+            notes.Add(strings.Copy(n))
+        }
+        notes.Add(i18n.Fill1(i18n.Tr("The damaged original was kept as \"%s\"."), damaged))
+        if watching {
+            self.StartChangeWatch(self.Watcher().IntervalSeconds())
+        }
+        return .Ok(notes.Copy())
+    }
+
+    fn OnWatchChanged(self) void {
+        self.EmitExternalChange()
+    }
+
+    fn EnsureWatcher(self) void {
+        if !self.Watcher().IsNull() return
+        self.SetWatcher(NewChangeWatcher(self))
+        const owner = self.Clone()
+        discard self.Watcher().OnChanged(fn() void capture($owner) { discard owner.OnWatchChanged() })
+    }
+
+    fn StartChangeWatch(self, seconds u32) void {
+        self.EnsureWatcher()
+        self.Watcher().SetIntervalSeconds(seconds)
+        self.Watcher().Start()
+    }
+
+    fn StopChangeWatch(self) void {
+        if !self.Watcher().IsNull() {
+            self.Watcher().Stop()
+        }
+    }
+
+    fn PollExternalChange(self) bool {
+        self.EnsureWatcher()
+        return self.Watcher().Poll()
+    }
+}
+
+fn NoDatabase() Database { Database { cell = cells.NullCell<databaseData>() } }
+
+fn databaseFields() databaseData {
+
+    databaseData {
+        db = sqlite.NilDatabase()
+        undoStack = cells.Handles<UndoEntry>()
+        redoStack = cells.Handles<UndoEntry>()
+        backupCounter = 0
+        recording = true
+        tableCache = cells.TextMap<TableDef>(fn(value TableDef) TableDef { value.Clone() })
+        linked = cells.TextMap<LinkDef>(fn(value LinkDef) LinkDef { value.Clone() })
+        serverData = cells.TextMap<ServerSnapshot>(fn(value ServerSnapshot) ServerSnapshot { value.Clone() })
+        linkChanges = cells.Handles<LinkChange>()
+        password = .None
+        watcher = NoChangeWatcher()
+        locks = NoRecordLocks()
+        path = ""
+        isSdb = false
+        readOnly = false
+        isEncrypted = false
+        schemaChangedEvent = cells.NewSignal<bool>()
+        dataChangedEvent = cells.NewSignal<String>()
+        historyChangedEvent = cells.NewSignal<bool>()
+        dataRecordedEvent = cells.NewSignal<cells.List<String>>()
+        designRecordedEvent = cells.NewSignal<bool>()
+        linkChangedEvent = cells.NewSignal<bool>()
+        externalChangeEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshDatabase() Database {
+
+    Database { cell = cells.NewCell(databaseFields()) }
+}
+
+fn NewDatabase() Database {
+    const made = freshDatabase()
+    made
+}
+
+@threadlocal
+var databaseTableMetaKept cells.List<String> = cells.TextsOf(["table:", "views:", "layout-table:"])
+
+fn DatabaseTableMeta() cells.List<String> { databaseTableMetaKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn DatabasePathIsSdb(path String) bool {
+    return strings.EndsWith(values.Down(path), ".sdb")
+}
+
+fn DatabaseOpen(path String, create bool) Result<Database, values.Fault> {
+    const d = NewDatabase()
+    d.SetPath(strings.Copy(path))
+    const flags = sqlite.OpenReadWrite() | (sqlite.OpenCreate() if create else 0)
+    const exists = values.FileExists(path)
+    if !create && !exists {
+        return .Err(values.NewFault("GLib.FileError.NOENT", i18n.Tr("The file does not exist.")))
+    }
+    if !create && CryptIsEncrypted(path) {
+        return .Err(values.NewFault("Singularity.Apps.Database.CryptError.PASSWORD_REQUIRED", i18n.Tr("This database is protected with a password.")))
+    }
+    if exists && !create {
+        const head = values.NewOctets(16)
+        var failure Option<values.Fault> = .None
+        while true {
+            const f = openByteFile(path)
+            if !f.IsNull() {
+                const n = f.Read(head)
+                if n > 0 && n < 16 {
+                    failure = .Some(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("This is not a database file.")))
+                    break
+                }
+                if n == 16 && values.CompareBytes(head, 0, values.OctetsOfText("SQLite format 3\0"), 0, 16) != 0 {
+                    failure = .Some(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("This is not an SQLite database.")))
+                    break
+                }
+            }
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Database.SchemaError") {
+                    const e = raised.Clone()
+                    return .Err(e.Clone())
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+    }
+    var made = sqlite.NilDatabase()
+    const code = sqlite.OpenV2(path, &made, flags, "")
+    d.SetDb(made.Clone())
+    var rc = code
+    if rc != sqlite.Ok() {
+        var made2 = sqlite.NilDatabase()
+        const code2 = sqlite.OpenV2(path, &made2, sqlite.OpenReadOnly(), "")
+        d.SetDb(made2.Clone())
+        rc = code2
+        if rc != sqlite.Ok() {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.Tr("Couldn't open the database.")))
+        }
+        d.SetReadOnly(true)
+    }
+    discard d.Db().BusyTimeout(3000)
+    discard d.Db().ExtendedResultCodes(1)
+    const done = d.Exec("PRAGMA foreign_keys = ON") else fault { return .Err(fault) }
+    discard done
+    var failure Option<values.Fault> = .None
+    while true {
+        const done2 = d.Exec("PRAGMA temp_store = MEMORY") else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done2
+        const done3 = d.Exec("SELECT count(*) FROM sqlite_master") else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done3
+        break
+    }
+    match failure {
+        Some(e): {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.Tr("This file is not a database or it is encrypted.")))
+        }
+        None: {}
+    }
+    if create {
+        if DatabasePathIsSdb(path) {
+            const done2 = d.Exec("PRAGMA application_id = " + format.I32(ApplicationId())) else fault { return .Err(fault) }
+            discard done2
+            const done3 = d.EnsureMeta() else fault { return .Err(fault) }
+            discard done3
+        }
+    }
+    const got = d.QueryInt("PRAGMA application_id", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+    d.SetIsSdb(got == i64.From(ApplicationId()) || DatabasePathIsSdb(path))
+    SqlFunctionsRegister(d.Db())
+    if !create {
+        LinksAttachAll(d)
+    }
+    return .Ok(d)
+}
+
+fn DatabaseCreate(path String) Result<Database, values.Fault> {
+    if values.FileExists(path) {
+        discard values.RemoveFile(path)
+    }
+    const got = DatabaseOpen(path, true) else fault { return .Err(fault) }
+    return .Ok(got.Clone())
+}
+
+fn DatabaseMemory() Result<Database, values.Fault> {
+    const d = NewDatabase()
+    d.SetPath(":memory:")
+    var made = sqlite.NilDatabase()
+    const code = sqlite.OpenV2(":memory:", &made, sqlite.OpenReadWrite() | sqlite.OpenCreate(), "")
+    d.SetDb(made.Clone())
+    const done = d.Exec("PRAGMA foreign_keys = ON") else fault { return .Err(fault) }
+    discard done
+    d.SetIsSdb(true)
+    SqlFunctionsRegister(d.Db())
+    return .Ok(d)
+}
+
+fn DatabaseColumnDecltype(stmt sqlite.Statement, colValue i32) Option<String> {
+    stmt.ColumnDecltype(col)
+}
+
+fn DatabaseBind(stmt sqlite.Statement, index i32, v DbValue) void {
+    const subject = v.Kind()
+    match subject {
+        Null: {
+            discard stmt.BindNull(index)
+        }
+        Integer: {
+            discard stmt.BindInt64(index, v.IntValue())
+        }
+        Real: {
+            discard stmt.BindDouble(index, v.RealValue())
+        }
+        Text: {
+            discard stmt.BindOptionalText(index, v.TextValue())
+        }
+        Blob: {
+            const data = v.BlobValue()
+            const copy = data.Copy()
+            discard stmt.BindBlob(index, copy.ToBytes())
+        }
+    }
+}
+
+fn DatabaseColumn(stmt sqlite.Statement, i i32) DbValue {
+    const subject = stmt.ColumnType(i)
+    if subject == sqlite.Integer() return NewDbValueInt(stmt.ColumnInt64(i))
+    if subject == sqlite.Float() return NewDbValueReal(stmt.ColumnDouble(i))
+    if subject == sqlite.Text() return NewDbValueText(cells.Or(stmt.ColumnText(i), ""))
+    if subject == sqlite.Blob() {
+        const n = stmt.ColumnBytes(i)
+        const p = values.OctetsOfBytes(stmt.ColumnBlob(i))
+        const copy = values.NewOctets(n)
+        if n > 0 {
+            copy.Write(0, p, 0, n)
+        }
+        return NewDbValueBlob(copy.Copy())
+    }
+    return NewDbValueNull()
+}
+
+fn DatabaseFriendlyConstraint(msg String) String {
+    if strings.StartsWith(msg, "FOREIGN KEY constraint failed") return i18n.Tr("The change breaks a relationship: a related record is missing or other records still depend on this one.")
+    if strings.StartsWith(msg, "NOT NULL constraint failed: ") {
+        const colValue = cells.Substring(msg, cells.Length("NOT NULL constraint failed: "), -1)
+        const dot = cells.IndexOf(colValue, ".", 0)
+        return i18n.Fill1(i18n.Tr("\"%s\" is required."), (cells.Substring(colValue, dot + 1, -1) if dot >= 0 else strings.Copy(colValue)))
+    }
+    if strings.StartsWith(msg, "UNIQUE constraint failed: ") {
+        const colValue = cells.Substring(msg, cells.Length("UNIQUE constraint failed: "), -1)
+        const dot = cells.IndexOf(colValue, ".", 0)
+        return i18n.Fill1(i18n.Tr("Another record already has this value in \"%s\"."), (cells.Substring(colValue, dot + 1, -1) if dot >= 0 else strings.Copy(colValue)))
+    }
+    if strings.StartsWith(msg, "CHECK constraint failed") return i18n.Tr("The value is not allowed by the field rules.")
+    return strings.Copy(msg)
+}
+
+fn DatabaseIsInternal(name String) bool {
+    return strings.StartsWith(name, "sqlite_") || strings.StartsWith(name, "_sdb_")
+}
+
+fn DatabaseReferencesUnique(t TableDef, cols cells.List<String>) bool {
+    const pk = t.PrimaryKey()
+    if pk.Size() == cols.Size() {
+        var all = true
+        for c in cols.Items() {
+            const f = t.Find(c)
+            if f.IsNull() || !f.PrimaryKey() {
+                all = false
+            }
+        }
+        if all return true
+    }
+    if cols.Size() == 1 {
+        const f = t.Find(cols.At(0))
+        if !f.IsNull() && f.Unique() return true
+    }
+    for i in t.Indexes().Items() {
+        if !i.Unique() || i.Columns().Size() != cols.Size() continue
+        var same = true
+        for k in range(0, cols.Size(), 1) {
+            if platform.CaseFold(i.Columns().At(k)) != platform.CaseFold(cols.At(k)) {
+                same = false
+            }
+        }
+        if same return true
+    }
+    return false
+}
+
+fn DatabaseConvertExpr(from Field, to Field) String {
+    const q = SqlQuoteIdent(from.Name())
+    if from.FieldType() == to.FieldType() return q
+    const subject = to.FieldType()
+    if subject == FieldType.Integer || subject == FieldType.Autonumber || subject == FieldType.Lookup {
+        if from.FieldType().IsNumeric() return "CAST(" + q + " AS INTEGER)"
+        return "CASE WHEN " + q + " IS NULL OR trim(" + q + ") = '' THEN NULL WHEN CAST(" + q + " AS INTEGER) || '' = trim(" + q + ") THEN CAST(" + q + " AS INTEGER) ELSE " + q + " END"
+    }
+    if subject == FieldType.Number || subject == FieldType.Currency || subject == FieldType.Percent {
+        if from.FieldType().IsNumeric() return "CAST(" + q + " AS REAL)"
+        return "CASE WHEN " + q + " IS NULL OR trim(" + q + ") = '' THEN NULL ELSE CAST(" + q + " AS REAL) END"
+    }
+    if subject == FieldType.Boolean {
+        return "CASE WHEN " + q + " IS NULL THEN NULL WHEN lower(CAST(" + q + " AS TEXT)) IN ('1', 'true', 'yes', 'y', '-1', 'on') THEN 1 ELSE 0 END"
+    }
+    if subject == FieldType.Date {
+        if from.FieldType() == FieldType.Datetime return "substr(" + q + ", 1, 10)"
+        return q
+    }
+    if to.FieldType().IsText() && !from.FieldType().IsText() {
+        if from.FieldType() == FieldType.Boolean return "CASE WHEN " + q + " IS NULL THEN NULL WHEN " + q + " THEN 'Yes' ELSE 'No' END"
+        return "CAST(" + q + " AS TEXT)"
+    }
+    return q
+}
+
+fn DatabaseNeedsPassword(path String) bool {
+    return CryptIsEncrypted(path)
+}
+
+fn DatabaseOpenWithPassword(path String, password String) Result<Database, values.Fault> {
+    if !values.FileExists(path) {
+        return .Err(values.NewFault("GLib.FileError.NOENT", i18n.Tr("The file does not exist.")))
+    }
+    if !CryptIsEncrypted(path) {
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("This database is not protected with a password.")))
+    }
+    const d = NewDatabase()
+    d.SetPath(strings.Copy(path))
+    d.SetPassword(.Some(strings.Copy(password)))
+    const done = d.OpenEncrypted() else fault { return .Err(fault) }
+    discard done
+    LinksAttachAll(d)
+    return .Ok(d)
+}
+
+fn DatabaseVerifyCopy(target String, newPassword Option<String>) Result<bool, values.Fault> {
+    if !newPassword.IsNone() {
+        const done = CryptSetKey(target, cells.OrEmpty(newPassword)) else fault { return .Err(fault) }
+        discard done
+    }
+    var left Option<values.Fault> = .None
+    while true {
+        var h = sqlite.NilDatabase()
+        var made = sqlite.NilDatabase()
+        const code = sqlite.OpenV2(target, &made, sqlite.OpenReadOnly(), "")
+        h = made.Clone()
+        if code != sqlite.Ok() {
+            left = .Some(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.Tr("Couldn't open the new copy of the database.")))
+            break
+        }
+        var st = sqlite.NilStatement()
+        var made2 = sqlite.NilStatement()
+        const code2 = h.PrepareV2("PRAGMA integrity_check", &made2)
+        st = made2.Clone()
+        if code2 != sqlite.Ok() || st.Step() != sqlite.Row() || !cells.IsText(st.ColumnText(0), "ok") {
+            left = .Some(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.Tr("The new copy of the database did not pass the integrity check.")))
+            break
+        }
+        break
+    }
+    if !newPassword.IsNone() {
+        CryptClearKey(target)
+    }
+    match left {
+        Some(raised): {
+            return .Err(raised)
+        }
+        None: {}
+    }
+    .Ok(true)
+}
+
+fn ApplicationId() i32 { 0x53444231 }
+
+fn MetaTable() String { "_sdb_meta" }

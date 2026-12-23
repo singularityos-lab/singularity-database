@@ -1,0 +1,1605 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+struct scriptConstantsData {
+    made bool
+}
+
+struct ScriptConstants implements cells.Handle<ScriptConstants> {
+    cell cells.Cell<scriptConstantsData>
+
+    fn Clone(self) ScriptConstants { ScriptConstants { cell = self.cell.Clone() } }
+
+    fn Same(self, other ScriptConstants) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoScriptConstants() ScriptConstants { ScriptConstants { cell = cells.NullCell<scriptConstantsData>() } }
+
+fn scriptConstantsFields() scriptConstantsData {
+
+    scriptConstantsData {
+        made = true
+    }
+}
+
+fn freshScriptConstants() ScriptConstants {
+
+    ScriptConstants { cell = cells.NewCell(scriptConstantsFields()) }
+}
+
+fn NewScriptConstants() ScriptConstants {
+    const made = freshScriptConstants()
+    made
+}
+
+@threadlocal
+var scriptConstantsTableKept cells.Map<String, SValue> = cells.NullMap<String, SValue>()
+
+fn ScriptConstantsTable() cells.Map<String, SValue> { scriptConstantsTableKept.With(fn(value cells.Map<String, SValue>) cells.Map<String, SValue> { value.Clone() }) }
+
+fn SetScriptConstantsTable(fresh cells.Map<String, SValue>) void {
+    scriptConstantsTableKept.Edit(fn(&value cells.Map<String, SValue>) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn ScriptConstantsLookup(key String, &valueValue SValue) bool {
+    if ScriptConstantsTable().IsNull() {
+        ScriptConstantsBuild()
+    }
+    valueValue = values.ValueOr<SValue>(ScriptConstantsTable().Get(key), NoSValue())
+    return !valueValue.IsNull()
+}
+
+fn ScriptConstantsAdd(name String, v i64) void {
+    ScriptConstantsTable().Set(values.Down(name), NewSValueInt(v))
+}
+
+fn ScriptConstantsBuild() void {
+    SetScriptConstantsTable(cells.TextMap<SValue>(fn(value SValue) SValue { value.Clone() }))
+    ScriptConstantsAdd("vbOKOnly", 0)
+    ScriptConstantsAdd("vbOKCancel", 1)
+    ScriptConstantsAdd("vbAbortRetryIgnore", 2)
+    ScriptConstantsAdd("vbYesNoCancel", 3)
+    ScriptConstantsAdd("vbYesNo", 4)
+    ScriptConstantsAdd("vbRetryCancel", 5)
+    ScriptConstantsAdd("vbCritical", 16)
+    ScriptConstantsAdd("vbQuestion", 32)
+    ScriptConstantsAdd("vbExclamation", 48)
+    ScriptConstantsAdd("vbInformation", 64)
+    ScriptConstantsAdd("vbDefaultButton1", 0)
+    ScriptConstantsAdd("vbDefaultButton2", 256)
+    ScriptConstantsAdd("vbDefaultButton3", 512)
+    ScriptConstantsAdd("vbOK", 1)
+    ScriptConstantsAdd("vbCancel", 2)
+    ScriptConstantsAdd("vbAbort", 3)
+    ScriptConstantsAdd("vbRetry", 4)
+    ScriptConstantsAdd("vbIgnore", 5)
+    ScriptConstantsAdd("vbYes", 6)
+    ScriptConstantsAdd("vbNo", 7)
+    ScriptConstantsAdd("vbUpperCase", 1)
+    ScriptConstantsAdd("vbLowerCase", 2)
+    ScriptConstantsAdd("vbProperCase", 3)
+    ScriptConstantsAdd("vbBinaryCompare", 0)
+    ScriptConstantsAdd("vbTextCompare", 1)
+    ScriptConstantsAdd("vbDatabaseCompare", 2)
+    ScriptConstantsAdd("vbSunday", 1)
+    ScriptConstantsAdd("vbMonday", 2)
+    ScriptConstantsAdd("vbTuesday", 3)
+    ScriptConstantsAdd("vbWednesday", 4)
+    ScriptConstantsAdd("vbThursday", 5)
+    ScriptConstantsAdd("vbFriday", 6)
+    ScriptConstantsAdd("vbSaturday", 7)
+    ScriptConstantsAdd("vbUseSystemDayOfWeek", 0)
+    ScriptConstantsAdd("vbFirstJan1", 1)
+    ScriptConstantsAdd("vbGeneralDate", 0)
+    ScriptConstantsAdd("vbLongDate", 1)
+    ScriptConstantsAdd("vbShortDate", 2)
+    ScriptConstantsAdd("vbLongTime", 3)
+    ScriptConstantsAdd("vbShortTime", 4)
+    ScriptConstantsAdd("vbEmpty", 0)
+    ScriptConstantsAdd("vbNull", 1)
+    ScriptConstantsAdd("vbInteger", 2)
+    ScriptConstantsAdd("vbLong", 3)
+    ScriptConstantsAdd("vbSingle", 4)
+    ScriptConstantsAdd("vbDouble", 5)
+    ScriptConstantsAdd("vbCurrency", 6)
+    ScriptConstantsAdd("vbDate", 7)
+    ScriptConstantsAdd("vbString", 8)
+    ScriptConstantsAdd("vbObject", 9)
+    ScriptConstantsAdd("vbBoolean", 11)
+    ScriptConstantsAdd("vbVariant", 12)
+    ScriptConstantsAdd("vbArray", 8192)
+    ScriptConstantsAdd("vbObjectError", -2147221504)
+    ScriptConstantsAdd("vbBlack", 0)
+    ScriptConstantsAdd("vbWhite", 0xFFFFFF)
+    ScriptConstantsAdd("vbRed", 0x0000FF)
+    ScriptConstantsAdd("vbGreen", 0x00FF00)
+    ScriptConstantsAdd("vbBlue", 0xFF0000)
+    ScriptConstantsAdd("vbYellow", 0x00FFFF)
+    ScriptConstantsAdd("acTable", 0)
+    ScriptConstantsAdd("acQuery", 1)
+    ScriptConstantsAdd("acForm", 2)
+    ScriptConstantsAdd("acReport", 3)
+    ScriptConstantsAdd("acMacro", 4)
+    ScriptConstantsAdd("acModule", 5)
+    ScriptConstantsAdd("acDefault", -1)
+    ScriptConstantsAdd("acNormal", 0)
+    ScriptConstantsAdd("acDesign", 1)
+    ScriptConstantsAdd("acPreview", 2)
+    ScriptConstantsAdd("acFormDS", 3)
+    ScriptConstantsAdd("acFormPivotTable", 4)
+    ScriptConstantsAdd("acLayout", 6)
+    ScriptConstantsAdd("acViewNormal", 0)
+    ScriptConstantsAdd("acViewDesign", 1)
+    ScriptConstantsAdd("acViewPreview", 2)
+    ScriptConstantsAdd("acViewReport", 5)
+    ScriptConstantsAdd("acViewLayout", 6)
+    ScriptConstantsAdd("acPrevious", 0)
+    ScriptConstantsAdd("acNext", 1)
+    ScriptConstantsAdd("acFirst", 2)
+    ScriptConstantsAdd("acLast", 3)
+    ScriptConstantsAdd("acGoTo", 4)
+    ScriptConstantsAdd("acNewRec", 5)
+    ScriptConstantsAdd("acWindowNormal", 0)
+    ScriptConstantsAdd("acHidden", 1)
+    ScriptConstantsAdd("acIcon", 2)
+    ScriptConstantsAdd("acDialog", 3)
+    ScriptConstantsAdd("acFormPropertySettings", -1)
+    ScriptConstantsAdd("acFormAdd", 0)
+    ScriptConstantsAdd("acFormEdit", 1)
+    ScriptConstantsAdd("acFormReadOnly", 2)
+    ScriptConstantsAdd("acAdd", 0)
+    ScriptConstantsAdd("acEdit", 1)
+    ScriptConstantsAdd("acReadOnly", 2)
+    ScriptConstantsAdd("acSavePrompt", 0)
+    ScriptConstantsAdd("acSaveYes", 1)
+    ScriptConstantsAdd("acSaveNo", 2)
+    ScriptConstantsAdd("acExport", 1)
+    ScriptConstantsAdd("acImport", 0)
+    ScriptConstantsAdd("acLink", 2)
+    ScriptConstantsAdd("acSpreadsheetTypeExcel12Xml", 10)
+    ScriptConstantsAdd("acExportDelim", 2)
+    ScriptConstantsAdd("acImportDelim", 0)
+    ScriptConstantsAdd("acCmdSaveRecord", 97)
+    ScriptConstantsAdd("acCmdUndo", 292)
+    ScriptConstantsAdd("acCmdDeleteRecord", 223)
+    ScriptConstantsAdd("acCmdRecordsGoToNew", 28)
+    ScriptConstantsAdd("acCmdRefresh", 18)
+    ScriptConstantsAdd("acCmdRequery", 505)
+    ScriptConstantsAdd("acCmdClose", 58)
+    ScriptConstantsAdd("acCmdFind", 30)
+    ScriptConstantsAdd("acCmdPrint", 340)
+    ScriptConstantsAdd("acCmdFilterByForm", 145)
+    ScriptConstantsAdd("acCmdApplyFilterSort", 93)
+    ScriptConstantsAdd("acCmdRemoveFilterSort", 144)
+    ScriptConstantsAdd("acEntire", 0)
+    ScriptConstantsAdd("acAnywhere", 0)
+    ScriptConstantsAdd("acStart", 2)
+    ScriptConstantsAdd("acAll", 0)
+    ScriptConstantsAdd("acUp", 0)
+    ScriptConstantsAdd("acDown", 1)
+    ScriptConstantsAdd("acSearchAll", 2)
+    ScriptConstantsAdd("acCurrent", -1)
+    ScriptConstantsAdd("dbOpenTable", 1)
+    ScriptConstantsAdd("dbOpenDynaset", 2)
+    ScriptConstantsAdd("dbOpenSnapshot", 4)
+    ScriptConstantsAdd("dbOpenForwardOnly", 8)
+    ScriptConstantsAdd("dbSeeChanges", 512)
+    ScriptConstantsAdd("dbFailOnError", 128)
+    ScriptConstantsAdd("dbAppendOnly", 8)
+    ScriptConstantsAdd("dbReadOnly", 4)
+    ScriptConstantsAdd("dbBoolean", 1)
+    ScriptConstantsAdd("dbByte", 2)
+    ScriptConstantsAdd("dbInteger", 3)
+    ScriptConstantsAdd("dbLong", 4)
+    ScriptConstantsAdd("dbCurrency", 5)
+    ScriptConstantsAdd("dbSingle", 6)
+    ScriptConstantsAdd("dbDouble", 7)
+    ScriptConstantsAdd("dbDate", 8)
+    ScriptConstantsAdd("dbText", 10)
+    ScriptConstantsAdd("dbMemo", 12)
+    ScriptConstantsAdd("acOutputReport", 3)
+    ScriptConstantsAdd("acOutputForm", 2)
+    ScriptConstantsAdd("acOutputTable", 0)
+    ScriptConstantsAdd("acOutputQuery", 1)
+    ScriptConstantsAdd("acDataErrContinue", 0)
+    ScriptConstantsAdd("acDataErrDisplay", 1)
+    ScriptConstantsAdd("acDataErrAdded", 2)
+    ScriptConstantsAdd("acDeleteOK", 0)
+    ScriptConstantsAdd("acDeleteCancel", 1)
+    ScriptConstantsAdd("acDeleteUserCancel", 2)
+    ScriptConstantsTable().Set("vbcrlf", NewSValueStr("\r\n"))
+    ScriptConstantsTable().Set("vbnewline", NewSValueStr("\n"))
+    ScriptConstantsTable().Set("vbcr", NewSValueStr("\r"))
+    ScriptConstantsTable().Set("vblf", NewSValueStr("\n"))
+    ScriptConstantsTable().Set("vbtab", NewSValueStr("\t"))
+    ScriptConstantsTable().Set("vbnullstring", NewSValueStr(""))
+    ScriptConstantsTable().Set("vbnullchar", NewSValueStr(""))
+    ScriptConstantsTable().Set("acformatpdf", NewSValueStr("PDF Format (*.pdf)"))
+    ScriptConstantsTable().Set("acformatxlsx", NewSValueStr("Excel Workbook (*.xlsx)"))
+    ScriptConstantsTable().Set("acformattxt", NewSValueStr("MS-DOS Text (*.txt)"))
+    ScriptConstantsTable().Set("acformathtml", NewSValueStr("HTML (*.html)"))
+    ScriptConstantsTable().Set("acformatrtf", NewSValueStr("Rich Text Format (*.rtf)"))
+}
+
+struct scriptFunctionsData {
+    made bool
+}
+
+struct ScriptFunctions implements cells.Handle<ScriptFunctions> {
+    cell cells.Cell<scriptFunctionsData>
+
+    fn Clone(self) ScriptFunctions { ScriptFunctions { cell = self.cell.Clone() } }
+
+    fn Same(self, other ScriptFunctions) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoScriptFunctions() ScriptFunctions { ScriptFunctions { cell = cells.NullCell<scriptFunctionsData>() } }
+
+fn scriptFunctionsFields() scriptFunctionsData {
+
+    scriptFunctionsData {
+        made = true
+    }
+}
+
+fn freshScriptFunctions() ScriptFunctions {
+
+    ScriptFunctions { cell = cells.NewCell(scriptFunctionsFields()) }
+}
+
+fn NewScriptFunctions() ScriptFunctions {
+    const made = freshScriptFunctions()
+    made
+}
+
+fn ScriptFunctionsArg(args cells.List<SValue>, i i32) SValue {
+    if i >= args.Size() || args.At(i).IsMissingValue() return NewSValueEmpty()
+    return args.At(i).ResolvedOrSelf()
+}
+
+fn ScriptFunctionsHas(args cells.List<SValue>, i i32) bool {
+    return i < args.Size() && !args.At(i).IsMissingValue()
+}
+
+fn ScriptFunctionsNeed(args cells.List<SValue>, n i32, name String) Result<bool, values.Fault> {
+    var given = 0
+    for i in range(0, args.Size(), 1) {
+        if !args.At(i).IsMissingValue() {
+            given = i + 1
+        }
+    }
+    if given < n {
+        return .Err(ScriptFail(450, i18n.Fill2(i18n.Tr("%s needs at least %d arguments."), name, format.I32(n))))
+    }
+    .Ok(true)
+}
+
+fn ScriptFunctionsLike(text String, pattern String) bool {
+    const sb = cells.NewWriterWith("^")
+    var i = 0
+    const n = cells.Length(pattern)
+    while i < n {
+        const c = cells.ByteAt(pattern, i)
+        if c == 42 {
+            sb.Append(".*")
+        } else {
+            if c == 63 {
+                sb.Append(".")
+            } else {
+                if c == 35 {
+                    sb.Append("[0-9]")
+                } else {
+                    if c == 91 {
+                        const close = cells.IndexOfChar(pattern, 93, i + 1)
+                        if close < 0 {
+                            sb.Append("\\[")
+                        } else {
+                            var inner = cells.Substring(pattern, i + 1, close - i - 1)
+                            if strings.StartsWith(inner, "!") {
+                                inner = "^" + cells.Substring(inner, 1, -1)
+                            }
+                            sb.Append("[" + values.Replaced(inner, "\\", "\\\\") + "]")
+                            i = close
+                        }
+                    } else {
+                        const u = cells.CharAt(pattern, i)
+                        const len = cells.Length(cells.CharText(u))
+                        sb.Append(platform.RegexEscape(cells.Substring(pattern, i, len)))
+                        i += len
+                        continue
+                    }
+                }
+            }
+        }
+        i += 1
+    }
+    sb.Append("$")
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.NewRegex(sb.Text(), 1 | 4) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const re = got.Clone()
+        return re.Match(text).Matches()
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.RegexError") {
+                const e = raised.Clone()
+                return false
+            } else {
+            }
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn ScriptFunctionsSubChars(s String, start i32, len i32) String {
+    const chars = cells.CharCount(s)
+    if start >= chars || len <= 0 return ""
+    const a = cells.CharOffset(s, start)
+    const e = cells.Length(s) if start + len >= chars else cells.CharOffset(s, start + len)
+    return cells.Substring(s, a, e - a)
+}
+
+fn ScriptFunctionsNumberResult(v f64) SValue {
+    if v == numeric.Floor(v) && numeric.Abs(v) < 9e15 return NewSValueInt(values.LongOfF64(v))
+    return NewSValueDbl(v)
+}
+
+fn ScriptFunctionsIntervalUnit(s String) String {
+    return values.Down(cells.Strip(s))
+}
+
+fn ScriptFunctionsDateAdd(interval String, n f64, serial f64) Result<f64, values.Fault> {
+    var y = 0
+    var m = 0
+    var d = 0
+    var hh = 0
+    var mm = 0
+    var ss = 0
+    ScriptSplitSerial(serial, &y, &m, &d, &hh, &mm, &ss)
+    const frac = serial - numeric.Floor(serial)
+    const subject = ScriptFunctionsIntervalUnit(interval)
+    if subject == "yyyy" || subject == "q" || subject == "m" {
+        const months = values.IntOfF64(n) * (12 if ScriptFunctionsIntervalUnit(interval) == "yyyy" else (3 if ScriptFunctionsIntervalUnit(interval) == "q" else 1))
+        const total = y * 12 + (m - 1) + months
+        const ny = total / 12
+        const nm = total % 12 + 1
+        const dim = ScriptFunctionsDaysInMonth(ny, nm)
+        return .Ok(ScriptMakeSerial(ny, nm, numeric.MinInt(d, dim), 0, 0, 0) + frac)
+    }
+    if subject == "y" || subject == "d" || subject == "w" return .Ok(serial + numeric.Trunc(n))
+    if subject == "ww" return .Ok(serial + numeric.Trunc(n) * 7.0)
+    if subject == "h" return .Ok(serial + numeric.Trunc(n) / 24.0)
+    if subject == "n" return .Ok(serial + numeric.Trunc(n) / 1440.0)
+    if subject == "s" return .Ok(serial + numeric.Trunc(n) / 86400.0)
+    return .Err(ScriptFail(5, i18n.Fill1(i18n.Tr("\"%s\" is not a valid interval."), interval)))
+}
+
+fn ScriptFunctionsDaysInMonth(y i32, m i32) i32 {
+    const dm = cells.IntsOf([31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31])
+    if m == 2 && (y % 4 == 0 && y % 100 != 0 || y % 400 == 0) return 29
+    return dm.At(numeric.ClampInt(m - 1, 0, 11))
+}
+
+fn ScriptFunctionsDateDiff(interval String, a f64, b f64, firstDay i32) Result<i64, values.Fault> {
+    var y1 = 0
+    var m1 = 0
+    var d1 = 0
+    var h1 = 0
+    var n1 = 0
+    var s1 = 0
+    var y2 = 0
+    var m2 = 0
+    var d2 = 0
+    var h2 = 0
+    var n2 = 0
+    var s2 = 0
+    ScriptSplitSerial(a, &y1, &m1, &d1, &h1, &n1, &s1)
+    ScriptSplitSerial(b, &y2, &m2, &d2, &h2, &n2, &s2)
+    const subject = ScriptFunctionsIntervalUnit(interval)
+    if subject == "yyyy" return .Ok(i64.From(y2 - y1))
+    if subject == "q" return .Ok(i64.From(y2 * 4 + (m2 - 1) / 3 - (y1 * 4 + (m1 - 1) / 3)))
+    if subject == "m" return .Ok(i64.From(y2 * 12 + m2 - (y1 * 12 + m1)))
+    if subject == "y" || subject == "d" return .Ok(values.LongOfF64(numeric.Floor(b) - numeric.Floor(a)))
+    if subject == "w" return .Ok(values.LongOfF64((numeric.Floor(b) - numeric.Floor(a)) / 7.0))
+    if subject == "ww" {
+        const wa = numeric.Floor(a) - f64.From(AccessFormatWeekday(a, firstDay) - 1)
+        const wb = numeric.Floor(b) - f64.From(AccessFormatWeekday(b, firstDay) - 1)
+        return .Ok(values.LongOfF64((wb - wa) / 7.0))
+    }
+    if subject == "h" {
+        return .Ok(values.LongOfF64(numeric.Floor(b * 24.0 + 1e-9) - numeric.Floor(a * 24.0 + 1e-9)))
+    }
+    if subject == "n" {
+        return .Ok(values.LongOfF64(numeric.Floor(b * 1440.0 + 1e-7) - numeric.Floor(a * 1440.0 + 1e-7)))
+    }
+    if subject == "s" return .Ok(values.LongOfF64(numeric.Round((b - a) * 86400.0)))
+    return .Err(ScriptFail(5, i18n.Fill1(i18n.Tr("\"%s\" is not a valid interval."), interval)))
+}
+
+fn ScriptFunctionsDatePart(interval String, serial f64, firstDay i32) Result<i64, values.Fault> {
+    var y = 0
+    var m = 0
+    var d = 0
+    var hh = 0
+    var mm = 0
+    var ss = 0
+    ScriptSplitSerial(serial, &y, &m, &d, &hh, &mm, &ss)
+    const subject = ScriptFunctionsIntervalUnit(interval)
+    if subject == "yyyy" return .Ok(i64.From(y))
+    if subject == "q" return .Ok(i64.From((m - 1) / 3 + 1))
+    if subject == "m" return .Ok(i64.From(m))
+    if subject == "y" {
+        return .Ok(values.LongOfF64(numeric.Floor(serial) - ScriptMakeSerial(y, 1, 1, 0, 0, 0)) + 1)
+    }
+    if subject == "d" return .Ok(i64.From(d))
+    if subject == "w" return .Ok(i64.From(AccessFormatWeekday(serial, firstDay)))
+    if subject == "ww" return .Ok(i64.From(AccessFormatWeekOfYear(serial, firstDay)))
+    if subject == "h" return .Ok(i64.From(hh))
+    if subject == "n" return .Ok(i64.From(mm))
+    if subject == "s" return .Ok(i64.From(ss))
+    return .Err(ScriptFail(5, i18n.Fill1(i18n.Tr("\"%s\" is not a valid interval."), interval)))
+}
+
+fn ScriptFunctionsRoundHalfEven(x f64, digits i32) f64 {
+    const f = numeric.Pow(10.0, f64.From(digits))
+    const v = x * f
+    const r = ScriptBankersRound(numeric.Round(v * 1e6) / 1e6)
+    return r / f
+}
+
+fn ScriptFunctionsCall(rt ScriptRuntime, frame SFrame, name0 String, raw cells.List<SArg>, args cells.List<SValue>, &result SValue) Result<bool, values.Fault> {
+    result = NewSValueEmpty()
+    var name = values.Down(name0)
+    if strings.EndsWith(name, "$") {
+        name = cells.Substring(name, 0, cells.Length(name) - 1)
+    }
+    if name == "len" {
+        const v = ScriptFunctionsArg(args, 0)
+        if v.IsNullValue() {
+            result = v.Clone()
+            return .Ok(true)
+        }
+        result = NewSValueInt(i64.From(cells.CharCount(v.ToText())))
+        return .Ok(true)
+    }
+    if name == "left" || name == "right" {
+        const done = ScriptFunctionsNeed(args, 2, name0) else fault { return .Err(fault) }
+        discard done
+        const s = ScriptFunctionsArg(args, 0)
+        if s.IsNullValue() {
+            result = s.Clone()
+            return .Ok(true)
+        }
+        const t = s.ToText()
+        const got = ScriptFunctionsArg(args, 1).ToInt() else fault { return .Err(fault) }
+        const n = values.IntOfI64(got)
+        if n < 0 {
+            return .Err(ScriptFail(5, i18n.Tr("Invalid procedure call or argument")))
+        }
+        const chars = cells.CharCount(t)
+        if name == "left" {
+            result = NewSValueStr(ScriptFunctionsSubChars(t, 0, n))
+        } else {
+            if n >= chars {
+                result = NewSValueStr(t)
+            } else {
+                result = NewSValueStr(ScriptFunctionsSubChars(t, chars - n, n))
+            }
+        }
+        return .Ok(true)
+    }
+    if name == "mid" {
+        const done = ScriptFunctionsNeed(args, 2, name0) else fault { return .Err(fault) }
+        discard done
+        const s = ScriptFunctionsArg(args, 0)
+        if s.IsNullValue() {
+            result = s.Clone()
+            return .Ok(true)
+        }
+        const got = ScriptFunctionsArg(args, 1).ToInt() else fault { return .Err(fault) }
+        const start = values.IntOfI64(got)
+        if start < 1 {
+            return .Err(ScriptFail(5, i18n.Tr("Invalid procedure call or argument")))
+        }
+        const t = s.ToText()
+        var chosen i32 = 0
+        if ScriptFunctionsHas(args, 2) {
+            const got2 = ScriptFunctionsArg(args, 2).ToInt() else fault { return .Err(fault) }
+            chosen = values.IntOfI64(got2)
+        } else {
+            chosen = cells.CharCount(t)
+        }
+        const len = chosen
+        result = NewSValueStr(ScriptFunctionsSubChars(t, start - 1, len))
+        return .Ok(true)
+    }
+    if name == "instr" {
+        const done = ScriptFunctionsNeed(args, 2, name0) else fault { return .Err(fault) }
+        discard done
+        var start = 1
+        var off = 0
+        if args.Size() >= 3 && ScriptFunctionsHas(args, 2) && ScriptFunctionsArg(args, 0).IsNumeric() {
+            const got = ScriptFunctionsArg(args, 0).ToInt() else fault { return .Err(fault) }
+            start = values.IntOfI64(got)
+            off = 1
+        }
+        const hay = ScriptFunctionsArg(args, off)
+        const needle = ScriptFunctionsArg(args, off + 1)
+        if hay.IsNullValue() || needle.IsNullValue() {
+            result = NewSValueNull()
+            return .Ok(true)
+        }
+        var holds = ScriptFunctionsHas(args, off + 2)
+        if holds {
+            const got = ScriptFunctionsArg(args, off + 2).ToInt() else fault { return .Err(fault) }
+            holds = got == 0
+        }
+        const binary = holds
+        var h = hay.ToText()
+        var nd = needle.ToText()
+        if !binary {
+            h = platform.CaseFold(h)
+            nd = platform.CaseFold(nd)
+        }
+        if start > cells.CharCount(h) + 1 {
+            result = NewSValueInt(0)
+            return .Ok(true)
+        }
+        if nd == "" {
+            result = NewSValueInt(i64.From(start))
+            return .Ok(true)
+        }
+        const from = cells.CharOffset(h, start - 1)
+        const at = cells.IndexOf(h, nd, from)
+        result = NewSValueInt(0 if at < 0 else i64.From(cells.CharCount(cells.Substring(h, 0, at)) + 1))
+        return .Ok(true)
+    }
+    if name == "instrrev" {
+        const done = ScriptFunctionsNeed(args, 2, name0) else fault { return .Err(fault) }
+        discard done
+        const hay = ScriptFunctionsArg(args, 0)
+        const needle = ScriptFunctionsArg(args, 1)
+        if hay.IsNullValue() || needle.IsNullValue() {
+            result = NewSValueNull()
+            return .Ok(true)
+        }
+        const h = platform.CaseFold(hay.ToText())
+        const nd = platform.CaseFold(needle.ToText())
+        var chosen i32 = 0
+        if ScriptFunctionsHas(args, 2) {
+            const got = ScriptFunctionsArg(args, 2).ToInt() else fault { return .Err(fault) }
+            chosen = values.IntOfI64(got)
+        } else {
+            chosen = -1
+        }
+        const startp = chosen
+        var scope = strings.Copy(h)
+        if startp > 0 {
+            scope = ScriptFunctionsSubChars(h, 0, startp)
+        }
+        const at = values.LastIndexOf(scope, nd, 0)
+        result = NewSValueInt(0 if at < 0 else i64.From(cells.CharCount(cells.Substring(scope, 0, at)) + 1))
+        return .Ok(true)
+    }
+    if name == "replace" {
+        const done = ScriptFunctionsNeed(args, 3, name0) else fault { return .Err(fault) }
+        discard done
+        const s = ScriptFunctionsArg(args, 0)
+        if s.IsNullValue() {
+            result = s.Clone()
+            return .Ok(true)
+        }
+        const src = s.ToText()
+        const find = ScriptFunctionsArg(args, 1).ToText()
+        const withValue = ScriptFunctionsArg(args, 2).ToText()
+        if find == "" {
+            result = NewSValueStr(src)
+            return .Ok(true)
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = platform.NewRegex(platform.RegexEscape(find), 1) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const re = got.Clone()
+            const got2 = re.ReplaceLiteral(src, 0, withValue) else fault {
+                failure = .Some(fault)
+                break
+            }
+            result = NewSValueStr(got2)
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("GLib.RegexError") {
+                    const e = raised.Clone()
+                    result = NewSValueStr(values.Replaced(src, find, withValue))
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        return .Ok(true)
+    }
+    if name == "trim" || name == "ltrim" || name == "rtrim" || name == "ucase" || name == "lcase" || name == "strreverse" {
+        const s = ScriptFunctionsArg(args, 0)
+        if s.IsNullValue() {
+            result = s.Clone()
+            return .Ok(true)
+        }
+        var t = s.ToText()
+        if name == "trim" {
+            t = cells.Strip(t)
+        }
+        if name == "ltrim" {
+            t = cells.Chug(t)
+        }
+        if name == "rtrim" {
+            t = cells.Chomp(t)
+        }
+        if name == "ucase" {
+            t = values.Up(t)
+        }
+        if name == "lcase" {
+            t = values.Down(t)
+        }
+        if name != "trim" && name != "ltrim" && name != "rtrim" && name != "ucase" && name != "lcase" {
+            t = values.Reversed(t)
+        }
+        result = NewSValueStr(t)
+        return .Ok(true)
+    }
+    if name == "strconv" {
+        const s = ScriptFunctionsArg(args, 0)
+        if s.IsNullValue() {
+            result = s.Clone()
+            return .Ok(true)
+        }
+        const got = ScriptFunctionsArg(args, 1).ToInt() else fault { return .Err(fault) }
+        const mode = values.IntOfI64(got)
+        var t = s.ToText()
+        if mode == 1 {
+            t = values.Up(t)
+        } else {
+            if mode == 2 {
+                t = values.Down(t)
+            } else {
+                if mode == 3 {
+                    t = ScriptFunctionsProper(t)
+                }
+            }
+        }
+        result = NewSValueStr(t)
+        return .Ok(true)
+    }
+    if name == "space" {
+        const got = ScriptFunctionsArg(args, 0).ToInt() else fault { return .Err(fault) }
+        result = NewSValueStr(values.RepeatText(32, values.IntOfI64(values.ClampI64(got, 0, 1000000))))
+        return .Ok(true)
+    }
+    if name == "string" {
+        const done = ScriptFunctionsNeed(args, 2, name0) else fault { return .Err(fault) }
+        discard done
+        const c = ScriptFunctionsArg(args, 1)
+        var chosen String = ""
+        if c.IsNumeric() {
+            const got = c.ToInt() else fault { return .Err(fault) }
+            chosen = cells.CharText(values.UintOfI64(got))
+        } else {
+            chosen = c.ToText()
+        }
+        const ch = strings.Copy(chosen)
+        const sb = cells.NewWriter()
+        const got2 = ScriptFunctionsArg(args, 0).ToInt() else fault { return .Err(fault) }
+        const count = values.IntOfI64(got2)
+        const first = "" if ch == "" else cells.Substring(ch, 0, cells.CharOffset(ch, 1))
+        for k in range(0, count, 1) {
+            sb.Append(first)
+        }
+        result = NewSValueStr(sb.Text())
+        return .Ok(true)
+    }
+    if name == "strcomp" {
+        const done = ScriptFunctionsNeed(args, 2, name0) else fault { return .Err(fault) }
+        discard done
+        const a = ScriptFunctionsArg(args, 0)
+        const b = ScriptFunctionsArg(args, 1)
+        if a.IsNullValue() || b.IsNullValue() {
+            result = NewSValueNull()
+            return .Ok(true)
+        }
+        var holds = ScriptFunctionsHas(args, 2)
+        if holds {
+            const got = ScriptFunctionsArg(args, 2).ToInt() else fault { return .Err(fault) }
+            holds = got == 0
+        }
+        const bin = holds
+        const r = strings.Compare(a.ToText(), b.ToText()) if bin else values.Collate(platform.CaseFold(a.ToText()), platform.CaseFold(b.ToText()))
+        result = NewSValueInt(-1 if r < 0 else i64.From(1 if r > 0 else 0))
+        return .Ok(true)
+    }
+    if name == "chr" || name == "chrw" {
+        const got = ScriptFunctionsArg(args, 0).ToInt() else fault { return .Err(fault) }
+        result = NewSValueStr(cells.CharText(values.UintOfI64(got)))
+        return .Ok(true)
+    }
+    if name == "asc" || name == "ascw" {
+        const t = ScriptFunctionsArg(args, 0).ToText()
+        if t == "" {
+            return .Err(ScriptFail(5, i18n.Tr("Invalid procedure call or argument")))
+        }
+        result = NewSValueInt(i64.From(cells.CharAt(t, 0)))
+        return .Ok(true)
+    }
+    if name == "split" {
+        const s = ScriptFunctionsArg(args, 0)
+        const delim = ScriptFunctionsArg(args, 1).ToText() if ScriptFunctionsHas(args, 1) else " "
+        const list = cells.Handles<SValue>()
+        const text = s.ToText()
+        if text != "" {
+            for part in cells.Split(text, delim, 0).Items() {
+                list.Add(NewSValueStr(part))
+            }
+        }
+        result = NewSValueArray(NewSArrayFromList(list))
+        return .Ok(true)
+    }
+    if name == "join" {
+        const a = ScriptFunctionsArg(args, 0)
+        if a.Kind() != SKind.Array {
+            return .Err(ScriptFail(13, i18n.Tr("Type mismatch")))
+        }
+        const delim = ScriptFunctionsArg(args, 1).ToText() if ScriptFunctionsHas(args, 1) else " "
+        var parts = cells.Texts()
+        for item in a.Arr().Items().Items() {
+            parts.Add(item.ToText())
+        }
+        result = NewSValueStr(cells.Join(delim, parts))
+        return .Ok(true)
+    }
+    if name == "format" {
+        const v = ScriptFunctionsArg(args, 0)
+        const fmt = ScriptFunctionsArg(args, 1).ToText() if ScriptFunctionsHas(args, 1) else ""
+        const got = AccessFormatFormat(v, fmt) else fault { return .Err(fault) }
+        result = NewSValueStr(got)
+        return .Ok(true)
+    }
+    if name == "formatnumber" || name == "formatcurrency" || name == "formatpercent" {
+        const v = ScriptFunctionsArg(args, 0)
+        if v.IsNullValue() {
+            result = NewSValueStr("")
+            return .Ok(true)
+        }
+        var holds = ScriptFunctionsHas(args, 1)
+        if holds {
+            const got = ScriptFunctionsArg(args, 1).ToInt() else fault { return .Err(fault) }
+            holds = got >= 0
+        }
+        var chosen i32 = 0
+        if holds {
+            const got2 = ScriptFunctionsArg(args, 1).ToInt() else fault { return .Err(fault) }
+            chosen = values.IntOfI64(got2)
+        } else {
+            chosen = 2
+        }
+        const dec = chosen
+        const got3 = v.ToDouble() else fault { return .Err(fault) }
+        const x = got3
+        if name == "formatcurrency" {
+            result = NewSValueStr(CodecFormatCurrency(x, dec))
+        } else {
+            if name == "formatpercent" {
+                result = NewSValueStr(CodecFormatNumber(x * 100.0, dec, true) + "%")
+            } else {
+                result = NewSValueStr(CodecFormatNumber(x, dec, true))
+            }
+        }
+        return .Ok(true)
+    }
+    if name == "formatdatetime" {
+        const v = ScriptFunctionsArg(args, 0)
+        var chosen i32 = 0
+        if ScriptFunctionsHas(args, 1) {
+            const got = ScriptFunctionsArg(args, 1).ToInt() else fault { return .Err(fault) }
+            chosen = values.IntOfI64(got)
+        } else {
+            chosen = 0
+        }
+        const kind = chosen
+        const names = cells.TextsOf(["General Date", "Long Date", "Short Date", "Long Time", "Short Time"])
+        const got2 = AccessFormatFormat(v, names.At(numeric.ClampInt(kind, 0, 4))) else fault { return .Err(fault) }
+        result = NewSValueStr(got2)
+        return .Ok(true)
+    }
+    if name == "val" {
+        const t = values.Replaced(cells.Strip(ScriptFunctionsArg(args, 0).ToText()), " ", "")
+        var k = 0
+        const sb = cells.NewWriter()
+        var dot = false
+        if k < cells.Length(t) && (cells.ByteAt(t, k) == 45 || cells.ByteAt(t, k) == 43) {
+            const before = k
+            k += 1
+            sb.Append(values.ByteText(cells.ByteAt(t, before)))
+        }
+        while k < cells.Length(t) && (cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(t, k)))) || cells.ByteAt(t, k) == 46 && !dot) {
+            if cells.ByteAt(t, k) == 46 {
+                dot = true
+            }
+            const before = k
+            k += 1
+            sb.Append(values.ByteText(cells.ByteAt(t, before)))
+        }
+        var x = 0.0
+        discard values.TryReal("0" if sb.Text() == "" || sb.Text() == "-" || sb.Text() == "+" else sb.Text(), &x)
+        result = ScriptFunctionsNumberResult(x)
+        return .Ok(true)
+    }
+    if name == "str" {
+        const v = ScriptFunctionsArg(args, 0)
+        if v.IsNullValue() {
+            result = v.Clone()
+            return .Ok(true)
+        }
+        const got = v.ToDouble() else fault { return .Err(fault) }
+        const x = got
+        const s = values.Replaced(ScriptFormatDouble(x), ",", ".")
+        result = NewSValueStr(" " + s if x >= 0.0 else strings.Copy(s))
+        return .Ok(true)
+    }
+    if name == "cstr" {
+        const v = ScriptFunctionsArg(args, 0)
+        if v.IsNullValue() {
+            return .Err(ScriptFail(94, i18n.Tr("Invalid use of Null")))
+        }
+        const got = v.ToStr() else fault { return .Err(fault) }
+        result = NewSValueStr(got)
+        return .Ok(true)
+    }
+    if name == "hex" || name == "oct" {
+        const v = ScriptFunctionsArg(args, 0)
+        if v.IsNullValue() {
+            result = v.Clone()
+            return .Ok(true)
+        }
+        const got = v.ToInt() else fault { return .Err(fault) }
+        const x = got
+        result = NewSValueStr(values.HexUpper(values.UlongOfI64(x), 0) if name == "hex" else "%llo")
+        return .Ok(true)
+    }
+    if name == "cint" || name == "clng" || name == "cbyte" || name == "clnglng" {
+        const v = ScriptFunctionsArg(args, 0)
+        if v.IsNullValue() {
+            return .Err(ScriptFail(94, i18n.Tr("Invalid use of Null")))
+        }
+        const got = v.ToDouble() else fault { return .Err(fault) }
+        result = NewSValueInt(values.LongOfF64(ScriptBankersRound(got)))
+        return .Ok(true)
+    }
+    if name == "cdbl" || name == "csng" || name == "ccur" || name == "cdec" {
+        const v = ScriptFunctionsArg(args, 0)
+        if v.IsNullValue() {
+            return .Err(ScriptFail(94, i18n.Tr("Invalid use of Null")))
+        }
+        const got = v.ToDouble() else fault { return .Err(fault) }
+        var x = got
+        if name == "ccur" {
+            x = numeric.Round(x * 10000.0) / 10000.0
+        }
+        result = NewSValueDbl(x)
+        return .Ok(true)
+    }
+    if name == "cbool" {
+        const v = ScriptFunctionsArg(args, 0)
+        if v.IsNullValue() {
+            return .Err(ScriptFail(94, i18n.Tr("Invalid use of Null")))
+        }
+        const got = v.ToBool() else fault { return .Err(fault) }
+        result = NewSValueBool(got)
+        return .Ok(true)
+    }
+    if name == "cdate" || name == "datevalue" || name == "timevalue" {
+        const v = ScriptFunctionsArg(args, 0)
+        if v.IsNullValue() {
+            if name == "cdate" {
+                return .Err(ScriptFail(94, i18n.Tr("Invalid use of Null")))
+            }
+            result = v.Clone()
+            return .Ok(true)
+        }
+        const got = v.ToDate() else fault { return .Err(fault) }
+        var serial = got
+        if name == "datevalue" {
+            serial = numeric.Floor(serial)
+        } else {
+            if name == "timevalue" {
+                serial = serial - numeric.Floor(serial)
+            }
+        }
+        result = NewSValueDate(serial)
+        return .Ok(true)
+    }
+    if name == "cvar" {
+        result = ScriptFunctionsArg(args, 0)
+        return .Ok(true)
+    }
+    if name == "int" || name == "fix" {
+        const v = ScriptFunctionsArg(args, 0)
+        if v.IsNullValue() {
+            result = v.Clone()
+            return .Ok(true)
+        }
+        const got = v.ToDouble() else fault { return .Err(fault) }
+        const x = got
+        result = ScriptFunctionsNumberResult(numeric.Floor(x) if name == "int" else numeric.Trunc(x))
+        return .Ok(true)
+    }
+    if name == "abs" || name == "sgn" || name == "sqr" || name == "exp" || name == "log" || name == "sin" || name == "cos" || name == "tan" || name == "atn" {
+        const v = ScriptFunctionsArg(args, 0)
+        if v.IsNullValue() {
+            result = v.Clone()
+            return .Ok(true)
+        }
+        const got = v.ToDouble() else fault { return .Err(fault) }
+        const x = got
+        if name == "abs" {
+            result = NewSValueInt(values.AbsI64(v.I())) if v.Kind() == SKind.Int else NewSValueDbl(numeric.Abs(x))
+            return .Ok(true)
+        }
+        if name == "sgn" {
+            result = NewSValueInt(1 if x > 0.0 else i64.From(-1 if x < 0.0 else 0))
+            return .Ok(true)
+        }
+        if name == "sqr" {
+            if x < 0.0 {
+                return .Err(ScriptFail(5, i18n.Tr("Invalid procedure call or argument")))
+            }
+            result = NewSValueDbl(numeric.Sqrt(x))
+            return .Ok(true)
+        }
+        if name == "exp" {
+            result = NewSValueDbl(numeric.Exp(x))
+            return .Ok(true)
+        }
+        if name == "log" {
+            if x <= 0.0 {
+                return .Err(ScriptFail(5, i18n.Tr("Invalid procedure call or argument")))
+            }
+            result = NewSValueDbl(numeric.Log(x))
+            return .Ok(true)
+        }
+        if name == "sin" {
+            result = NewSValueDbl(numeric.Sin(x))
+            return .Ok(true)
+        }
+        if name == "cos" {
+            result = NewSValueDbl(numeric.Cos(x))
+            return .Ok(true)
+        }
+        if name == "tan" {
+            result = NewSValueDbl(numeric.Tan(x))
+            return .Ok(true)
+        }
+        result = NewSValueDbl(numeric.Atan(x))
+        return .Ok(true)
+    }
+    if name == "round" {
+        const v = ScriptFunctionsArg(args, 0)
+        if v.IsNullValue() {
+            result = v.Clone()
+            return .Ok(true)
+        }
+        var chosen i32 = 0
+        if ScriptFunctionsHas(args, 1) {
+            const got = ScriptFunctionsArg(args, 1).ToInt() else fault { return .Err(fault) }
+            chosen = values.IntOfI64(got)
+        } else {
+            chosen = 0
+        }
+        const digits = chosen
+        const got2 = v.ToDouble() else fault { return .Err(fault) }
+        const r = ScriptFunctionsRoundHalfEven(got2, digits)
+        result = ScriptFunctionsNumberResult(r) if digits == 0 else NewSValueDbl(r)
+        return .Ok(true)
+    }
+    if name == "rnd" {
+        result = NewSValueDbl(values.RandomReal())
+        return .Ok(true)
+    }
+    if name == "randomize" {
+        discard values.RandomUint()
+        return .Ok(true)
+    }
+    if name == "isnull" {
+        result = NewSValueBool(ScriptFunctionsArg(args, 0).IsNullValue())
+        return .Ok(true)
+    }
+    if name == "isempty" {
+        result = NewSValueBool(ScriptFunctionsArg(args, 0).IsEmpty())
+        return .Ok(true)
+    }
+    if name == "isnumeric" {
+        const v = ScriptFunctionsArg(args, 0)
+        result = NewSValueBool(!v.IsNullValue() && !v.IsEmpty() && v.Kind() != SKind.Date && v.LooksNumeric())
+        return .Ok(true)
+    }
+    if name == "isdate" {
+        const v = ScriptFunctionsArg(args, 0)
+        var serial = 0.0
+        result = NewSValueBool(v.Kind() == SKind.Date || v.Kind() == SKind.String && ScriptParseDateText(v.S(), &serial))
+        return .Ok(true)
+    }
+    if name == "isarray" {
+        result = NewSValueBool(args.Size() > 0 && args.At(0).Kind() == SKind.Array)
+        return .Ok(true)
+    }
+    if name == "isobject" {
+        result = NewSValueBool(args.Size() > 0 && (args.At(0).Kind() == SKind.Object || args.At(0).Kind() == SKind.Nothing))
+        return .Ok(true)
+    }
+    if name == "iserror" {
+        result = NewSValueBool(false)
+        return .Ok(true)
+    }
+    if name == "ismissing" {
+        var missing = raw.Size() == 0
+        if raw.Size() > 0 && raw.At(0).Value().IsSName() {
+            const key = values.Down(raw.At(0).Value().AsSName().Name())
+            const mv = values.ValueOr<SVar>(frame.Locals().Get(key), NoSVar()).AsMissingVar()
+            missing = !mv.IsNull() && mv.Missing()
+        }
+        result = NewSValueBool(missing)
+        return .Ok(true)
+    }
+    if name == "vartype" {
+        const v = args.At(0) if args.Size() > 0 else NewSValueEmpty()
+        var code = 0
+        const subject = v.Kind()
+        if subject == SKind.Null {
+            code = 1
+        }
+        if subject == SKind.Int {
+            code = 3
+        }
+        if subject == SKind.Double {
+            code = 5
+        }
+        if subject == SKind.Date {
+            code = 7
+        }
+        if subject == SKind.String {
+            code = 8
+        }
+        if subject == SKind.Object || subject == SKind.Nothing {
+            code = 9
+        }
+        if subject == SKind.Bool {
+            code = 11
+        }
+        if subject == SKind.Array {
+            code = 8204
+        }
+        if subject != SKind.Null && subject != SKind.Int && subject != SKind.Double && subject != SKind.Date && subject != SKind.String && subject != SKind.Object && subject != SKind.Nothing && subject != SKind.Bool && subject != SKind.Array {
+            code = 0
+        }
+        result = NewSValueInt(i64.From(code))
+        return .Ok(true)
+    }
+    if name == "typename" {
+        const v = args.At(0) if args.Size() > 0 else NewSValueEmpty()
+        var tn Option<String> = .None
+        const subject = v.Kind()
+        match subject {
+            Null: {
+                tn = .Some("Null")
+            }
+            Int: {
+                tn = .Some("Long")
+            }
+            Double: {
+                tn = .Some("Double")
+            }
+            Date: {
+                tn = .Some("Date")
+            }
+            String: {
+                tn = .Some("String")
+            }
+            Object: {
+                tn = .Some(v.Obj().TypeName())
+            }
+            Nothing: {
+                tn = .Some("Nothing")
+            }
+            Bool: {
+                tn = .Some("Boolean")
+            }
+            Array: {
+                tn = .Some("Variant()")
+            }
+            _: {
+                tn = .Some("Empty")
+            }
+        }
+        result = NewSValueStr(cells.OrEmpty(tn))
+        return .Ok(true)
+    }
+    if name == "nz" {
+        const v = ScriptFunctionsArg(args, 0)
+        if !v.IsNullValue() && !v.IsEmpty() {
+            result = v.Clone()
+            return .Ok(true)
+        }
+        result = ScriptFunctionsArg(args, 1) if ScriptFunctionsHas(args, 1) else NewSValueInt(0)
+        return .Ok(true)
+    }
+    if name == "iif" {
+        const done = ScriptFunctionsNeed(args, 3, name0) else fault { return .Err(fault) }
+        discard done
+        const got = ScriptRuntimeTruth(ScriptFunctionsArg(args, 0)) else fault { return .Err(fault) }
+        result = ScriptFunctionsArg(args, 1) if got else ScriptFunctionsArg(args, 2)
+        return .Ok(true)
+    }
+    if name == "choose" {
+        const done = ScriptFunctionsNeed(args, 2, name0) else fault { return .Err(fault) }
+        discard done
+        const idx = ScriptFunctionsArg(args, 0)
+        if idx.IsNullValue() {
+            result = idx.Clone()
+            return .Ok(true)
+        }
+        const got = idx.ToInt() else fault { return .Err(fault) }
+        const k = values.IntOfI64(got)
+        result = ScriptFunctionsArg(args, k) if k >= 1 && k < args.Size() else NewSValueNull()
+        return .Ok(true)
+    }
+    if name == "switch" {
+        var k = 0
+        while k + 1 < args.Size() {
+            const got = ScriptRuntimeTruth(ScriptFunctionsArg(args, k)) else fault { return .Err(fault) }
+            if got {
+                result = ScriptFunctionsArg(args, k + 1)
+                return .Ok(true)
+            }
+            k += 2
+        }
+        result = NewSValueNull()
+        return .Ok(true)
+    }
+    if name == "array" {
+        const list = cells.Handles<SValue>()
+        for a in args.Items() {
+            list.Add(a.Clone())
+        }
+        result = NewSValueArray(NewSArrayFromList(list))
+        return .Ok(true)
+    }
+    if name == "ubound" || name == "lbound" {
+        const a = args.At(0) if args.Size() > 0 else NewSValueEmpty()
+        if a.Kind() != SKind.Array {
+            return .Err(ScriptFail(13, i18n.Tr("Type mismatch")))
+        }
+        var chosen i32 = 0
+        if ScriptFunctionsHas(args, 1) {
+            const got = ScriptFunctionsArg(args, 1).ToInt() else fault { return .Err(fault) }
+            chosen = values.IntOfI64(got)
+        } else {
+            chosen = 1
+        }
+        const dim = chosen
+        if name == "lbound" {
+            result = NewSValueInt(i64.From(a.Arr().Lower()))
+        } else {
+            if dim <= 1 || a.Arr().Dims().Size() < dim {
+                result = NewSValueInt(i64.From(a.Arr().Lower() + (a.Arr().Dims().At(0) if a.Arr().Dims().Size() > 0 else a.Arr().Items().Size()) - 1))
+            } else {
+                result = NewSValueInt(i64.From(a.Arr().Lower() + a.Arr().Dims().At(dim - 1) - 1))
+            }
+        }
+        return .Ok(true)
+    }
+    if name == "erase" {
+        if args.Size() > 0 && args.At(0).Kind() == SKind.Array {
+            for item in args.At(0).Arr().Items().Items() {
+                item.SetKind(SKind.Empty)
+            }
+        }
+        return .Ok(true)
+    }
+    if name == "date" {
+        result = ScriptToday()
+        return .Ok(true)
+    }
+    if name == "now" {
+        result = ScriptNow()
+        return .Ok(true)
+    }
+    if name == "time" {
+        const nw = ScriptNow()
+        result = NewSValueDate(nw.D() - numeric.Floor(nw.D()))
+        return .Ok(true)
+    }
+    if name == "timer" {
+        const n = platform.DateTimeNowLocal()
+        result = NewSValueDbl(f64.From(n.GetHour() * 3600 + n.GetMinute() * 60) + n.GetSeconds())
+        return .Ok(true)
+    }
+    if name == "year" || name == "month" || name == "day" || name == "hour" || name == "minute" || name == "second" {
+        const v = ScriptFunctionsArg(args, 0)
+        if v.IsNullValue() {
+            result = v.Clone()
+            return .Ok(true)
+        }
+        var y = 0
+        var m = 0
+        var d = 0
+        var hh = 0
+        var mi = 0
+        var ss = 0
+        const got = v.ToDate() else fault { return .Err(fault) }
+        ScriptSplitSerial(got, &y, &m, &d, &hh, &mi, &ss)
+        if name == "year" {
+            result = NewSValueInt(i64.From(y))
+        }
+        if name == "month" {
+            result = NewSValueInt(i64.From(m))
+        }
+        if name == "day" {
+            result = NewSValueInt(i64.From(d))
+        }
+        if name == "hour" {
+            result = NewSValueInt(i64.From(hh))
+        }
+        if name == "minute" {
+            result = NewSValueInt(i64.From(mi))
+        }
+        if name != "year" && name != "month" && name != "day" && name != "hour" && name != "minute" {
+            result = NewSValueInt(i64.From(ss))
+        }
+        return .Ok(true)
+    }
+    if name == "weekday" {
+        const v = ScriptFunctionsArg(args, 0)
+        if v.IsNullValue() {
+            result = v.Clone()
+            return .Ok(true)
+        }
+        var chosen i32 = 0
+        if ScriptFunctionsHas(args, 1) {
+            const got = ScriptFunctionsArg(args, 1).ToInt() else fault { return .Err(fault) }
+            chosen = values.IntOfI64(got)
+        } else {
+            chosen = 1
+        }
+        const fd = chosen
+        const got2 = v.ToDate() else fault { return .Err(fault) }
+        result = NewSValueInt(i64.From(AccessFormatWeekday(got2, 1 if fd == 0 else fd)))
+        return .Ok(true)
+    }
+    if name == "weekdayname" {
+        const got = ScriptFunctionsArg(args, 0).ToInt() else fault { return .Err(fault) }
+        const wd = values.IntOfI64(got)
+        var holds = ScriptFunctionsHas(args, 1)
+        if holds {
+            const got2 = ScriptFunctionsArg(args, 1).ToBool() else fault { return .Err(fault) }
+            holds = got2
+        }
+        const abbrev = holds
+        var chosen i32 = 0
+        if ScriptFunctionsHas(args, 2) {
+            const got3 = ScriptFunctionsArg(args, 2).ToInt() else fault { return .Err(fault) }
+            chosen = values.IntOfI64(got3)
+        } else {
+            chosen = 1
+        }
+        var fd = chosen
+        if fd == 0 {
+            fd = 1
+        }
+        result = NewSValueStr(AccessFormatDayName((wd - 1 + fd - 1) % 7 + 1, abbrev))
+        return .Ok(true)
+    }
+    if name == "monthname" {
+        const got = ScriptFunctionsArg(args, 0).ToInt() else fault { return .Err(fault) }
+        var holds = ScriptFunctionsHas(args, 1)
+        if holds {
+            const got2 = ScriptFunctionsArg(args, 1).ToBool() else fault { return .Err(fault) }
+            holds = got2
+        }
+        result = NewSValueStr(AccessFormatMonthName(values.IntOfI64(got), holds))
+        return .Ok(true)
+    }
+    if name == "dateadd" {
+        const done = ScriptFunctionsNeed(args, 3, name0) else fault { return .Err(fault) }
+        discard done
+        const d = ScriptFunctionsArg(args, 2)
+        if d.IsNullValue() {
+            result = d.Clone()
+            return .Ok(true)
+        }
+        const got = ScriptFunctionsArg(args, 1).ToDouble() else fault { return .Err(fault) }
+        const got2 = d.ToDate() else fault { return .Err(fault) }
+        const got3 = ScriptFunctionsDateAdd(ScriptFunctionsArg(args, 0).ToText(), got, got2) else fault { return .Err(fault) }
+        result = NewSValueDate(got3)
+        return .Ok(true)
+    }
+    if name == "datediff" {
+        const done = ScriptFunctionsNeed(args, 3, name0) else fault { return .Err(fault) }
+        discard done
+        const a = ScriptFunctionsArg(args, 1)
+        const b = ScriptFunctionsArg(args, 2)
+        if a.IsNullValue() || b.IsNullValue() {
+            result = NewSValueNull()
+            return .Ok(true)
+        }
+        var chosen i32 = 0
+        if ScriptFunctionsHas(args, 3) {
+            const got = ScriptFunctionsArg(args, 3).ToInt() else fault { return .Err(fault) }
+            chosen = values.IntOfI64(got)
+        } else {
+            chosen = 1
+        }
+        const fd = chosen
+        const got2 = a.ToDate() else fault { return .Err(fault) }
+        const got3 = b.ToDate() else fault { return .Err(fault) }
+        const got4 = ScriptFunctionsDateDiff(ScriptFunctionsArg(args, 0).ToText(), got2, got3, 1 if fd == 0 else fd) else fault { return .Err(fault) }
+        result = NewSValueInt(got4)
+        return .Ok(true)
+    }
+    if name == "datepart" {
+        const done = ScriptFunctionsNeed(args, 2, name0) else fault { return .Err(fault) }
+        discard done
+        const d = ScriptFunctionsArg(args, 1)
+        if d.IsNullValue() {
+            result = d.Clone()
+            return .Ok(true)
+        }
+        var chosen i32 = 0
+        if ScriptFunctionsHas(args, 2) {
+            const got = ScriptFunctionsArg(args, 2).ToInt() else fault { return .Err(fault) }
+            chosen = values.IntOfI64(got)
+        } else {
+            chosen = 1
+        }
+        const fd = chosen
+        const got2 = d.ToDate() else fault { return .Err(fault) }
+        const got3 = ScriptFunctionsDatePart(ScriptFunctionsArg(args, 0).ToText(), got2, 1 if fd == 0 else fd) else fault { return .Err(fault) }
+        result = NewSValueInt(got3)
+        return .Ok(true)
+    }
+    if name == "dateserial" {
+        const done = ScriptFunctionsNeed(args, 3, name0) else fault { return .Err(fault) }
+        discard done
+        const got = ScriptFunctionsArg(args, 0).ToInt() else fault { return .Err(fault) }
+        var y = values.IntOfI64(got)
+        const got2 = ScriptFunctionsArg(args, 1).ToInt() else fault { return .Err(fault) }
+        const m = values.IntOfI64(got2)
+        const got3 = ScriptFunctionsArg(args, 2).ToInt() else fault { return .Err(fault) }
+        const d = values.IntOfI64(got3)
+        if y >= 0 && y < 30 {
+            y += 2000
+        } else {
+            if y >= 30 && y < 100 {
+                y += 1900
+            }
+        }
+        const total = y * 12 + (m - 1)
+        const ny = values.IntOfF64(numeric.Floor(f64.From(total) / 12.0))
+        const nm = total - ny * 12 + 1
+        result = NewSValueDate(ScriptMakeSerial(ny, nm, 1, 0, 0, 0) + f64.From(d) - 1.0)
+        return .Ok(true)
+    }
+    if name == "timeserial" {
+        const done = ScriptFunctionsNeed(args, 3, name0) else fault { return .Err(fault) }
+        discard done
+        const got = ScriptFunctionsArg(args, 0).ToDouble() else fault { return .Err(fault) }
+        const got2 = ScriptFunctionsArg(args, 1).ToDouble() else fault { return .Err(fault) }
+        const got3 = ScriptFunctionsArg(args, 2).ToDouble() else fault { return .Err(fault) }
+        const secs = got * 3600.0 + got2 * 60.0 + got3
+        result = NewSValueDate(secs / 86400.0)
+        return .Ok(true)
+    }
+    if name == "rgb" {
+        const done = ScriptFunctionsNeed(args, 3, name0) else fault { return .Err(fault) }
+        discard done
+        const got = ScriptFunctionsArg(args, 0).ToInt() else fault { return .Err(fault) }
+        const got2 = ScriptFunctionsArg(args, 1).ToInt() else fault { return .Err(fault) }
+        const got3 = ScriptFunctionsArg(args, 2).ToInt() else fault { return .Err(fault) }
+        result = NewSValueInt(((got & 255) | values.ShlI64(got2 & 255, 8)) | values.ShlI64(got3 & 255, 16))
+        return .Ok(true)
+    }
+    if name == "qbcolor" {
+        const items = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        items.Add(0x000000)
+        items.Add(0x800000)
+        items.Add(0x008000)
+        items.Add(0x808000)
+        items.Add(0x000080)
+        items.Add(0x800080)
+        items.Add(0x008080)
+        items.Add(0xC0C0C0)
+        items.Add(0x808080)
+        items.Add(0xFF0000)
+        items.Add(0x00FF00)
+        items.Add(0xFFFF00)
+        items.Add(0x0000FF)
+        items.Add(0xFF00FF)
+        items.Add(0x00FFFF)
+        items.Add(0xFFFFFF)
+        const qb = items.Clone()
+        const got = ScriptFunctionsArg(args, 0).ToInt() else fault { return .Err(fault) }
+        result = NewSValueInt(qb.At(values.IntOfI64(values.ClampI64(got, 0, 15))))
+        return .Ok(true)
+    }
+    if name == "environ" {
+        const e = values.EnvironmentText(ScriptFunctionsArg(args, 0).ToText())
+        result = NewSValueStr(cells.Or(e, ""))
+        return .Ok(true)
+    }
+    if name == "msgbox" {
+        const prompt = ScriptFunctionsArg(args, 0).ToText()
+        var chosen i32 = 0
+        if ScriptFunctionsHas(args, 1) {
+            const got = ScriptFunctionsArg(args, 1).ToInt() else fault { return .Err(fault) }
+            chosen = values.IntOfI64(got)
+        } else {
+            chosen = 0
+        }
+        const buttons = chosen
+        const title = ScriptFunctionsArg(args, 2).ToText() if ScriptFunctionsHas(args, 2) else i18n.Tr("Database")
+        const r = rt.Host().MessageBox(prompt, buttons, title) if !rt.Host().IsNull() else 1
+        result = NewSValueInt(i64.From(r))
+        return .Ok(true)
+    }
+    if name == "inputbox" {
+        const prompt = ScriptFunctionsArg(args, 0).ToText()
+        const title = ScriptFunctionsArg(args, 1).ToText() if ScriptFunctionsHas(args, 1) else i18n.Tr("Database")
+        const def = ScriptFunctionsArg(args, 2).ToText() if ScriptFunctionsHas(args, 2) else ""
+        const r = rt.Host().InputBox(prompt, title, def) if !rt.Host().IsNull() else .Some(strings.Copy(def))
+        result = NewSValueStr(cells.Or(r, ""))
+        return .Ok(true)
+    }
+    if name == "beep" {
+        if !rt.Host().IsNull() {
+            const done = rt.Host().RunCommand("Beep", cells.Handles<SValue>(), cells.Texts()) else fault { return .Err(fault) }
+            discard done
+        }
+        return .Ok(true)
+    }
+    if name == "eval" {
+        const got = rt.Evaluate(ScriptFunctionsArg(args, 0).ToText(), frame.Context(), frame.Me(), NoAggregateProvider()) else fault { return .Err(fault) }
+        result = got.Clone()
+        return .Ok(true)
+    }
+    if name == "createobject" {
+        const got = rt.CreateObject(ScriptFunctionsArg(args, 0).ToText()) else fault { return .Err(fault) }
+        result = got.Clone()
+        return .Ok(true)
+    }
+    if name == "dlookup" || name == "dcount" || name == "dsum" || name == "davg" || name == "dmin" || name == "dmax" || name == "dfirst" || name == "dlast" || name == "dstdev" || name == "dstdevp" || name == "dvar" || name == "dvarp" {
+        const done = ScriptFunctionsNeed(args, 2, name0) else fault { return .Err(fault) }
+        discard done
+        const got = ScriptFunctionsDomain(rt, name, ScriptFunctionsArg(args, 0).ToText(), ScriptFunctionsArg(args, 1).ToText(), ScriptFunctionsArg(args, 2) if ScriptFunctionsHas(args, 2) else NewSValueEmpty()) else fault { return .Err(fault) }
+        result = got.Clone()
+        return .Ok(true)
+    }
+    return .Ok(false)
+}
+
+fn ScriptFunctionsProper(t String) String {
+    const sb = cells.NewWriter()
+    var start = true
+    var i = 0
+    var c u32 = 0
+    while cells.NextChar(t, &i, &c) {
+        if cells.IsAlphanumeric(c) {
+            sb.AppendChar(values.UpperChar(c) if start else values.LowerChar(c))
+            start = false
+        } else {
+            sb.AppendChar(c)
+            start = true
+        }
+    }
+    return sb.Text()
+}
+
+fn ScriptFunctionsDomainSql(fnValue String, expr String, source String, crit String) String {
+    const e = AccessSqlExpression(expr)
+    var agg Option<String> = .None
+    if fnValue == "dcount" {
+        agg = .Some("count(*)") if cells.Strip(expr) == "*" else .Some("count(" + e + ")")
+    }
+    if fnValue == "dsum" {
+        agg = .Some("sum(" + e + ")")
+    }
+    if fnValue == "davg" {
+        agg = .Some("avg(" + e + ")")
+    }
+    if fnValue == "dmin" {
+        agg = .Some("min(" + e + ")")
+    }
+    if fnValue == "dmax" {
+        agg = .Some("max(" + e + ")")
+    }
+    if fnValue == "dfirst" {
+        agg = .Some("first(" + e + ")")
+    }
+    if fnValue == "dlast" {
+        agg = .Some("last(" + e + ")")
+    }
+    if fnValue == "dstdev" {
+        agg = .Some("stdev(" + e + ")")
+    }
+    if fnValue == "dstdevp" {
+        agg = .Some("stdevp(" + e + ")")
+    }
+    if fnValue == "dvar" {
+        agg = .Some("var(" + e + ")")
+    }
+    if fnValue == "dvarp" {
+        agg = .Some("varp(" + e + ")")
+    }
+    if fnValue != "dcount" && fnValue != "dsum" && fnValue != "davg" && fnValue != "dmin" && fnValue != "dmax" && fnValue != "dfirst" && fnValue != "dlast" && fnValue != "dstdev" && fnValue != "dstdevp" && fnValue != "dvar" && fnValue != "dvarp" {
+        agg = .Some(strings.Copy(e))
+    }
+    const src = cells.Strip(source)
+    var from Option<String> = .None
+    if strings.StartsWith(values.Down(src), "select ") {
+        from = .Some("(" + AccessSqlStatement(src) + ")")
+    } else {
+        from = .Some(SqlQuoteIdent(cells.Substring(src, 1, cells.Length(src) - 2) if strings.StartsWith(src, "[") && strings.EndsWith(src, "]") else strings.Copy(src)))
+    }
+    var sql = "SELECT " + cells.OrEmpty(agg) + " FROM " + cells.OrEmpty(from)
+    if cells.Strip(crit) != "" {
+        sql += " WHERE " + AccessSqlExpression(cells.Strip(crit))
+    }
+    if fnValue == "dlookup" {
+        sql += " LIMIT 1"
+    }
+    return sql
+}
+
+fn ScriptFunctionsDomain(rt ScriptRuntime, fnValue String, expr String, source String, criteria SValue) Result<SValue, values.Fault> {
+    if rt.Db().IsNull() {
+        return .Err(ScriptFail(0, i18n.Tr("Domain functions need a database.")))
+    }
+    const sql = ScriptFunctionsDomainSql(fnValue, expr, source, "" if criteria.IsEmpty() || criteria.IsNullValue() else criteria.ToText())
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = rt.Db().Query(sql, cells.NullList<DbValue>(), -1) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const rs = got.Clone()
+        if rs.Rows().Size() == 0 return .Ok(NewSValueNull())
+        return .Ok(SValueFromDb(rs.Rows().At(0).Get(0), .None))
+    }
+    match failure {
+        Some(err): {
+            return .Err(ScriptFail(3075, i18n.Fill2(i18n.Tr("Can't evaluate %s: %s"), fnValue, err.Message)))
+        }
+        None: {}
+    }
+    panic("not reached")
+}

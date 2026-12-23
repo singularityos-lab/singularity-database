@@ -1,0 +1,1778 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+struct macroItemData {
+    kind String
+    actionValue String
+    condition String
+    comment String
+    name String
+    args OrderedMap
+    children cells.List<MacroItem>
+}
+
+struct MacroItem implements cells.Handle<MacroItem> {
+    cell cells.Cell<macroItemData>
+
+    fn Clone(self) MacroItem { MacroItem { cell = self.cell.Clone() } }
+
+    fn Same(self, other MacroItem) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) String { cells.Read(self.cell, fn(data macroItemData) String { strings.Copy(data.kind) }) }
+
+    fn SetKind(self, value String) void { self.cell.Edit(fn(&data macroItemData) void capture(value) { data.kind = strings.Copy(value) }) }
+
+    fn Action(self) String { cells.Read(self.cell, fn(data macroItemData) String { strings.Copy(data.actionValue) }) }
+
+    fn SetAction(self, value String) void { self.cell.Edit(fn(&data macroItemData) void capture(value) { data.actionValue = strings.Copy(value) }) }
+
+    fn Condition(self) String { cells.Read(self.cell, fn(data macroItemData) String { strings.Copy(data.condition) }) }
+
+    fn SetCondition(self, value String) void { self.cell.Edit(fn(&data macroItemData) void capture(value) { data.condition = strings.Copy(value) }) }
+
+    fn Comment(self) String { cells.Read(self.cell, fn(data macroItemData) String { strings.Copy(data.comment) }) }
+
+    fn SetComment(self, value String) void { self.cell.Edit(fn(&data macroItemData) void capture(value) { data.comment = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data macroItemData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data macroItemData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Args(self) OrderedMap { cells.Read(self.cell, fn(data macroItemData) OrderedMap { data.args.Clone() }) }
+
+    fn SetArgs(self, value OrderedMap) void { self.cell.Edit(fn(&data macroItemData) void capture(value) { data.args = value.Clone() }) }
+
+    fn Children(self) cells.List<MacroItem> { cells.Read(self.cell, fn(data macroItemData) cells.List<MacroItem> { data.children.Clone() }) }
+
+    fn SetChildren(self, value cells.List<MacroItem>) void { self.cell.Edit(fn(&data macroItemData) void capture(value) { data.children = value.Clone() }) }
+
+    fn Arg(self, name String) String {
+        for e in self.Args().Entries().Items() {
+            if platform.CaseFold(e.Key()) == platform.CaseFold(name) return e.Value()
+        }
+        return ""
+    }
+
+    fn List(self, sb cells.Writer, depth i32) void {
+        const pad = values.RepeatText(32, depth * 4)
+        var line Option<String> = .None
+        const subject = self.Kind()
+        if subject == "comment" {
+            line = .Some("' " + self.Comment())
+        }
+        if subject == "submacro" {
+            line = .Some(i18n.Fill1(i18n.Tr("Submacro: %s"), self.Name()))
+        }
+        if subject == "group" {
+            line = .Some(i18n.Fill1(i18n.Tr("Group: %s"), self.Name()))
+        }
+        if subject == "if" {
+            line = .Some(i18n.Fill1(i18n.Tr("If %s Then"), self.Condition()))
+        }
+        if subject == "elseif" {
+            line = .Some(i18n.Fill1(i18n.Tr("Else If %s Then"), self.Condition()))
+        }
+        if subject == "else" {
+            line = .Some(i18n.Tr("Else"))
+        }
+        if subject != "comment" && subject != "submacro" && subject != "group" && subject != "if" && subject != "elseif" && subject != "else" {
+            var parts = cells.Texts()
+            for e in self.Args().Entries().Items() {
+                if !false && e.Value() != "" {
+                    parts.Add(e.Key() + ": " + e.Value())
+                }
+            }
+            line = .Some(self.Action() + "  (" + cells.Join(", ", parts) + ")") if parts.Size() > 0 else .Some(self.Action())
+            if self.Condition() != "" {
+                line = .Some(i18n.Fill1(i18n.Tr("If %s Then"), self.Condition()) + " " + cells.OrEmpty(line))
+            }
+        }
+        sb.Append(pad)
+        sb.Append(cells.OrEmpty(line))
+        sb.AppendChar(10)
+        if self.Kind() != "comment" && self.Comment() != "" {
+            sb.Append(pad)
+            sb.Append("    ' ")
+            sb.Append(self.Comment())
+            sb.AppendChar(10)
+        }
+        for c in self.Children().Items() {
+            c.List(sb, depth + 1)
+        }
+        if self.Kind() == "submacro" {
+            sb.Append(pad)
+            sb.Append(i18n.Tr("End Submacro"))
+            sb.AppendChar(10)
+        }
+        if self.Kind() == "group" {
+            sb.Append(pad)
+            sb.Append(i18n.Tr("End Group"))
+            sb.AppendChar(10)
+        }
+    }
+
+    fn Copy(self) MacroItem {
+        const m = NewMacroItem(self.Kind(), self.Action())
+        m.SetCondition(self.Condition())
+        m.SetComment(self.Comment())
+        m.SetName(self.Name())
+        for e in self.Args().Entries().Items() {
+            m.Args().Set(e.Key(), e.Value())
+        }
+        for c in self.Children().Items() {
+            m.Children().Add(c.Copy())
+        }
+        return m
+    }
+
+    fn Build(self, b jsondoc.Builder) void {
+        b.BeginObject()
+        b.SetMemberName("kind")
+        b.AddStringValue(self.Kind())
+        if self.Action() != "" {
+            b.SetMemberName("action")
+            b.AddStringValue(self.Action())
+        }
+        if self.Condition() != "" {
+            b.SetMemberName("condition")
+            b.AddStringValue(self.Condition())
+        }
+        if self.Comment() != "" {
+            b.SetMemberName("comment")
+            b.AddStringValue(self.Comment())
+        }
+        if self.Name() != "" {
+            b.SetMemberName("name")
+            b.AddStringValue(self.Name())
+        }
+        if self.Args().Size() > 0 {
+            b.SetMemberName("args")
+            b.BeginArray()
+            for e in self.Args().Entries().Items() {
+                b.BeginArray()
+                b.AddStringValue(e.Key())
+                b.AddStringValue(e.Value())
+                b.EndArray()
+            }
+            b.EndArray()
+        }
+        if self.Children().Size() > 0 {
+            b.SetMemberName("children")
+            b.BeginArray()
+            for c in self.Children().Items() {
+                c.Build(b)
+            }
+            b.EndArray()
+        }
+        b.EndObject()
+    }
+}
+
+fn NoMacroItem() MacroItem { MacroItem { cell = cells.NullCell<macroItemData>() } }
+
+fn macroItemFields() macroItemData {
+
+    macroItemData {
+        kind = "action"
+        actionValue = ""
+        condition = ""
+        comment = ""
+        name = ""
+        args = NewOrderedMap()
+        children = cells.Handles<MacroItem>()
+    }
+}
+
+fn freshMacroItem() MacroItem {
+
+    MacroItem { cell = cells.NewCell(macroItemFields()) }
+}
+
+fn NewMacroItem(kind String, actionValue String) MacroItem {
+    const made = freshMacroItem()
+    made.SetKind(strings.Copy(kind))
+    made.SetAction(strings.Copy(actionValue))
+    made
+}
+
+fn MacroItemRead(o jsondoc.Object) MacroItem {
+    const m = NewMacroItem(o.GetStringMemberWithDefault("kind", "action"), o.GetStringMemberWithDefault("action", ""))
+    m.SetCondition(o.GetStringMemberWithDefault("condition", ""))
+    m.SetComment(o.GetStringMemberWithDefault("comment", ""))
+    m.SetName(o.GetStringMemberWithDefault("name", ""))
+    if o.HasMember("args") {
+        const m2 = m.Clone()
+        o.GetArrayMember("args").ForeachElement(fn(a jsondoc.Array, i u32, n jsondoc.Node) void capture($m2) {
+            const pair = n.GetArray()
+            if pair.GetLength() >= 2 {
+                m2.Args().Set(pair.GetStringElement(0), pair.GetStringElement(1))
+            }
+        })
+    }
+    if o.HasMember("children") {
+        const m2 = m.Clone()
+        o.GetArrayMember("children").ForeachElement(fn(a jsondoc.Array, i u32, n jsondoc.Node) void capture($m2) {
+            m2.Children().Add(MacroItemRead(n.GetObject()))
+        })
+    }
+    return m
+}
+
+struct macroDefData {
+    name String
+    description String
+    items cells.List<MacroItem>
+}
+
+struct MacroDef implements cells.Handle<MacroDef> {
+    cell cells.Cell<macroDefData>
+
+    fn Clone(self) MacroDef { MacroDef { cell = self.cell.Clone() } }
+
+    fn Same(self, other MacroDef) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data macroDefData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data macroDefData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Description(self) String { cells.Read(self.cell, fn(data macroDefData) String { strings.Copy(data.description) }) }
+
+    fn SetDescription(self, value String) void { self.cell.Edit(fn(&data macroDefData) void capture(value) { data.description = strings.Copy(value) }) }
+
+    fn Items(self) cells.List<MacroItem> { cells.Read(self.cell, fn(data macroDefData) cells.List<MacroItem> { data.items.Clone() }) }
+
+    fn SetItems(self, value cells.List<MacroItem>) void { self.cell.Edit(fn(&data macroDefData) void capture(value) { data.items = value.Clone() }) }
+
+    fn Listing(self) String {
+        const sb = cells.NewWriter()
+        if self.Description() != "" {
+            sb.Append(self.Description())
+            sb.Append("\n\n")
+        }
+        for it in self.Items().Items() {
+            it.List(sb, 0)
+        }
+        return sb.Text()
+    }
+
+    fn ToJson(self) String {
+        const b = jsondoc.NewBuilder()
+        b.BeginObject()
+        b.SetMemberName("description")
+        b.AddStringValue(self.Description())
+        b.SetMemberName("items")
+        b.BeginArray()
+        for i in self.Items().Items() {
+            i.Build(b)
+        }
+        b.EndArray()
+        b.EndObject()
+        return jsondoc.ToString(b.GetRoot(), false)
+    }
+
+    fn Submacro(self, sub String) MacroItem {
+        for i in self.Items().Items() {
+            if i.Kind() == "submacro" && platform.CaseFold(i.Name()) == platform.CaseFold(sub) return i
+        }
+        return NoMacroItem()
+    }
+}
+
+fn NoMacroDef() MacroDef { MacroDef { cell = cells.NullCell<macroDefData>() } }
+
+fn macroDefFields() macroDefData {
+
+    macroDefData {
+        name = ""
+        description = ""
+        items = cells.Handles<MacroItem>()
+    }
+}
+
+fn freshMacroDef() MacroDef {
+
+    MacroDef { cell = cells.NewCell(macroDefFields()) }
+}
+
+fn NewMacroDef() MacroDef {
+    const made = freshMacroDef()
+    made
+}
+
+fn MacroDefFromJson(name String, jsonValue Option<String>) MacroDef {
+    const o = MetaParseObject(jsonValue)
+    if o.IsNull() return NoMacroDef()
+    const m = NewMacroDef()
+    m.SetName(strings.Copy(name))
+    m.SetDescription(o.GetStringMemberWithDefault("description", ""))
+    if o.HasMember("items") {
+        const m2 = m.Clone()
+        o.GetArrayMember("items").ForeachElement(fn(a jsondoc.Array, i u32, n jsondoc.Node) void capture($m2) {
+            m2.Items().Add(MacroItemRead(n.GetObject()))
+        })
+    }
+    return m
+}
+
+struct macroActionData {
+    name String
+    label String
+    args cells.List<String>
+    category String
+    data bool
+}
+
+struct MacroAction implements cells.Handle<MacroAction> {
+    cell cells.Cell<macroActionData>
+
+    fn Clone(self) MacroAction { MacroAction { cell = self.cell.Clone() } }
+
+    fn Same(self, other MacroAction) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data macroActionData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data macroActionData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Label(self) String { cells.Read(self.cell, fn(data macroActionData) String { strings.Copy(data.label) }) }
+
+    fn SetLabel(self, value String) void { self.cell.Edit(fn(&data macroActionData) void capture(value) { data.label = strings.Copy(value) }) }
+
+    fn Args(self) cells.List<String> { cells.Read(self.cell, fn(data macroActionData) cells.List<String> { data.args.Clone() }) }
+
+    fn SetArgs(self, value cells.List<String>) void { self.cell.Edit(fn(&data macroActionData) void capture(value) { data.args = value.Clone() }) }
+
+    fn Category(self) String { cells.Read(self.cell, fn(data macroActionData) String { strings.Copy(data.category) }) }
+
+    fn SetCategory(self, value String) void { self.cell.Edit(fn(&data macroActionData) void capture(value) { data.category = strings.Copy(value) }) }
+
+    fn Data(self) bool { cells.Read(self.cell, fn(data macroActionData) bool { data.data }) }
+
+    fn SetData(self, value bool) void { self.cell.Edit(fn(&data macroActionData) void capture(value) { data.data = value }) }
+}
+
+fn NoMacroAction() MacroAction { MacroAction { cell = cells.NullCell<macroActionData>() } }
+
+fn macroActionFields() macroActionData {
+
+    macroActionData {
+        name = ""
+        label = ""
+        args = cells.NullList<String>()
+        category = ""
+        data = false
+    }
+}
+
+fn freshMacroAction() MacroAction {
+
+    MacroAction { cell = cells.NewCell(macroActionFields()) }
+}
+
+fn NewMacroAction(name String, label String, category String, args cells.List<String>, data bool) MacroAction {
+    const made = freshMacroAction()
+    made.SetName(strings.Copy(name))
+    made.SetLabel(strings.Copy(label))
+    made.SetCategory(strings.Copy(category))
+    made.SetArgs(args.Copy())
+    made.SetData(data)
+    made
+}
+
+struct macroCatalogData {
+    made bool
+}
+
+struct MacroCatalog implements cells.Handle<MacroCatalog> {
+    cell cells.Cell<macroCatalogData>
+
+    fn Clone(self) MacroCatalog { MacroCatalog { cell = self.cell.Clone() } }
+
+    fn Same(self, other MacroCatalog) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoMacroCatalog() MacroCatalog { MacroCatalog { cell = cells.NullCell<macroCatalogData>() } }
+
+fn macroCatalogFields() macroCatalogData {
+
+    macroCatalogData {
+        made = true
+    }
+}
+
+fn freshMacroCatalog() MacroCatalog {
+
+    MacroCatalog { cell = cells.NewCell(macroCatalogFields()) }
+}
+
+fn NewMacroCatalog() MacroCatalog {
+    const made = freshMacroCatalog()
+    made
+}
+
+@threadlocal
+var macroCatalogActionsKept cells.List<MacroAction> = cells.NullList<MacroAction>()
+
+fn MacroCatalogActions() cells.List<MacroAction> { macroCatalogActionsKept.With(fn(value cells.List<MacroAction>) cells.List<MacroAction> { value.Clone() }) }
+
+fn SetMacroCatalogActions(fresh cells.List<MacroAction>) void {
+    macroCatalogActionsKept.Edit(fn(&value cells.List<MacroAction>) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn MacroCatalogAll() cells.List<MacroAction> {
+    if !MacroCatalogActions().IsNull() return MacroCatalogActions()
+    SetMacroCatalogActions(cells.Handles<MacroAction>())
+    const win = i18n.Tr("Windows and Objects")
+    const data = i18n.Tr("Records and Data")
+    const flow = i18n.Tr("Macro Commands")
+    const ui = i18n.Tr("User Interface")
+    const io = i18n.Tr("Data Import and Export")
+    MacroCatalogActions().Add(NewMacroAction("OpenForm", i18n.Tr("Open Form"), win, cells.TextsOf(["FormName", "View", "FilterName", "WhereCondition", "DataMode", "WindowMode", "OpenArgs"]), false))
+    MacroCatalogActions().Add(NewMacroAction("OpenReport", i18n.Tr("Open Report"), win, cells.TextsOf(["ReportName", "View", "FilterName", "WhereCondition", "WindowMode", "OpenArgs"]), false))
+    MacroCatalogActions().Add(NewMacroAction("OpenTable", i18n.Tr("Open Table"), win, cells.TextsOf(["TableName", "View", "DataMode"]), false))
+    MacroCatalogActions().Add(NewMacroAction("OpenQuery", i18n.Tr("Open Query"), win, cells.TextsOf(["QueryName", "View", "DataMode"]), false))
+    MacroCatalogActions().Add(NewMacroAction("CloseWindow", i18n.Tr("Close Window"), win, cells.TextsOf(["ObjectType", "ObjectName", "Save"]), false))
+    MacroCatalogActions().Add(NewMacroAction("SelectObject", i18n.Tr("Select Object"), win, cells.TextsOf(["ObjectType", "ObjectName", "InDatabaseWindow"]), false))
+    MacroCatalogActions().Add(NewMacroAction("BrowseTo", i18n.Tr("Browse To"), win, cells.TextsOf(["ObjectType", "ObjectName", "PathToSubformControl", "WhereCondition", "Page", "DataMode"]), false))
+    MacroCatalogActions().Add(NewMacroAction("GoToRecord", i18n.Tr("Go to Record"), data, cells.TextsOf(["ObjectType", "ObjectName", "Record", "Offset"]), false))
+    MacroCatalogActions().Add(NewMacroAction("GoToControl", i18n.Tr("Go to Control"), data, cells.TextsOf(["ControlName"]), false))
+    MacroCatalogActions().Add(NewMacroAction("FindRecord", i18n.Tr("Find Record"), data, cells.TextsOf(["FindWhat", "Match", "MatchCase", "Search", "SearchAsFormatted", "OnlyCurrentField", "FindFirst"]), false))
+    MacroCatalogActions().Add(NewMacroAction("ApplyFilter", i18n.Tr("Apply Filter"), data, cells.TextsOf(["FilterName", "WhereCondition", "ControlName"]), false))
+    MacroCatalogActions().Add(NewMacroAction("ShowAllRecords", i18n.Tr("Show All Records"), data, cells.Texts(), false))
+    MacroCatalogActions().Add(NewMacroAction("Requery", i18n.Tr("Requery"), data, cells.TextsOf(["ControlName"]), false))
+    MacroCatalogActions().Add(NewMacroAction("RefreshRecord", i18n.Tr("Refresh Record"), data, cells.Texts(), false))
+    MacroCatalogActions().Add(NewMacroAction("SaveRecord", i18n.Tr("Save Record"), data, cells.Texts(), false))
+    MacroCatalogActions().Add(NewMacroAction("DeleteRecord", i18n.Tr("Delete Record"), data, cells.Texts(), false))
+    MacroCatalogActions().Add(NewMacroAction("UndoRecord", i18n.Tr("Undo Record"), data, cells.Texts(), false))
+    MacroCatalogActions().Add(NewMacroAction("SetValue", i18n.Tr("Set Value"), data, cells.TextsOf(["Item", "Expression"]), false))
+    MacroCatalogActions().Add(NewMacroAction("SetProperty", i18n.Tr("Set Property"), ui, cells.TextsOf(["ControlName", "Property", "Value"]), false))
+    MacroCatalogActions().Add(NewMacroAction("MessageBox", i18n.Tr("Message Box"), ui, cells.TextsOf(["Message", "Beep", "Type", "Title"]), false))
+    MacroCatalogActions().Add(NewMacroAction("Beep", i18n.Tr("Beep"), ui, cells.Texts(), false))
+    MacroCatalogActions().Add(NewMacroAction("RunSQL", i18n.Tr("Run SQL"), data, cells.TextsOf(["SQLStatement", "UseTransaction"]), false))
+    MacroCatalogActions().Add(NewMacroAction("OpenQueryAction", i18n.Tr("Run Action Query"), data, cells.TextsOf(["QueryName"]), false))
+    MacroCatalogActions().Add(NewMacroAction("RunCode", i18n.Tr("Run Code"), flow, cells.TextsOf(["FunctionName"]), false))
+    MacroCatalogActions().Add(NewMacroAction("RunMacro", i18n.Tr("Run Macro"), flow, cells.TextsOf(["MacroName", "RepeatCount", "RepeatExpression"]), false))
+    MacroCatalogActions().Add(NewMacroAction("StopMacro", i18n.Tr("Stop Macro"), flow, cells.Texts(), false))
+    MacroCatalogActions().Add(NewMacroAction("StopAllMacros", i18n.Tr("Stop All Macros"), flow, cells.Texts(), false))
+    MacroCatalogActions().Add(NewMacroAction("CancelEvent", i18n.Tr("Cancel Event"), flow, cells.Texts(), false))
+    MacroCatalogActions().Add(NewMacroAction("OnError", i18n.Tr("On Error"), flow, cells.TextsOf(["Goto", "MacroName"]), false))
+    MacroCatalogActions().Add(NewMacroAction("ClearMacroError", i18n.Tr("Clear Macro Error"), flow, cells.Texts(), false))
+    MacroCatalogActions().Add(NewMacroAction("SetTempVar", i18n.Tr("Set Temporary Variable"), flow, cells.TextsOf(["Name", "Expression"]), false))
+    MacroCatalogActions().Add(NewMacroAction("RemoveTempVar", i18n.Tr("Remove Temporary Variable"), flow, cells.TextsOf(["Name"]), false))
+    MacroCatalogActions().Add(NewMacroAction("RemoveAllTempVars", i18n.Tr("Remove All Temporary Variables"), flow, cells.Texts(), false))
+    MacroCatalogActions().Add(NewMacroAction("SetLocalVar", i18n.Tr("Set Local Variable"), flow, cells.TextsOf(["Name", "Expression"]), false))
+    MacroCatalogActions().Add(NewMacroAction("SetWarnings", i18n.Tr("Set Warnings"), flow, cells.TextsOf(["WarningsOn"]), false))
+    MacroCatalogActions().Add(NewMacroAction("ExportWithFormatting", i18n.Tr("Export With Formatting"), io, cells.TextsOf(["ObjectType", "ObjectName", "OutputFormat", "OutputFile", "AutoStart"]), false))
+    MacroCatalogActions().Add(NewMacroAction("EMailDatabaseObject", i18n.Tr("Email Database Object"), io, cells.TextsOf(["ObjectType", "ObjectName", "OutputFormat", "To", "Subject", "MessageText"]), false))
+    MacroCatalogActions().Add(NewMacroAction("PrintObject", i18n.Tr("Print Object"), io, cells.Texts(), false))
+    MacroCatalogActions().Add(NewMacroAction("QuitAccess", i18n.Tr("Close Database"), win, cells.TextsOf(["Options"]), false))
+    MacroCatalogActions().Add(NewMacroAction("SetField", i18n.Tr("Set Field"), data, cells.TextsOf(["Name", "Value"]), true))
+    MacroCatalogActions().Add(NewMacroAction("RaiseError", i18n.Tr("Raise Error"), flow, cells.TextsOf(["ErrorNumber", "ErrorDescription"]), true))
+    MacroCatalogActions().Add(NewMacroAction("CreateRecord", i18n.Tr("Create Record"), data, cells.TextsOf(["CreateARecordIn", "Alias"]), true))
+    MacroCatalogActions().Add(NewMacroAction("EditRecord", i18n.Tr("Edit Record"), data, cells.TextsOf(["Alias"]), true))
+    MacroCatalogActions().Add(NewMacroAction("DeleteRecord", i18n.Tr("Delete Record"), data, cells.TextsOf(["Alias"]), true))
+    MacroCatalogActions().Add(NewMacroAction("LookupRecord", i18n.Tr("Look Up Record"), data, cells.TextsOf(["LookUpARecordIn", "WhereCondition", "Alias"]), true))
+    MacroCatalogActions().Add(NewMacroAction("ForEachRecord", i18n.Tr("For Each Record"), data, cells.TextsOf(["ForEachRecordIn", "WhereCondition", "Alias"]), true))
+    return MacroCatalogActions()
+}
+
+fn MacroCatalogFind(name String) MacroAction {
+    for a in MacroCatalogAll().Items() {
+        if platform.CaseFold(a.Name()) == platform.CaseFold(name) return a
+    }
+    return NoMacroAction()
+}
+
+struct macroStopData {
+    made bool
+}
+
+struct MacroStop implements cells.Handle<MacroStop> {
+    cell cells.Cell<macroStopData>
+
+    fn Clone(self) MacroStop { MacroStop { cell = self.cell.Clone() } }
+
+    fn Same(self, other MacroStop) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoMacroStop() MacroStop { MacroStop { cell = cells.NullCell<macroStopData>() } }
+
+fn macroStopFields() macroStopData {
+
+    macroStopData {
+        made = true
+    }
+}
+
+fn freshMacroStop() MacroStop {
+
+    MacroStop { cell = cells.NewCell(macroStopFields()) }
+}
+
+fn NewMacroStop() MacroStop {
+    const made = freshMacroStop()
+    made
+}
+
+struct macroRunnerData {
+    rt ScriptRuntime
+    db Database
+    locals cells.Map<String, SValue>
+    stopped bool
+    onError String
+    errorMacro String
+    lastError String
+    context ScriptObject
+    depth i32
+}
+
+struct MacroRunner implements cells.Handle<MacroRunner> {
+    cell cells.Cell<macroRunnerData>
+
+    fn Clone(self) MacroRunner { MacroRunner { cell = self.cell.Clone() } }
+
+    fn Same(self, other MacroRunner) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Rt(self) ScriptRuntime { cells.Read(self.cell, fn(data macroRunnerData) ScriptRuntime { data.rt.Clone() }) }
+
+    fn SetRt(self, value ScriptRuntime) void { self.cell.Edit(fn(&data macroRunnerData) void capture(value) { data.rt = value.Clone() }) }
+
+    fn Db(self) Database { cells.Read(self.cell, fn(data macroRunnerData) Database { data.db.Clone() }) }
+
+    fn SetDb(self, value Database) void { self.cell.Edit(fn(&data macroRunnerData) void capture(value) { data.db = value.Clone() }) }
+
+    fn Locals(self) cells.Map<String, SValue> { cells.Read(self.cell, fn(data macroRunnerData) cells.Map<String, SValue> { data.locals.Clone() }) }
+
+    fn SetLocals(self, value cells.Map<String, SValue>) void { self.cell.Edit(fn(&data macroRunnerData) void capture(value) { data.locals = value.Clone() }) }
+
+    fn Stopped(self) bool { cells.Read(self.cell, fn(data macroRunnerData) bool { data.stopped }) }
+
+    fn SetStopped(self, value bool) void { self.cell.Edit(fn(&data macroRunnerData) void capture(value) { data.stopped = value }) }
+
+    fn OnError(self) String { cells.Read(self.cell, fn(data macroRunnerData) String { strings.Copy(data.onError) }) }
+
+    fn SetOnError(self, value String) void { self.cell.Edit(fn(&data macroRunnerData) void capture(value) { data.onError = strings.Copy(value) }) }
+
+    fn ErrorMacro(self) String { cells.Read(self.cell, fn(data macroRunnerData) String { strings.Copy(data.errorMacro) }) }
+
+    fn SetErrorMacro(self, value String) void { self.cell.Edit(fn(&data macroRunnerData) void capture(value) { data.errorMacro = strings.Copy(value) }) }
+
+    fn LastError(self) String { cells.Read(self.cell, fn(data macroRunnerData) String { strings.Copy(data.lastError) }) }
+
+    fn SetLastError(self, value String) void { self.cell.Edit(fn(&data macroRunnerData) void capture(value) { data.lastError = strings.Copy(value) }) }
+
+    fn Context(self) ScriptObject { cells.Read(self.cell, fn(data macroRunnerData) ScriptObject { data.context.Clone() }) }
+
+    fn SetContext(self, value ScriptObject) void { self.cell.Edit(fn(&data macroRunnerData) void capture(value) { data.context = value.Clone() }) }
+
+    fn Depth(self) i32 { cells.Read(self.cell, fn(data macroRunnerData) i32 { data.depth }) }
+
+    fn SetDepth(self, value i32) void { self.cell.Edit(fn(&data macroRunnerData) void capture(value) { data.depth = value }) }
+
+    fn RunNamed(self, full String) Result<bool, values.Fault> {
+        var name = strings.Copy(full)
+        var sub = ""
+        const dot = cells.IndexOf(full, ".", 0)
+        if dot > 0 && MacroRunnerLoad(self.Db(), full).IsNull() {
+            name = cells.Substring(full, 0, dot)
+            sub = cells.Substring(full, dot + 1, -1)
+        }
+        const m = MacroRunnerLoad(self.Db(), name)
+        if m.IsNull() {
+            return .Err(ScriptFail(2485, i18n.Fill1(i18n.Tr("The macro \"%s\" does not exist."), name)))
+        }
+        if sub != "" {
+            const s = m.Submacro(sub)
+            if s.IsNull() {
+                return .Err(ScriptFail(2485, i18n.Fill1(i18n.Tr("The macro \"%s\" does not exist."), full)))
+            }
+            const done = self.RunItems(s.Children()) else fault { return .Err(fault) }
+            discard done
+        } else {
+            const done = self.RunItems(m.Items()) else fault { return .Err(fault) }
+            discard done
+        }
+        .Ok(true)
+    }
+
+    fn RunItems(self, items cells.List<MacroItem>) Result<bool, values.Fault> {
+        self.SetDepth(self.Depth() + 1)
+        if self.Depth() > 20 {
+            self.SetDepth(self.Depth() - 1)
+            return .Err(ScriptFail(2485, i18n.Tr("Macros call each other too deeply.")))
+        }
+        var left Option<values.Fault> = .None
+        while true {
+            self.SetStopped(false)
+            const done = self.ExecList(items) else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        self.SetDepth(self.Depth() - 1)
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+
+    fn Eval(self, expr String) Result<SValue, values.Fault> {
+        var e = cells.Strip(expr)
+        if strings.StartsWith(e, "=") {
+            e = cells.Substring(e, 1, -1)
+        }
+        if e == "" return .Ok(NewSValueEmpty())
+        const got = self.Rt().Evaluate(e, NewMacroScope(self, self.Context()).base, NoScriptObject(), NoAggregateProvider()) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn Test(self, condition String) Result<bool, values.Fault> {
+        if cells.Strip(condition) == "" return .Ok(true)
+        const got = self.Eval(condition) else fault { return .Err(fault) }
+        const got2 = ScriptRuntimeTruth(got) else fault { return .Err(fault) }
+        return .Ok(got2)
+    }
+
+    fn ExecList(self, items cells.List<MacroItem>) Result<bool, values.Fault> {
+        var i = 0
+        while i < items.Size() && !self.Stopped() {
+            const it = items.At(i)
+            const subject = it.Kind()
+            if subject == "comment" || subject == "submacro" {
+                i += 1
+                continue
+            }
+            if subject == "group" {
+                const done = self.ExecList(it.Children()) else fault { return .Err(fault) }
+                discard done
+                i += 1
+                continue
+            }
+            if subject == "if" {
+                var j = i
+                var done = false
+                while j < items.Size() {
+                    const b = items.At(j)
+                    if j > i && b.Kind() != "elseif" && b.Kind() != "else" break
+                    var holds2 = !done
+                    if holds2 {
+                        var holds = b.Kind() == "else"
+                        if !holds {
+                            const got = self.Test(b.Condition()) else fault { return .Err(fault) }
+                            holds = got
+                        }
+                        holds2 = holds
+                    }
+                    if holds2 {
+                        const done2 = self.ExecList(b.Children()) else fault { return .Err(fault) }
+                        discard done2
+                        done = true
+                    }
+                    j += 1
+                }
+                i = j
+                continue
+            }
+            if subject == "elseif" || subject == "else" {
+                i += 1
+                continue
+            }
+            var holds = it.Condition() != ""
+            if holds {
+                const got = self.Test(it.Condition()) else fault { return .Err(fault) }
+                holds = !got
+            }
+            if holds {
+                i += 1
+                continue
+            }
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = self.ExecAction(it) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                break
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("Singularity.Apps.Database.ScriptError") {
+                        const e = raised.Clone()
+                        if e.Matches("Singularity.Apps.Database.ScriptError.CANCELLED") {
+                            return .Err(e.Clone())
+                        }
+                        self.SetLastError(strings.Copy(e.Message))
+                        self.Rt().Err().SetFrom(e)
+                        if self.OnError() == "next" {
+                            i += 1
+                            continue
+                        }
+                        if self.OnError() == "macro" && self.ErrorMacro() != "" {
+                            self.SetOnError("fail")
+                            const done = self.RunNamed(self.ErrorMacro()) else fault { return .Err(fault) }
+                            discard done
+                            return .Ok(true)
+                        }
+                        return .Err(e.Clone())
+                    } else {
+                        return .Err(raised.Clone())
+                    }
+                }
+                None: {}
+            }
+            i += 1
+        }
+        .Ok(true)
+    }
+
+    fn Positional(self, it MacroItem, spec MacroAction) Result<cells.List<SValue>, values.Fault> {
+        var valuesValue = cells.Handles<SValue>()
+        if spec.IsNull() {
+            for e in it.Args().Entries().Items() {
+                const got = self.ArgValue(e.Key(), e.Value()) else fault { return .Err(fault) }
+                valuesValue.Add(got.Clone())
+            }
+            return .Ok(valuesValue.Copy())
+        }
+        for a in spec.Args().Items() {
+            const raw = it.Arg(a)
+            var chosen SValue = NoSValue()
+            if raw == "" {
+                chosen = NewMissingValue().base.Clone()
+            } else {
+                const got = self.ArgValue(a, raw) else fault { return .Err(fault) }
+                chosen = got.Clone()
+            }
+            valuesValue.Add(chosen.Clone())
+        }
+        return .Ok(valuesValue.Copy())
+    }
+
+    fn ArgValue(self, name String, raw String) Result<SValue, values.Fault> {
+        const r = cells.Strip(raw)
+        if strings.StartsWith(r, "=") {
+            const got = self.Eval(r) else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        const subject = values.Down(name)
+        if subject == "view" {
+            const subject2 = values.Down(r)
+            if subject2 == "design" return .Ok(NewSValueInt(1))
+            if subject2 == "print preview" || subject2 == "preview" return .Ok(NewSValueInt(2))
+            if subject2 == "datasheet" return .Ok(NewSValueInt(3))
+            if subject2 == "report" return .Ok(NewSValueInt(5))
+            if subject2 == "layout" return .Ok(NewSValueInt(6))
+            return .Ok(NewSValueInt(0))
+        }
+        if subject == "datamode" {
+            const subject2 = values.Down(r)
+            if subject2 == "add" return .Ok(NewSValueInt(0))
+            if subject2 == "read only" return .Ok(NewSValueInt(2))
+            return .Ok(NewSValueInt(1))
+        }
+        if subject == "windowmode" {
+            const subject2 = values.Down(r)
+            if subject2 == "hidden" return .Ok(NewSValueInt(1))
+            if subject2 == "dialog" return .Ok(NewSValueInt(3))
+            return .Ok(NewSValueInt(0))
+        }
+        if subject == "objecttype" {
+            const subject2 = values.Down(r)
+            if subject2 == "table" return .Ok(NewSValueInt(0))
+            if subject2 == "query" return .Ok(NewSValueInt(1))
+            if subject2 == "form" return .Ok(NewSValueInt(2))
+            if subject2 == "report" return .Ok(NewSValueInt(3))
+            if subject2 == "macro" return .Ok(NewSValueInt(4))
+            if subject2 == "module" return .Ok(NewSValueInt(5))
+            return .Ok(NewSValueInt(-1))
+        }
+        if subject == "record" {
+            const subject2 = values.Down(r)
+            if subject2 == "previous" return .Ok(NewSValueInt(0))
+            if subject2 == "first" return .Ok(NewSValueInt(2))
+            if subject2 == "last" return .Ok(NewSValueInt(3))
+            if subject2 == "go to" || subject2 == "goto" return .Ok(NewSValueInt(4))
+            if subject2 == "new" return .Ok(NewSValueInt(5))
+            return .Ok(NewSValueInt(1))
+        }
+        return .Ok(NewSValueStr(r))
+    }
+
+    fn ExecAction(self, it MacroItem) Result<bool, values.Fault> {
+        const spec = MacroCatalogFind(it.Action())
+        const a = values.Down(it.Action())
+        if a == "stopmacro" || a == "stopallmacros" {
+            self.SetStopped(true)
+            return .Ok(true)
+        }
+        if a == "cancelevent" {
+            self.Rt().SetEventCancelled(true)
+            return .Ok(true)
+        }
+        if a == "onerror" {
+            const g = values.Down(it.Arg("Goto"))
+            self.SetOnError("next" if g == "next" else ("macro" if g == "macro name" || g == "macro" else "fail"))
+            self.SetErrorMacro(it.Arg("MacroName"))
+            return .Ok(true)
+        }
+        if a == "clearmacroerror" {
+            self.SetLastError("")
+            self.Rt().Err().Clear()
+            return .Ok(true)
+        }
+        if a == "settempvar" {
+            const got = self.Eval(it.Arg("Expression")) else fault { return .Err(fault) }
+            self.Rt().TempVars().SetVar(it.Arg("Name"), got)
+            return .Ok(true)
+        }
+        if a == "removetempvar" {
+            self.Rt().TempVars().Vars().Unset(values.Down(it.Arg("Name")))
+            return .Ok(true)
+        }
+        if a == "removealltempvars" {
+            self.Rt().TempVars().Vars().Clear()
+            return .Ok(true)
+        }
+        if a == "setlocalvar" {
+            const got = self.Eval(it.Arg("Expression")) else fault { return .Err(fault) }
+            self.Locals().Set(values.Down(it.Arg("Name")), got.Clone())
+            return .Ok(true)
+        }
+        if a == "setwarnings" {
+            self.Rt().SetWarnings(values.Down(it.Arg("WarningsOn")) != "no")
+            return .Ok(true)
+        }
+        if a == "messagebox" {
+            var typeValue = 0
+            const subject = values.Down(it.Arg("Type"))
+            if subject == "critical" {
+                typeValue = 16
+            }
+            if subject == "warning?" {
+                typeValue = 32
+            }
+            if subject == "warning!" {
+                typeValue = 48
+            }
+            if subject == "information" {
+                typeValue = 64
+            }
+            const msg = it.Arg("Message")
+            var text = strings.Copy(msg)
+            if strings.StartsWith(msg, "=") {
+                const got = self.Eval(msg) else fault { return .Err(fault) }
+                text = got.ToText()
+            }
+            if !self.Rt().Host().IsNull() {
+                discard self.Rt().Host().MessageBox(text, typeValue, it.Arg("Title") if it.Arg("Title") != "" else i18n.Tr("Database"))
+            }
+            return .Ok(true)
+        }
+        if a == "runsql" {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = AccessRunExecute(self.Db(), it.Arg("SQLStatement")) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                break
+            }
+            match failure {
+                Some(e): {
+                    return .Err(ScriptFail(3129, e.Message))
+                }
+                None: {}
+            }
+            if !self.Rt().Host().IsNull() {
+                const done = self.Rt().Host().RunCommand("DataChanged", cells.Handles<SValue>(), cells.Texts()) else fault { return .Err(fault) }
+                discard done
+            }
+            return .Ok(true)
+        }
+        if a == "runcode" {
+            var fnValue = cells.Strip(it.Arg("FunctionName"))
+            if strings.StartsWith(fnValue, "=") {
+                fnValue = cells.Substring(fnValue, 1, -1)
+            }
+            if !strings.Contains(fnValue, "(") {
+                fnValue += "()"
+            }
+            const got = self.Rt().Evaluate(fnValue, NewMacroScope(self, self.Context()).base, NoScriptObject(), NoAggregateProvider()) else fault { return .Err(fault) }
+            return .Ok(true)
+        }
+        if a == "runmacro" {
+            const repeat = numeric.ParseInt(it.Arg("RepeatCount")) if it.Arg("RepeatCount") != "" else 1
+            const rexpr = it.Arg("RepeatExpression")
+            var n = 0
+            while true {
+                if it.Arg("RepeatCount") != "" && n >= repeat break
+                var holds = rexpr != ""
+                if holds {
+                    const got = self.Test(rexpr) else fault { return .Err(fault) }
+                    holds = !got
+                }
+                if holds break
+                if it.Arg("RepeatCount") == "" && rexpr == "" && n >= 1 break
+                const inner = NewMacroRunner(self.Rt())
+                inner.SetContext(self.Context())
+                inner.SetDepth(self.Depth())
+                const done = inner.RunNamed(it.Arg("MacroName")) else fault { return .Err(fault) }
+                discard done
+                n += 1
+                if n > 100000 break
+            }
+            return .Ok(true)
+        }
+        if a == "setvalue" {
+            const got = ScriptParserParseExpression(it.Arg("Item")) else fault { return .Err(fault) }
+            const target = got.Clone()
+            const got2 = self.Eval(it.Arg("Expression")) else fault { return .Err(fault) }
+            const valueValue = got2.Clone()
+            const done = self.Rt().AssignExpression(target, valueValue, NewMacroScope(self, self.Context()).base) else fault { return .Err(fault) }
+            discard done
+            return .Ok(true)
+        }
+        if a == "beep" {
+            if !self.Rt().Host().IsNull() {
+                const done = self.Rt().Host().RunCommand("Beep", cells.Handles<SValue>(), cells.Texts()) else fault { return .Err(fault) }
+                discard done
+            }
+            return .Ok(true)
+        }
+        if !spec.IsNull() && spec.Data() {
+            return .Err(ScriptFail(2950, i18n.Fill1(i18n.Tr("\"%s\" can be used only in data macros."), it.Action())))
+        }
+        if self.Rt().Host().IsNull() {
+            return .Err(ScriptFail(2950, i18n.Fill1(i18n.Tr("The action \"%s\" is not available here."), it.Action())))
+        }
+        var names = cells.Texts()
+        if !spec.IsNull() {
+            names = spec.Args().Copy()
+        }
+        const got = self.Positional(it, spec) else fault { return .Err(fault) }
+        const vals = got.Clone()
+        const done = self.Rt().Host().RunCommand(spec.Name() if !spec.IsNull() else it.Action(), vals, values.TextsFilled(vals.Size(), "")) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn Local(self, name String) SValue {
+        return values.ValueOr<SValue>(self.Locals().Get(values.Down(name)), NoSValue())
+    }
+}
+
+fn NoMacroRunner() MacroRunner { MacroRunner { cell = cells.NullCell<macroRunnerData>() } }
+
+fn macroRunnerFields() macroRunnerData {
+
+    macroRunnerData {
+        rt = NoScriptRuntime()
+        db = NoDatabase()
+        locals = cells.TextMap<SValue>(fn(value SValue) SValue { value.Clone() })
+        stopped = false
+        onError = "fail"
+        errorMacro = ""
+        lastError = ""
+        context = NoScriptObject()
+        depth = 0
+    }
+}
+
+fn freshMacroRunner() MacroRunner {
+
+    MacroRunner { cell = cells.NewCell(macroRunnerFields()) }
+}
+
+fn NewMacroRunner(rt ScriptRuntime) MacroRunner {
+    const made = freshMacroRunner()
+    made.SetRt(rt.Clone())
+    made.SetDb(rt.Db())
+    made
+}
+
+fn MacroRunnerLoad(db Database, name String) MacroDef {
+    return MacroDefFromJson(name, db.GetMeta("macro:" + name))
+}
+
+struct macroScopeData {
+    runner MacroRunner
+    inner ScriptObject
+}
+
+struct MacroScope implements cells.Handle<MacroScope> {
+    base ScriptObject
+    cell cells.Cell<macroScopeData>
+
+    fn Clone(self) MacroScope { MacroScope { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other MacroScope) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Runner(self) MacroRunner { cells.Read(self.cell, fn(data macroScopeData) MacroRunner { data.runner.Clone() }) }
+
+    fn SetRunner(self, value MacroRunner) void { self.cell.Edit(fn(&data macroScopeData) void capture(value) { data.runner = value.Clone() }) }
+
+    fn Inner(self) ScriptObject { cells.Read(self.cell, fn(data macroScopeData) ScriptObject { data.inner.Clone() }) }
+
+    fn SetInner(self, value ScriptObject) void { self.cell.Edit(fn(&data macroScopeData) void capture(value) { data.inner = value.Clone() }) }
+
+    fn TypeName(self) String {
+        return self.Inner().TypeName() if !self.Inner().IsNull() else "Macro"
+    }
+
+    fn HasMember(self, name String) bool {
+        if !self.Runner().Local(name).IsNull() return true
+        if strings.Compare(values.AsciiDown(name), values.AsciiDown("MacroError")) == 0 return true
+        return !self.Inner().IsNull() && self.Inner().HasMember(name)
+    }
+
+    fn GetMember(self, name String, args cells.List<SValue>) Result<SValue, values.Fault> {
+        const l = self.Runner().Local(name)
+        if !l.IsNull() return .Ok(l)
+        if strings.Compare(values.AsciiDown(name), values.AsciiDown("MacroError")) == 0 return .Ok(NewSValueObject(NewMacroErrorObject(self.Runner()).base))
+        if !self.Inner().IsNull() {
+            const got = self.Inner().GetMember(name, args) else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        const got = self.base.ownGetMember(name, args) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn SetMember(self, name String, args cells.List<SValue>, valueValue SValue) Result<bool, values.Fault> {
+        if !self.Inner().IsNull() {
+            const done = self.Inner().SetMember(name, args, valueValue) else fault { return .Err(fault) }
+            discard done
+            return .Ok(true)
+        }
+        const done = self.base.ownSetMember(name, args, valueValue) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+}
+
+fn NoMacroScope() MacroScope { MacroScope { base = NoScriptObject() cell = cells.NullCell<macroScopeData>() } }
+
+fn macroScopeFields() macroScopeData {
+
+    macroScopeData {
+        runner = NoMacroRunner()
+        inner = NoScriptObject()
+    }
+}
+
+fn freshMacroScope() MacroScope {
+    const cell0 = cells.NewCell(macroScopeFields())
+    MacroScope { base = ScriptObject { cell = cells.NewCell(scriptObjectFields()) sort = .MacroScope(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewMacroScope(runner MacroRunner, inner ScriptObject) MacroScope {
+    const made = freshMacroScope()
+    made.SetRunner(runner.Clone())
+    made.SetInner(inner.Clone())
+    made
+}
+
+struct macroErrorObjectData {
+    runner MacroRunner
+}
+
+struct MacroErrorObject implements cells.Handle<MacroErrorObject> {
+    base ScriptObject
+    cell cells.Cell<macroErrorObjectData>
+
+    fn Clone(self) MacroErrorObject { MacroErrorObject { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other MacroErrorObject) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Runner(self) MacroRunner { cells.Read(self.cell, fn(data macroErrorObjectData) MacroRunner { data.runner.Clone() }) }
+
+    fn SetRunner(self, value MacroRunner) void { self.cell.Edit(fn(&data macroErrorObjectData) void capture(value) { data.runner = value.Clone() }) }
+
+    fn GetMember(self, name String, args cells.List<SValue>) Result<SValue, values.Fault> {
+        const subject = values.Down(name)
+        if subject == "description" return .Ok(NewSValueStr(self.Runner().LastError()))
+        if subject == "number" {
+            return .Ok(NewSValueInt(1 if self.Runner().LastError() != "" else 0))
+        }
+        const got = self.base.ownGetMember(name, args) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn GetDefault(self, args cells.List<SValue>) Result<SValue, values.Fault> {
+        return .Ok(NewSValueInt(1 if self.Runner().LastError() != "" else 0))
+    }
+}
+
+fn NoMacroErrorObject() MacroErrorObject { MacroErrorObject { base = NoScriptObject() cell = cells.NullCell<macroErrorObjectData>() } }
+
+fn macroErrorObjectFields() macroErrorObjectData {
+
+    macroErrorObjectData {
+        runner = NoMacroRunner()
+    }
+}
+
+fn freshMacroErrorObject() MacroErrorObject {
+    const cell0 = cells.NewCell(macroErrorObjectFields())
+    MacroErrorObject { base = ScriptObject { cell = cells.NewCell(scriptObjectFields()) sort = .MacroErrorObject(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewMacroErrorObject(runner MacroRunner) MacroErrorObject {
+    const made = freshMacroErrorObject()
+    made.SetRunner(runner.Clone())
+    made
+}
+
+struct ctxData {
+    table String
+    rowRef String
+    oldRef String
+    alias String
+    aliasTable String
+    aliasWhere String
+    conditions cells.List<String>
+}
+
+struct Ctx implements cells.Handle<Ctx> {
+    cell cells.Cell<ctxData>
+
+    fn Clone(self) Ctx { Ctx { cell = self.cell.Clone() } }
+
+    fn Same(self, other Ctx) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Table(self) String { cells.Read(self.cell, fn(data ctxData) String { strings.Copy(data.table) }) }
+
+    fn SetTable(self, value String) void { self.cell.Edit(fn(&data ctxData) void capture(value) { data.table = strings.Copy(value) }) }
+
+    fn RowRef(self) String { cells.Read(self.cell, fn(data ctxData) String { strings.Copy(data.rowRef) }) }
+
+    fn SetRowRef(self, value String) void { self.cell.Edit(fn(&data ctxData) void capture(value) { data.rowRef = strings.Copy(value) }) }
+
+    fn OldRef(self) String { cells.Read(self.cell, fn(data ctxData) String { strings.Copy(data.oldRef) }) }
+
+    fn SetOldRef(self, value String) void { self.cell.Edit(fn(&data ctxData) void capture(value) { data.oldRef = strings.Copy(value) }) }
+
+    fn Alias(self) String { cells.Read(self.cell, fn(data ctxData) String { strings.Copy(data.alias) }) }
+
+    fn SetAlias(self, value String) void { self.cell.Edit(fn(&data ctxData) void capture(value) { data.alias = strings.Copy(value) }) }
+
+    fn AliasTable(self) String { cells.Read(self.cell, fn(data ctxData) String { strings.Copy(data.aliasTable) }) }
+
+    fn SetAliasTable(self, value String) void { self.cell.Edit(fn(&data ctxData) void capture(value) { data.aliasTable = strings.Copy(value) }) }
+
+    fn AliasWhere(self) String { cells.Read(self.cell, fn(data ctxData) String { strings.Copy(data.aliasWhere) }) }
+
+    fn SetAliasWhere(self, value String) void { self.cell.Edit(fn(&data ctxData) void capture(value) { data.aliasWhere = strings.Copy(value) }) }
+
+    fn Conditions(self) cells.List<String> { cells.Read(self.cell, fn(data ctxData) cells.List<String> { data.conditions.Clone() }) }
+
+    fn SetConditions(self, value cells.List<String>) void { self.cell.Edit(fn(&data ctxData) void capture(value) { data.conditions = value.Clone() }) }
+}
+
+fn NoCtx() Ctx { Ctx { cell = cells.NullCell<ctxData>() } }
+
+fn ctxFields() ctxData {
+
+    ctxData {
+        table = ""
+        rowRef = ""
+        oldRef = "OLD"
+        alias = ""
+        aliasTable = ""
+        aliasWhere = ""
+        conditions = cells.Texts()
+    }
+}
+
+fn freshCtx() Ctx {
+
+    Ctx { cell = cells.NewCell(ctxFields()) }
+}
+
+fn NewCtx() Ctx {
+    const made = freshCtx()
+    made
+}
+
+struct dataMacrosData {
+    made bool
+}
+
+struct DataMacros implements cells.Handle<DataMacros> {
+    cell cells.Cell<dataMacrosData>
+
+    fn Clone(self) DataMacros { DataMacros { cell = self.cell.Clone() } }
+
+    fn Same(self, other DataMacros) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoDataMacros() DataMacros { DataMacros { cell = cells.NullCell<dataMacrosData>() } }
+
+fn dataMacrosFields() dataMacrosData {
+
+    dataMacrosData {
+        made = true
+    }
+}
+
+fn freshDataMacros() DataMacros {
+
+    DataMacros { cell = cells.NewCell(dataMacrosFields()) }
+}
+
+fn NewDataMacros() DataMacros {
+    const made = freshDataMacros()
+    made
+}
+
+@threadlocal
+var dataMacrosEventsKept cells.List<String> = cells.TextsOf(["BeforeChange", "BeforeDelete", "AfterInsert", "AfterUpdate", "AfterDelete"])
+
+fn DataMacrosEvents() cells.List<String> { dataMacrosEventsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn DataMacrosEventLabel(e String) String {
+    if e == "BeforeChange" return i18n.Tr("Before Change")
+    if e == "BeforeDelete" return i18n.Tr("Before Delete")
+    if e == "AfterInsert" return i18n.Tr("After Insert")
+    if e == "AfterUpdate" return i18n.Tr("After Update")
+    return i18n.Tr("After Delete")
+}
+
+fn DataMacrosLoad(db Database, table String) cells.Map<String, MacroDef> {
+    const map = cells.TextMap<MacroDef>(fn(value MacroDef) MacroDef { value.Clone() })
+    const o = MetaParseObject(db.GetMeta("datamacro:" + table))
+    if o.IsNull() return map
+    for e in DataMacrosEvents().Items() {
+        if !o.HasMember(e) continue
+        const m = MacroDefFromJson(e, .Some(jsondoc.ToString(o.GetMember(e), false)))
+        if !m.IsNull() && m.Items().Size() > 0 {
+            map.Set(strings.Copy(e), m.Clone())
+        }
+    }
+    return map
+}
+
+fn DataMacrosToJson(macros cells.Map<String, MacroDef>) String {
+    const b = jsondoc.NewBuilder()
+    b.BeginObject()
+    for key in macros.Keys().Items() {
+        const entry = macros.At(key)
+        if entry.Items().Size() == 0 continue
+        b.SetMemberName(key)
+        const p = jsondoc.NewParser()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = p.LoadFromData(entry.ToJson()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            b.AddValue(p.GetRoot().Clone())
+            break
+        }
+        match failure {
+            Some(err): {
+                b.AddNullValue()
+            }
+            None: {}
+        }
+    }
+    b.EndObject()
+    return jsondoc.ToString(b.GetRoot(), false)
+}
+
+fn DataMacrosTriggerName(table String, ev String) String {
+    return "sdb_dm_" + table + "_" + ev
+}
+
+fn DataMacrosSave(db Database, table String, macros cells.Map<String, MacroDef>) Result<bool, values.Fault> {
+    const got = db.LoadTable(table) else fault { return .Err(fault) }
+    const def = got.Clone()
+    const statements = values.NewVar<cells.List<String>>(cells.Texts(), fn(value cells.List<String>) cells.List<String> { value.Clone() })
+    for key in macros.Keys().Items() {
+        const entry = macros.At(key)
+        if entry.Items().Size() == 0 continue
+        const got2 = DataMacrosCompile(def, key, entry) else fault { return .Err(fault) }
+        for s in got2.Items() {
+            statements.Get().Add(strings.Copy(s))
+        }
+    }
+    const jsonValue = DataMacrosToJson(macros)
+    const db2 = db.Clone()
+    const table2 = strings.Copy(table)
+    const statements2 = statements.Clone()
+    const macros2 = macros.Clone()
+    const jsonValue2 = strings.Copy(jsonValue)
+    const done = db.DesignChange(i18n.Tr("Change Data Macros"), cells.TextsOf([strings.Copy(table)]), NewDesignOp(fn() Result<bool, values.Fault> capture($db2, $table2, $statements2, $macros2, $jsonValue2) {
+        const items = cells.Handles<DbValue>()
+        items.Add(NewDbValueText(table2))
+        const got2 = db2.Query("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ? COLLATE NOCASE AND name LIKE 'sdb_dm_%'", items, -1) else fault { return .Err(fault) }
+        const old = got2.Clone()
+        for r in old.Rows().Items() {
+            const done = db2.Exec("DROP TRIGGER " + SqlQuoteIdent(r.Get(0).ToString())) else fault { return .Err(fault) }
+            discard done
+        }
+        for s in statements2.Get().Items() {
+            const done = db2.Exec(s) else fault { return .Err(fault) }
+            discard done
+        }
+        const done = db2.SetMeta("datamacro:" + table2, .Some(strings.Copy(jsonValue2)) if macros2.Size() > 0 else .None) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }), cells.TextsOf(["datamacro:", "table:", "views:", "layout-table:"])) else fault { return .Err(fault) }
+    discard done
+    .Ok(true)
+}
+
+fn DataMacrosCompile(def TableDef, ev String, m MacroDef) Result<cells.List<String>, values.Fault> {
+    const ctx = NewCtx()
+    ctx.SetTable(def.Name())
+    ctx.SetRowRef("OLD" if ev == "AfterDelete" || ev == "BeforeDelete" else "NEW")
+    const bodyList = cells.Texts()
+    const done = DataMacrosCompileList(m.Items(), ctx, ev, bodyList) else fault { return .Err(fault) }
+    discard done
+    if bodyList.Size() == 0 return .Ok(cells.Texts())
+    const body = bodyList.Copy()
+    const t = SqlQuoteIdent(def.Name())
+    var out = cells.Texts()
+    if ev == "BeforeChange" {
+        out.Add("CREATE TRIGGER " + SqlQuoteIdent(DataMacrosTriggerName(def.Name(), "BeforeInsert")) + " BEFORE INSERT ON " + t + " FOR EACH ROW BEGIN " + cells.Join(" ", DataMacrosOnlyChecks(body)) + " END")
+        out.Add("CREATE TRIGGER " + SqlQuoteIdent(DataMacrosTriggerName(def.Name(), "BeforeUpdate")) + " BEFORE UPDATE ON " + t + " FOR EACH ROW BEGIN " + cells.Join(" ", DataMacrosOnlyChecks(body)) + " END")
+        const sets = DataMacrosOnlySets(body)
+        if sets.Size() > 0 {
+            out.Add("CREATE TRIGGER " + SqlQuoteIdent(DataMacrosTriggerName(def.Name(), "SetInsert")) + " AFTER INSERT ON " + t + " FOR EACH ROW BEGIN " + cells.Join(" ", sets) + " END")
+            out.Add("CREATE TRIGGER " + SqlQuoteIdent(DataMacrosTriggerName(def.Name(), "SetUpdate")) + " AFTER UPDATE ON " + t + " FOR EACH ROW BEGIN " + cells.Join(" ", sets) + " END")
+        }
+        for i in range(0, out.Size(), 1) {
+            if strings.Contains(out.At(i), "BEGIN  END") {
+                out.Set(i, "")
+            }
+        }
+    }
+    if ev == "BeforeDelete" {
+        out.Add("CREATE TRIGGER " + SqlQuoteIdent(DataMacrosTriggerName(def.Name(), ev)) + " BEFORE DELETE ON " + t + " FOR EACH ROW BEGIN " + cells.Join(" ", body) + " END")
+    }
+    if ev == "AfterInsert" {
+        out.Add("CREATE TRIGGER " + SqlQuoteIdent(DataMacrosTriggerName(def.Name(), ev)) + " AFTER INSERT ON " + t + " FOR EACH ROW BEGIN " + cells.Join(" ", body) + " END")
+    }
+    if ev == "AfterUpdate" {
+        out.Add("CREATE TRIGGER " + SqlQuoteIdent(DataMacrosTriggerName(def.Name(), ev)) + " AFTER UPDATE ON " + t + " FOR EACH ROW BEGIN " + cells.Join(" ", body) + " END")
+    }
+    if ev != "BeforeChange" && ev != "BeforeDelete" && ev != "AfterInsert" && ev != "AfterUpdate" {
+        out.Add("CREATE TRIGGER " + SqlQuoteIdent(DataMacrosTriggerName(def.Name(), ev)) + " AFTER DELETE ON " + t + " FOR EACH ROW BEGIN " + cells.Join(" ", body) + " END")
+    }
+    var clean = cells.Texts()
+    for s in out.Items() {
+        if s != "" {
+            clean.Add(strings.Copy(s))
+        }
+    }
+    return .Ok(clean.Copy())
+}
+
+fn DataMacrosOnlyChecks(body cells.List<String>) cells.List<String> {
+    var r = cells.Texts()
+    for s in body.Items() {
+        if !strings.StartsWith(s, cells.CharText(1)) {
+            r.Add(strings.Copy(s))
+        }
+    }
+    return r.Copy()
+}
+
+fn DataMacrosOnlySets(body cells.List<String>) cells.List<String> {
+    var r = cells.Texts()
+    for s in body.Items() {
+        if strings.StartsWith(s, cells.CharText(1)) {
+            r.Add(cells.Substring(s, 1, -1))
+        }
+    }
+    return r.Copy()
+}
+
+fn DataMacrosWhereOf(ctx Ctx) String {
+    if ctx.Conditions().Size() == 0 return "1"
+    var w = cells.Texts()
+    for c in ctx.Conditions().Items() {
+        w.Add("(" + c + ")")
+    }
+    return cells.Join(" AND ", w)
+}
+
+fn DataMacrosTranslate(expr String, ctx Ctx) String {
+    var e = cells.Strip(expr)
+    if strings.StartsWith(e, "=") {
+        e = cells.Substring(e, 1, -1)
+    }
+    const toks = AccessSqlTokenize(e)
+    const list = cells.Handles<AToken>()
+    var i = 0
+    while i < toks.Size() {
+        const t = toks.At(i)
+        var nx = i + 1
+        while nx < toks.Size() && toks.At(nx).Kind() == ATok.Space {
+            nx += 1
+        }
+        const call = nx < toks.Size() && toks.At(nx).Op("(")
+        const nameTok = t.Kind() == ATok.Ident || t.Kind() == ATok.Word && !call && !DataMacrosIsWord(t.Text())
+        if nameTok {
+            const qualified = i + 2 < toks.Size() && (toks.At(i + 1).Op(".") || toks.At(i + 1).Op("!")) && (toks.At(i + 2).Kind() == ATok.Ident || toks.At(i + 2).Kind() == ATok.Word)
+            const afterDot = i > 0 && (toks.At(i - 1).Op(".") || toks.At(i - 1).Op("!"))
+            var text Option<String> = .None
+            if qualified {
+                const q = t.Text()
+                const colValue = toks.At(i + 2).Text()
+                if platform.CaseFold(q) == "old" {
+                    text = .Some("OLD." + SqlQuoteIdent(colValue))
+                } else {
+                    if ctx.Alias() != "" && platform.CaseFold(q) == platform.CaseFold(ctx.Alias()) {
+                        text = .Some(SqlQuoteIdent(ctx.AliasTable()) + "." + SqlQuoteIdent(colValue))
+                    } else {
+                        if platform.CaseFold(q) == platform.CaseFold(ctx.Table()) {
+                            text = .Some(ctx.RowRef() + "." + SqlQuoteIdent(colValue))
+                        } else {
+                            text = .Some(SqlQuoteIdent(q) + "." + SqlQuoteIdent(colValue))
+                        }
+                    }
+                }
+                i += 2
+            } else {
+                if !afterDot {
+                    if ctx.AliasTable() != "" {
+                        text = .Some(SqlQuoteIdent(ctx.AliasTable()) + "." + SqlQuoteIdent(t.Text()))
+                    } else {
+                        text = .Some(ctx.RowRef() + "." + SqlQuoteIdent(t.Text()))
+                    }
+                }
+            }
+            if !text.IsNone() {
+                list.Add(NewAToken(ATok.Word, cells.OrEmpty(text)))
+                i += 1
+                continue
+            }
+        }
+        list.Add(t.Clone())
+        i += 1
+    }
+    return AccessSqlExpressionFromTokens(list)
+}
+
+fn DataMacrosIsWord(w String) bool {
+    const words = cells.TextsOf(["AND", "OR", "NOT", "IS", "NULL", "LIKE", "BETWEEN", "IN", "TRUE", "FALSE", "MOD", "XOR"])
+    for x in words.Items() {
+        if strings.Compare(values.AsciiDown(x), values.AsciiDown(w)) == 0 return true
+    }
+    return false
+}
+
+fn DataMacrosCompileList(items cells.List<MacroItem>, ctx Ctx, ev String, body cells.List<String>) Result<bool, values.Fault> {
+    var i = 0
+    while i < items.Size() {
+        const it = items.At(i)
+        if it.Kind() == "comment" {
+            i += 1
+            continue
+        }
+        if it.Kind() == "group" {
+            const done = DataMacrosCompileList(it.Children(), ctx, ev, body) else fault { return .Err(fault) }
+            discard done
+            i += 1
+            continue
+        }
+        if it.Kind() == "if" {
+            var negations = cells.Texts()
+            var j = i
+            while j < items.Size() {
+                const b = items.At(j)
+                if j > i && b.Kind() != "elseif" && b.Kind() != "else" break
+                const saved = ctx.Conditions().Copy()
+                var conds = saved.Copy()
+                for n in negations.Items() {
+                    conds.Add(strings.Copy(n))
+                }
+                var c = ""
+                if b.Kind() != "else" {
+                    c = DataMacrosTranslate(b.Condition(), ctx)
+                    conds.Add(strings.Copy(c))
+                }
+                ctx.SetConditions(conds.Copy())
+                const done = DataMacrosCompileList(b.Children(), ctx, ev, body) else fault { return .Err(fault) }
+                discard done
+                ctx.SetConditions(saved.Copy())
+                if c != "" {
+                    negations.Add("NOT (" + c + ")")
+                }
+                j += 1
+            }
+            i = j
+            continue
+        }
+        if it.Kind() != "action" {
+            i += 1
+            continue
+        }
+        const done = DataMacrosCompileAction(it, ctx, ev, body) else fault { return .Err(fault) }
+        discard done
+        i += 1
+    }
+    .Ok(true)
+}
+
+fn DataMacrosCompileAction(it MacroItem, ctx Ctx, ev String, body cells.List<String>) Result<bool, values.Fault> {
+    const a = values.Down(it.Action())
+    if a == "raiseerror" {
+        var msg = it.Arg("ErrorDescription")
+        if msg == "" {
+            msg = i18n.Tr("The change was refused by a data macro.")
+        }
+        body.Add("SELECT RAISE(ABORT, " + SqlQuoteString(msg) + ") WHERE " + DataMacrosWhereOf(ctx) + ";")
+        return .Ok(true)
+    }
+    if a == "setfield" {
+        var field = it.Arg("Name")
+        const dot = values.LastIndexOf(field, ".", 0)
+        if dot > 0 {
+            field = cells.Substring(field, dot + 1, -1)
+        }
+        field = SqlUnquoteIdent(cells.Strip(field))
+        if strings.StartsWith(field, "[") && strings.EndsWith(field, "]") {
+            field = cells.Substring(field, 1, cells.Length(field) - 2)
+        }
+        const valueValue = DataMacrosTranslate(it.Arg("Value"), ctx)
+        if ctx.AliasTable() != "" {
+            body.Add("UPDATE " + SqlQuoteIdent(ctx.AliasTable()) + " SET " + SqlQuoteIdent(field) + " = " + valueValue + " WHERE (" + ctx.AliasWhere() + ") AND " + DataMacrosWhereOf(ctx) + ";")
+            return .Ok(true)
+        }
+        if ev != "BeforeChange" {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Set Field changes the current record only in Before Change.")))
+        }
+        body.Add((cells.CharText(1) + "UPDATE ") + SqlQuoteIdent(ctx.Table()) + " SET " + SqlQuoteIdent(field) + " = " + valueValue + " WHERE rowid = NEW.rowid AND " + DataMacrosWhereOf(ctx) + ";")
+        return .Ok(true)
+    }
+    if a == "createrecord" {
+        const target = DataMacrosStripBrackets(it.Arg("CreateARecordIn"))
+        var cols = cells.Texts()
+        var vals = cells.Texts()
+        for c in it.Children().Items() {
+            if c.Kind() != "action" || values.Down(c.Action()) != "setfield" continue
+            var f = DataMacrosStripBrackets(c.Arg("Name"))
+            const d = values.LastIndexOf(f, ".", 0)
+            if d > 0 {
+                f = DataMacrosStripBrackets(cells.Substring(f, d + 1, -1))
+            }
+            cols.Add(SqlQuoteIdent(f))
+            vals.Add(DataMacrosTranslate(c.Arg("Value"), ctx))
+        }
+        if cols.Size() == 0 {
+            body.Add("INSERT INTO " + SqlQuoteIdent(target) + " DEFAULT VALUES;")
+        } else {
+            body.Add("INSERT INTO " + SqlQuoteIdent(target) + " (" + cells.Join(", ", cols) + ") SELECT " + cells.Join(", ", vals) + " WHERE " + DataMacrosWhereOf(ctx) + ";")
+        }
+        return .Ok(true)
+    }
+    if a == "lookuprecord" || a == "foreachrecord" {
+        const src = DataMacrosStripBrackets(it.Arg("LookUpARecordIn" if a == "lookuprecord" else "ForEachRecordIn"))
+        const inner = NewCtx()
+        inner.SetTable(ctx.Table())
+        inner.SetRowRef(ctx.RowRef())
+        inner.SetAlias(it.Arg("Alias") if it.Arg("Alias") != "" else strings.Copy(src))
+        inner.SetAliasTable(strings.Copy(src))
+        inner.SetConditions(ctx.Conditions().Copy())
+        const where = DataMacrosTranslate(it.Arg("WhereCondition"), inner) if cells.Strip(it.Arg("WhereCondition")) != "" else "1"
+        inner.SetAliasWhere(strings.Copy(where))
+        for c in it.Children().Items() {
+            if c.Kind() == "action" && values.Down(c.Action()) == "editrecord" {
+                for s in c.Children().Items() {
+                    const done = DataMacrosCompileAction(s, inner, ev, body) else fault { return .Err(fault) }
+                    discard done
+                }
+                continue
+            }
+            if c.Kind() == "action" && values.Down(c.Action()) == "deleterecord" {
+                body.Add("DELETE FROM " + SqlQuoteIdent(src) + " WHERE (" + where + ") AND " + DataMacrosWhereOf(ctx) + ";")
+                continue
+            }
+            const one = cells.Handles<MacroItem>()
+            one.Add(c.Clone())
+            const done = DataMacrosCompileList(one, inner, ev, body) else fault { return .Err(fault) }
+            discard done
+        }
+        return .Ok(true)
+    }
+    if a == "editrecord" {
+        for s in it.Children().Items() {
+            const done = DataMacrosCompileAction(s, ctx, ev, body) else fault { return .Err(fault) }
+            discard done
+        }
+        return .Ok(true)
+    }
+    if a == "deleterecord" {
+        if ctx.AliasTable() != "" {
+            body.Add("DELETE FROM " + SqlQuoteIdent(ctx.AliasTable()) + " WHERE (" + ctx.AliasWhere() + ") AND " + DataMacrosWhereOf(ctx) + ";")
+            return .Ok(true)
+        }
+        body.Add("DELETE FROM " + SqlQuoteIdent(ctx.Table()) + " WHERE rowid = " + ctx.RowRef() + ".rowid AND " + DataMacrosWhereOf(ctx) + ";")
+        return .Ok(true)
+    }
+    if a == "setlocalvar" || a == "stopmacro" return .Ok(true)
+    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("The action \"%s\" cannot be used in a data macro."), it.Action())))
+}
+
+fn DataMacrosStripBrackets(s String) String {
+    const t = cells.Strip(s)
+    if strings.StartsWith(t, "[") && strings.EndsWith(t, "]") return cells.Substring(t, 1, cells.Length(t) - 2)
+    return t
+}
+
+struct eventHandlerData {
+    made bool
+}
+
+struct EventHandler implements cells.Handle<EventHandler> {
+    cell cells.Cell<eventHandlerData>
+
+    fn Clone(self) EventHandler { EventHandler { cell = self.cell.Clone() } }
+
+    fn Same(self, other EventHandler) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoEventHandler() EventHandler { EventHandler { cell = cells.NullCell<eventHandlerData>() } }
+
+fn eventHandlerFields() eventHandlerData {
+
+    eventHandlerData {
+        made = true
+    }
+}
+
+fn freshEventHandler() EventHandler {
+
+    EventHandler { cell = cells.NewCell(eventHandlerFields()) }
+}
+
+fn NewEventHandler() EventHandler {
+    const made = freshEventHandler()
+    made
+}
+
+fn EventHandlerIsProcedure(handler String) bool {
+    return values.Down(cells.Strip(handler)) == "[event procedure]"
+}
+
+fn EventHandlerFire(rt ScriptRuntime, owner ScriptObject, moduleName String, objectName String, eventName String, handler String, extra cells.List<SValue>, &cancel bool) Result<bool, values.Fault> {
+    cancel = false
+    const h = cells.Strip(handler)
+    if h == "" return .Ok(false)
+    rt.SetEventCancelled(false)
+    if EventHandlerIsProcedure(h) {
+        const m = rt.FindModule(moduleName)
+        if m.IsNull() return .Ok(false)
+        const procName = objectName + "_" + eventName
+        const p = m.Find(procName, .None)
+        if p.IsNull() return .Ok(false)
+        var args = cells.Handles<SVar>()
+        var cancelVar = NoSVar()
+        for prm in p.Params().Items() {
+            const pn = values.Down(prm.Name())
+            if pn == "cancel" {
+                cancelVar = NewSVar(NewSValueInt(0))
+                args.Add(cancelVar.Clone())
+            } else {
+                if args.Size() - (1 if !cancelVar.IsNull() else 0) < extra.Size() {
+                    args.Add(NewSVar(extra.At(args.Size() - (1 if !cancelVar.IsNull() else 0))))
+                } else {
+                    args.Add(NewSVar(NewSValueInt(0)))
+                }
+            }
+        }
+        rt.SetSteps(0)
+        const got = rt.CallWithRefs(p, args, owner) else fault { return .Err(fault) }
+        var holds = !cancelVar.IsNull()
+        if holds {
+            const got2 = ScriptRuntimeTruth(cancelVar.Value()) else fault { return .Err(fault) }
+            holds = got2
+        }
+        if holds {
+            cancel = true
+        }
+        if rt.EventCancelled() {
+            cancel = true
+        }
+        return .Ok(true)
+    }
+    if strings.StartsWith(h, "=") {
+        const got = rt.Evaluate(cells.Substring(h, 1, -1), owner, owner, NoAggregateProvider()) else fault { return .Err(fault) }
+        cancel = rt.EventCancelled()
+        return .Ok(true)
+    }
+    if strings.StartsWith(h, "{") {
+        const m = MacroDefFromJson("", .Some(strings.Copy(h)))
+        if m.IsNull() return .Ok(false)
+        const runner = NewMacroRunner(rt)
+        runner.SetContext(owner.Clone())
+        const done = runner.RunItems(m.Items()) else fault { return .Err(fault) }
+        discard done
+        cancel = rt.EventCancelled()
+        return .Ok(true)
+    }
+    const runner = NewMacroRunner(rt)
+    runner.SetContext(owner.Clone())
+    const done = runner.RunNamed(h) else fault { return .Err(fault) }
+    discard done
+    cancel = rt.EventCancelled()
+    return .Ok(true)
+}

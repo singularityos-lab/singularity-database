@@ -1,0 +1,1026 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+struct errObjectData {
+    number i64
+    description String
+    source String
+}
+
+struct ErrObject implements cells.Handle<ErrObject> {
+    base ScriptObject
+    cell cells.Cell<errObjectData>
+
+    fn Clone(self) ErrObject { ErrObject { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other ErrObject) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Number(self) i64 { cells.Read(self.cell, fn(data errObjectData) i64 { data.number }) }
+
+    fn SetNumber(self, value i64) void { self.cell.Edit(fn(&data errObjectData) void capture(value) { data.number = value }) }
+
+    fn Description(self) String { cells.Read(self.cell, fn(data errObjectData) String { strings.Copy(data.description) }) }
+
+    fn SetDescription(self, value String) void { self.cell.Edit(fn(&data errObjectData) void capture(value) { data.description = strings.Copy(value) }) }
+
+    fn Source(self) String { cells.Read(self.cell, fn(data errObjectData) String { strings.Copy(data.source) }) }
+
+    fn SetSource(self, value String) void { self.cell.Edit(fn(&data errObjectData) void capture(value) { data.source = strings.Copy(value) }) }
+
+    fn TypeName(self) String {
+        return "ErrObject"
+    }
+
+    fn SetFrom(self, e values.Fault) void {
+        self.SetNumber(i64.From(ScriptLastErrorNumber() if ScriptLastErrorNumber() != 0 else (2434 if e.Matches("Singularity.Apps.Database.ScriptError.SYNTAX") else 5)))
+        self.SetDescription(strings.Copy(e.Message))
+        SetScriptLastErrorNumber(0)
+    }
+
+    fn Clear(self) void {
+        self.SetNumber(0)
+        self.SetDescription("")
+        self.SetSource("")
+    }
+
+    fn HasMember(self, name String) bool {
+        const subject = values.Down(name)
+        if subject == "number" || subject == "description" || subject == "source" || subject == "raise" || subject == "clear" {
+            return true
+        }
+        return false
+    }
+
+    fn GetDefault(self, args cells.List<SValue>) Result<SValue, values.Fault> {
+        return .Ok(NewSValueInt(self.Number()))
+    }
+
+    fn GetMember(self, name String, args cells.List<SValue>) Result<SValue, values.Fault> {
+        const subject = values.Down(name)
+        if subject == "number" return .Ok(NewSValueInt(self.Number()))
+        if subject == "description" return .Ok(NewSValueStr(self.Description()))
+        if subject == "source" return .Ok(NewSValueStr(self.Source()))
+        if subject == "clear" {
+            self.Clear()
+            return .Ok(NewSValueEmpty())
+        }
+        const got = self.base.ownGetMember(name, args) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn SetMember(self, name String, args cells.List<SValue>, valueValue SValue) Result<bool, values.Fault> {
+        const subject = values.Down(name)
+        if subject == "number" {
+            const got = valueValue.ToInt() else fault { return .Err(fault) }
+            self.SetNumber(got)
+            return .Ok(true)
+        }
+        if subject == "description" {
+            self.SetDescription(valueValue.ToText())
+            return .Ok(true)
+        }
+        if subject == "source" {
+            self.SetSource(valueValue.ToText())
+            return .Ok(true)
+        }
+        const done = self.base.ownSetMember(name, args, valueValue) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn CallMethod(self, name String, args cells.List<SValue>, names cells.List<String>) Result<SValue, values.Fault> {
+        if values.Down(name) == "raise" {
+            var chosen i64 = 0
+            if args.Size() > 0 {
+                const got = args.At(0).ToInt() else fault { return .Err(fault) }
+                chosen = got
+            } else {
+                chosen = 5
+            }
+            const n = chosen
+            const src = args.At(1).ToText() if args.Size() > 1 && !args.At(1).IsMissingValue() else ""
+            const desc = args.At(2).ToText() if args.Size() > 2 && !args.At(2).IsMissingValue() else i18n.Tr("Application-defined or object-defined error")
+            self.SetSource(strings.Copy(src))
+            return .Err(ScriptFail(values.IntOfI64(n), desc))
+        }
+        if values.Down(name) == "clear" {
+            self.Clear()
+            return .Ok(NewSValueEmpty())
+        }
+        const got = self.GetMember(name, args) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+}
+
+fn NoErrObject() ErrObject { ErrObject { base = NoScriptObject() cell = cells.NullCell<errObjectData>() } }
+
+fn errObjectFields() errObjectData {
+
+    errObjectData {
+        number = 0
+        description = ""
+        source = ""
+    }
+}
+
+fn freshErrObject() ErrObject {
+    const cell0 = cells.NewCell(errObjectFields())
+    ErrObject { base = ScriptObject { cell = cells.NewCell(scriptObjectFields()) sort = .ErrObject(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewErrObject() ErrObject {
+    const made = freshErrObject()
+    made
+}
+
+struct tempVarsObjectData {
+    vars OrderedMapSValue
+    display cells.Map<String, String>
+}
+
+struct TempVarsObject implements cells.Handle<TempVarsObject> {
+    base ScriptObject
+    cell cells.Cell<tempVarsObjectData>
+
+    fn Clone(self) TempVarsObject { TempVarsObject { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other TempVarsObject) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Vars(self) OrderedMapSValue { cells.Read(self.cell, fn(data tempVarsObjectData) OrderedMapSValue { data.vars.Clone() }) }
+
+    fn SetVars(self, value OrderedMapSValue) void { self.cell.Edit(fn(&data tempVarsObjectData) void capture(value) { data.vars = value.Clone() }) }
+
+    fn Display(self) cells.Map<String, String> { cells.Read(self.cell, fn(data tempVarsObjectData) cells.Map<String, String> { data.display.Clone() }) }
+
+    fn SetDisplay(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data tempVarsObjectData) void capture(value) { data.display = value.Clone() }) }
+
+    fn TypeName(self) String {
+        return "TempVars"
+    }
+
+    fn GetVar(self, name String) SValue {
+        const v = self.Vars().Get(values.Down(name))
+        const found = v.Clone()
+        return found.Clone() if !found.IsNull() else NewSValueNull()
+    }
+
+    fn SetVar(self, name String, valueValue SValue) void {
+        self.Vars().Set(values.Down(name), valueValue)
+        self.Display().Set(values.Down(name), strings.Copy(name))
+    }
+
+    fn GetDefault(self, args cells.List<SValue>) Result<SValue, values.Fault> {
+        if args.Size() == 0 {
+            return .Err(ScriptFail(450, i18n.Tr("TempVars needs a name.")))
+        }
+        if args.At(0).Kind() == SKind.Int {
+            var k = 0
+            for e in self.Vars().Entries().Items() {
+                const before = k
+                k += 1
+                if i64.From(before) == args.At(0).I() return .Ok(e.Value())
+            }
+            return .Err(ScriptFail(9, i18n.Tr("Subscript out of range")))
+        }
+        return .Ok(self.GetVar(args.At(0).ToText()))
+    }
+
+    fn SetDefault(self, args cells.List<SValue>, valueValue SValue) Result<bool, values.Fault> {
+        if args.Size() == 0 {
+            return .Err(ScriptFail(450, i18n.Tr("TempVars needs a name.")))
+        }
+        self.SetVar(args.At(0).ToText(), valueValue)
+        .Ok(true)
+    }
+
+    fn Bang(self, name String) Result<SValue, values.Fault> {
+        return .Ok(self.GetVar(name))
+    }
+
+    fn SetBang(self, name String, valueValue SValue) Result<bool, values.Fault> {
+        self.SetVar(name, valueValue)
+        .Ok(true)
+    }
+
+    fn GetMember(self, name String, args cells.List<SValue>) Result<SValue, values.Fault> {
+        const subject = values.Down(name)
+        if subject == "count" return .Ok(NewSValueInt(i64.From(self.Vars().Size())))
+        if subject == "item" {
+            const got = self.GetDefault(args) else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        const got = self.base.ownGetMember(name, args) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn CallMethod(self, name String, args cells.List<SValue>, names cells.List<String>) Result<SValue, values.Fault> {
+        const subject = values.Down(name)
+        if subject == "add" {
+            if args.Size() < 2 {
+                return .Err(ScriptFail(450, i18n.Tr("TempVars.Add needs a name and a value.")))
+            }
+            const got = args.At(1).Resolved() else fault { return .Err(fault) }
+            self.SetVar(args.At(0).ToText(), got)
+            return .Ok(NewSValueEmpty())
+        }
+        if subject == "remove" {
+            if args.Size() > 0 {
+                self.Vars().Unset(values.Down(args.At(0).ToText()))
+                discard self.Display().Unset(values.Down(args.At(0).ToText()))
+            }
+            return .Ok(NewSValueEmpty())
+        }
+        if subject == "removeall" {
+            self.Vars().Clear()
+            self.Display().Clear()
+            return .Ok(NewSValueEmpty())
+        }
+        const got = self.GetMember(name, args) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+}
+
+fn NoTempVarsObject() TempVarsObject { TempVarsObject { base = NoScriptObject() cell = cells.NullCell<tempVarsObjectData>() } }
+
+fn tempVarsObjectFields() tempVarsObjectData {
+
+    tempVarsObjectData {
+        vars = NewOrderedMapSValue()
+        display = cells.TextTable()
+    }
+}
+
+fn freshTempVarsObject() TempVarsObject {
+    const cell0 = cells.NewCell(tempVarsObjectFields())
+    TempVarsObject { base = ScriptObject { cell = cells.NewCell(scriptObjectFields()) sort = .TempVarsObject(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewTempVarsObject() TempVarsObject {
+    const made = freshTempVarsObject()
+    made
+}
+
+struct collectionObjectData {
+    list cells.List<SValue>
+    keys cells.List<Option<String>>
+}
+
+struct CollectionObject implements cells.Handle<CollectionObject> {
+    base ScriptObject
+    cell cells.Cell<collectionObjectData>
+
+    fn Clone(self) CollectionObject { CollectionObject { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other CollectionObject) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn List(self) cells.List<SValue> { cells.Read(self.cell, fn(data collectionObjectData) cells.List<SValue> { data.list.Clone() }) }
+
+    fn SetList(self, value cells.List<SValue>) void { self.cell.Edit(fn(&data collectionObjectData) void capture(value) { data.list = value.Clone() }) }
+
+    fn Keys(self) cells.List<Option<String>> { cells.Read(self.cell, fn(data collectionObjectData) cells.List<Option<String>> { data.keys.Clone() }) }
+
+    fn SetKeys(self, value cells.List<Option<String>>) void { self.cell.Edit(fn(&data collectionObjectData) void capture(value) { data.keys = value.Clone() }) }
+
+    fn TypeName(self) String {
+        return "Collection"
+    }
+
+    fn IndexOf(self, key SValue) Result<i32, values.Fault> {
+        if key.Kind() == SKind.String {
+            for i in range(0, self.Keys().Size(), 1) {
+                if !self.Keys().At(i).IsNone() && platform.CaseFold(cells.OrEmpty(self.Keys().At(i))) == platform.CaseFold(key.S()) return .Ok(i)
+            }
+            return .Err(ScriptFail(5, i18n.Fill1(i18n.Tr("The key \"%s\" is not in the collection."), key.S())))
+        }
+        const got = key.ToInt() else fault { return .Err(fault) }
+        const k = values.IntOfI64(got) - 1
+        if k < 0 || k >= self.List().Size() {
+            return .Err(ScriptFail(9, i18n.Tr("Subscript out of range")))
+        }
+        return .Ok(k)
+    }
+
+    fn GetDefault(self, args cells.List<SValue>) Result<SValue, values.Fault> {
+        if args.Size() == 0 {
+            return .Err(ScriptFail(450, i18n.Tr("Collection needs an index.")))
+        }
+        const got = self.IndexOf(args.At(0)) else fault { return .Err(fault) }
+        return .Ok(self.List().At(got))
+    }
+
+    fn GetMember(self, name String, args cells.List<SValue>) Result<SValue, values.Fault> {
+        const subject = values.Down(name)
+        if subject == "count" return .Ok(NewSValueInt(i64.From(self.List().Size())))
+        if subject == "item" {
+            const got = self.GetDefault(args) else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        const got = self.base.ownGetMember(name, args) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn CallMethod(self, name String, args cells.List<SValue>, names cells.List<String>) Result<SValue, values.Fault> {
+        const subject = values.Down(name)
+        if subject == "add" {
+            if args.Size() == 0 {
+                return .Err(ScriptFail(450, i18n.Tr("Collection.Add needs an item.")))
+            }
+            const key Option<String> = .Some(args.At(1).ToText()) if args.Size() > 1 && !args.At(1).IsMissingValue() else .None
+            if !key.IsNone() {
+                for k in self.Keys().Items() {
+                    if !k.IsNone() && platform.CaseFold(cells.OrEmpty(k)) == platform.CaseFold(cells.OrEmpty(key)) {
+                        return .Err(ScriptFail(457, i18n.Tr("The key is already used.")))
+                    }
+                }
+            }
+            var at = self.List().Size()
+            if args.Size() > 2 && !args.At(2).IsMissingValue() {
+                const got = self.IndexOf(args.At(2)) else fault { return .Err(fault) }
+                at = got
+            } else {
+                if args.Size() > 3 && !args.At(3).IsMissingValue() {
+                    const got = self.IndexOf(args.At(3)) else fault { return .Err(fault) }
+                    at = got + 1
+                }
+            }
+            self.List().Insert(at, args.At(0))
+            self.Keys().Insert(at, cells.CopyOption(key))
+            return .Ok(NewSValueEmpty())
+        }
+        if subject == "remove" {
+            const got = self.IndexOf(args.At(0)) else fault { return .Err(fault) }
+            const k = got
+            discard self.List().RemoveAt(k)
+            discard self.Keys().RemoveAt(k)
+            return .Ok(NewSValueEmpty())
+        }
+        const got = self.GetMember(name, args) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn Items(self) cells.List<SValue> {
+        return self.List()
+    }
+}
+
+fn NoCollectionObject() CollectionObject { CollectionObject { base = NoScriptObject() cell = cells.NullCell<collectionObjectData>() } }
+
+fn collectionObjectFields() collectionObjectData {
+
+    collectionObjectData {
+        list = cells.Handles<SValue>()
+        keys = cells.NewList<Option<String>>(fn(value Option<String>) Option<String> { cells.CopyOption(value) }, cells.SameOption)
+    }
+}
+
+fn freshCollectionObject() CollectionObject {
+    const cell0 = cells.NewCell(collectionObjectFields())
+    CollectionObject { base = ScriptObject { cell = cells.NewCell(scriptObjectFields()) sort = .CollectionObject(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewCollectionObject() CollectionObject {
+    const made = freshCollectionObject()
+    made
+}
+
+struct dictionaryObjectData {
+    keys cells.List<String>
+    values cells.List<SValue>
+    keyValues cells.List<SValue>
+    textCompare bool
+}
+
+struct DictionaryObject implements cells.Handle<DictionaryObject> {
+    base ScriptObject
+    cell cells.Cell<dictionaryObjectData>
+
+    fn Clone(self) DictionaryObject { DictionaryObject { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other DictionaryObject) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Keys(self) cells.List<String> { cells.Read(self.cell, fn(data dictionaryObjectData) cells.List<String> { data.keys.Clone() }) }
+
+    fn SetKeys(self, value cells.List<String>) void { self.cell.Edit(fn(&data dictionaryObjectData) void capture(value) { data.keys = value.Clone() }) }
+
+    fn Values(self) cells.List<SValue> { cells.Read(self.cell, fn(data dictionaryObjectData) cells.List<SValue> { data.values.Clone() }) }
+
+    fn SetValues(self, value cells.List<SValue>) void { self.cell.Edit(fn(&data dictionaryObjectData) void capture(value) { data.values = value.Clone() }) }
+
+    fn KeyValues(self) cells.List<SValue> { cells.Read(self.cell, fn(data dictionaryObjectData) cells.List<SValue> { data.keyValues.Clone() }) }
+
+    fn SetKeyValues(self, value cells.List<SValue>) void { self.cell.Edit(fn(&data dictionaryObjectData) void capture(value) { data.keyValues = value.Clone() }) }
+
+    fn TextCompare(self) bool { cells.Read(self.cell, fn(data dictionaryObjectData) bool { data.textCompare }) }
+
+    fn SetTextCompare(self, value bool) void { self.cell.Edit(fn(&data dictionaryObjectData) void capture(value) { data.textCompare = value }) }
+
+    fn TypeName(self) String {
+        return "Dictionary"
+    }
+
+    fn Find(self, key SValue) i32 {
+        const k = key.ToText()
+        for i in range(0, self.Keys().Size(), 1) {
+            if platform.CaseFold(self.Keys().At(i)) == platform.CaseFold(k) if self.TextCompare() else self.Keys().At(i) == k return i
+        }
+        return -1
+    }
+
+    fn GetDefault(self, args cells.List<SValue>) Result<SValue, values.Fault> {
+        if args.Size() == 0 {
+            return .Err(ScriptFail(450, i18n.Tr("Dictionary needs a key.")))
+        }
+        const i = self.Find(args.At(0))
+        if i < 0 {
+            self.Keys().Add(args.At(0).ToText())
+            self.KeyValues().Add(args.At(0))
+            self.Values().Add(NewSValueEmpty())
+            return .Ok(self.Values().At(self.Values().Size() - 1))
+        }
+        return .Ok(self.Values().At(i))
+    }
+
+    fn SetDefault(self, args cells.List<SValue>, valueValue SValue) Result<bool, values.Fault> {
+        if args.Size() == 0 {
+            return .Err(ScriptFail(450, i18n.Tr("Dictionary needs a key.")))
+        }
+        const i = self.Find(args.At(0))
+        if i < 0 {
+            self.Keys().Add(args.At(0).ToText())
+            self.KeyValues().Add(args.At(0))
+            self.Values().Add(valueValue.Clone())
+        } else {
+            self.Values().Set(i, valueValue.Clone())
+        }
+        .Ok(true)
+    }
+
+    fn GetMember(self, name String, args cells.List<SValue>) Result<SValue, values.Fault> {
+        const subject = values.Down(name)
+        if subject == "count" return .Ok(NewSValueInt(i64.From(self.Keys().Size())))
+        if subject == "item" {
+            const got = self.GetDefault(args) else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        if subject == "keys" return .Ok(NewSValueArray(NewSArrayFromList(self.KeyValues())))
+        if subject == "items" return .Ok(NewSValueArray(NewSArrayFromList(self.Values())))
+        if subject == "comparemode" {
+            return .Ok(NewSValueInt(1 if self.TextCompare() else 0))
+        }
+        const got = self.base.ownGetMember(name, args) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn SetMember(self, name String, args cells.List<SValue>, valueValue SValue) Result<bool, values.Fault> {
+        if values.Down(name) == "item" {
+            const done = self.SetDefault(args, valueValue) else fault { return .Err(fault) }
+            discard done
+            return .Ok(true)
+        }
+        if values.Down(name) == "comparemode" {
+            const got = valueValue.ToInt() else fault { return .Err(fault) }
+            self.SetTextCompare(got == 1)
+            return .Ok(true)
+        }
+        const done = self.base.ownSetMember(name, args, valueValue) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn CallMethod(self, name String, args cells.List<SValue>, names cells.List<String>) Result<SValue, values.Fault> {
+        const subject = values.Down(name)
+        if subject == "add" {
+            if args.Size() < 2 {
+                return .Err(ScriptFail(450, i18n.Tr("Dictionary.Add needs a key and an item.")))
+            }
+            if self.Find(args.At(0)) >= 0 {
+                return .Err(ScriptFail(457, i18n.Tr("The key is already used.")))
+            }
+            self.Keys().Add(args.At(0).ToText())
+            self.KeyValues().Add(args.At(0))
+            self.Values().Add(args.At(1))
+            return .Ok(NewSValueEmpty())
+        }
+        if subject == "exists" return .Ok(NewSValueBool(args.Size() > 0 && self.Find(args.At(0)) >= 0))
+        if subject == "remove" {
+            const i = self.Find(args.At(0)) if args.Size() > 0 else -1
+            if i < 0 {
+                return .Err(ScriptFail(32811, i18n.Tr("The key is not in the dictionary.")))
+            }
+            discard self.Keys().RemoveAt(i)
+            discard self.KeyValues().RemoveAt(i)
+            discard self.Values().RemoveAt(i)
+            return .Ok(NewSValueEmpty())
+        }
+        if subject == "removeall" {
+            self.Keys().Clear()
+            self.KeyValues().Clear()
+            self.Values().Clear()
+            return .Ok(NewSValueEmpty())
+        }
+        const got = self.GetMember(name, args) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn Items(self) cells.List<SValue> {
+        return self.KeyValues()
+    }
+}
+
+fn NoDictionaryObject() DictionaryObject { DictionaryObject { base = NoScriptObject() cell = cells.NullCell<dictionaryObjectData>() } }
+
+fn dictionaryObjectFields() dictionaryObjectData {
+
+    dictionaryObjectData {
+        keys = cells.Texts()
+        values = cells.Handles<SValue>()
+        keyValues = cells.Handles<SValue>()
+        textCompare = false
+    }
+}
+
+fn freshDictionaryObject() DictionaryObject {
+    const cell0 = cells.NewCell(dictionaryObjectFields())
+    DictionaryObject { base = ScriptObject { cell = cells.NewCell(scriptObjectFields()) sort = .DictionaryObject(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewDictionaryObject() DictionaryObject {
+    const made = freshDictionaryObject()
+    made
+}
+
+struct debugObjectData {
+    rt weakScriptRuntime
+}
+
+struct DebugObject implements cells.Handle<DebugObject> {
+    base ScriptObject
+    cell cells.Cell<debugObjectData>
+
+    fn Clone(self) DebugObject { DebugObject { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other DebugObject) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Rt(self) ScriptRuntime { cells.Read(self.cell, fn(data debugObjectData) ScriptRuntime { data.rt.Get() }) }
+
+    fn SetRt(self, value ScriptRuntime) void { self.cell.Edit(fn(&data debugObjectData) void capture(value) { data.rt = value.Weak() }) }
+
+    fn TypeName(self) String {
+        return "Debug"
+    }
+
+    fn CallMethod(self, name String, args cells.List<SValue>, names cells.List<String>) Result<SValue, values.Fault> {
+        const subject = values.Down(name)
+        if subject == "print" {
+            const text = args.At(0).ToText() if args.Size() > 0 else ""
+            self.Rt().Output().Append(text)
+            self.Rt().Output().Append("\n")
+            if !self.Rt().Host().IsNull() {
+                self.Rt().Host().DebugPrint(text)
+            }
+            return .Ok(NewSValueEmpty())
+        }
+        if subject == "assert" {
+            var holds = args.Size() > 0
+            if holds {
+                const got = ScriptRuntimeTruth(args.At(0)) else fault { return .Err(fault) }
+                holds = !got
+            }
+            if holds {
+                return .Err(ScriptFail(0, i18n.Tr("Debug.Assert failed.")))
+            }
+            return .Ok(NewSValueEmpty())
+        }
+        const got = self.base.ownCallMethod(name, args, names) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+}
+
+fn NoDebugObject() DebugObject { DebugObject { base = NoScriptObject() cell = cells.NullCell<debugObjectData>() } }
+
+fn debugObjectFields() debugObjectData {
+
+    debugObjectData {
+        rt = NoScriptRuntime().Weak()
+    }
+}
+
+fn freshDebugObject() DebugObject {
+    const cell0 = cells.NewCell(debugObjectFields())
+    DebugObject { base = ScriptObject { cell = cells.NewCell(scriptObjectFields()) sort = .DebugObject(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewDebugObject(rt ScriptRuntime) DebugObject {
+    const made = freshDebugObject()
+    made.SetRt(rt.Clone())
+    made
+}
+
+struct openObjectsData {
+    rt weakScriptRuntime
+    kind String
+}
+
+struct OpenObjects implements cells.Handle<OpenObjects> {
+    base ScriptObject
+    cell cells.Cell<openObjectsData>
+
+    fn Clone(self) OpenObjects { OpenObjects { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other OpenObjects) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Rt(self) ScriptRuntime { cells.Read(self.cell, fn(data openObjectsData) ScriptRuntime { data.rt.Get() }) }
+
+    fn SetRt(self, value ScriptRuntime) void { self.cell.Edit(fn(&data openObjectsData) void capture(value) { data.rt = value.Weak() }) }
+
+    fn Kind(self) String { cells.Read(self.cell, fn(data openObjectsData) String { strings.Copy(data.kind) }) }
+
+    fn SetKind(self, value String) void { self.cell.Edit(fn(&data openObjectsData) void capture(value) { data.kind = strings.Copy(value) }) }
+
+    fn TypeName(self) String {
+        return "Forms" if self.Kind() == "form" else "Reports"
+    }
+
+    fn Find(self, name String) Result<SValue, values.Fault> {
+        const o = self.Rt().Host().FindObject(self.Kind(), name) if !self.Rt().Host().IsNull() else NoScriptObject()
+        if o.IsNull() {
+            return .Err(ScriptFail(2450, i18n.Fill1(i18n.Tr("The form \"%s\" is not open."), name) if self.Kind() == "form" else i18n.Fill1(i18n.Tr("The report \"%s\" is not open."), name)))
+        }
+        return .Ok(NewSValueObject(o))
+    }
+
+    fn GetDefault(self, args cells.List<SValue>) Result<SValue, values.Fault> {
+        if args.Size() == 0 return .Ok(NewSValueObject(self.base))
+        if args.At(0).Kind() == SKind.Int || args.At(0).Kind() == SKind.Double {
+            const open = self.Rt().Host().OpenObjects(self.Kind()) if !self.Rt().Host().IsNull() else cells.Texts()
+            const got = args.At(0).ToInt() else fault { return .Err(fault) }
+            const k = values.IntOfI64(got)
+            if k < 0 || k >= open.Size() {
+                return .Err(ScriptFail(2456, i18n.Tr("The number refers to an object that is not open.")))
+            }
+            const got2 = self.Find(open.At(k)) else fault { return .Err(fault) }
+            return .Ok(got2.Clone())
+        }
+        const got = self.Find(args.At(0).ToText()) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn Bang(self, name String) Result<SValue, values.Fault> {
+        const got = self.Find(name) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn HasMember(self, name String) bool {
+        return values.Down(name) == "count"
+    }
+
+    fn GetMember(self, name String, args cells.List<SValue>) Result<SValue, values.Fault> {
+        if values.Down(name) == "count" {
+            return .Ok(NewSValueInt(i64.From(self.Rt().Host().OpenObjects(self.Kind()).Size()) if !self.Rt().Host().IsNull() else 0))
+        }
+        if values.Down(name) == "item" {
+            const got = self.GetDefault(args) else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        const got = self.Find(name) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn Items(self) cells.List<SValue> {
+        const list = cells.Handles<SValue>()
+        if self.Rt().Host().IsNull() return list
+        for n in self.Rt().Host().OpenObjects(self.Kind()).Items() {
+            const o = self.Rt().Host().FindObject(self.Kind(), n)
+            if !o.IsNull() {
+                list.Add(NewSValueObject(o))
+            }
+        }
+        return list
+    }
+}
+
+fn NoOpenObjects() OpenObjects { OpenObjects { base = NoScriptObject() cell = cells.NullCell<openObjectsData>() } }
+
+fn openObjectsFields() openObjectsData {
+
+    openObjectsData {
+        rt = NoScriptRuntime().Weak()
+        kind = ""
+    }
+}
+
+fn freshOpenObjects() OpenObjects {
+    const cell0 = cells.NewCell(openObjectsFields())
+    OpenObjects { base = ScriptObject { cell = cells.NewCell(scriptObjectFields()) sort = .OpenObjects(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewOpenObjects(rt ScriptRuntime, kind String) OpenObjects {
+    const made = freshOpenObjects()
+    made.SetRt(rt.Clone())
+    made.SetKind(strings.Copy(kind))
+    made
+}
+
+struct applicationObjectData {
+    rt weakScriptRuntime
+}
+
+struct ApplicationObject implements cells.Handle<ApplicationObject> {
+    base ScriptObject
+    cell cells.Cell<applicationObjectData>
+
+    fn Clone(self) ApplicationObject { ApplicationObject { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other ApplicationObject) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Rt(self) ScriptRuntime { cells.Read(self.cell, fn(data applicationObjectData) ScriptRuntime { data.rt.Get() }) }
+
+    fn SetRt(self, value ScriptRuntime) void { self.cell.Edit(fn(&data applicationObjectData) void capture(value) { data.rt = value.Weak() }) }
+
+    fn TypeName(self) String {
+        return "Application"
+    }
+
+    fn GetMember(self, name String, args cells.List<SValue>) Result<SValue, values.Fault> {
+        var b = NoSValue()
+        const subject = values.Down(name)
+        if subject == "name" return .Ok(NewSValueStr(i18n.Tr("Database")))
+        if subject == "version" return .Ok(NewSValueStr("16.0"))
+        if subject == "currentuser" return .Ok(NewSValueStr(values.UserName()))
+        if subject == "path" {
+            return .Ok(NewSValueStr(values.DirectoryName(self.Rt().Db().Path()) if !self.Rt().Db().IsNull() && self.Rt().Db().Path() != ":memory:" else ""))
+        }
+        if subject == "fullname" {
+            return .Ok(NewSValueStr(self.Rt().Db().Path() if !self.Rt().Db().IsNull() else ""))
+        }
+        if subject == "currentproject" || subject == "screen" || subject == "application" {
+            return .Ok(NewSValueObject(self.base))
+        }
+        if subject == "activeform" {
+            const f = self.Rt().Host().FindObject("active-form", "") if !self.Rt().Host().IsNull() else NoScriptObject()
+            if f.IsNull() {
+                return .Err(ScriptFail(2475, i18n.Tr("There is no active form.")))
+            }
+            return .Ok(NewSValueObject(f))
+        }
+        if subject == "activecontrol" {
+            const c = self.Rt().Host().FindObject("active-control", "") if !self.Rt().Host().IsNull() else NoScriptObject()
+            if c.IsNull() {
+                return .Err(ScriptFail(2474, i18n.Tr("There is no active control.")))
+            }
+            return .Ok(NewSValueObject(c))
+        }
+        if subject == "activereport" {
+            const r = self.Rt().Host().FindObject("active-report", "") if !self.Rt().Host().IsNull() else NoScriptObject()
+            if r.IsNull() {
+                return .Err(ScriptFail(2476, i18n.Tr("There is no active report.")))
+            }
+            return .Ok(NewSValueObject(r))
+        }
+        if self.Rt().BuiltinObject(values.Down(name), &b) {
+            if args.Size() > 0 && b.Kind() == SKind.Object {
+                const got = b.Obj().GetDefault(args) else fault { return .Err(fault) }
+                return .Ok(got.Clone())
+            }
+            return .Ok(b)
+        }
+        const got = self.base.ownGetMember(name, args) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn CallMethod(self, name String, args cells.List<SValue>, names cells.List<String>) Result<SValue, values.Fault> {
+        const subject = values.Down(name)
+        if subject == "run" {
+            if args.Size() == 0 {
+                return .Err(ScriptFail(450, i18n.Tr("Run needs a procedure name.")))
+            }
+            var rest = cells.Handles<SValue>()
+            for i in range(1, args.Size(), 1) {
+                rest.Add(args.At(i))
+            }
+            const got = self.Rt().Call(args.At(0).ToText(), rest, NoScriptObject(), NoSModule()) else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        if subject == "quit" || subject == "echo" || subject == "setoption" || subject == "refreshdatabasewindow" {
+            if !self.Rt().Host().IsNull() {
+                const done = self.Rt().Host().RunCommand(name, args, names) else fault { return .Err(fault) }
+                discard done
+            }
+            return .Ok(NewSValueEmpty())
+        }
+        if subject == "eval" {
+            const got = self.Rt().Evaluate(args.At(0).ToText() if args.Size() > 0 else "", NoScriptObject(), NoScriptObject(), NoAggregateProvider()) else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        if subject == "dlookup" || subject == "dcount" || subject == "dsum" {
+            const got = ScriptFunctionsDomain(self.Rt(), values.Down(name), args.At(0).ToText(), args.At(1).ToText(), args.At(2) if args.Size() > 2 else NewSValueEmpty()) else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        const got = self.GetMember(name, args) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+}
+
+fn NoApplicationObject() ApplicationObject { ApplicationObject { base = NoScriptObject() cell = cells.NullCell<applicationObjectData>() } }
+
+fn applicationObjectFields() applicationObjectData {
+
+    applicationObjectData {
+        rt = NoScriptRuntime().Weak()
+    }
+}
+
+fn freshApplicationObject() ApplicationObject {
+    const cell0 = cells.NewCell(applicationObjectFields())
+    ApplicationObject { base = ScriptObject { cell = cells.NewCell(scriptObjectFields()) sort = .ApplicationObject(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewApplicationObject(rt ScriptRuntime) ApplicationObject {
+    const made = freshApplicationObject()
+    made.SetRt(rt.Clone())
+    made
+}
+
+struct doCmdObjectData {
+    rt weakScriptRuntime
+}
+
+struct DoCmdObject implements cells.Handle<DoCmdObject> {
+    base ScriptObject
+    cell cells.Cell<doCmdObjectData>
+
+    fn Clone(self) DoCmdObject { DoCmdObject { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other DoCmdObject) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Rt(self) ScriptRuntime { cells.Read(self.cell, fn(data doCmdObjectData) ScriptRuntime { data.rt.Get() }) }
+
+    fn SetRt(self, value ScriptRuntime) void { self.cell.Edit(fn(&data doCmdObjectData) void capture(value) { data.rt = value.Weak() }) }
+
+    fn TypeName(self) String {
+        return "DoCmd"
+    }
+
+    fn GetMember(self, name String, args cells.List<SValue>) Result<SValue, values.Fault> {
+        const got = self.CallMethod(name, args, values.TextsFilled(args.Size(), "")) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn CallMethod(self, name String, args cells.List<SValue>, names cells.List<String>) Result<SValue, values.Fault> {
+        const n = values.Down(name)
+        if n == "runsql" {
+            if args.Size() == 0 {
+                return .Err(ScriptFail(450, i18n.Tr("RunSQL needs a statement.")))
+            }
+            if self.Rt().Db().IsNull() {
+                return .Err(ScriptFail(0, i18n.Tr("RunSQL needs a database.")))
+            }
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = AccessRunExecute(self.Rt().Db(), args.At(0).ToText()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                break
+            }
+            match failure {
+                Some(e): {
+                    return .Err(ScriptFail(3129, e.Message))
+                }
+                None: {}
+            }
+            if !self.Rt().Host().IsNull() {
+                const done = self.Rt().Host().RunCommand("DataChanged", cells.Handles<SValue>(), cells.Texts()) else fault { return .Err(fault) }
+                discard done
+            }
+            return .Ok(NewSValueEmpty())
+        }
+        if n == "setwarnings" {
+            var holds = args.Size() > 0
+            if holds {
+                const got = ScriptRuntimeTruth(args.At(0)) else fault { return .Err(fault) }
+                holds = got
+            }
+            self.Rt().SetWarnings(holds)
+            return .Ok(NewSValueEmpty())
+        }
+        if n == "cancelevent" {
+            self.Rt().SetEventCancelled(true)
+            return .Ok(NewSValueEmpty())
+        }
+        if n == "hourglass" || n == "echo" return .Ok(NewSValueEmpty())
+        if n == "runcode" {
+            if args.Size() == 0 {
+                return .Err(ScriptFail(450, i18n.Tr("RunCode needs a function.")))
+            }
+            var fnValue = cells.Strip(args.At(0).ToText())
+            if strings.StartsWith(fnValue, "=") {
+                fnValue = cells.Substring(fnValue, 1, -1)
+            }
+            if !strings.Contains(fnValue, "(") {
+                fnValue += "()"
+            }
+            const got = self.Rt().Evaluate(fnValue, NoScriptObject(), NoScriptObject(), NoAggregateProvider()) else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        if n == "runmacro" {
+            if args.Size() == 0 {
+                return .Err(ScriptFail(450, i18n.Tr("RunMacro needs a macro name.")))
+            }
+            var chosen i32 = 0
+            if args.Size() > 1 && !args.At(1).IsMissingValue() {
+                const got = args.At(1).ToInt() else fault { return .Err(fault) }
+                chosen = values.IntOfI64(got)
+            } else {
+                chosen = 1
+            }
+            const repeat = chosen
+            const cond Option<String> = .Some(args.At(2).ToText()) if args.Size() > 2 && !args.At(2).IsMissingValue() else .None
+            var i = 0
+            while i < numeric.MaxInt(1, repeat) {
+                var holds = !cond.IsNone()
+                if holds {
+                    const got2 = self.Rt().Evaluate(cells.OrEmpty(cond), NoScriptObject(), NoScriptObject(), NoAggregateProvider()) else fault { return .Err(fault) }
+                    const got3 = ScriptRuntimeTruth(got2) else fault { return .Err(fault) }
+                    holds = !got3
+                }
+                if holds break
+                if self.Rt().MacroRunner().IsNull() {
+                    return .Err(ScriptFail(2485, i18n.Tr("Macros cannot run here.")))
+                }
+                const done = self.Rt().MacroRunner().Call(args.At(0).ToText()) else fault { return .Err(fault) }
+                discard done
+                i += 1
+            }
+            return .Ok(NewSValueEmpty())
+        }
+        if self.Rt().Host().IsNull() {
+            return .Err(ScriptFail(2046, i18n.Fill1(i18n.Tr("The command \"%s\" is not available now."), name)))
+        }
+        var resolved = cells.Handles<SValue>()
+        for a in args.Items() {
+            resolved.Add(a.Clone() if a.IsMissingValue() else a.ResolvedOrSelf())
+        }
+        const done = self.Rt().Host().RunCommand(name, resolved, names) else fault { return .Err(fault) }
+        discard done
+        return .Ok(NewSValueEmpty())
+    }
+}
+
+fn NoDoCmdObject() DoCmdObject { DoCmdObject { base = NoScriptObject() cell = cells.NullCell<doCmdObjectData>() } }
+
+fn doCmdObjectFields() doCmdObjectData {
+
+    doCmdObjectData {
+        rt = NoScriptRuntime().Weak()
+    }
+}
+
+fn freshDoCmdObject() DoCmdObject {
+    const cell0 = cells.NewCell(doCmdObjectFields())
+    DoCmdObject { base = ScriptObject { cell = cells.NewCell(scriptObjectFields()) sort = .DoCmdObject(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewDoCmdObject(rt ScriptRuntime) DoCmdObject {
+    const made = freshDoCmdObject()
+    made.SetRt(rt.Clone())
+    made
+}

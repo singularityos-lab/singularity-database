@@ -1,0 +1,1073 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+struct paramResolverData {
+    run fn(String) DbValue
+}
+
+struct ParamResolver implements cells.Handle<ParamResolver> {
+    cell cells.Cell<paramResolverData>
+
+    fn Clone(self) ParamResolver { ParamResolver { cell = self.cell.Clone() } }
+
+    fn Same(self, other ParamResolver) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, name String) DbValue { cells.Read(self.cell, fn(data paramResolverData) DbValue capture(name) { runParamResolver(data.run, name) }) }
+}
+
+fn NoParamResolver() ParamResolver { ParamResolver { cell = cells.NullCell<paramResolverData>() } }
+
+fn NewParamResolver($run fn(String) DbValue) ParamResolver { ParamResolver { cell = cells.NewCell<paramResolverData>(paramResolverData { run = run }) } }
+
+fn runParamResolver(call fn(String) DbValue, name String) DbValue { call(name) }
+
+struct queryParamData {
+    name String
+    typeName String
+    value DbValue
+}
+
+struct QueryParam implements cells.Handle<QueryParam> {
+    cell cells.Cell<queryParamData>
+
+    fn Clone(self) QueryParam { QueryParam { cell = self.cell.Clone() } }
+
+    fn Same(self, other QueryParam) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data queryParamData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data queryParamData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn TypeName(self) String { cells.Read(self.cell, fn(data queryParamData) String { strings.Copy(data.typeName) }) }
+
+    fn SetTypeName(self, value String) void { self.cell.Edit(fn(&data queryParamData) void capture(value) { data.typeName = strings.Copy(value) }) }
+
+    fn Value(self) DbValue { cells.Read(self.cell, fn(data queryParamData) DbValue { data.value.Clone() }) }
+
+    fn SetValue(self, value DbValue) void { self.cell.Edit(fn(&data queryParamData) void capture(value) { data.value = value.Clone() }) }
+
+    fn FieldType(self) FieldType {
+        const t = values.Down(self.TypeName())
+        if strings.Contains(t, "date") {
+            return FieldType.Datetime if strings.Contains(t, "time") else FieldType.Date
+        }
+        if strings.Contains(t, "bit") || strings.Contains(t, "yesno") || strings.Contains(t, "bool") return FieldType.Boolean
+        if strings.Contains(t, "long") || strings.Contains(t, "int") || strings.Contains(t, "byte") || strings.Contains(t, "short") return FieldType.Integer
+        if strings.Contains(t, "double") || strings.Contains(t, "single") || strings.Contains(t, "float") || strings.Contains(t, "decimal") || strings.Contains(t, "numeric") || t == "ieeedouble" || t == "ieeesingle" return FieldType.Number
+        if strings.Contains(t, "currency") || strings.Contains(t, "money") return FieldType.Currency
+        if t == "value" || t == "" return FieldType.Text
+        return FieldType.Text
+    }
+}
+
+fn NoQueryParam() QueryParam { QueryParam { cell = cells.NullCell<queryParamData>() } }
+
+fn queryParamFields() queryParamData {
+
+    queryParamData {
+        name = ""
+        typeName = ""
+        value = NewDbValueNull()
+    }
+}
+
+fn freshQueryParam() QueryParam {
+
+    QueryParam { cell = cells.NewCell(queryParamFields()) }
+}
+
+fn NewQueryParam(name String, typeName String) QueryParam {
+    const made = freshQueryParam()
+    made.SetName(strings.Copy(name))
+    made.SetTypeName(strings.Copy(typeName))
+    made
+}
+
+struct savedQueryData {
+    name String
+    sql String
+    design String
+    description String
+    kind String
+    connection String
+    isView bool
+}
+
+struct SavedQuery implements cells.Handle<SavedQuery> {
+    cell cells.Cell<savedQueryData>
+
+    fn Clone(self) SavedQuery { SavedQuery { cell = self.cell.Clone() } }
+
+    fn Same(self, other SavedQuery) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data savedQueryData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data savedQueryData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Sql(self) String { cells.Read(self.cell, fn(data savedQueryData) String { strings.Copy(data.sql) }) }
+
+    fn SetSql(self, value String) void { self.cell.Edit(fn(&data savedQueryData) void capture(value) { data.sql = strings.Copy(value) }) }
+
+    fn Design(self) String { cells.Read(self.cell, fn(data savedQueryData) String { strings.Copy(data.design) }) }
+
+    fn SetDesign(self, value String) void { self.cell.Edit(fn(&data savedQueryData) void capture(value) { data.design = strings.Copy(value) }) }
+
+    fn Description(self) String { cells.Read(self.cell, fn(data savedQueryData) String { strings.Copy(data.description) }) }
+
+    fn SetDescription(self, value String) void { self.cell.Edit(fn(&data savedQueryData) void capture(value) { data.description = strings.Copy(value) }) }
+
+    fn Kind(self) String { cells.Read(self.cell, fn(data savedQueryData) String { strings.Copy(data.kind) }) }
+
+    fn SetKind(self, value String) void { self.cell.Edit(fn(&data savedQueryData) void capture(value) { data.kind = strings.Copy(value) }) }
+
+    fn Connection(self) String { cells.Read(self.cell, fn(data savedQueryData) String { strings.Copy(data.connection) }) }
+
+    fn SetConnection(self, value String) void { self.cell.Edit(fn(&data savedQueryData) void capture(value) { data.connection = strings.Copy(value) }) }
+
+    fn IsView(self) bool { cells.Read(self.cell, fn(data savedQueryData) bool { data.isView }) }
+
+    fn SetIsView(self, value bool) void { self.cell.Edit(fn(&data savedQueryData) void capture(value) { data.isView = value }) }
+}
+
+fn NoSavedQuery() SavedQuery { SavedQuery { cell = cells.NullCell<savedQueryData>() } }
+
+fn savedQueryFields() savedQueryData {
+
+    savedQueryData {
+        name = ""
+        sql = ""
+        design = ""
+        description = ""
+        kind = "select"
+        connection = ""
+        isView = false
+    }
+}
+
+fn freshSavedQuery() SavedQuery {
+
+    SavedQuery { cell = cells.NewCell(savedQueryFields()) }
+}
+
+fn NewSavedQuery() SavedQuery {
+    const made = freshSavedQuery()
+    made
+}
+
+struct savedQueriesData {
+    made bool
+}
+
+struct SavedQueries implements cells.Handle<SavedQueries> {
+    cell cells.Cell<savedQueriesData>
+
+    fn Clone(self) SavedQueries { SavedQueries { cell = self.cell.Clone() } }
+
+    fn Same(self, other SavedQueries) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoSavedQueries() SavedQueries { SavedQueries { cell = cells.NullCell<savedQueriesData>() } }
+
+fn savedQueriesFields() savedQueriesData {
+
+    savedQueriesData {
+        made = true
+    }
+}
+
+fn freshSavedQueries() SavedQueries {
+
+    SavedQueries { cell = cells.NewCell(savedQueriesFields()) }
+}
+
+fn NewSavedQueries() SavedQueries {
+    const made = freshSavedQueries()
+    made
+}
+
+fn SavedQueriesPrefix() String { "action:" }
+
+fn SavedQueriesLoad(db Database, name String) SavedQuery {
+    const q = db.LoadQuery(name)
+    if !q.IsNull() && db.ObjectExists(name, .Some("view")) {
+        const s = NewSavedQuery()
+        s.SetName(strings.Copy(name))
+        s.SetSql(q.Sql())
+        s.SetDesign(q.Design())
+        s.SetDescription(q.Description())
+        s.SetIsView(true)
+        s.SetKind(QueryPrepKindOf(q.Sql()))
+        return s
+    }
+    const o = MetaParseObject(db.GetMeta(SavedQueriesPrefix() + name))
+    if o.IsNull() return NoSavedQuery()
+    const s = NewSavedQuery()
+    s.SetName(strings.Copy(name))
+    s.SetSql(o.GetStringMemberWithDefault("sql", ""))
+    s.SetDesign(o.GetStringMemberWithDefault("design", ""))
+    s.SetDescription(o.GetStringMemberWithDefault("description", ""))
+    s.SetConnection(o.GetStringMemberWithDefault("connection", ""))
+    s.SetKind(o.GetStringMemberWithDefault("kind", QueryPrepKindOf(s.Sql())))
+    if s.Connection() != "" {
+        s.SetKind("pass-through")
+    }
+    return s
+}
+
+fn SavedQueriesToJson(sql String, design String, kind String, connection String, description String) String {
+    const b = jsondoc.NewBuilder()
+    b.BeginObject()
+    b.SetMemberName("sql")
+    b.AddStringValue(sql)
+    b.SetMemberName("design")
+    b.AddStringValue(design)
+    b.SetMemberName("kind")
+    b.AddStringValue(kind)
+    if connection != "" {
+        b.SetMemberName("connection")
+        b.AddStringValue(connection)
+    }
+    if description != "" {
+        b.SetMemberName("description")
+        b.AddStringValue(description)
+    }
+    b.EndObject()
+    return jsondoc.ToString(b.GetRoot(), false)
+}
+
+fn SavedQueriesSave(db Database, name String, sql String, design String, connection String, oldName Option<String>) Result<bool, values.Fault> {
+    var stmt = cells.Strip(sql)
+    while strings.EndsWith(stmt, ";") {
+        stmt = cells.Strip(cells.Substring(stmt, 0, cells.Length(stmt) - 1))
+    }
+    if connection == "" && QueryPrepCanBeView(db, stmt) {
+        const q = NewQueryDef(name, stmt)
+        q.SetDesign(strings.Copy(design))
+        if !db.GetMeta(SavedQueriesPrefix() + name).IsNone() {
+            const done = db.SaveObjectMeta(i18n.Tr("Save Query"), SavedQueriesPrefix(), name, .None, .None) else fault { return .Err(fault) }
+            discard done
+        }
+        const done = db.SaveQuery(q, .Some(cells.Or(oldName, name)) if db.ObjectExists(cells.Or(oldName, name), .Some("view")) else .None) else fault { return .Err(fault) }
+        discard done
+        return .Ok(true)
+    }
+    if db.ObjectExists(name, .Some("view")) {
+        const done = db.DropObject(name) else fault { return .Err(fault) }
+        discard done
+    }
+    const done = db.SaveObjectMeta(i18n.Tr("Save Query"), SavedQueriesPrefix(), name, .Some(SavedQueriesToJson(stmt, design, "pass-through" if connection != "" else QueryPrepKindOf(stmt), connection, "")), oldName) else fault { return .Err(fault) }
+    discard done
+    .Ok(true)
+}
+
+struct crosstabPartsData {
+    aggregateFn String
+    valueExpr String
+    selectSql String
+    pivotExpr String
+    transformExpr String
+    fixedValues cells.List<String>
+    hasFixed bool
+}
+
+struct CrosstabParts implements cells.Handle<CrosstabParts> {
+    cell cells.Cell<crosstabPartsData>
+
+    fn Clone(self) CrosstabParts { CrosstabParts { cell = self.cell.Clone() } }
+
+    fn Same(self, other CrosstabParts) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn AggregateFn(self) String { cells.Read(self.cell, fn(data crosstabPartsData) String { strings.Copy(data.aggregateFn) }) }
+
+    fn SetAggregateFn(self, value String) void { self.cell.Edit(fn(&data crosstabPartsData) void capture(value) { data.aggregateFn = strings.Copy(value) }) }
+
+    fn ValueExpr(self) String { cells.Read(self.cell, fn(data crosstabPartsData) String { strings.Copy(data.valueExpr) }) }
+
+    fn SetValueExpr(self, value String) void { self.cell.Edit(fn(&data crosstabPartsData) void capture(value) { data.valueExpr = strings.Copy(value) }) }
+
+    fn SelectSql(self) String { cells.Read(self.cell, fn(data crosstabPartsData) String { strings.Copy(data.selectSql) }) }
+
+    fn SetSelectSql(self, value String) void { self.cell.Edit(fn(&data crosstabPartsData) void capture(value) { data.selectSql = strings.Copy(value) }) }
+
+    fn PivotExpr(self) String { cells.Read(self.cell, fn(data crosstabPartsData) String { strings.Copy(data.pivotExpr) }) }
+
+    fn SetPivotExpr(self, value String) void { self.cell.Edit(fn(&data crosstabPartsData) void capture(value) { data.pivotExpr = strings.Copy(value) }) }
+
+    fn TransformExpr(self) String { cells.Read(self.cell, fn(data crosstabPartsData) String { strings.Copy(data.transformExpr) }) }
+
+    fn SetTransformExpr(self, value String) void { self.cell.Edit(fn(&data crosstabPartsData) void capture(value) { data.transformExpr = strings.Copy(value) }) }
+
+    fn FixedValues(self) cells.List<String> { cells.Read(self.cell, fn(data crosstabPartsData) cells.List<String> { data.fixedValues.Clone() }) }
+
+    fn SetFixedValues(self, value cells.List<String>) void { self.cell.Edit(fn(&data crosstabPartsData) void capture(value) { data.fixedValues = value.Clone() }) }
+
+    fn HasFixed(self) bool { cells.Read(self.cell, fn(data crosstabPartsData) bool { data.hasFixed }) }
+
+    fn SetHasFixed(self, value bool) void { self.cell.Edit(fn(&data crosstabPartsData) void capture(value) { data.hasFixed = value }) }
+}
+
+fn NoCrosstabParts() CrosstabParts { CrosstabParts { cell = cells.NullCell<crosstabPartsData>() } }
+
+fn crosstabPartsFields() crosstabPartsData {
+
+    crosstabPartsData {
+        aggregateFn = ""
+        valueExpr = ""
+        selectSql = ""
+        pivotExpr = ""
+        transformExpr = ""
+        fixedValues = cells.Texts()
+        hasFixed = false
+    }
+}
+
+fn freshCrosstabParts() CrosstabParts {
+
+    CrosstabParts { cell = cells.NewCell(crosstabPartsFields()) }
+}
+
+fn NewCrosstabParts() CrosstabParts {
+    const made = freshCrosstabParts()
+    made
+}
+
+struct queryPrepData {
+    made bool
+}
+
+struct QueryPrep implements cells.Handle<QueryPrep> {
+    cell cells.Cell<queryPrepData>
+
+    fn Clone(self) QueryPrep { QueryPrep { cell = self.cell.Clone() } }
+
+    fn Same(self, other QueryPrep) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoQueryPrep() QueryPrep { QueryPrep { cell = cells.NullCell<queryPrepData>() } }
+
+fn queryPrepFields() queryPrepData {
+
+    queryPrepData {
+        made = true
+    }
+}
+
+fn freshQueryPrep() QueryPrep {
+
+    QueryPrep { cell = cells.NewCell(queryPrepFields()) }
+}
+
+fn NewQueryPrep() QueryPrep {
+    const made = freshQueryPrep()
+    made
+}
+
+fn QueryPrepKindOf(sql String) String {
+    const toks = SqlTokenize(sql, false)
+    if toks.Size() == 0 return "select"
+    var first = values.Up(toks.At(0).Text())
+    if first == "PARAMETERS" {
+        var i = 0
+        while i < toks.Size() && toks.At(i).Text() != ";" {
+            i += 1
+        }
+        if i + 1 < toks.Size() {
+            first = values.Up(toks.At(i + 1).Text())
+        }
+        if first == "SELECT" && !QueryPrepHasTopWord(toks, "INTO") return "parameter"
+    }
+    if first == "TRANSFORM" return "crosstab"
+    if first == "INSERT" return "append"
+    if first == "UPDATE" return "update"
+    if first == "DELETE" return "delete"
+    if first == "CREATE" {
+        if toks.Size() > 1 && values.Up(toks.At(1).Text()) == "TABLE" && QueryPrepHasTopWord(toks, "AS") && QueryPrepHasTopWord(toks, "SELECT") return "make-table"
+        return "data-definition"
+    }
+    if first == "DROP" || first == "ALTER" return "data-definition"
+    if QueryPrepHasTopWord(toks, "UNION") return "union"
+    return "select"
+}
+
+fn QueryPrepHasTopWord(toks cells.List<Token>, w String) bool {
+    var depth = 0
+    for t in toks.Items() {
+        if t.Text() == "(" {
+            depth += 1
+        } else {
+            if t.Text() == ")" {
+                depth -= 1
+            } else {
+                if depth == 0 && values.Up(t.Text()) == w return true
+            }
+        }
+    }
+    return false
+}
+
+fn QueryPrepCanBeView(db Database, sql String) bool {
+    const k = QueryPrepKindOf(sql)
+    if k != "select" && k != "union" return false
+    if !SqlIsReadOnly(sql) || SqlSplitStatements(sql).Size() != 1 return false
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = db.Prepare("SELECT * FROM (" + sql + ") LIMIT 0") else fault {
+            failure = .Some(fault)
+            break
+        }
+        return true
+    }
+    match failure {
+        Some(e): {
+            return false
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn QueryPrepIsSelectLike(sql String) bool {
+    const k = QueryPrepKindOf(sql)
+    return k == "select" || k == "union" || k == "crosstab" || k == "parameter"
+}
+
+fn QueryPrepStripParameters(sql String, declared cells.List<QueryParam>) String {
+    const s = cells.Strip(sql)
+    const toks = SqlTokenize(s, false)
+    if toks.Size() == 0 || values.Up(toks.At(0).Text()) != "PARAMETERS" return s
+    var semi = -1
+    for i in range(0, toks.Size(), 1) {
+        if toks.At(i).Text() == ";" {
+            semi = i
+            break
+        }
+    }
+    if semi < 0 return s
+    const cur = cells.Handles<Token>()
+    for i in range(1, semi + 1, 1) {
+        if toks.At(i).Text() == "," || toks.At(i).Text() == ";" {
+            if cur.Size() > 0 {
+                const pname = SqlUnquoteIdent(cur.At(0).Text())
+                var tparts = cells.Texts()
+                for k in range(1, cur.Size(), 1) {
+                    tparts.Add(cur.At(k).Text())
+                }
+                declared.Add(NewQueryParam(pname, cells.Join(" ", tparts)))
+            }
+            cur.Clear()
+            continue
+        }
+        cur.Add(toks.At(i))
+    }
+    return cells.Strip(cells.Substring(s, toks.At(semi).End(), -1))
+}
+
+fn QueryPrepSplitCrosstab(sql String) CrosstabParts {
+    const toks = SqlTokenize(sql, false)
+    if toks.Size() < 4 || values.Up(toks.At(0).Text()) != "TRANSFORM" return NoCrosstabParts()
+    var sel = -1
+    var pivot = -1
+    var depth = 0
+    for i in range(1, toks.Size(), 1) {
+        if toks.At(i).Text() == "(" {
+            depth += 1
+        } else {
+            if toks.At(i).Text() == ")" {
+                depth -= 1
+            } else {
+                if depth == 0 && values.Up(toks.At(i).Text()) == "SELECT" && sel < 0 {
+                    sel = i
+                } else {
+                    if depth == 0 && values.Up(toks.At(i).Text()) == "PIVOT" {
+                        pivot = i
+                    }
+                }
+            }
+        }
+    }
+    if sel < 0 || pivot < 0 return NoCrosstabParts()
+    const p = NewCrosstabParts()
+    var agg = cells.Strip(cells.Substring(sql, toks.At(1).Start(), toks.At(sel - 1).End() - toks.At(1).Start()))
+    var asAt = -1
+    var d2 = 0
+    for i in range(1, sel, 1) {
+        if toks.At(i).Text() == "(" {
+            d2 += 1
+        } else {
+            if toks.At(i).Text() == ")" {
+                d2 -= 1
+            } else {
+                if d2 == 0 && values.Up(toks.At(i).Text()) == "AS" {
+                    asAt = i
+                }
+            }
+        }
+    }
+    if asAt > 1 {
+        agg = cells.Strip(cells.Substring(sql, toks.At(1).Start(), toks.At(asAt - 1).End() - toks.At(1).Start()))
+    }
+    p.SetTransformExpr(strings.Copy(agg))
+    const open = cells.IndexOf(agg, "(", 0)
+    if open > 0 && strings.EndsWith(agg, ")") {
+        p.SetAggregateFn(cells.Strip(cells.Substring(agg, 0, open)))
+        p.SetValueExpr(cells.Strip(cells.Substring(agg, open + 1, cells.Length(agg) - open - 2)))
+    } else {
+        p.SetAggregateFn("")
+        p.SetValueExpr(strings.Copy(agg))
+    }
+    p.SetSelectSql(cells.Strip(cells.Substring(sql, toks.At(sel).Start(), toks.At(pivot).Start() - toks.At(sel).Start())))
+    var inAt = -1
+    depth = 0
+    for i in range(pivot + 1, toks.Size(), 1) {
+        if toks.At(i).Text() == "(" {
+            depth += 1
+        } else {
+            if toks.At(i).Text() == ")" {
+                depth -= 1
+            } else {
+                if depth == 0 && values.Up(toks.At(i).Text()) == "IN" {
+                    inAt = i
+                    break
+                }
+            }
+        }
+    }
+    const pend = toks.At(inAt).Start() if inAt > 0 else cells.Length(sql)
+    p.SetPivotExpr(cells.Strip(cells.Substring(sql, toks.At(pivot).End(), pend - toks.At(pivot).End())))
+    if inAt > 0 {
+        p.SetHasFixed(true)
+        var vals = cells.Texts()
+        for i in range(inAt + 1, toks.Size(), 1) {
+            const t = toks.At(i)
+            if t.Text() == "(" || t.Text() == ")" || t.Text() == "," continue
+            if t.Kind() == TokenKind.String {
+                vals.Add(SqlUnquoteString(t.Text()))
+            } else {
+                vals.Add(SqlUnquoteIdent(t.Text()))
+            }
+        }
+        p.SetFixedValues(vals.Copy())
+    }
+    return p
+}
+
+fn QueryPrepFindTopKw(toks cells.List<Token>, w String, from i32) i32 {
+    var depth = 0
+    for i in range(from, toks.Size(), 1) {
+        if toks.At(i).Text() == "(" {
+            depth += 1
+        } else {
+            if toks.At(i).Text() == ")" {
+                depth -= 1
+            } else {
+                if depth == 0 && values.Up(toks.At(i).Text()) == w return i
+            }
+        }
+    }
+    return -1
+}
+
+fn QueryPrepCrosstabProbe(sql String) String {
+    const p = QueryPrepSplitCrosstab(sql)
+    if p.IsNull() return strings.Copy(sql)
+    const toks = SqlTokenize(p.SelectSql(), false)
+    const from = QueryPrepFindTopKw(toks, "FROM", 0)
+    if from < 0 return p.SelectSql()
+    const selectList = cells.Strip(cells.Substring(p.SelectSql(), toks.At(0).End(), toks.At(from).Start() - toks.At(0).End()))
+    return "SELECT " + selectList + ", " + p.PivotExpr() + ", " + ("1" if p.ValueExpr() == "*" else p.ValueExpr()) + " " + cells.Substring(p.SelectSql(), toks.At(from).Start(), -1)
+}
+
+fn QueryPrepWrapAggregates(expr String, cond String) String {
+    const aggs = cells.TextsOf(["SUM", "AVG", "COUNT", "MIN", "MAX", "FIRST", "LAST", "STDEV", "STDEVP", "VAR", "VARP", "TOTAL"])
+    const toks = SqlTokenize(expr, false)
+    const sb = cells.NewWriter()
+    var pos = 0
+    var i = 0
+    while i + 1 < toks.Size() {
+        var isAgg = false
+        for a in aggs.Items() {
+            if values.Up(toks.At(i).Text()) == a {
+                isAgg = true
+            }
+        }
+        if !isAgg || toks.At(i + 1).Text() != "(" {
+            i += 1
+            continue
+        }
+        var depth = 0
+        var close = -1
+        for k in range(i + 1, toks.Size(), 1) {
+            if toks.At(k).Text() == "(" {
+                depth += 1
+            } else {
+                if toks.At(k).Text() == ")" {
+                    depth -= 1
+                    if depth == 0 {
+                        close = k
+                        break
+                    }
+                }
+            }
+        }
+        if close < 0 break
+        const inner = cells.Strip(cells.Substring(expr, toks.At(i + 1).End(), toks.At(close).Start() - toks.At(i + 1).End()))
+        sb.Append(cells.Substring(expr, pos, toks.At(i + 1).End() - pos))
+        if inner == "*" {
+            sb.Append("CASE WHEN " + cond + " THEN 1 END")
+        } else {
+            sb.Append("CASE WHEN " + cond + " THEN " + inner + " END")
+        }
+        sb.Append(")")
+        pos = toks.At(close).End()
+        i = close
+        i += 1
+    }
+    sb.Append(cells.Substring(expr, pos, -1))
+    return sb.Text()
+}
+
+fn QueryPrepExpandCrosstab(db Database, sql String) Result<String, values.Fault> {
+    const p = QueryPrepSplitCrosstab(sql)
+    if p.IsNull() return .Ok(strings.Copy(sql))
+    const toks = SqlTokenize(p.SelectSql(), false)
+    const from = QueryPrepFindTopKw(toks, "FROM", 0)
+    if from < 0 {
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("The crosstab query needs a FROM clause.")))
+    }
+    const group = QueryPrepFindTopKw(toks, "GROUP", from)
+    const order = QueryPrepFindTopKw(toks, "ORDER", from)
+    const having = QueryPrepFindTopKw(toks, "HAVING", from)
+    const fromEnd = toks.At(group).Start() if group > 0 else (toks.At(order).Start() if order > 0 else cells.Length(p.SelectSql()))
+    const fromWhere = cells.Strip(cells.Substring(p.SelectSql(), toks.At(from).Start(), fromEnd - toks.At(from).Start()))
+    const selectList = cells.Strip(cells.Substring(p.SelectSql(), toks.At(0).End(), toks.At(from).Start() - toks.At(0).End()))
+    var groupClause = ""
+    if group > 0 {
+        const gend = toks.At(having).Start() if having > 0 else (toks.At(order).Start() if order > 0 else cells.Length(p.SelectSql()))
+        groupClause = cells.Strip(cells.Substring(p.SelectSql(), toks.At(group).Start(), gend - toks.At(group).Start()))
+    }
+    var tail = ""
+    if having > 0 {
+        tail += " " + cells.Strip(cells.Substring(p.SelectSql(), toks.At(having).Start(), (toks.At(order).Start() if order > 0 else cells.Length(p.SelectSql())) - toks.At(having).Start()))
+    }
+    const orderClause = cells.Strip(cells.Substring(p.SelectSql(), toks.At(order).Start(), -1)) if order > 0 else ""
+    const valuesValue = cells.Handles<DbValue>()
+    if p.HasFixed() {
+        for v in p.FixedValues().Items() {
+            valuesValue.Add(NewDbValueText(v))
+        }
+    } else {
+        const got = db.Query("SELECT DISTINCT " + p.PivotExpr() + " " + fromWhere + " ORDER BY 1", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+        const rs = got.Clone()
+        for r in rs.Rows().Items() {
+            valuesValue.Add(r.Get(0))
+        }
+    }
+    const cols = cells.NewWriterWith(selectList)
+    for v in valuesValue.Items() {
+        const label = "<>" if v.IsNullValue() else v.ToString()
+        const cond = "(" + p.PivotExpr() + ") IS NULL" if v.IsNullValue() else ("CAST((" + p.PivotExpr() + ") AS TEXT) = " + SqlQuoteString(v.ToString()) if p.HasFixed() else "(" + p.PivotExpr() + ") = " + v.SqlLiteral())
+        var cell = QueryPrepWrapAggregates(p.TransformExpr(), cond)
+        if cell == p.TransformExpr() {
+            cell = "max(CASE WHEN " + cond + " THEN " + p.TransformExpr() + " END)"
+        }
+        cols.Append(", ")
+        cols.Append(cell)
+        cols.Append(" AS ")
+        cols.Append(SqlQuoteIdent(label))
+    }
+    const sb = cells.NewWriterWith("SELECT ")
+    sb.Append(cols.Text())
+    sb.Append(" ")
+    sb.Append(fromWhere)
+    if groupClause != "" {
+        sb.Append(" ")
+        sb.Append(groupClause)
+    }
+    sb.Append(tail)
+    if orderClause != "" {
+        sb.Append(" ")
+        sb.Append(orderClause)
+    }
+    return .Ok(sb.Text())
+}
+
+fn QueryPrepFindParameters(db Database, sql0 String, declaredOut cells.List<QueryParam>) cells.List<QueryParam> {
+    const declared = cells.Handles<QueryParam>()
+    const sql = QueryPrepStripParameters(sql0, declared)
+    const result = cells.Handles<QueryParam>()
+    result.AddAll(declared)
+    if !declaredOut.IsNull() {
+        declaredOut.AddAll(declared)
+    }
+    const names = cells.TextSet()
+    for d in declared.Items() {
+        discard names.Add(platform.CaseFold(d.Name()))
+    }
+    for guard in range(0, 32, 1) {
+        var probe Option<String> = .None
+        var failure Option<values.Fault> = .None
+        var failureBreak = false
+        while true {
+            probe = .Some(QueryPrepSubstitute(sql, result))
+            if QueryPrepKindOf(cells.OrEmpty(probe)) == "crosstab" {
+                probe = .Some(QueryPrepCrosstabProbe(cells.OrEmpty(probe)))
+            }
+            const got = db.Prepare(cells.OrEmpty(probe)) else fault {
+                failure = .Some(fault)
+                break
+            }
+            failureBreak = true
+            break
+        }
+        if failureBreak {
+            break
+        }
+        match failure {
+            Some(e): {
+                const m = strings.Copy(e.Message)
+                const key = "no such column: "
+                const at = cells.IndexOf(m, key, 0)
+                if at < 0 break
+                const name = cells.Strip(cells.Substring(m, at + cells.Length(key), -1))
+                if !names.Add(platform.CaseFold(name)) break
+                result.Add(NewQueryParam(name, ""))
+            }
+            None: {}
+        }
+    }
+    return result
+}
+
+fn QueryPrepSubstitute(sql String, params cells.List<QueryParam>) String {
+    if params.Size() == 0 return strings.Copy(sql)
+    const toks = SqlTokenize(sql, true)
+    const sb = cells.NewWriter()
+    var i = 0
+    while i < toks.Size() {
+        const t = toks.At(i)
+        if t.Kind() == TokenKind.Identifier || t.Kind() == TokenKind.QuotedIdentifier || t.Kind() == TokenKind.Keyword || t.Kind() == TokenKind.Function {
+            const full = SqlUnquoteIdent(t.Text())
+            var consumed = i
+            if i + 2 < toks.Size() && toks.At(i + 1).Text() == "." && (toks.At(i + 2).Kind() == TokenKind.Identifier || toks.At(i + 2).Kind() == TokenKind.QuotedIdentifier) {
+                const qualified = full + "." + SqlUnquoteIdent(toks.At(i + 2).Text())
+                for p in params.Items() {
+                    if platform.CaseFold(p.Name()) == platform.CaseFold(qualified) {
+                        sb.Append(p.Value().SqlLiteral())
+                        consumed = i + 2
+                        break
+                    }
+                }
+                if consumed != i {
+                    i = consumed
+                    i += 1
+                    continue
+                }
+            }
+            var replaced = false
+            const prevDot = i > 0 && toks.At(i - 1).Text() == "."
+            if !prevDot && (t.Kind() == TokenKind.QuotedIdentifier || t.Kind() == TokenKind.Identifier) {
+                for p in params.Items() {
+                    if platform.CaseFold(p.Name()) == platform.CaseFold(full) {
+                        sb.Append(p.Value().SqlLiteral())
+                        replaced = true
+                        break
+                    }
+                }
+            }
+            if replaced {
+                i += 1
+                continue
+            }
+        }
+        sb.Append(t.Text())
+        i += 1
+    }
+    return sb.Text()
+}
+
+fn QueryPrepPrepare(db Database, sql String, valuesValue cells.List<QueryParam>) Result<String, values.Fault> {
+    const declared = cells.Handles<QueryParam>()
+    const body = QueryPrepStripParameters(sql, declared)
+    const all = cells.Handles<QueryParam>()
+    if !valuesValue.IsNull() {
+        all.AddAll(valuesValue)
+    }
+    var s = QueryPrepSubstitute(body, all)
+    if QueryPrepKindOf(s) == "crosstab" {
+        const got = QueryPrepExpandCrosstab(db, s) else fault { return .Err(fault) }
+        s = strings.Copy(got)
+    }
+    return .Ok(s)
+}
+
+fn QueryPrepCoerce(p QueryParam, text String) DbValue {
+    const f = NewField(p.Name(), p.FieldType())
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = CodecParse(f, text) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const v = got.Clone()
+        if !v.IsNullValue() || cells.Strip(text) == "" return v
+        break
+    }
+    var d = 0.0
+    if CodecParseNumber(text, &d) {
+        return NewDbValueInt(values.LongOfF64(d)) if d == numeric.Floor(d) && !strings.Contains(text, ".") && !strings.Contains(text, ",") else NewDbValueReal(d)
+    }
+    return NewDbValueText(text)
+}
+
+struct updatePlanData {
+    sql String
+    tables cells.List<String>
+    aliases cells.List<String>
+}
+
+struct UpdatePlan implements cells.Handle<UpdatePlan> {
+    cell cells.Cell<updatePlanData>
+
+    fn Clone(self) UpdatePlan { UpdatePlan { cell = self.cell.Clone() } }
+
+    fn Same(self, other UpdatePlan) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Sql(self) String { cells.Read(self.cell, fn(data updatePlanData) String { strings.Copy(data.sql) }) }
+
+    fn SetSql(self, value String) void { self.cell.Edit(fn(&data updatePlanData) void capture(value) { data.sql = strings.Copy(value) }) }
+
+    fn Tables(self) cells.List<String> { cells.Read(self.cell, fn(data updatePlanData) cells.List<String> { data.tables.Clone() }) }
+
+    fn SetTables(self, value cells.List<String>) void { self.cell.Edit(fn(&data updatePlanData) void capture(value) { data.tables = value.Clone() }) }
+
+    fn Aliases(self) cells.List<String> { cells.Read(self.cell, fn(data updatePlanData) cells.List<String> { data.aliases.Clone() }) }
+
+    fn SetAliases(self, value cells.List<String>) void { self.cell.Edit(fn(&data updatePlanData) void capture(value) { data.aliases = value.Clone() }) }
+}
+
+fn NoUpdatePlan() UpdatePlan { UpdatePlan { cell = cells.NullCell<updatePlanData>() } }
+
+fn updatePlanFields() updatePlanData {
+
+    updatePlanData {
+        sql = ""
+        tables = cells.Texts()
+        aliases = cells.Texts()
+    }
+}
+
+fn freshUpdatePlan() UpdatePlan {
+
+    UpdatePlan { cell = cells.NewCell(updatePlanFields()) }
+}
+
+fn NewUpdatePlan() UpdatePlan {
+    const made = freshUpdatePlan()
+    made
+}
+
+struct updatableData {
+    made bool
+}
+
+struct Updatable implements cells.Handle<Updatable> {
+    cell cells.Cell<updatableData>
+
+    fn Clone(self) Updatable { Updatable { cell = self.cell.Clone() } }
+
+    fn Same(self, other Updatable) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoUpdatable() Updatable { Updatable { cell = cells.NullCell<updatableData>() } }
+
+fn updatableFields() updatableData {
+
+    updatableData {
+        made = true
+    }
+}
+
+fn freshUpdatable() Updatable {
+
+    Updatable { cell = cells.NewCell(updatableFields()) }
+}
+
+fn NewUpdatable() Updatable {
+    const made = freshUpdatable()
+    made
+}
+
+fn UpdatableFindTop(toks cells.List<Token>, w String, from i32) i32 {
+    var depth = 0
+    for i in range(from, toks.Size(), 1) {
+        if toks.At(i).Text() == "(" {
+            depth += 1
+        } else {
+            if toks.At(i).Text() == ")" {
+                depth -= 1
+            } else {
+                if depth == 0 && values.Up(toks.At(i).Text()) == w return i
+            }
+        }
+    }
+    return -1
+}
+
+fn UpdatablePlan(db Database, sql String) UpdatePlan {
+    const toks = SqlTokenize(sql, false)
+    if toks.Size() < 4 || values.Up(toks.At(0).Text()) != "SELECT" return NoUpdatePlan()
+    const blockers = cells.TextsOf(["DISTINCT", "GROUP", "UNION", "INTERSECT", "EXCEPT", "HAVING", "WINDOW", "VALUES"])
+    for b in blockers.Items() {
+        if UpdatableFindTop(toks, b, 0) >= 0 return NoUpdatePlan()
+    }
+    const from = UpdatableFindTop(toks, "FROM", 0)
+    if from < 0 return NoUpdatePlan()
+    var depth = 0
+    for i in range(1, from, 1) {
+        const t = toks.At(i)
+        if t.Text() == "(" {
+            depth += 1
+        } else {
+            if t.Text() == ")" {
+                depth -= 1
+            }
+        }
+        if (t.Kind() == TokenKind.Function || t.Kind() == TokenKind.Keyword || t.Kind() == TokenKind.Identifier) && i + 1 < from && toks.At(i + 1).Text() == "(" {
+            const u = values.Up(t.Text())
+            if u == "SUM" || u == "COUNT" || u == "AVG" || u == "MIN" || u == "MAX" || u == "TOTAL" || u == "GROUP_CONCAT" || u == "FIRST" || u == "LAST" || u == "STDEV" || u == "VAR" || u == "STDEVP" || u == "VARP" || u == "STRING_AGG" return NoUpdatePlan()
+        }
+        if values.Up(t.Text()) == "OVER" return NoUpdatePlan()
+    }
+    const ends = cells.TextsOf(["WHERE", "ORDER", "LIMIT"])
+    var end = toks.Size()
+    for e in ends.Items() {
+        const k = UpdatableFindTop(toks, e, from)
+        if k > 0 && k < end {
+            end = k
+        }
+    }
+    const plan = NewUpdatePlan()
+    var tables = cells.Texts()
+    var aliases = cells.Texts()
+    var i = from + 1
+    var expectTable = true
+    while i < end {
+        const t = toks.At(i)
+        if t.Text() == "(" return NoUpdatePlan()
+        if expectTable {
+            if t.Kind() != TokenKind.Identifier && t.Kind() != TokenKind.QuotedIdentifier && t.Kind() != TokenKind.Keyword return NoUpdatePlan()
+            const name = SqlUnquoteIdent(t.Text())
+            if i + 2 < end && toks.At(i + 1).Text() == "." return NoUpdatePlan()
+            if !db.ObjectExists(name, .Some("table")) return NoUpdatePlan()
+            var alias = strings.Copy(name)
+            var k = i + 1
+            if k < end && values.Up(toks.At(k).Text()) == "AS" {
+                k += 1
+            }
+            if k < end && (toks.At(k).Kind() == TokenKind.Identifier || toks.At(k).Kind() == TokenKind.QuotedIdentifier) {
+                alias = SqlUnquoteIdent(toks.At(k).Text())
+                k += 1
+            }
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = db.LoadTable(name) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                if got.WithoutRowid() return NoUpdatePlan()
+                break
+            }
+            match failure {
+                Some(e2): {
+                    return NoUpdatePlan()
+                }
+                None: {}
+            }
+            tables.Add(strings.Copy(name))
+            aliases.Add(strings.Copy(alias))
+            i = k
+            expectTable = false
+            continue
+        }
+        const u = values.Up(t.Text())
+        if u == "JOIN" || t.Text() == "," {
+            expectTable = true
+        }
+        i += 1
+    }
+    if tables.Size() == 0 return NoUpdatePlan()
+    const sb = cells.NewWriterWith("SELECT ")
+    for k in range(0, aliases.Size(), 1) {
+        sb.Append(SqlQuoteIdent(aliases.At(k)) + ".rowid AS " + SqlQuoteIdent("_sdb_rid_" + format.I32(k)) + ", ")
+    }
+    sb.Append(cells.Strip(cells.Substring(sql, toks.At(0).End(), -1)))
+    plan.SetSql(sb.Text())
+    plan.SetTables(tables.Copy())
+    plan.SetAliases(aliases.Copy())
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = db.Prepare(plan.Sql()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure {
+        Some(e2): {
+            return NoUpdatePlan()
+        }
+        None: {}
+    }
+    return plan
+}
+
+fn UpdatableSingleTable(db Database, sql String) Option<String> {
+    const p = UpdatablePlan(db, sql)
+    if p.IsNull() || p.Tables().Size() != 1 return .None
+    return .Some(p.Tables().At(0))
+}
+
+fn UpdatableWithRowid(sql String) String {
+    const toks = SqlTokenize(sql, false)
+    return "SELECT rowid AS _sdb_rid, " + cells.Strip(cells.Substring(sql, toks.At(0).End(), -1))
+}

@@ -1,0 +1,515 @@
+package database
+
+import sinty.cells
+import sinty.numeric
+import sinty.values
+import std.text as strings
+
+enum TokenKind {
+    Keyword
+    Function
+    Identifier
+    QuotedIdentifier
+    String
+    Number
+    Blob
+    Operator
+    Punctuation
+    Parameter
+    Comment
+    Whitespace
+}
+
+methods TokenKind {
+    fn Value(self) i32 {
+        match self {
+            Keyword: 0
+            Function: 1
+            Identifier: 2
+            QuotedIdentifier: 3
+            String: 4
+            Number: 5
+            Blob: 6
+            Operator: 7
+            Punctuation: 8
+            Parameter: 9
+            Comment: 10
+            Whitespace: 11
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn TokenKindOf(value i32) TokenKind {
+    if value == 1 return TokenKind.Function
+    if value == 2 return TokenKind.Identifier
+    if value == 3 return TokenKind.QuotedIdentifier
+    if value == 4 return TokenKind.String
+    if value == 5 return TokenKind.Number
+    if value == 6 return TokenKind.Blob
+    if value == 7 return TokenKind.Operator
+    if value == 8 return TokenKind.Punctuation
+    if value == 9 return TokenKind.Parameter
+    if value == 10 return TokenKind.Comment
+    if value == 11 return TokenKind.Whitespace
+    TokenKind.Keyword
+}
+
+struct tokenData {
+    kind TokenKind
+    start i32
+    end i32
+    text String
+}
+
+struct Token implements cells.Handle<Token> {
+    cell cells.Cell<tokenData>
+
+    fn Clone(self) Token { Token { cell = self.cell.Clone() } }
+
+    fn Same(self, other Token) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) TokenKind { cells.Read(self.cell, fn(data tokenData) TokenKind { data.kind }) }
+
+    fn SetKind(self, value TokenKind) void { self.cell.Edit(fn(&data tokenData) void capture(value) { data.kind = value }) }
+
+    fn Start(self) i32 { cells.Read(self.cell, fn(data tokenData) i32 { data.start }) }
+
+    fn SetStart(self, value i32) void { self.cell.Edit(fn(&data tokenData) void capture(value) { data.start = value }) }
+
+    fn End(self) i32 { cells.Read(self.cell, fn(data tokenData) i32 { data.end }) }
+
+    fn SetEnd(self, value i32) void { self.cell.Edit(fn(&data tokenData) void capture(value) { data.end = value }) }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data tokenData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data tokenData) void capture(value) { data.text = strings.Copy(value) }) }
+}
+
+fn NoToken() Token { Token { cell = cells.NullCell<tokenData>() } }
+
+fn tokenFields() tokenData {
+
+    tokenData {
+        kind = TokenKind.Keyword
+        start = 0
+        end = 0
+        text = ""
+    }
+}
+
+fn freshToken() Token {
+
+    Token { cell = cells.NewCell(tokenFields()) }
+}
+
+fn NewToken(kind TokenKind, start i32, end i32, text String) Token {
+    const made = freshToken()
+    made.SetKind(kind)
+    made.SetStart(start)
+    made.SetEnd(end)
+    made.SetText(strings.Copy(text))
+    made
+}
+
+struct sqlData {
+    made bool
+}
+
+struct Sql implements cells.Handle<Sql> {
+    cell cells.Cell<sqlData>
+
+    fn Clone(self) Sql { Sql { cell = self.cell.Clone() } }
+
+    fn Same(self, other Sql) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoSql() Sql { Sql { cell = cells.NullCell<sqlData>() } }
+
+fn sqlFields() sqlData {
+
+    sqlData {
+        made = true
+    }
+}
+
+fn freshSql() Sql {
+
+    Sql { cell = cells.NewCell(sqlFields()) }
+}
+
+fn NewSql() Sql {
+    const made = freshSql()
+    made
+}
+
+@threadlocal
+var sqlKeywordsKept cells.List<String> = cells.TextsOf(["ABORT", "ACTION", "ADD", "AFTER", "ALL", "ALTER", "ALWAYS", "ANALYZE", "AND", "AS", "ASC", "ATTACH", "AUTOINCREMENT", "BEFORE", "BEGIN", "BETWEEN", "BY", "CASCADE", "CASE", "CAST", "CHECK", "COLLATE", "COLUMN", "COMMIT", "CONFLICT", "CONSTRAINT", "CREATE", "CROSS", "CURRENT", "CURRENT_DATE", "CURRENT_TIME", "CURRENT_TIMESTAMP", "DATABASE", "DEFAULT", "DEFERRABLE", "DEFERRED", "DELETE", "DESC", "DETACH", "DISTINCT", "DO", "DROP", "EACH", "ELSE", "END", "ESCAPE", "EXCEPT", "EXCLUDE", "EXCLUSIVE", "EXISTS", "EXPLAIN", "FAIL", "FILTER", "FIRST", "FOLLOWING", "FOR", "FOREIGN", "FROM", "FULL", "GENERATED", "GLOB", "GROUP", "GROUPS", "HAVING", "IF", "IGNORE", "IMMEDIATE", "IN", "INDEX", "INDEXED", "INITIALLY", "INNER", "INSERT", "INSTEAD", "INTERSECT", "INTO", "IS", "ISNULL", "JOIN", "KEY", "LAST", "LEFT", "LIKE", "LIMIT", "MATCH", "MATERIALIZED", "NATURAL", "NO", "NOT", "NOTHING", "NOTNULL", "NULL", "NULLS", "OF", "OFFSET", "ON", "OR", "ORDER", "OTHERS", "OUTER", "OVER", "PARTITION", "PLAN", "PRAGMA", "PRECEDING", "PRIMARY", "QUERY", "RAISE", "RANGE", "RECURSIVE", "REFERENCES", "REGEXP", "REINDEX", "RELEASE", "RENAME", "REPLACE", "RESTRICT", "RETURNING", "RIGHT", "ROLLBACK", "ROW", "ROWS", "SAVEPOINT", "SELECT", "SET", "STRICT", "TABLE", "TEMP", "TEMPORARY", "THEN", "TIES", "TO", "TRANSACTION", "TRIGGER", "UNBOUNDED", "UNION", "UNIQUE", "UPDATE", "USING", "VACUUM", "VALUES", "VIEW", "VIRTUAL", "WHEN", "WHERE", "WINDOW", "WITH", "WITHOUT", "INTEGER", "TEXT", "REAL", "BLOB", "NUMERIC", "TRUE", "FALSE"])
+
+fn SqlKeywords() cells.List<String> { sqlKeywordsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+@threadlocal
+var sqlFunctionsKept cells.List<String> = cells.TextsOf(["ABS", "AVG", "CHANGES", "CHAR", "COALESCE", "COUNT", "DATE", "DATETIME", "GLOB", "GROUP_CONCAT", "HEX", "IFNULL", "IIF", "INSTR", "JULIANDAY", "LENGTH", "LOWER", "LTRIM", "MAX", "MIN", "NULLIF", "PRINTF", "FORMAT", "QUOTE", "RANDOM", "REPLACE", "ROUND", "RTRIM", "SIGN", "STRFTIME", "SUBSTR", "SUBSTRING", "SUM", "TIME", "TOTAL", "TRIM", "TYPEOF", "UNIXEPOCH", "UPPER", "ROW_NUMBER", "RANK", "DENSE_RANK", "LAG", "LEAD", "FIRST_VALUE", "LAST_VALUE", "NTILE", "JSON", "JSON_EXTRACT", "JSON_OBJECT", "JSON_ARRAY", "JSON_GROUP_ARRAY", "LIKE", "CEIL", "FLOOR", "POWER", "SQRT", "MOD", "LOG", "EXP", "PI", "CONCAT", "CONCAT_WS", "LAST_INSERT_ROWID", "RANDOMBLOB", "ZEROBLOB", "UNICODE", "SOUNDEX", "STRING_AGG", "OCTET_LENGTH", "TIMEDIFF"])
+
+fn SqlFunctions() cells.List<String> { sqlFunctionsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+@threadlocal
+var sqlKeywordSetKept cells.Set<String> = cells.NullSet<String>()
+
+fn SqlKeywordSet() cells.Set<String> { sqlKeywordSetKept.With(fn(value cells.Set<String>) cells.Set<String> { value.Clone() }) }
+
+fn SetSqlKeywordSet(fresh cells.Set<String>) void {
+    sqlKeywordSetKept.Edit(fn(&value cells.Set<String>) void capture(fresh) { value = fresh.Clone() })
+}
+
+@threadlocal
+var sqlFunctionSetKept cells.Set<String> = cells.NullSet<String>()
+
+fn SqlFunctionSet() cells.Set<String> { sqlFunctionSetKept.With(fn(value cells.Set<String>) cells.Set<String> { value.Clone() }) }
+
+fn SetSqlFunctionSet(fresh cells.Set<String>) void {
+    sqlFunctionSetKept.Edit(fn(&value cells.Set<String>) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn SqlIsKeyword(word String) bool {
+    if SqlKeywordSet().IsNull() {
+        SetSqlKeywordSet(cells.TextSet())
+        for k in SqlKeywords().Items() {
+            discard SqlKeywordSet().Add(strings.Copy(k))
+        }
+    }
+    return SqlKeywordSet().Has(values.Up(word))
+}
+
+fn SqlIsFunction(word String) bool {
+    if SqlFunctionSet().IsNull() {
+        SetSqlFunctionSet(cells.TextSet())
+        for k in SqlFunctions().Items() {
+            discard SqlFunctionSet().Add(strings.Copy(k))
+        }
+    }
+    return SqlFunctionSet().Has(values.Up(word))
+}
+
+fn SqlQuoteIdent(name String) String {
+    return "\"" + values.Replaced(name, "\"", "\"\"") + "\""
+}
+
+fn SqlQuoteString(s String) String {
+    return "'" + values.Replaced(s, "'", "''") + "'"
+}
+
+fn SqlUnquoteIdent(s String) String {
+    if cells.Length(s) >= 2 {
+        const a = cells.ByteAt(s, 0)
+        const b = cells.ByteAt(s, cells.Length(s) - 1)
+        if a == 34 && b == 34 || a == 96 && b == 96 return values.Replaced(cells.Substring(s, 1, cells.Length(s) - 2), values.ByteText(a) + values.ByteText(a), values.ByteText(a))
+        if a == 91 && b == 93 return cells.Substring(s, 1, cells.Length(s) - 2)
+    }
+    return strings.Copy(s)
+}
+
+fn SqlUnquoteString(s String) String {
+    if cells.Length(s) >= 2 && cells.ByteAt(s, 0) == 39 && cells.ByteAt(s, cells.Length(s) - 1) == 39 return values.Replaced(cells.Substring(s, 1, cells.Length(s) - 2), "''", "'")
+    return strings.Copy(s)
+}
+
+fn SqlIdentStart(c u8) bool {
+    return cells.IsLetter(values.UintOfI8(values.SmallOfU8(c))) || c == 95 || i32.From(values.SmallOfU8(c)) >= 0x80
+}
+
+fn SqlIdentChar(c u8) bool {
+    return cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(c))) || c == 95 || c == 36 || i32.From(values.SmallOfU8(c)) >= 0x80
+}
+
+fn SqlTokenize(sql String, keepSpace bool) cells.List<Token> {
+    const list = cells.Handles<Token>()
+    var i = 0
+    const n = cells.Length(sql)
+    while i < n {
+        const c = cells.ByteAt(sql, i)
+        const start = i
+        var kind = TokenKind.Keyword
+        if cells.IsSpace(values.UintOfI8(values.SmallOfU8(c))) {
+            while i < n && cells.IsSpace(values.UintOfI8(values.SmallOfU8(cells.ByteAt(sql, i)))) {
+                i += 1
+            }
+            kind = TokenKind.Whitespace
+        } else {
+            if c == 45 && i + 1 < n && cells.ByteAt(sql, i + 1) == 45 {
+                while i < n && cells.ByteAt(sql, i) != 10 {
+                    i += 1
+                }
+                kind = TokenKind.Comment
+            } else {
+                if c == 47 && i + 1 < n && cells.ByteAt(sql, i + 1) == 42 {
+                    i += 2
+                    while i < n && !(cells.ByteAt(sql, i) == 42 && i + 1 < n && cells.ByteAt(sql, i + 1) == 47) {
+                        i += 1
+                    }
+                    i = numeric.MinInt(n, i + 2)
+                    kind = TokenKind.Comment
+                } else {
+                    if c == 39 {
+                        i += 1
+                        while i < n {
+                            if cells.ByteAt(sql, i) == 39 {
+                                if i + 1 < n && cells.ByteAt(sql, i + 1) == 39 {
+                                    i += 2
+                                    continue
+                                }
+                                i += 1
+                                break
+                            }
+                            i += 1
+                        }
+                        kind = TokenKind.String
+                    } else {
+                        if (c == 120 || c == 88) && i + 1 < n && cells.ByteAt(sql, i + 1) == 39 {
+                            i += 2
+                            while i < n && cells.ByteAt(sql, i) != 39 {
+                                i += 1
+                            }
+                            i = numeric.MinInt(n, i + 1)
+                            kind = TokenKind.Blob
+                        } else {
+                            if c == 34 || c == 96 {
+                                const q = c
+                                i += 1
+                                while i < n {
+                                    if cells.ByteAt(sql, i) == q {
+                                        if i + 1 < n && cells.ByteAt(sql, i + 1) == q {
+                                            i += 2
+                                            continue
+                                        }
+                                        i += 1
+                                        break
+                                    }
+                                    i += 1
+                                }
+                                kind = TokenKind.QuotedIdentifier
+                            } else {
+                                if c == 91 {
+                                    while i < n && cells.ByteAt(sql, i) != 93 {
+                                        i += 1
+                                    }
+                                    i = numeric.MinInt(n, i + 1)
+                                    kind = TokenKind.QuotedIdentifier
+                                } else {
+                                    if cells.IsDigit(values.UintOfI8(values.SmallOfU8(c))) || c == 46 && i + 1 < n && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(sql, i + 1)))) {
+                                        if c == 48 && i + 1 < n && (cells.ByteAt(sql, i + 1) == 120 || cells.ByteAt(sql, i + 1) == 88) {
+                                            i += 2
+                                            while i < n && values.IsHexDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(sql, i)))) {
+                                                i += 1
+                                            }
+                                        } else {
+                                            while i < n && (cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(sql, i)))) || cells.ByteAt(sql, i) == 46 || cells.ByteAt(sql, i) == 95) {
+                                                i += 1
+                                            }
+                                            if i < n && (cells.ByteAt(sql, i) == 101 || cells.ByteAt(sql, i) == 69) {
+                                                const save = i
+                                                i += 1
+                                                if i < n && (cells.ByteAt(sql, i) == 43 || cells.ByteAt(sql, i) == 45) {
+                                                    i += 1
+                                                }
+                                                if i < n && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(sql, i)))) {
+                                                    while i < n && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(sql, i)))) {
+                                                        i += 1
+                                                    }
+                                                } else {
+                                                    i = save
+                                                }
+                                            }
+                                        }
+                                        kind = TokenKind.Number
+                                    } else {
+                                        if SqlIdentStart(c) {
+                                            while i < n && SqlIdentChar(cells.ByteAt(sql, i)) {
+                                                i += 1
+                                            }
+                                            const word = cells.Substring(sql, start, i - start)
+                                            var j = i
+                                            while j < n && cells.IsSpace(values.UintOfI8(values.SmallOfU8(cells.ByteAt(sql, j)))) {
+                                                j += 1
+                                            }
+                                            const call = j < n && cells.ByteAt(sql, j) == 40
+                                            if call && SqlIsFunction(word) {
+                                                kind = TokenKind.Function
+                                            } else {
+                                                if SqlIsKeyword(word) {
+                                                    kind = TokenKind.Keyword
+                                                } else {
+                                                    if call {
+                                                        kind = TokenKind.Function
+                                                    } else {
+                                                        kind = TokenKind.Identifier
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            if c == 63 || c == 58 || c == 64 || c == 36 {
+                                                i += 1
+                                                while i < n && SqlIdentChar(cells.ByteAt(sql, i)) {
+                                                    i += 1
+                                                }
+                                                kind = TokenKind.Parameter
+                                            } else {
+                                                if c == 40 || c == 41 || c == 44 || c == 59 || c == 46 {
+                                                    i += 1
+                                                    kind = TokenKind.Punctuation
+                                                } else {
+                                                    const ops = cells.TextsOf(["||", "<=", ">=", "<>", "!=", "==", "<<", ">>", "->>", "->"])
+                                                    var matched = false
+                                                    for op in ops.Items() {
+                                                        if strings.StartsWith(cells.Substring(sql, i, -1), op) {
+                                                            i += cells.Length(op)
+                                                            matched = true
+                                                            break
+                                                        }
+                                                    }
+                                                    if !matched {
+                                                        i += 1
+                                                    }
+                                                    kind = TokenKind.Operator
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if kind != TokenKind.Whitespace || keepSpace {
+            list.Add(NewToken(kind, start, i, cells.Substring(sql, start, i - start)))
+        }
+    }
+    return list
+}
+
+fn SqlSplitStatements(script String) cells.List<String> {
+    const result = cells.Texts()
+    const tokens = SqlTokenize(script, true)
+    const sb = cells.NewWriter()
+    var depth = 0
+    var inTrigger = false
+    var first = ""
+    var second = ""
+    var words = 0
+    for t in tokens.Items() {
+        if t.Kind() == TokenKind.Keyword || t.Kind() == TokenKind.Identifier {
+            const u = values.Up(t.Text())
+            if words == 0 {
+                first = strings.Copy(u)
+            } else {
+                if words == 1 || words == 2 && (second == "TEMP" || second == "TEMPORARY") {
+                    second = strings.Copy(u)
+                }
+            }
+            words += 1
+            if first == "CREATE" && u == "TRIGGER" {
+                inTrigger = true
+            }
+            if inTrigger && u == "BEGIN" {
+                depth += 1
+            }
+            if inTrigger && u == "END" && depth > 0 {
+                depth -= 1
+            }
+        }
+        if t.Kind() == TokenKind.Punctuation && t.Text() == ";" && depth == 0 {
+            const stmt = cells.Strip(sb.Text())
+            if stmt != "" && !SqlOnlyComments(stmt) {
+                result.Add(strings.Copy(stmt))
+            }
+            sb.Truncate(0)
+            words = 0
+            first = ""
+            second = ""
+            inTrigger = false
+            continue
+        }
+        sb.Append(t.Text())
+    }
+    const tail = cells.Strip(sb.Text())
+    if tail != "" && !SqlOnlyComments(tail) {
+        result.Add(strings.Copy(tail))
+    }
+    return result
+}
+
+fn SqlOnlyComments(s String) bool {
+    for t in SqlTokenize(s, false).Items() {
+        if t.Kind() != TokenKind.Comment return false
+    }
+    return true
+}
+
+fn SqlIsReadOnly(sql String) bool {
+    const toks = SqlTokenize(sql, false)
+    for t in toks.Items() {
+        if t.Kind() == TokenKind.Comment continue
+        const u = values.Up(t.Text())
+        if u == "SELECT" || u == "VALUES" return true
+        if u == "WITH" {
+            for k in toks.Items() {
+                const ku = values.Up(k.Text())
+                if k.Kind() == TokenKind.Keyword && (ku == "INSERT" || ku == "UPDATE" || ku == "DELETE" || ku == "REPLACE") return false
+            }
+            return true
+        }
+        if u == "EXPLAIN" || u == "PRAGMA" return true
+        return false
+    }
+    return false
+}
+
+fn SqlFormat(sql String) String {
+    const breakers = cells.TextsOf(["SELECT", "FROM", "WHERE", "GROUP", "HAVING", "ORDER", "LIMIT", "UNION", "INNER", "LEFT", "RIGHT", "FULL", "CROSS", "JOIN", "SET", "VALUES", "INSERT", "UPDATE", "DELETE"])
+    const sb = cells.NewWriter()
+    var prev = ""
+    var prevKind = TokenKind.Whitespace
+    for t in SqlTokenize(sql, false).Items() {
+        const text = values.Up(t.Text()) if t.Kind() == TokenKind.Keyword else t.Text()
+        var brk = false
+        if t.Kind() == TokenKind.Keyword {
+            for b in breakers.Items() {
+                if text == b {
+                    brk = true
+                }
+            }
+            if text == "JOIN" && (prev == "INNER" || prev == "LEFT" || prev == "RIGHT" || prev == "FULL" || prev == "CROSS" || prev == "OUTER") {
+                brk = false
+            }
+            if text == "OUTER" {
+                brk = false
+            }
+        }
+        if sb.Len() > 0 {
+            if brk {
+                sb.Append("\n")
+            } else {
+                if t.Text() == "(" && (prevKind == TokenKind.Function || prevKind == TokenKind.Identifier || prevKind == TokenKind.QuotedIdentifier) {
+                } else {
+                    if !(t.Text() == "," || t.Text() == ")" || t.Text() == "." || prev == "(" || prev == "." || t.Text() == ";") {
+                        sb.Append(" ")
+                    }
+                }
+            }
+        }
+        sb.Append(text)
+        prev = strings.Copy(text)
+        prevKind = t.Kind()
+    }
+    return sb.Text()
+}

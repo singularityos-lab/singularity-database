@@ -1,0 +1,98 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.sqlite
+import sinty.values
+
+struct cryptData {
+    made bool
+}
+
+struct Crypt implements cells.Handle<Crypt> {
+    cell cells.Cell<cryptData>
+
+    fn Clone(self) Crypt { Crypt { cell = self.cell.Clone() } }
+
+    fn Same(self, other Crypt) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoCrypt() Crypt { Crypt { cell = cells.NullCell<cryptData>() } }
+
+fn cryptFields() cryptData {
+
+    cryptData {
+        made = true
+    }
+}
+
+fn freshCrypt() Crypt {
+
+    Crypt { cell = cells.NewCell(cryptFields()) }
+}
+
+fn NewCrypt() Crypt {
+    const made = freshCrypt()
+    made
+}
+
+fn CryptVfs() String { "sdbcrypt" }
+
+fn CryptReserve() i32 { 32 }
+
+fn CryptCRegister() i32 {
+    cryptRegister()
+}
+
+fn CryptCSetKey(path String, password String) i32 {
+    cryptSetKey(path, password)
+}
+
+fn CryptCClearKey(path String) void {
+    cryptClearKey(path)
+}
+
+fn CryptCIsEncrypted(path String) i32 {
+    cryptIsEncrypted(path)
+}
+
+fn CryptCSetReserve(db sqlite.Database, n i32) i32 {
+    cryptSetReserve(db.Pointer(), n)
+}
+
+fn CryptRegister() Result<bool, values.Fault> {
+    if CryptCRegister() != sqlite.Ok() {
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.Tr("Encryption is not available.")))
+    }
+    .Ok(true)
+}
+
+fn CryptIsEncrypted(path String) bool {
+    return CryptCIsEncrypted(path) != 0
+}
+
+fn CryptSetKey(path String, password String) Result<bool, values.Fault> {
+    if CryptCSetKey(path, password) != sqlite.Ok() {
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.Tr("Encryption is not available.")))
+    }
+    .Ok(true)
+}
+
+fn CryptClearKey(path String) void {
+    CryptCClearKey(path)
+}
+
+fn CryptSetReserve(db sqlite.Database, n i32) Result<bool, values.Fault> {
+    if CryptCSetReserve(db, n) != sqlite.Ok() {
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", db.Errmsg()))
+    }
+    .Ok(true)
+}
+
+fn CryptTempPath(path String, tag String) String {
+    return values.JoinPath([values.DirectoryName(path), "." + values.BaseName(path) + "." + tag + "-" + values.Hex(u64.From(values.RandomUint()), 8)])
+}

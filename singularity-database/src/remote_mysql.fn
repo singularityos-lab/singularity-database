@@ -1,0 +1,3407 @@
+package database
+
+import reals
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.streams
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct sourceFuncData {
+    run fn() bool
+}
+
+struct SourceFunc implements cells.Handle<SourceFunc> {
+    cell cells.Cell<sourceFuncData>
+
+    fn Clone(self) SourceFunc { SourceFunc { cell = self.cell.Clone() } }
+
+    fn Same(self, other SourceFunc) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) bool { cells.Read(self.cell, fn(data sourceFuncData) bool { runSourceFunc(data.run) }) }
+}
+
+fn NoSourceFunc() SourceFunc { SourceFunc { cell = cells.NullCell<sourceFuncData>() } }
+
+fn NewSourceFunc($run fn() bool) SourceFunc { SourceFunc { cell = cells.NewCell<sourceFuncData>(sourceFuncData { run = run }) } }
+
+fn runSourceFunc(call fn() bool) bool { call() }
+
+struct myWriterData {
+    buf values.Octets
+}
+
+struct MyWriter implements cells.Handle<MyWriter> {
+    cell cells.Cell<myWriterData>
+
+    fn Clone(self) MyWriter { MyWriter { cell = self.cell.Clone() } }
+
+    fn Same(self, other MyWriter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Buf(self) values.Octets { cells.Read(self.cell, fn(data myWriterData) values.Octets { data.buf.Clone() }) }
+
+    fn SetBuf(self, value values.Octets) void { self.cell.Edit(fn(&data myWriterData) void capture(value) { data.buf = value.Clone() }) }
+
+    fn U8(self, v u32) void {
+        const b = values.OctetsOfInts([i32.From(values.ByteOfU32(v & 0xff))])
+        self.Buf().AddAll(b)
+    }
+
+    fn U16(self, v u32) void {
+        const b = values.OctetsOfInts([i32.From(values.ByteOfU32(v & 0xff)), i32.From(values.ByteOfU32((v >> 8) & 0xff))])
+        self.Buf().AddAll(b)
+    }
+
+    fn U24(self, v u32) void {
+        const b = values.OctetsOfInts([i32.From(values.ByteOfU32(v & 0xff)), i32.From(values.ByteOfU32((v >> 8) & 0xff)), i32.From(values.ByteOfU32((v >> 16) & 0xff))])
+        self.Buf().AddAll(b)
+    }
+
+    fn U32(self, v u32) void {
+        const b = values.OctetsOfInts([i32.From(values.ByteOfU32(v & 0xff)), i32.From(values.ByteOfU32((v >> 8) & 0xff)), i32.From(values.ByteOfU32((v >> 16) & 0xff)), i32.From(values.ByteOfU32((v >> 24) & 0xff))])
+        self.Buf().AddAll(b)
+    }
+
+    fn U64(self, v u64) void {
+        self.U32(values.UintOfU64(v & 0xffffffff))
+        self.U32(values.UintOfU64(v >> 32))
+    }
+
+    fn LenencInt(self, v u64) void {
+        if v < 251 {
+            self.U8(values.UintOfU64(v))
+        } else {
+            if v < 0x10000 {
+                self.U8(0xfc)
+                self.U16(values.UintOfU64(v))
+            } else {
+                if v < 0x1000000 {
+                    self.U8(0xfd)
+                    self.U24(values.UintOfU64(v))
+                } else {
+                    self.U8(0xfe)
+                    self.U64(v)
+                }
+            }
+        }
+    }
+
+    fn Bytes(self, data values.Octets) void {
+        self.Buf().AddAll(data)
+    }
+
+    fn LenencBytes(self, data values.Octets) void {
+        self.LenencInt(values.UlongOfI32(data.Size()))
+        self.Buf().AddAll(data)
+    }
+
+    fn NullStr(self, s String) void {
+        self.Buf().AddAll(values.OctetsOfText(s))
+        self.U8(0)
+    }
+
+    fn Zeros(self, n i32) void {
+        for i in range(0, n, 1) {
+            self.U8(0)
+        }
+    }
+
+    fn Take(self) values.Octets {
+        return self.Buf().Clone()
+    }
+}
+
+fn NoMyWriter() MyWriter { MyWriter { cell = cells.NullCell<myWriterData>() } }
+
+fn myWriterFields() myWriterData {
+
+    myWriterData {
+        buf = values.NewOctets(0)
+    }
+}
+
+fn freshMyWriter() MyWriter {
+
+    MyWriter { cell = cells.NewCell(myWriterFields()) }
+}
+
+fn NewMyWriter() MyWriter {
+    const made = freshMyWriter()
+    made
+}
+
+struct myReaderData {
+    data values.Octets
+    pos i32
+    lastNull bool
+}
+
+struct MyReader implements cells.Handle<MyReader> {
+    cell cells.Cell<myReaderData>
+
+    fn Clone(self) MyReader { MyReader { cell = self.cell.Clone() } }
+
+    fn Same(self, other MyReader) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Data(self) values.Octets { cells.Read(self.cell, fn(data myReaderData) values.Octets { data.data.Clone() }) }
+
+    fn SetData(self, value values.Octets) void { self.cell.Edit(fn(&data myReaderData) void capture(value) { data.data = value.Clone() }) }
+
+    fn Pos(self) i32 { cells.Read(self.cell, fn(data myReaderData) i32 { data.pos }) }
+
+    fn SetPos(self, value i32) void { self.cell.Edit(fn(&data myReaderData) void capture(value) { data.pos = value }) }
+
+    fn LastNull(self) bool { cells.Read(self.cell, fn(data myReaderData) bool { data.lastNull }) }
+
+    fn SetLastNull(self, value bool) void { self.cell.Edit(fn(&data myReaderData) void capture(value) { data.lastNull = value }) }
+
+    fn Remaining(self) i32 {
+        return self.Data().Size() - self.Pos()
+    }
+
+    fn AtEnd(self) bool {
+        return self.Pos() >= self.Data().Size()
+    }
+
+    fn Need(self, n i32) Result<bool, values.Fault> {
+        if n < 0 || i64.From(self.Pos()) + i64.From(n) > i64.From(self.Data().Size()) {
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.Tr("The server sent a truncated packet.")))
+        }
+        .Ok(true)
+    }
+
+    fn U8(self) Result<u8, values.Fault> {
+        const done = self.Need(1) else fault { return .Err(fault) }
+        discard done
+        const before = self.Pos()
+        self.SetPos(self.Pos() + 1)
+        return .Ok(self.Data().At(before))
+    }
+
+    fn U16(self) Result<u32, values.Fault> {
+        const done = self.Need(2) else fault { return .Err(fault) }
+        discard done
+        const v = values.UintOfI32(i32.From(self.Data().At(self.Pos())) | (i32.From(self.Data().At(self.Pos() + 1)) << 8))
+        self.SetPos(self.Pos() + 2)
+        return .Ok(v)
+    }
+
+    fn U24(self) Result<u32, values.Fault> {
+        const done = self.Need(3) else fault { return .Err(fault) }
+        discard done
+        const v = values.UintOfI32((i32.From(self.Data().At(self.Pos())) | (i32.From(self.Data().At(self.Pos() + 1)) << 8)) | (i32.From(self.Data().At(self.Pos() + 2)) << 16))
+        self.SetPos(self.Pos() + 3)
+        return .Ok(v)
+    }
+
+    fn U32(self) Result<u32, values.Fault> {
+        const done = self.Need(4) else fault { return .Err(fault) }
+        discard done
+        const v = ((u32.From(self.Data().At(self.Pos())) | (u32.From(self.Data().At(self.Pos() + 1)) << 8)) | (u32.From(self.Data().At(self.Pos() + 2)) << 16)) | (u32.From(self.Data().At(self.Pos() + 3)) << 24)
+        self.SetPos(self.Pos() + 4)
+        return .Ok(v)
+    }
+
+    fn U64(self) Result<u64, values.Fault> {
+        const got = self.U32() else fault { return .Err(fault) }
+        const lo = u64.From(got)
+        const got2 = self.U32() else fault { return .Err(fault) }
+        const hi = u64.From(got2)
+        return .Ok(lo | values.ShlU64(hi, 32))
+    }
+
+    fn LenencInt(self) Result<u64, values.Fault> {
+        self.SetLastNull(false)
+        const got = self.U8() else fault { return .Err(fault) }
+        const first = got
+        if i32.From(first) < 0xfb return .Ok(u64.From(first))
+        if i32.From(first) == 0xfb {
+            self.SetLastNull(true)
+            return .Ok(0)
+        }
+        if i32.From(first) == 0xfc {
+            const got2 = self.U16() else fault { return .Err(fault) }
+            return .Ok(u64.From(got2))
+        }
+        if i32.From(first) == 0xfd {
+            const got2 = self.U24() else fault { return .Err(fault) }
+            return .Ok(u64.From(got2))
+        }
+        if i32.From(first) == 0xfe {
+            const got2 = self.U64() else fault { return .Err(fault) }
+            return .Ok(got2)
+        }
+        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.Tr("The server sent an invalid length.")))
+    }
+
+    fn Take(self, n i32) Result<values.Octets, values.Fault> {
+        const done = self.Need(n) else fault { return .Err(fault) }
+        discard done
+        const outB = self.Data().Slice(self.Pos(), self.Pos() + n)
+        self.SetPos(self.Pos() + n)
+        return .Ok(outB.Copy())
+    }
+
+    fn LenencBytes(self) Result<values.Octets, values.Fault> {
+        const got = self.LenencInt() else fault { return .Err(fault) }
+        const n = got
+        if self.LastNull() return .Ok(values.NoOctets())
+        if n > values.UlongOfI32(2147483647) {
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.Tr("The server sent a truncated packet.")))
+        }
+        const got2 = self.Take(values.IntOfU64(n)) else fault { return .Err(fault) }
+        return .Ok(got2.Clone())
+    }
+
+    fn LenencStr(self) Result<String, values.Fault> {
+        const got = self.LenencBytes() else fault { return .Err(fault) }
+        const b = got.Clone()
+        return .Ok("" if b.IsNull() else MyCodecToStr(b))
+    }
+
+    fn NullStr(self) Result<String, values.Fault> {
+        const start = self.Pos()
+        while self.Pos() < self.Data().Size() && i32.From(self.Data().At(self.Pos())) != 0 {
+            self.SetPos(self.Pos() + 1)
+        }
+        const s = MyCodecToStr(self.Data().Slice(start, self.Pos()))
+        if self.Pos() < self.Data().Size() {
+            self.SetPos(self.Pos() + 1)
+        }
+        return .Ok(s)
+    }
+
+    fn RestStr(self) String {
+        const s = MyCodecToStr(self.Data().Slice(self.Pos(), self.Data().Size()))
+        self.SetPos(self.Data().Size())
+        return s
+    }
+
+    fn Rest(self) values.Octets {
+        const b = self.Data().Slice(self.Pos(), self.Data().Size())
+        self.SetPos(self.Data().Size())
+        return b.Copy()
+    }
+}
+
+fn NoMyReader() MyReader { MyReader { cell = cells.NullCell<myReaderData>() } }
+
+fn myReaderFields() myReaderData {
+
+    myReaderData {
+        data = values.NoOctets()
+        pos = 0
+        lastNull = false
+    }
+}
+
+fn freshMyReader() MyReader {
+
+    MyReader { cell = cells.NewCell(myReaderFields()) }
+}
+
+fn NewMyReader(data values.Octets) MyReader {
+    const made = freshMyReader()
+    made.SetData(data.Copy())
+    made
+}
+
+struct myCodecData {
+    made bool
+}
+
+struct MyCodec implements cells.Handle<MyCodec> {
+    cell cells.Cell<myCodecData>
+
+    fn Clone(self) MyCodec { MyCodec { cell = self.cell.Clone() } }
+
+    fn Same(self, other MyCodec) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoMyCodec() MyCodec { MyCodec { cell = cells.NullCell<myCodecData>() } }
+
+fn myCodecFields() myCodecData {
+
+    myCodecData {
+        made = true
+    }
+}
+
+fn freshMyCodec() MyCodec {
+
+    MyCodec { cell = cells.NewCell(myCodecFields()) }
+}
+
+fn NewMyCodec() MyCodec {
+    const made = freshMyCodec()
+    made
+}
+
+fn MyCodecLongPassword() u32 { 1 }
+
+fn MyCodecFoundRows() u32 { 2 }
+
+fn MyCodecLongFlag() u32 { 4 }
+
+fn MyCodecConnectWithDb() u32 { 8 }
+
+fn MyCodecProtocol41() u32 { 0x200 }
+
+fn MyCodecSsl() u32 { 0x800 }
+
+fn MyCodecTransactions() u32 { 0x2000 }
+
+fn MyCodecSecureConnection() u32 { 0x8000 }
+
+fn MyCodecMultiStatements() u32 { 0x10000 }
+
+fn MyCodecMultiResults() u32 { 0x20000 }
+
+fn MyCodecPsMultiResults() u32 { 0x40000 }
+
+fn MyCodecPluginAuth() u32 { 0x80000 }
+
+fn MyCodecPluginAuthLenenc() u32 { 0x200000 }
+
+fn MyCodecDeprecateEof() u32 { 0x1000000 }
+
+fn MyCodecStatusMoreResults() u32 { 0x0008 }
+
+fn MyCodecStatusNoBackslashEscapes() u32 { 0x0200 }
+
+fn MyCodecMaxPayload() i32 { 0xffffff }
+
+fn MyCodecToStr(b values.Octets) String {
+    const sb = cells.NewWriter()
+    sb.Append(cells.Substring(b.Text(), 0, b.Size()))
+    const s = sb.Text()
+    if !values.IsUtf8(s) return values.ValidText(s)
+    return s
+}
+
+fn MyCodecFrame(payload values.Octets, &seq u8) values.Octets {
+    const outB = values.NewOctets(0)
+    var pos = 0
+    while true {
+        const len = numeric.MinInt(MyCodecMaxPayload(), payload.Size() - pos)
+        const hdr = values.OctetsOfInts([i32.From(values.ByteOfI32(len & 0xff)), i32.From(values.ByteOfI32((len >> 8) & 0xff)), i32.From(values.ByteOfI32((len >> 16) & 0xff)), i32.From(seq)])
+        seq = values.ByteOfI32(i32.From((seq + 0)) + 1)
+        outB.AddAll(hdr)
+        if len > 0 {
+            outB.AddAll(payload.Slice(pos, pos + len))
+        }
+        pos += len
+        if len < MyCodecMaxPayload() break
+    }
+    return outB.Clone()
+}
+
+fn MyCodecDeframe(stream values.Octets, &consumed i32) Result<cells.List<values.Octets>, values.Fault> {
+    const list = cells.Handles<values.Octets>()
+    var pos = 0
+    consumed = 0
+    var cur = values.NewOctets(0)
+    while pos + 4 <= stream.Size() {
+        const len = (i32.From(stream.At(pos)) | (i32.From(stream.At(pos + 1)) << 8)) | (i32.From(stream.At(pos + 2)) << 16)
+        if pos + 4 + len > stream.Size() break
+        cur.AddAll(stream.Slice(pos + 4, pos + 4 + len))
+        pos += 4 + len
+        if len < MyCodecMaxPayload() {
+            list.Add(cur.Copy())
+            cur = values.NewOctets(0)
+            consumed = pos
+        }
+    }
+    return .Ok(list)
+}
+
+fn MyCodecDigest(typeValue platform.ChecksumType, data values.Octets) values.Octets {
+    const c = platform.NewChecksum(typeValue)
+    c.Update(data, data.Size())
+    var len = 20 if typeValue == platform.ChecksumType.Sha1 else 32
+    const outB = values.NewOctets(values.IntOfU64(len))
+    const digest = c.GetDigest()
+    outB.Write(0, digest, 0, digest.Size())
+    len = values.UlongOfI32(digest.Size())
+    return outB.Copy()
+}
+
+fn MyCodecConcat(a values.Octets, b values.Octets) values.Octets {
+    const ba = values.NewOctets(0)
+    ba.AddAll(a)
+    ba.AddAll(b)
+    return ba.Clone()
+}
+
+fn MyCodecNativeScramble(password String, nonce values.Octets) values.Octets {
+    if password == "" return values.NewOctets(0)
+    const s1 = MyCodecDigest(platform.ChecksumType.Sha1, values.OctetsOfText(password))
+    const s2 = MyCodecDigest(platform.ChecksumType.Sha1, s1)
+    const s3 = MyCodecDigest(platform.ChecksumType.Sha1, MyCodecConcat(nonce, s2))
+    const outB = values.NewOctets(20)
+    for i in range(0, 20, 1) {
+        outB.Set(i, values.ByteOfI32(i32.From(s1.At(i)) ^ i32.From(s3.At(i))))
+    }
+    return outB.Copy()
+}
+
+fn MyCodecSha2Scramble(password String, nonce values.Octets) values.Octets {
+    if password == "" return values.NewOctets(0)
+    const d1 = MyCodecDigest(platform.ChecksumType.Sha256, values.OctetsOfText(password))
+    const d2 = MyCodecDigest(platform.ChecksumType.Sha256, d1)
+    const d3 = MyCodecDigest(platform.ChecksumType.Sha256, MyCodecConcat(d2, nonce))
+    const outB = values.NewOctets(32)
+    for i in range(0, 32, 1) {
+        outB.Set(i, values.ByteOfI32(i32.From(d1.At(i)) ^ i32.From(d3.At(i))))
+    }
+    return outB.Copy()
+}
+
+fn MyCodecXorPassword(password String, nonce values.Octets) values.Octets {
+    const pw = MyCodecConcat(values.OctetsOfText(password), values.OctetsOfInts([0]))
+    if nonce.Size() == 0 return pw.Copy()
+    for i in range(0, pw.Size(), 1) {
+        pw.Set(i, values.ByteOfI32(i32.From(pw.At(i)) ^ i32.From(nonce.At(i % nonce.Size()))))
+    }
+    return pw.Copy()
+}
+
+fn MyCodecTypeName(code u8, flags u32, charset u32, length u32) String {
+    const unsigned = (flags & 32) != 0
+    const u = " UNSIGNED" if unsigned else ""
+    const bin = charset == 63
+    if code == 0 || code == 246 return "DECIMAL"
+    if code == 1 {
+        return ("TINYINT(1)" if length == 1 else "TINYINT") + u
+    }
+    if code == 2 return "SMALLINT" + u
+    if code == 3 return "INT" + u
+    if code == 4 return "FLOAT"
+    if code == 5 return "DOUBLE"
+    if code == 6 return "NULL"
+    if code == 7 return "TIMESTAMP"
+    if code == 8 return "BIGINT" + u
+    if code == 9 return "MEDIUMINT" + u
+    if code == 10 return "DATE"
+    if code == 11 return "TIME"
+    if code == 12 return "DATETIME"
+    if code == 13 return "YEAR"
+    if code == 15 || code == 253 {
+        return "VARBINARY" if bin else "VARCHAR"
+    }
+    if code == 16 return "BIT"
+    if code == 245 return "JSON"
+    if code == 247 return "ENUM"
+    if code == 248 return "SET"
+    if code == 249 {
+        return "TINYBLOB" if bin else "TINYTEXT"
+    }
+    if code == 250 {
+        return "MEDIUMBLOB" if bin else "MEDIUMTEXT"
+    }
+    if code == 251 {
+        return "LONGBLOB" if bin else "LONGTEXT"
+    }
+    if code == 252 {
+        return "BLOB" if bin else "TEXT"
+    }
+    if code == 254 {
+        return "BINARY" if bin else "CHAR"
+    }
+    if code == 255 return "GEOMETRY"
+    return "UNKNOWN"
+}
+
+fn MyCodecIsBinary(code u8, charset u32) bool {
+    if i32.From(code) == 255 return true
+    if charset != 63 return false
+    return i32.From(code) == 249 || i32.From(code) == 250 || i32.From(code) == 251 || i32.From(code) == 252 || i32.From(code) == 253 || i32.From(code) == 254 || i32.From(code) == 15
+}
+
+fn MyCodecDecimalValue(s String) DbValue {
+    var digits = 0
+    var leading = true
+    for i in range(0, cells.Length(s), 1) {
+        const c = cells.ByteAt(s, i)
+        if !cells.IsDigit(values.UintOfI8(values.SmallOfU8(c))) continue
+        if leading && c == 48 continue
+        leading = false
+        digits += 1
+    }
+    var d = 0.0
+    if digits <= 15 && values.TryReal(s, &d) return NewDbValueReal(d)
+    return NewDbValueText(s)
+}
+
+fn MyCodecIntegerValue(s String, unsigned bool) DbValue {
+    var v i64 = 0
+    if values.TryLong(s, &v) return NewDbValueInt(v)
+    return NewDbValueText(s)
+}
+
+fn MyCodecDecodeText(c MyColumnDef, raw values.Octets) DbValue {
+    if raw.IsNull() return NewDbValueNull()
+    const subject = c.TypeCode()
+    if subject == 1 || subject == 2 || subject == 3 || subject == 8 || subject == 9 || subject == 13 {
+        return MyCodecIntegerValue(MyCodecToStr(raw), (c.Flags() & 32) != 0)
+    }
+    if subject == 4 || subject == 5 {
+        var d = 0.0
+        const fs = MyCodecToStr(raw)
+        if values.TryReal(fs, &d) return NewDbValueReal(d)
+        return NewDbValueText(fs)
+    }
+    if subject == 0 || subject == 246 return MyCodecDecimalValue(MyCodecToStr(raw))
+    if subject == 16 {
+        var bits u64 = 0
+        for b in raw.Items() {
+            bits = values.ShlU64(bits, 8) | u64.From(b)
+        }
+        return NewDbValueInt(values.LongOfU64(bits))
+    }
+    if MyCodecIsBinary(c.TypeCode(), c.Charset()) return NewDbValueBlob(raw.Copy())
+    return NewDbValueText(MyCodecToStr(raw))
+}
+
+fn MyCodecDecodeBinary(c MyColumnDef, r MyReader) Result<DbValue, values.Fault> {
+    const unsigned = (c.Flags() & 32) != 0
+    const subject = c.TypeCode()
+    if subject == 1 {
+        const got = r.U8() else fault { return .Err(fault) }
+        const t = got
+        return .Ok(NewDbValueInt(i64.From(t) if unsigned else i64.From(values.SmallOfU8(t))))
+    }
+    if subject == 2 || subject == 13 {
+        const got = r.U16() else fault { return .Err(fault) }
+        const s = got
+        return .Ok(NewDbValueInt(i64.From(s) if unsigned || i32.From(c.TypeCode()) == 13 else i64.From(values.ShortOfU32(s))))
+    }
+    if subject == 3 || subject == 9 {
+        const got = r.U32() else fault { return .Err(fault) }
+        const l = got
+        return .Ok(NewDbValueInt(i64.From(l) if unsigned else i64.From(values.IntOfU32(l))))
+    }
+    if subject == 8 {
+        const got = r.U64() else fault { return .Err(fault) }
+        const ll = got
+        if unsigned && ll > values.UlongOfI64(9223372036854775807) return .Ok(NewDbValueText(format.U64(ll)))
+        return .Ok(NewDbValueInt(values.LongOfU64(ll)))
+    }
+    if subject == 4 {
+        const got = r.U32() else fault { return .Err(fault) }
+        const fb = got
+        var f = 0.0
+        f = numeric.SingleOfBits(fb)
+        return .Ok(NewDbValueReal(f))
+    }
+    if subject == 5 {
+        const got = r.U64() else fault { return .Err(fault) }
+        const db = got
+        var d = 0.0
+        d = reals.FromBits(db)
+        return .Ok(NewDbValueReal(d))
+    }
+    if subject == 7 || subject == 10 || subject == 12 {
+        const got = MyCodecBinaryDatetime(r, i32.From(c.TypeCode()) == 10) else fault { return .Err(fault) }
+        return .Ok(NewDbValueText(got))
+    }
+    if subject == 11 {
+        const got = MyCodecBinaryTime(r) else fault { return .Err(fault) }
+        return .Ok(NewDbValueText(got))
+    }
+    const got = r.LenencBytes() else fault { return .Err(fault) }
+    const raw = got.Clone()
+    return .Ok(MyCodecDecodeText(c, raw))
+}
+
+fn MyCodecBinaryDatetime(r MyReader, dateOnly bool) Result<String, values.Fault> {
+    const got = r.U8() else fault { return .Err(fault) }
+    const len = got
+    var y = 0
+    var mo = 0
+    var d = 0
+    var h = 0
+    var mi = 0
+    var s = 0
+    var micro u32 = 0
+    if i32.From(len) >= 4 {
+        const got2 = r.U16() else fault { return .Err(fault) }
+        y = values.IntOfU32(got2)
+        const got3 = r.U8() else fault { return .Err(fault) }
+        mo = i32.From(got3)
+        const got4 = r.U8() else fault { return .Err(fault) }
+        d = i32.From(got4)
+    }
+    if i32.From(len) >= 7 {
+        const got2 = r.U8() else fault { return .Err(fault) }
+        h = i32.From(got2)
+        const got3 = r.U8() else fault { return .Err(fault) }
+        mi = i32.From(got3)
+        const got4 = r.U8() else fault { return .Err(fault) }
+        s = i32.From(got4)
+    }
+    if i32.From(len) >= 11 {
+        const got2 = r.U32() else fault { return .Err(fault) }
+        micro = got2
+    }
+    const date = values.PadZero(format.I32(y), 4) + "-" + values.PadZero(format.I32(mo), 2) + "-" + values.PadZero(format.I32(d), 2)
+    if dateOnly return .Ok(date)
+    var t = date + " " + values.PadZero(format.I32(h), 2) + ":" + values.PadZero(format.I32(mi), 2) + ":" + values.PadZero(format.I32(s), 2)
+    if micro > 0 {
+        t += "." + values.PadZero(format.U32(micro), 6)
+    }
+    return .Ok(t)
+}
+
+fn MyCodecBinaryTime(r MyReader) Result<String, values.Fault> {
+    const got = r.U8() else fault { return .Err(fault) }
+    const len = got
+    var neg = false
+    var days u32 = 0
+    var h = 0
+    var mi = 0
+    var s = 0
+    var micro u32 = 0
+    if i32.From(len) >= 8 {
+        const got2 = r.U8() else fault { return .Err(fault) }
+        neg = i32.From(got2) != 0
+        const got3 = r.U32() else fault { return .Err(fault) }
+        days = got3
+        const got4 = r.U8() else fault { return .Err(fault) }
+        h = i32.From(got4)
+        const got5 = r.U8() else fault { return .Err(fault) }
+        mi = i32.From(got5)
+        const got6 = r.U8() else fault { return .Err(fault) }
+        s = i32.From(got6)
+    }
+    if i32.From(len) >= 12 {
+        const got2 = r.U32() else fault { return .Err(fault) }
+        micro = got2
+    }
+    var t = ("-" if neg else "") + values.PadZero(format.U32(values.AddU32(values.MulU32(days, 24), values.UintOfI32(h))), 2) + ":" + values.PadZero(format.I32(mi), 2) + ":" + values.PadZero(format.I32(s), 2)
+    if micro > 0 {
+        t += "." + values.PadZero(format.U32(micro), 6)
+    }
+    return .Ok(t)
+}
+
+fn MyCodecEscapeString(s String, noBackslash bool) String {
+    const sb = cells.NewWriterWith("'")
+    for i in range(0, cells.Length(s), 1) {
+        const c = cells.ByteAt(s, i)
+        if c == 39 {
+            sb.Append("''")
+        } else {
+            if noBackslash {
+                sb.Append(values.ByteText(c))
+            } else {
+                if c == 92 {
+                    sb.Append("\\\\")
+                }
+                if c == 0 {
+                    sb.Append("\\0")
+                }
+                if c == 10 {
+                    sb.Append("\\n")
+                }
+                if c == 13 {
+                    sb.Append("\\r")
+                }
+                if c == 26 {
+                    sb.Append("\\Z")
+                }
+                if c != 92 && c != 0 && c != 10 && c != 13 && c != 26 {
+                    sb.Append(values.ByteText(c))
+                }
+            }
+        }
+    }
+    sb.AppendChar(39)
+    return sb.Text()
+}
+
+struct myColumnDefData {
+    schema String
+    table String
+    orgTable String
+    name String
+    orgName String
+    charset u32
+    length u32
+    typeCode u8
+    flags u32
+    decimals u8
+}
+
+struct MyColumnDef implements cells.Handle<MyColumnDef> {
+    cell cells.Cell<myColumnDefData>
+
+    fn Clone(self) MyColumnDef { MyColumnDef { cell = self.cell.Clone() } }
+
+    fn Same(self, other MyColumnDef) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Schema(self) String { cells.Read(self.cell, fn(data myColumnDefData) String { strings.Copy(data.schema) }) }
+
+    fn SetSchema(self, value String) void { self.cell.Edit(fn(&data myColumnDefData) void capture(value) { data.schema = strings.Copy(value) }) }
+
+    fn Table(self) String { cells.Read(self.cell, fn(data myColumnDefData) String { strings.Copy(data.table) }) }
+
+    fn SetTable(self, value String) void { self.cell.Edit(fn(&data myColumnDefData) void capture(value) { data.table = strings.Copy(value) }) }
+
+    fn OrgTable(self) String { cells.Read(self.cell, fn(data myColumnDefData) String { strings.Copy(data.orgTable) }) }
+
+    fn SetOrgTable(self, value String) void { self.cell.Edit(fn(&data myColumnDefData) void capture(value) { data.orgTable = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data myColumnDefData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data myColumnDefData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn OrgName(self) String { cells.Read(self.cell, fn(data myColumnDefData) String { strings.Copy(data.orgName) }) }
+
+    fn SetOrgName(self, value String) void { self.cell.Edit(fn(&data myColumnDefData) void capture(value) { data.orgName = strings.Copy(value) }) }
+
+    fn Charset(self) u32 { cells.Read(self.cell, fn(data myColumnDefData) u32 { data.charset }) }
+
+    fn SetCharset(self, value u32) void { self.cell.Edit(fn(&data myColumnDefData) void capture(value) { data.charset = value }) }
+
+    fn Length(self) u32 { cells.Read(self.cell, fn(data myColumnDefData) u32 { data.length }) }
+
+    fn SetLength(self, value u32) void { self.cell.Edit(fn(&data myColumnDefData) void capture(value) { data.length = value }) }
+
+    fn TypeCode(self) u8 { cells.Read(self.cell, fn(data myColumnDefData) u8 { data.typeCode }) }
+
+    fn SetTypeCode(self, value u8) void { self.cell.Edit(fn(&data myColumnDefData) void capture(value) { data.typeCode = value }) }
+
+    fn Flags(self) u32 { cells.Read(self.cell, fn(data myColumnDefData) u32 { data.flags }) }
+
+    fn SetFlags(self, value u32) void { self.cell.Edit(fn(&data myColumnDefData) void capture(value) { data.flags = value }) }
+
+    fn Decimals(self) u8 { cells.Read(self.cell, fn(data myColumnDefData) u8 { data.decimals }) }
+
+    fn SetDecimals(self, value u8) void { self.cell.Edit(fn(&data myColumnDefData) void capture(value) { data.decimals = value }) }
+
+    fn ToMeta(self) ColumnMeta {
+        const m = NewColumnMeta(self.Name())
+        m.SetTypeName(MyCodecTypeName(self.TypeCode(), self.Flags(), self.Charset(), self.Length()))
+        m.SetTypeOid(u32.From(self.TypeCode()))
+        m.SetTable(self.OrgTable() if self.OrgTable() != "" else self.Table())
+        m.SetOrigin(self.OrgName())
+        return m
+    }
+}
+
+fn NoMyColumnDef() MyColumnDef { MyColumnDef { cell = cells.NullCell<myColumnDefData>() } }
+
+fn myColumnDefFields() myColumnDefData {
+
+    myColumnDefData {
+        schema = ""
+        table = ""
+        orgTable = ""
+        name = ""
+        orgName = ""
+        charset = 0
+        length = 0
+        typeCode = 0
+        flags = 0
+        decimals = 0
+    }
+}
+
+fn freshMyColumnDef() MyColumnDef {
+
+    MyColumnDef { cell = cells.NewCell(myColumnDefFields()) }
+}
+
+fn NewMyColumnDef() MyColumnDef {
+    const made = freshMyColumnDef()
+    made
+}
+
+fn MyColumnDefParse(payload values.Octets) Result<MyColumnDef, values.Fault> {
+    const r = NewMyReader(payload)
+    const c = NewMyColumnDef()
+    const got = r.LenencStr() else fault { return .Err(fault) }
+    const got2 = r.LenencStr() else fault { return .Err(fault) }
+    c.SetSchema(strings.Copy(got2))
+    const got3 = r.LenencStr() else fault { return .Err(fault) }
+    c.SetTable(strings.Copy(got3))
+    const got4 = r.LenencStr() else fault { return .Err(fault) }
+    c.SetOrgTable(strings.Copy(got4))
+    const got5 = r.LenencStr() else fault { return .Err(fault) }
+    c.SetName(strings.Copy(got5))
+    const got6 = r.LenencStr() else fault { return .Err(fault) }
+    c.SetOrgName(strings.Copy(got6))
+    const got7 = r.LenencInt() else fault { return .Err(fault) }
+    const got8 = r.U16() else fault { return .Err(fault) }
+    c.SetCharset(got8)
+    const got9 = r.U32() else fault { return .Err(fault) }
+    c.SetLength(got9)
+    const got10 = r.U8() else fault { return .Err(fault) }
+    c.SetTypeCode(got10)
+    const got11 = r.U16() else fault { return .Err(fault) }
+    c.SetFlags(got11)
+    const got12 = r.U8() else fault { return .Err(fault) }
+    c.SetDecimals(got12)
+    return .Ok(c)
+}
+
+struct myBigNumData {
+    w cells.List<u32>
+}
+
+struct MyBigNum implements cells.Handle<MyBigNum> {
+    cell cells.Cell<myBigNumData>
+
+    fn Clone(self) MyBigNum { MyBigNum { cell = self.cell.Clone() } }
+
+    fn Same(self, other MyBigNum) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn W(self) cells.List<u32> { cells.Read(self.cell, fn(data myBigNumData) cells.List<u32> { data.w.Clone() }) }
+
+    fn SetW(self, value cells.List<u32>) void { self.cell.Edit(fn(&data myBigNumData) void capture(value) { data.w = value.Clone() }) }
+
+    fn ToBytes(self, len i32) values.Octets {
+        const outB = values.NewOctets(len)
+        for k in range(0, len, 1) {
+            const limb = k / 4
+            const v = values.ByteOfU32((self.W().At(limb) >> values.UintOfI32(k % 4 * 8)) & 0xff) if limb < self.W().Size() else 0
+            outB.Set(len - 1 - k, v)
+        }
+        return outB.Copy()
+    }
+
+    fn Cmp(self, o MyBigNum) i32 {
+        for i in range(self.W().Size() - 1, 0 - 1, -1) {
+            if self.W().At(i) != o.W().At(i) {
+                return 1 if self.W().At(i) > o.W().At(i) else -1
+            }
+        }
+        return 0
+    }
+
+    fn Sub(self, o MyBigNum) void {
+        var borrow i64 = 0
+        for i in range(0, self.W().Size(), 1) {
+            var v = i64.From(self.W().At(i)) - i64.From(o.W().At(i)) - borrow
+            if v < 0 {
+                v += 0x100000000
+                borrow = 1
+            } else {
+                borrow = 0
+            }
+            self.W().Set(i, values.UintOfI64(v))
+        }
+    }
+
+    fn Add(self, o MyBigNum) void {
+        var carry u64 = 0
+        for i in range(0, self.W().Size(), 1) {
+            const v = values.AddU64(values.AddU64(u64.From(self.W().At(i)), u64.From(o.W().At(i))), carry)
+            self.W().Set(i, values.UintOfU64(v & 0xffffffff))
+            carry = v >> 32
+        }
+    }
+
+    fn Shl1(self) void {
+        var carry u32 = 0
+        for i in range(0, self.W().Size(), 1) {
+            const next = self.W().At(i) >> 31
+            self.W().Set(i, values.ShlU32(self.W().At(i), 1) | carry)
+            carry = next
+        }
+    }
+
+    fn Bit(self, i i32) bool {
+        return ((self.W().At(i / 32) >> values.UintOfI32(i % 32)) & 1) != 0
+    }
+
+    fn Bitlen(self) i32 {
+        for i in range(self.W().Size() - 1, 0 - 1, -1) {
+            if self.W().At(i) != 0 {
+                var b = 31
+                while ((self.W().At(i) >> values.UintOfI32(b)) & 1) == 0 {
+                    b -= 1
+                }
+                return i * 32 + b + 1
+            }
+        }
+        return 0
+    }
+
+    fn Duplicate(self) MyBigNum {
+        const n = NewMyBigNum(self.W().Size())
+        n.SetW(self.W().Copy())
+        return n
+    }
+}
+
+fn NoMyBigNum() MyBigNum { MyBigNum { cell = cells.NullCell<myBigNumData>() } }
+
+fn myBigNumFields() myBigNumData {
+
+    myBigNumData {
+        w = cells.NullList<u32>()
+    }
+}
+
+fn freshMyBigNum() MyBigNum {
+
+    MyBigNum { cell = cells.NewCell(myBigNumFields()) }
+}
+
+fn NewMyBigNum(limbs i32) MyBigNum {
+    const made = freshMyBigNum()
+    const items = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+    items.Resize(limbs, 0)
+    made.SetW(items.Clone())
+    made
+}
+
+fn MyBigNumFromBytes(be values.Octets, limbs i32) MyBigNum {
+    const n = NewMyBigNum(limbs)
+    var k = 0
+    var i = be.Size() - 1
+    while i >= 0 {
+        const limb = k / 4
+        if limb >= limbs break
+        n.W().Set(limb, n.W().At(limb) | values.ShlU32(u32.From(be.At(i)), values.IntOfU32(values.UintOfI32(k % 4 * 8))))
+        i -= 1
+        k += 1
+    }
+    return n
+}
+
+fn MyBigNumMulmod(a MyBigNum, b MyBigNum, m MyBigNum) MyBigNum {
+    const r = NewMyBigNum(m.W().Size())
+    for i in range(b.Bitlen() - 1, 0 - 1, -1) {
+        r.Shl1()
+        if r.Cmp(m) >= 0 {
+            r.Sub(m)
+        }
+        if b.Bit(i) {
+            r.Add(a)
+            if r.Cmp(m) >= 0 {
+                r.Sub(m)
+            }
+        }
+    }
+    return r
+}
+
+fn MyBigNumModpow(b MyBigNum, e MyBigNum, m MyBigNum) MyBigNum {
+    var result = NewMyBigNum(m.W().Size())
+    result.W().Set(0, 1)
+    const baseR = b.Duplicate()
+    while baseR.Cmp(m) >= 0 {
+        baseR.Sub(m)
+    }
+    for i in range(e.Bitlen() - 1, 0 - 1, -1) {
+        result = MyBigNumMulmod(result, result, m)
+        if e.Bit(i) {
+            result = MyBigNumMulmod(result, baseR, m)
+        }
+    }
+    return result
+}
+
+struct myRsaData {
+    made bool
+}
+
+struct MyRsa implements cells.Handle<MyRsa> {
+    cell cells.Cell<myRsaData>
+
+    fn Clone(self) MyRsa { MyRsa { cell = self.cell.Clone() } }
+
+    fn Same(self, other MyRsa) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoMyRsa() MyRsa { MyRsa { cell = cells.NullCell<myRsaData>() } }
+
+fn myRsaFields() myRsaData {
+
+    myRsaData {
+        made = true
+    }
+}
+
+fn freshMyRsa() MyRsa {
+
+    MyRsa { cell = cells.NewCell(myRsaFields()) }
+}
+
+fn NewMyRsa() MyRsa {
+    const made = freshMyRsa()
+    made
+}
+
+fn MyRsaDerLen(d values.Octets, &pos i32) Result<i32, values.Fault> {
+    if pos >= d.Size() {
+        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.Tr("The server public key is not valid.")))
+    }
+    const before = pos
+    pos += 1
+    const first = i32.From(d.At(before))
+    if first < 0x80 return .Ok(first)
+    const n = first & 0x7f
+    if n > 3 || pos + n > d.Size() {
+        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.Tr("The server public key is not valid.")))
+    }
+    var len = 0
+    for i in range(0, n, 1) {
+        const before2 = pos
+        pos += 1
+        len = values.ShlI32(len, 8) | i32.From(d.At(before2))
+    }
+    return .Ok(len)
+}
+
+fn MyRsaDerTake(d values.Octets, &pos i32, tag u8) Result<values.Octets, values.Fault> {
+    if pos >= d.Size() || i32.From(d.At(pos)) != i32.From(tag) {
+        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.Tr("The server public key is not valid.")))
+    }
+    pos += 1
+    const got = MyRsaDerLen(d, &pos) else fault { return .Err(fault) }
+    const len = got
+    if i64.From(pos) + i64.From(len) > i64.From(d.Size()) {
+        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.Tr("The server public key is not valid.")))
+    }
+    const outB = d.Slice(pos, pos + len)
+    pos += len
+    return .Ok(outB.Copy())
+}
+
+fn MyRsaStripZeros(v values.Octets) values.Octets {
+    var i = 0
+    while i < v.Size() - 1 && i32.From(v.At(i)) == 0 {
+        i += 1
+    }
+    return v.Slice(i, v.Size())
+}
+
+fn MyRsaParsePublicKey(pem String, &modulus values.Octets, &exponent values.Octets) Result<bool, values.Fault> {
+    const sb = cells.NewWriter()
+    const rsaPkcs1 = strings.Contains(pem, "BEGIN RSA PUBLIC KEY")
+    for line in cells.Split(pem, "\n", 0).Items() {
+        const l = cells.Strip(line)
+        if l == "" || strings.StartsWith(l, "-----") continue
+        sb.Append(l)
+    }
+    const der = values.DecodeBase64(sb.Text())
+    var pos = 0
+    var rsaSeq = values.NoOctets()
+    if rsaPkcs1 {
+        const got = MyRsaDerTake(der, &pos, 0x30) else fault { return .Err(fault) }
+        rsaSeq = got.Clone()
+    } else {
+        const got = MyRsaDerTake(der, &pos, 0x30) else fault { return .Err(fault) }
+        const spki = got.Clone()
+        var p = 0
+        const got2 = MyRsaDerTake(spki, &p, 0x30) else fault { return .Err(fault) }
+        const got3 = MyRsaDerTake(spki, &p, 0x03) else fault { return .Err(fault) }
+        const bitstr = got3.Clone()
+        if bitstr.Size() < 2 {
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.Tr("The server public key is not valid.")))
+        }
+        const inner = bitstr.Slice(1, bitstr.Size())
+        var q = 0
+        const got4 = MyRsaDerTake(inner, &q, 0x30) else fault { return .Err(fault) }
+        rsaSeq = got4.Clone()
+    }
+    var r = 0
+    const got = MyRsaDerTake(rsaSeq, &r, 0x02) else fault { return .Err(fault) }
+    modulus = MyRsaStripZeros(got)
+    const got2 = MyRsaDerTake(rsaSeq, &r, 0x02) else fault { return .Err(fault) }
+    exponent = MyRsaStripZeros(got2)
+    .Ok(true)
+}
+
+fn MyRsaMgf1(seed values.Octets, len i32) values.Octets {
+    const outB = values.NewOctets(0)
+    var counter u32 = 0
+    while outB.Size() < len {
+        const ba = values.NewOctets(0)
+        ba.AddAll(seed)
+        const c = values.OctetsOfInts([i32.From(values.ByteOfU32(counter >> 24)), i32.From(values.ByteOfU32(counter >> 16)), i32.From(values.ByteOfU32(counter >> 8)), i32.From(values.ByteOfU32(counter))])
+        ba.AddAll(c)
+        outB.AddAll(MyCodecDigest(platform.ChecksumType.Sha1, ba))
+        counter = values.AddU32(counter, 1)
+    }
+    const all = outB.Clone()
+    return all.Slice(0, len)
+}
+
+fn MyRsaRandomBytes(n i32) values.Octets {
+    const outB = values.NewOctets(n)
+    const f = openByteFile("/dev/urandom")
+    if !f.IsNull() && f.Read(outB) == values.UlongOfI32(n) return outB.Copy()
+    for i in range(0, n, 1) {
+        outB.Set(i, values.ByteOfI32(values.RandomBetween(0, 256)))
+    }
+    return outB.Copy()
+}
+
+fn MyRsaOaepPad(message values.Octets, k i32, seed values.Octets) Result<values.Octets, values.Fault> {
+    const hlen = 20
+    if message.Size() > k - 2 * hlen - 2 {
+        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.AUTH", i18n.Tr("The password is too long for the server key.")))
+    }
+    const lhash = MyCodecDigest(platform.ChecksumType.Sha1, values.NewOctets(0))
+    const dbLen = k - hlen - 1
+    const db = values.NewOctets(dbLen)
+    for i in range(0, hlen, 1) {
+        db.Set(i, lhash.At(i))
+    }
+    db.Set(dbLen - message.Size() - 1, 1)
+    for i in range(0, message.Size(), 1) {
+        db.Set(dbLen - message.Size() + i, message.At(i))
+    }
+    const dbMask = MyRsaMgf1(seed, dbLen)
+    for i in range(0, dbLen, 1) {
+        db.Set(i, values.ByteOfI32(i32.From(db.At(i)) ^ i32.From(dbMask.At(i))))
+    }
+    const seedMask = MyRsaMgf1(db, hlen)
+    const maskedSeed = values.NewOctets(hlen)
+    for i in range(0, hlen, 1) {
+        maskedSeed.Set(i, values.ByteOfI32(i32.From(seed.At(i)) ^ i32.From(seedMask.At(i))))
+    }
+    const em = values.NewOctets(k)
+    em.Set(0, 0)
+    for i in range(0, hlen, 1) {
+        em.Set(1 + i, maskedSeed.At(i))
+    }
+    for i in range(0, dbLen, 1) {
+        em.Set(1 + hlen + i, db.At(i))
+    }
+    return .Ok(em.Copy())
+}
+
+fn MyRsaEncryptOaep(pem String, message values.Octets) Result<values.Octets, values.Fault> {
+    var n = values.NoOctets()
+    var e = values.NoOctets()
+    const done = MyRsaParsePublicKey(pem, &n, &e) else fault { return .Err(fault) }
+    discard done
+    const k = n.Size()
+    const got = MyRsaOaepPad(message, k, MyRsaRandomBytes(20)) else fault { return .Err(fault) }
+    const em = got.Clone()
+    const limbs = (k + 3) / 4 + 1
+    const nm = MyBigNumFromBytes(n, limbs)
+    const emN = MyBigNumFromBytes(em, limbs)
+    const en = MyBigNumFromBytes(e, limbs)
+    return .Ok(MyBigNumModpow(emN, en, nm).ToBytes(k))
+}
+
+struct myWaiterData {
+    callback SourceFunc
+}
+
+struct MyWaiter implements cells.Handle<MyWaiter> {
+    cell cells.Cell<myWaiterData>
+
+    fn Clone(self) MyWaiter { MyWaiter { cell = self.cell.Clone() } }
+
+    fn Same(self, other MyWaiter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Callback(self) SourceFunc { cells.Read(self.cell, fn(data myWaiterData) SourceFunc { data.callback.Clone() }) }
+
+    fn SetCallback(self, value SourceFunc) void { self.cell.Edit(fn(&data myWaiterData) void capture(value) { data.callback = value.Clone() }) }
+}
+
+fn NoMyWaiter() MyWaiter { MyWaiter { cell = cells.NullCell<myWaiterData>() } }
+
+fn myWaiterFields() myWaiterData {
+
+    myWaiterData {
+        callback = NoSourceFunc()
+    }
+}
+
+fn freshMyWaiter() MyWaiter {
+
+    MyWaiter { cell = cells.NewCell(myWaiterFields()) }
+}
+
+fn NewMyWaiter(cb SourceFunc) MyWaiter {
+    const made = freshMyWaiter()
+    made.SetCallback(cb.Clone())
+    made
+}
+
+struct mysqlCursorData {
+    engine MysqlEngine
+    defs cells.List<MyColumnDef>
+    binary bool
+    stmtId u32
+    hasStmt bool
+    index i64
+}
+
+struct MysqlCursor implements cells.Handle<MysqlCursor> {
+    base Cursor
+    cell cells.Cell<mysqlCursorData>
+
+    fn Clone(self) MysqlCursor { MysqlCursor { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other MysqlCursor) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Engine(self) MysqlEngine { cells.Read(self.cell, fn(data mysqlCursorData) MysqlEngine { data.engine.Clone() }) }
+
+    fn SetEngine(self, value MysqlEngine) void { self.cell.Edit(fn(&data mysqlCursorData) void capture(value) { data.engine = value.Clone() }) }
+
+    fn Defs(self) cells.List<MyColumnDef> { cells.Read(self.cell, fn(data mysqlCursorData) cells.List<MyColumnDef> { data.defs.Clone() }) }
+
+    fn SetDefs(self, value cells.List<MyColumnDef>) void { self.cell.Edit(fn(&data mysqlCursorData) void capture(value) { data.defs = value.Clone() }) }
+
+    fn Binary(self) bool { cells.Read(self.cell, fn(data mysqlCursorData) bool { data.binary }) }
+
+    fn SetBinary(self, value bool) void { self.cell.Edit(fn(&data mysqlCursorData) void capture(value) { data.binary = value }) }
+
+    fn StmtId(self) u32 { cells.Read(self.cell, fn(data mysqlCursorData) u32 { data.stmtId }) }
+
+    fn SetStmtId(self, value u32) void { self.cell.Edit(fn(&data mysqlCursorData) void capture(value) { data.stmtId = value }) }
+
+    fn HasStmt(self) bool { cells.Read(self.cell, fn(data mysqlCursorData) bool { data.hasStmt }) }
+
+    fn SetHasStmt(self, value bool) void { self.cell.Edit(fn(&data mysqlCursorData) void capture(value) { data.hasStmt = value }) }
+
+    fn Index(self) i64 { cells.Read(self.cell, fn(data mysqlCursorData) i64 { data.index }) }
+
+    fn SetIndex(self, value i64) void { self.cell.Edit(fn(&data mysqlCursorData) void capture(value) { data.index = value }) }
+
+    fn Fetch(self, maxRows i32, cancellable streams.Cancellable) Result<cells.List<Row>, values.Fault> {
+        const rows = cells.Handles<Row>()
+        if self.base.Done() return .Ok(rows)
+        var failure Option<values.Fault> = .None
+        while true {
+            while rows.Size() < maxRows {
+                if !cancellable.IsNull() && cancellable.IsCancelled() break
+                const got = self.Engine().ReadRow(self.Defs(), self.Binary(), self.Index()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const row = got.Clone()
+                if row.IsNull() {
+                    const done = self.Finish() else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done
+                    break
+                }
+                rows.Add(row.Clone())
+                self.SetIndex(self.Index() + 1)
+            }
+            if !failure.IsNone() break
+            break
+        }
+        match failure {
+            Some(e): {
+                self.base.SetDone(true)
+                const done = self.Engine().FinishCursor(self, false) else fault { return .Err(fault) }
+                discard done
+                return .Err(e.Clone())
+            }
+            None: {}
+        }
+        return .Ok(rows)
+    }
+
+    fn Finish(self) Result<bool, values.Fault> {
+        self.base.SetDone(true)
+        const done = self.Engine().FinishCursor(self, true) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn CloseAsync(self) Result<bool, values.Fault> {
+        if self.base.Done() return .Ok(true)
+        self.base.SetDone(true)
+        const done = self.Engine().AbandonCursor(self) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+}
+
+fn NoMysqlCursor() MysqlCursor { MysqlCursor { base = NoCursor() cell = cells.NullCell<mysqlCursorData>() } }
+
+fn mysqlCursorFields() mysqlCursorData {
+
+    mysqlCursorData {
+        engine = NoMysqlEngine()
+        defs = cells.NullList<MyColumnDef>()
+        binary = false
+        stmtId = 0
+        hasStmt = false
+        index = 0
+    }
+}
+
+fn freshMysqlCursor() MysqlCursor {
+    const cell0 = cells.NewCell(mysqlCursorFields())
+    MysqlCursor { base = Cursor { cell = cells.NewCell(cursorFields()) sort = .MysqlCursor(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewMysqlCursor(engine MysqlEngine, defs cells.List<MyColumnDef>, binary bool) MysqlCursor {
+    const made = freshMysqlCursor()
+    made.SetEngine(engine.Clone())
+    made.SetDefs(defs.Clone())
+    made.SetBinary(binary)
+    for d in defs.Items() {
+        made.base.Columns().Add(d.ToMeta())
+    }
+    made.base.SetDone(defs.Size() == 0)
+    made
+}
+
+struct mysqlEngineData {
+    socketConn streams.IOStream
+    io streams.IOStream
+    input streams.InputStream
+    output streams.OutputStream
+    rbuf values.Octets
+    rpos i32
+    rlen i32
+    seq u8
+    caps u32
+    password String
+    statusFlags u32
+    busy bool
+    waiters cells.List<MyWaiter>
+    viaSocket bool
+    lastInsertId i64
+    lastWarnings u32
+    authPath String
+    threadId u32
+    tlsActive bool
+    isMariadb bool
+    serverCaps u32
+}
+
+struct MysqlEngine implements cells.Handle<MysqlEngine> {
+    base Engine
+    cell cells.Cell<mysqlEngineData>
+
+    fn Clone(self) MysqlEngine { MysqlEngine { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other MysqlEngine) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn SocketConn(self) streams.IOStream { cells.Read(self.cell, fn(data mysqlEngineData) streams.IOStream { data.socketConn.Clone() }) }
+
+    fn SetSocketConn(self, value streams.IOStream) void { self.cell.Edit(fn(&data mysqlEngineData) void capture(value) { data.socketConn = value.Clone() }) }
+
+    fn Io(self) streams.IOStream { cells.Read(self.cell, fn(data mysqlEngineData) streams.IOStream { data.io.Clone() }) }
+
+    fn SetIo(self, value streams.IOStream) void { self.cell.Edit(fn(&data mysqlEngineData) void capture(value) { data.io = value.Clone() }) }
+
+    fn Input(self) streams.InputStream { cells.Read(self.cell, fn(data mysqlEngineData) streams.InputStream { data.input.Clone() }) }
+
+    fn SetInput(self, value streams.InputStream) void { self.cell.Edit(fn(&data mysqlEngineData) void capture(value) { data.input = value.Clone() }) }
+
+    fn Output(self) streams.OutputStream { cells.Read(self.cell, fn(data mysqlEngineData) streams.OutputStream { data.output.Clone() }) }
+
+    fn SetOutput(self, value streams.OutputStream) void { self.cell.Edit(fn(&data mysqlEngineData) void capture(value) { data.output = value.Clone() }) }
+
+    fn Rbuf(self) values.Octets { cells.Read(self.cell, fn(data mysqlEngineData) values.Octets { data.rbuf.Clone() }) }
+
+    fn SetRbuf(self, value values.Octets) void { self.cell.Edit(fn(&data mysqlEngineData) void capture(value) { data.rbuf = value.Clone() }) }
+
+    fn Rpos(self) i32 { cells.Read(self.cell, fn(data mysqlEngineData) i32 { data.rpos }) }
+
+    fn SetRpos(self, value i32) void { self.cell.Edit(fn(&data mysqlEngineData) void capture(value) { data.rpos = value }) }
+
+    fn Rlen(self) i32 { cells.Read(self.cell, fn(data mysqlEngineData) i32 { data.rlen }) }
+
+    fn SetRlen(self, value i32) void { self.cell.Edit(fn(&data mysqlEngineData) void capture(value) { data.rlen = value }) }
+
+    fn Seq(self) u8 { cells.Read(self.cell, fn(data mysqlEngineData) u8 { data.seq }) }
+
+    fn SetSeq(self, value u8) void { self.cell.Edit(fn(&data mysqlEngineData) void capture(value) { data.seq = value }) }
+
+    fn Caps(self) u32 { cells.Read(self.cell, fn(data mysqlEngineData) u32 { data.caps }) }
+
+    fn SetCaps(self, value u32) void { self.cell.Edit(fn(&data mysqlEngineData) void capture(value) { data.caps = value }) }
+
+    fn Password(self) String { cells.Read(self.cell, fn(data mysqlEngineData) String { strings.Copy(data.password) }) }
+
+    fn SetPassword(self, value String) void { self.cell.Edit(fn(&data mysqlEngineData) void capture(value) { data.password = strings.Copy(value) }) }
+
+    fn StatusFlags(self) u32 { cells.Read(self.cell, fn(data mysqlEngineData) u32 { data.statusFlags }) }
+
+    fn SetStatusFlags(self, value u32) void { self.cell.Edit(fn(&data mysqlEngineData) void capture(value) { data.statusFlags = value }) }
+
+    fn Busy(self) bool { cells.Read(self.cell, fn(data mysqlEngineData) bool { data.busy }) }
+
+    fn SetBusy(self, value bool) void { self.cell.Edit(fn(&data mysqlEngineData) void capture(value) { data.busy = value }) }
+
+    fn Waiters(self) cells.List<MyWaiter> { cells.Read(self.cell, fn(data mysqlEngineData) cells.List<MyWaiter> { data.waiters.Clone() }) }
+
+    fn SetWaiters(self, value cells.List<MyWaiter>) void { self.cell.Edit(fn(&data mysqlEngineData) void capture(value) { data.waiters = value.Clone() }) }
+
+    fn ViaSocket(self) bool { cells.Read(self.cell, fn(data mysqlEngineData) bool { data.viaSocket }) }
+
+    fn SetViaSocket(self, value bool) void { self.cell.Edit(fn(&data mysqlEngineData) void capture(value) { data.viaSocket = value }) }
+
+    fn LastInsertId(self) i64 { cells.Read(self.cell, fn(data mysqlEngineData) i64 { data.lastInsertId }) }
+
+    fn SetLastInsertId(self, value i64) void { self.cell.Edit(fn(&data mysqlEngineData) void capture(value) { data.lastInsertId = value }) }
+
+    fn LastWarnings(self) u32 { cells.Read(self.cell, fn(data mysqlEngineData) u32 { data.lastWarnings }) }
+
+    fn SetLastWarnings(self, value u32) void { self.cell.Edit(fn(&data mysqlEngineData) void capture(value) { data.lastWarnings = value }) }
+
+    fn AuthPath(self) String { cells.Read(self.cell, fn(data mysqlEngineData) String { strings.Copy(data.authPath) }) }
+
+    fn SetAuthPath(self, value String) void { self.cell.Edit(fn(&data mysqlEngineData) void capture(value) { data.authPath = strings.Copy(value) }) }
+
+    fn ThreadId(self) u32 { cells.Read(self.cell, fn(data mysqlEngineData) u32 { data.threadId }) }
+
+    fn SetThreadId(self, value u32) void { self.cell.Edit(fn(&data mysqlEngineData) void capture(value) { data.threadId = value }) }
+
+    fn TlsActive(self) bool { cells.Read(self.cell, fn(data mysqlEngineData) bool { data.tlsActive }) }
+
+    fn SetTlsActive(self, value bool) void { self.cell.Edit(fn(&data mysqlEngineData) void capture(value) { data.tlsActive = value }) }
+
+    fn IsMariadb(self) bool { cells.Read(self.cell, fn(data mysqlEngineData) bool { data.isMariadb }) }
+
+    fn SetIsMariadb(self, value bool) void { self.cell.Edit(fn(&data mysqlEngineData) void capture(value) { data.isMariadb = value }) }
+
+    fn ServerCaps(self) u32 { cells.Read(self.cell, fn(data mysqlEngineData) u32 { data.serverCaps }) }
+
+    fn SetServerCaps(self, value u32) void { self.cell.Edit(fn(&data mysqlEngineData) void capture(value) { data.serverCaps = value }) }
+
+    fn Acquire(self) void {
+        while self.Busy() {
+            const waiting = fibers.Current()
+            const resume = NewSourceFunc(fn() bool capture($waiting) {
+                waiting.Resume()
+                false
+            })
+            self.Waiters().Add(NewMyWaiter(resume))
+            fibers.Pause()
+        }
+        self.SetBusy(true)
+    }
+
+    fn Release(self) void {
+        self.SetBusy(false)
+        const w = self.Waiters().RemoveAt(0)
+        if !w.IsNull() {
+            const resume = w.Callback().Clone()
+            discard sit.AddIdle(200, fn() bool capture($resume) { resume.Call() })
+        }
+    }
+
+    fn Fill(self, need i32) Result<bool, values.Fault> {
+        if self.Rpos() > 0 && self.Rpos() == self.Rlen() {
+            self.SetRpos(0)
+            self.SetRlen(0)
+        }
+        if self.Rlen() - self.Rpos() >= need return .Ok(true)
+        if self.Rpos() > 0 {
+            const left = self.Rlen() - self.Rpos()
+            self.Rbuf().Write(0, self.Rbuf(), self.Rpos(), left)
+            self.SetRpos(0)
+            self.SetRlen(left)
+        }
+        if need > self.Rbuf().Size() {
+            self.Rbuf().Resize(need + 65536)
+        }
+        while self.Rlen() < need {
+            const tmp = values.NewOctets(self.Rbuf().Size() - self.Rlen())
+            const got = self.Input().Read(tmp, streams.NoCancellable()) else fault { return .Err(fault) }
+            const n = got
+            if n <= 0 {
+                self.base.SetConnected(false)
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Tr("The server closed the connection.")))
+            }
+            self.Rbuf().Write(self.Rlen(), tmp, 0, values.IntOfI64(n))
+            self.SetRlen(self.Rlen() + values.IntOfI64(n))
+        }
+        .Ok(true)
+    }
+
+    fn ReadPacket(self) Result<values.Octets, values.Fault> {
+        const payload = values.NewOctets(0)
+        while true {
+            const done = self.Fill(4) else fault { return .Err(fault) }
+            discard done
+            const len = (i32.From(self.Rbuf().At(self.Rpos())) | (i32.From(self.Rbuf().At(self.Rpos() + 1)) << 8)) | (i32.From(self.Rbuf().At(self.Rpos() + 2)) << 16)
+            self.SetSeq(values.ByteOfI32(i32.From(self.Rbuf().At(self.Rpos() + 3)) + 1))
+            self.SetRpos(self.Rpos() + 4)
+            if len > 0 {
+                const done2 = self.Fill(len) else fault { return .Err(fault) }
+                discard done2
+                payload.AddAll(self.Rbuf().Slice(self.Rpos(), self.Rpos() + len))
+                self.SetRpos(self.Rpos() + len)
+            }
+            if len < MyCodecMaxPayload() break
+        }
+        return .Ok(payload.Clone())
+    }
+
+    fn WritePacket(self, payload values.Octets, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        var result u8 = self.Seq()
+        const outcome = MyCodecFrame(payload, &result)
+        self.SetSeq(result)
+        const framed = outcome.Clone()
+        var written u64 = 0
+        var count i64 = 0
+        const got = self.Output().WriteAll(framed, &count, cancellable) else fault { return .Err(fault) }
+        written = values.UlongOfI64(count)
+        const got2 = self.Output().Flush(cancellable) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn Command(self, cmd u8, body values.Octets) Result<bool, values.Fault> {
+        self.SetSeq(0)
+        const w = NewMyWriter()
+        w.U8(u32.From(cmd))
+        w.Bytes(body)
+        const done = self.WritePacket(w.Take(), streams.NoCancellable()) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn ServerError(self, p values.Octets) values.Fault {
+        var failure Option<values.Fault> = .None
+        while true {
+            const r = NewMyReader(p)
+            const got = r.U8() else fault {
+                failure = .Some(fault)
+                break
+            }
+            const got2 = r.U16() else fault {
+                failure = .Some(fault)
+                break
+            }
+            const code = got2
+            var stateValue = ""
+            if !r.AtEnd() && i32.From(r.Data().At(r.Pos())) == 35 {
+                const got3 = r.U8() else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const got4 = r.Take(5) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                stateValue = MyCodecToStr(got4)
+            }
+            const msg = r.RestStr()
+            if stateValue != "" return values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", msg + " (" + format.U32(code) + ", " + stateValue + ")")
+            return values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", msg + " (" + format.U32(code) + ")")
+        }
+        match failure {
+            Some(e): {
+                return values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.Tr("The server sent an invalid error packet."))
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn IsEof(self, p values.Octets) bool {
+        if p.Size() == 0 || i32.From(p.At(0)) != 0xfe return false
+        if (self.Caps() & MyCodecDeprecateEof()) != 0 return p.Size() < MyCodecMaxPayload()
+        return p.Size() < 9
+    }
+
+    fn ParseOk(self, p values.Octets, res QueryResult) Result<bool, values.Fault> {
+        const r = NewMyReader(p)
+        const got = r.U8() else fault { return .Err(fault) }
+        const got2 = r.LenencInt() else fault { return .Err(fault) }
+        const affected = got2
+        const got3 = r.LenencInt() else fault { return .Err(fault) }
+        self.SetLastInsertId(values.LongOfU64(got3))
+        const got4 = r.U16() else fault { return .Err(fault) }
+        self.SetStatusFlags(got4)
+        const got5 = r.U16() else fault { return .Err(fault) }
+        self.SetLastWarnings(got5)
+        if !res.IsNull() {
+            if res.Affected() < 0 {
+                res.SetAffected(0)
+            }
+            res.SetAffected(res.Affected() + values.LongOfU64(affected))
+        }
+        .Ok(true)
+    }
+
+    fn ParseEof(self, p values.Octets) Result<bool, values.Fault> {
+        if (self.Caps() & MyCodecDeprecateEof()) != 0 && p.Size() >= 7 {
+            const done = self.ParseOk(p, NoQueryResult()) else fault { return .Err(fault) }
+            discard done
+            return .Ok(true)
+        }
+        const r = NewMyReader(p)
+        const got = r.U8() else fault { return .Err(fault) }
+        if r.Remaining() >= 4 {
+            const got2 = r.U16() else fault { return .Err(fault) }
+            self.SetLastWarnings(got2)
+            const got3 = r.U16() else fault { return .Err(fault) }
+            self.SetStatusFlags(got3)
+        }
+        .Ok(true)
+    }
+
+    fn Open(self, pw Option<String>, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        self.SetPassword(cells.Or(pw, ""))
+        const client = streams.NewSocketClient()
+        client.Timeout = values.UintOfI32(self.base.Config().ConnectTimeout()) if self.base.Config().ConnectTimeout() > 0 else 10
+        var failure Option<values.Fault> = .None
+        while true {
+            if self.base.Config().SocketPath() != "" {
+                const got = MysqlEngineUnixAddress(self.base.Config().SocketPath()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const got2 = client.Connect(got, cancellable) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                self.SetSocketConn(got2.Clone())
+                self.SetViaSocket(true)
+            } else {
+                const got = client.ConnectToHost(self.base.Config().Host(), values.UshortOfI32(self.base.Config().EffectivePort()), cancellable) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                self.SetSocketConn(got.Clone())
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill1(i18n.Tr("Can't reach the server: %s"), e.Message)))
+            }
+            None: {}
+        }
+        self.SetIo(self.SocketConn())
+        self.SetInput(self.Io().Input())
+        self.SetOutput(self.Io().Output())
+        self.SetRpos(0)
+        self.SetRlen(0)
+        const got = self.ReadPacket() else fault { return .Err(fault) }
+        const hs = got.Clone()
+        if hs.Size() > 0 && i32.From(hs.At(0)) == 0xff {
+            return .Err(self.ServerError(hs))
+        }
+        const r = NewMyReader(hs)
+        const got2 = r.U8() else fault { return .Err(fault) }
+        const proto = got2
+        if i32.From(proto) != 10 {
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.Tr("The server uses an unsupported protocol version.")))
+        }
+        const got3 = r.NullStr() else fault { return .Err(fault) }
+        self.base.SetServerVersion(strings.Copy(got3))
+        self.SetIsMariadb(strings.Contains(self.base.ServerVersion(), "MariaDB"))
+        const got4 = r.U32() else fault { return .Err(fault) }
+        self.SetThreadId(got4)
+        const nonce = values.NewOctets(0)
+        const got5 = r.Take(8) else fault { return .Err(fault) }
+        nonce.AddAll(got5)
+        const got6 = r.U8() else fault { return .Err(fault) }
+        const got7 = r.U16() else fault { return .Err(fault) }
+        var scaps = got7
+        var authLen u8 = 0
+        var plugin = "mysql_native_password"
+        if !r.AtEnd() {
+            const got8 = r.U8() else fault { return .Err(fault) }
+            const got9 = r.U16() else fault { return .Err(fault) }
+            const got10 = r.U16() else fault { return .Err(fault) }
+            scaps = scaps | values.ShlU32(got10, 16)
+            const got11 = r.U8() else fault { return .Err(fault) }
+            authLen = got11
+            const got12 = r.Take(10) else fault { return .Err(fault) }
+            if (scaps & MyCodecSecureConnection()) != 0 {
+                const n2 = numeric.MaxInt(13, i32.From(authLen) - 8)
+                const got13 = r.Take(numeric.MinInt(n2, r.Remaining())) else fault { return .Err(fault) }
+                const part2 = got13.Clone()
+                var keep = part2.Size()
+                if keep > 0 && i32.From(part2.At(keep - 1)) == 0 {
+                    keep -= 1
+                }
+                nonce.AddAll(part2.Slice(0, keep))
+            }
+            if (scaps & MyCodecPluginAuth()) != 0 && !r.AtEnd() {
+                const got13 = r.NullStr() else fault { return .Err(fault) }
+                plugin = strings.Copy(got13)
+            }
+        }
+        self.SetServerCaps(scaps)
+        const nonceB = nonce.Clone()
+        var want = ((((((((((MyCodecLongPassword() | MyCodecFoundRows()) | MyCodecLongFlag()) | MyCodecProtocol41()) | MyCodecTransactions()) | MyCodecSecureConnection()) | MyCodecMultiStatements()) | MyCodecMultiResults()) | MyCodecPsMultiResults()) | MyCodecPluginAuth()) | MyCodecPluginAuthLenenc()) | MyCodecDeprecateEof()
+        if self.base.Config().Database() != "" {
+            want = want | MyCodecConnectWithDb()
+        }
+        self.SetCaps(want & scaps)
+        if (self.Caps() & MyCodecProtocol41()) == 0 {
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.Tr("The server is too old.")))
+        }
+        var useTls = false
+        const serverTls = (scaps & MyCodecSsl()) != 0
+        const subject = self.base.Config().SslMode()
+        match subject {
+            Disable: {
+            }
+            Prefer: {
+                useTls = serverTls && !self.ViaSocket()
+            }
+            _: {
+                if !serverTls {
+                    return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.TLS", i18n.Tr("The server does not support encrypted connections.")))
+                }
+                useTls = true
+            }
+        }
+        if useTls {
+            self.SetCaps(self.Caps() | MyCodecSsl())
+            const w = NewMyWriter()
+            w.U32(self.Caps())
+            w.U32(16777216)
+            w.U8(45)
+            w.Zeros(23)
+            const done = self.WritePacket(w.Take(), cancellable) else fault { return .Err(fault) }
+            discard done
+            const done2 = self.StartTls(cancellable) else fault { return .Err(fault) }
+            discard done2
+        }
+        const auth = self.AuthResponse(plugin, nonceB)
+        const hw = NewMyWriter()
+        hw.U32(self.Caps())
+        hw.U32(16777216)
+        hw.U8(45)
+        hw.Zeros(23)
+        hw.NullStr(self.base.Config().User())
+        if (self.Caps() & MyCodecPluginAuthLenenc()) != 0 {
+            hw.LenencBytes(auth)
+        } else {
+            hw.U8(values.UintOfI32(auth.Size()))
+            hw.Bytes(auth)
+        }
+        if (self.Caps() & MyCodecConnectWithDb()) != 0 {
+            hw.NullStr(self.base.Config().Database())
+        }
+        if (self.Caps() & MyCodecPluginAuth()) != 0 {
+            hw.NullStr(plugin)
+        }
+        const done = self.WritePacket(hw.Take(), cancellable) else fault { return .Err(fault) }
+        discard done
+        const done2 = self.AuthLoop(plugin, nonceB, cancellable) else fault { return .Err(fault) }
+        discard done2
+        self.base.SetConnected(true)
+        self.base.SetCurrentDatabase(self.base.Config().Database())
+        .Ok(true)
+    }
+
+    fn StartTls(self, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        var failure Option<values.Fault> = .None
+        while true {
+            const identity = streams.HostAddress(self.base.Config().TlsHost(), values.UshortOfI32(self.base.Config().EffectivePort()))
+            const tls = streams.SecureClient(self.SocketConn(), identity.Host)
+            if self.base.Config().SslMode() == SslMode.VerifyFull {
+                if self.base.Config().SslCaFile() != "" {
+                    const got = streams.CertificateFromFile(self.base.Config().SslCaFile()) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    tls.SetAuthority(got.Clone())
+                }
+                tls.OnAcceptCertificate(fn(peer streams.Certificate, flags i32) bool {
+                    false
+                })
+            } else {
+                tls.OnAcceptCertificate(fn(peer streams.Certificate, flags i32) bool {
+                    true
+                })
+            }
+            const got = tls.Handshake(cancellable) else fault {
+                failure = .Some(fault)
+                break
+            }
+            self.SetIo(tls.Clone())
+            self.SetInput(tls.Input())
+            self.SetOutput(tls.Output())
+            self.SetTlsActive(true)
+            break
+        }
+        match failure {
+            Some(e): {
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.TLS", i18n.Fill1(i18n.Tr("The encrypted connection failed: %s"), e.Message)))
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+
+    fn Secure(self) bool {
+        return self.TlsActive() || self.ViaSocket()
+    }
+
+    fn AuthResponse(self, plugin String, nonce values.Octets) values.Octets {
+        if plugin == "caching_sha2_password" return MyCodecSha2Scramble(self.Password(), nonce)
+        if plugin == "mysql_clear_password" return MyCodecXorPassword(self.Password(), values.NewOctets(0))
+        if plugin == "sha256_password" {
+            if self.Secure() return MyCodecXorPassword(self.Password(), values.NewOctets(0))
+            const req = values.OctetsOfInts([1])
+            return values.OctetsOfInts([0]) if self.Password() == "" else req.Copy()
+        }
+        return MyCodecNativeScramble(self.Password(), nonce)
+    }
+
+    fn AuthLoop(self, firstPlugin String, firstNonce values.Octets, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        var plugin = strings.Copy(firstPlugin)
+        var nonce = firstNonce.Copy()
+        self.SetAuthPath("fast" if plugin == "caching_sha2_password" else ("native" if plugin == "mysql_native_password" else strings.Copy(plugin)))
+        for round in range(0, 8, 1) {
+            const got = self.ReadPacket() else fault { return .Err(fault) }
+            const p = got.Clone()
+            if p.Size() == 0 {
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.Tr("The server sent an empty authentication reply.")))
+            }
+            const subject = p.At(0)
+            if subject == 0x00 {
+                const done = self.ParseOk(p, NoQueryResult()) else fault { return .Err(fault) }
+                discard done
+                return .Ok(true)
+            }
+            if subject == 0xff {
+                const err = self.ServerError(p)
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.AUTH", i18n.Fill1(i18n.Tr("Authentication failed: %s"), err.Message)))
+            }
+            if subject == 0xfe {
+                const r = NewMyReader(p)
+                const got2 = r.U8() else fault { return .Err(fault) }
+                const got3 = r.NullStr() else fault { return .Err(fault) }
+                plugin = strings.Copy(got3)
+                const data = r.Rest()
+                var keep = data.Size()
+                if keep > 0 && i32.From(data.At(keep - 1)) == 0 {
+                    keep -= 1
+                }
+                nonce = data.Slice(0, keep)
+                self.SetAuthPath("fast" if plugin == "caching_sha2_password" else ("native" if plugin == "mysql_native_password" else strings.Copy(plugin)))
+                const done = self.WritePacket(self.AuthResponse(plugin, nonce), cancellable) else fault { return .Err(fault) }
+                discard done
+            }
+            if subject == 0x01 {
+                while true {
+                    const more = p.Slice(1, p.Size())
+                    if plugin == "caching_sha2_password" && more.Size() == 1 && i32.From(more.At(0)) == 3 {
+                        self.SetAuthPath("fast")
+                        break
+                    }
+                    if plugin == "caching_sha2_password" && more.Size() == 1 && i32.From(more.At(0)) == 4 {
+                        if self.Secure() {
+                            self.SetAuthPath("full-tls" if self.TlsActive() else "full-socket")
+                            const done = self.WritePacket(MyCodecXorPassword(self.Password(), values.NewOctets(0)), cancellable) else fault { return .Err(fault) }
+                            discard done
+                        } else {
+                            self.SetAuthPath("full-rsa")
+                            const req = values.OctetsOfInts([2])
+                            const done = self.WritePacket(req, cancellable) else fault { return .Err(fault) }
+                            discard done
+                        }
+                        break
+                    }
+                    const pem = MyCodecToStr(more)
+                    if strings.Contains(pem, "BEGIN") && strings.Contains(pem, "KEY") {
+                        const got2 = MyRsaEncryptOaep(pem, MyCodecXorPassword(self.Password(), nonce)) else fault { return .Err(fault) }
+                        const enc = got2.Clone()
+                        const done = self.WritePacket(enc, cancellable) else fault { return .Err(fault) }
+                        discard done
+                        break
+                    }
+                    return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.AUTH", i18n.Tr("The server asked for an unsupported authentication step.")))
+                }
+            }
+            if subject != 0x00 && subject != 0xff && subject != 0xfe && subject != 0x01 {
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.AUTH", i18n.Tr("The server sent an unexpected authentication reply.")))
+            }
+        }
+        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.AUTH", i18n.Tr("Authentication did not finish.")))
+    }
+
+    fn CloseAsync(self) void {
+        if self.SocketConn().IsNull() return
+        var failure Option<values.Fault> = .None
+        while true {
+            if self.base.Connected() && !self.Busy() {
+                self.SetSeq(0)
+                const quit = values.OctetsOfInts([0x01])
+                const done = self.WritePacket(quit, streams.NoCancellable()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+            }
+            break
+        }
+        var failure2 Option<values.Fault> = .None
+        while true {
+            const got = self.Io().Close(streams.NoCancellable()) else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            break
+        }
+        self.base.SetConnected(false)
+        self.SetSocketConn(streams.NoIOStream())
+    }
+
+    fn CancelRunning(self) void {
+        if !self.Busy() || self.ThreadId() == 0 return
+        const owner = self.Clone()
+        fibers.Start(fn() void capture($owner) {
+            owner.KillFromSide(u64.From(owner.ThreadId()), true)
+        })
+    }
+
+    fn KillFromSide(self, id u64, queryOnly bool) void {
+        const side = NewMysqlEngine(self.base.Config().Copy())
+        side.base.Config().SetDatabase("")
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = side.Open(.Some(self.Password()), streams.NoCancellable()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            const got = side.Execute("KILL " + ("QUERY" if queryOnly else "CONNECTION") + " " + format.U64(id), cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault {
+                failure = .Some(fault)
+                break
+            }
+            break
+        }
+        side.CloseAsync()
+    }
+
+    fn ReadDefs(self, count i32) Result<cells.List<MyColumnDef>, values.Fault> {
+        const defs = cells.Handles<MyColumnDef>()
+        for i in range(0, count, 1) {
+            const got = self.ReadPacket() else fault { return .Err(fault) }
+            const got2 = MyColumnDefParse(got) else fault { return .Err(fault) }
+            defs.Add(got2.Clone())
+        }
+        if (self.Caps() & MyCodecDeprecateEof()) == 0 {
+            const got = self.ReadPacket() else fault { return .Err(fault) }
+            const eof = got.Clone()
+            if !self.IsEof(eof) {
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.Tr("The server sent an unexpected packet after the columns.")))
+            }
+        }
+        return .Ok(defs)
+    }
+
+    fn ReadRow(self, defs cells.List<MyColumnDef>, binary bool, index i64) Result<Row, values.Fault> {
+        const got = self.ReadPacket() else fault { return .Err(fault) }
+        const p = got.Clone()
+        if p.Size() > 0 && i32.From(p.At(0)) == 0xff {
+            return .Err(self.ServerError(p))
+        }
+        if self.IsEof(p) {
+            const done = self.ParseEof(p) else fault { return .Err(fault) }
+            discard done
+            return .Ok(NoRow())
+        }
+        const r = NewMyReader(p)
+        const items = cells.Handles<DbValue>()
+        items.Resize(defs.Size(), NoDbValue())
+        const vals = items.Clone()
+        if binary {
+            const got2 = r.U8() else fault { return .Err(fault) }
+            const nb = (defs.Size() + 7 + 2) / 8
+            const got3 = r.Take(nb) else fault { return .Err(fault) }
+            const bitmap = got3.Clone()
+            for i in range(0, defs.Size(), 1) {
+                const bit = i + 2
+                if (i32.From(bitmap.At(bit / 8)) & values.ShlI32(1, bit % 8)) != 0 {
+                    vals.Set(i, NewDbValueNull())
+                } else {
+                    const got4 = MyCodecDecodeBinary(defs.At(i), r) else fault { return .Err(fault) }
+                    vals.Set(i, got4.Clone())
+                }
+            }
+        } else {
+            for i in range(0, defs.Size(), 1) {
+                const got2 = r.LenencBytes() else fault { return .Err(fault) }
+                vals.Set(i, MyCodecDecodeText(defs.At(i), got2))
+            }
+        }
+        return .Ok(NewRow(index, vals))
+    }
+
+    fn ReadResultHead(self, res QueryResult) Result<cells.List<MyColumnDef>, values.Fault> {
+        const got = self.ReadPacket() else fault { return .Err(fault) }
+        const p = got.Clone()
+        if p.Size() == 0 {
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.Tr("The server sent an empty reply.")))
+        }
+        if i32.From(p.At(0)) == 0xff {
+            return .Err(self.ServerError(p))
+        }
+        if i32.From(p.At(0)) == 0x00 {
+            const done = self.ParseOk(p, res) else fault { return .Err(fault) }
+            discard done
+            return .Ok(cells.NullList<MyColumnDef>())
+        }
+        if i32.From(p.At(0)) == 0xfb {
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.Tr("Loading local files is not supported.")))
+        }
+        const r = NewMyReader(p)
+        const got2 = r.LenencInt() else fault { return .Err(fault) }
+        const count = values.IntOfU64(got2)
+        const got3 = self.ReadDefs(count) else fault { return .Err(fault) }
+        return .Ok(got3.Clone())
+    }
+
+    fn DrainRows(self, defs cells.List<MyColumnDef>, binary bool) Result<bool, values.Fault> {
+        while true {
+            const got = self.ReadPacket() else fault { return .Err(fault) }
+            const p = got.Clone()
+            if p.Size() > 0 && i32.From(p.At(0)) == 0xff {
+                return .Err(self.ServerError(p))
+            }
+            if self.IsEof(p) {
+                const done = self.ParseEof(p) else fault { return .Err(fault) }
+                discard done
+                return .Ok(true)
+            }
+        }
+        .Ok(true)
+    }
+
+    fn DrainMoreResults(self, binary bool) Result<bool, values.Fault> {
+        while (self.StatusFlags() & MyCodecStatusMoreResults()) != 0 {
+            const tmp = NewQueryResult()
+            const got = self.ReadResultHead(tmp) else fault { return .Err(fault) }
+            const defs = got.Clone()
+            if !defs.IsNull() {
+                const done = self.DrainRows(defs, binary) else fault { return .Err(fault) }
+                discard done
+            }
+        }
+        .Ok(true)
+    }
+
+    fn Prepare(self, sql String, &paramCount i32, &cols cells.List<MyColumnDef>) Result<u32, values.Fault> {
+        const done = self.Command(0x16, values.OctetsOfText(sql)) else fault { return .Err(fault) }
+        discard done
+        const got = self.ReadPacket() else fault { return .Err(fault) }
+        const p = got.Clone()
+        if p.Size() > 0 && i32.From(p.At(0)) == 0xff {
+            return .Err(self.ServerError(p))
+        }
+        const r = NewMyReader(p)
+        const got2 = r.U8() else fault { return .Err(fault) }
+        const got3 = r.U32() else fault { return .Err(fault) }
+        const id = got3
+        const got4 = r.U16() else fault { return .Err(fault) }
+        const ncols = values.IntOfU32(got4)
+        const got5 = r.U16() else fault { return .Err(fault) }
+        paramCount = values.IntOfU32(got5)
+        if paramCount > 0 {
+            const got6 = self.ReadDefs(paramCount) else fault { return .Err(fault) }
+        }
+        var chosen cells.List<MyColumnDef> = cells.NullList<MyColumnDef>()
+        if ncols > 0 {
+            const got6 = self.ReadDefs(ncols) else fault { return .Err(fault) }
+            chosen = got6.Clone()
+        } else {
+            chosen = cells.Handles<MyColumnDef>()
+        }
+        cols = chosen.Clone()
+        return .Ok(id)
+    }
+
+    fn StmtExecute(self, id u32, params cells.List<DbValue>) Result<bool, values.Fault> {
+        const w = NewMyWriter()
+        w.U32(id)
+        w.U8(0)
+        w.U32(1)
+        if params.Size() > 0 {
+            const bitmap = values.NewOctets((params.Size() + 7) / 8)
+            for i in range(0, params.Size(), 1) {
+                if params.At(i).IsNullValue() {
+                    bitmap.Set(i / 8, values.ByteOfI32(i32.From(bitmap.At(i / 8)) | i32.From(values.ByteOfI32(values.ShlI32(1, i % 8)))))
+                }
+            }
+            w.Bytes(bitmap)
+            w.U8(1)
+            for v in params.Items() {
+                const subject = v.Kind()
+                match subject {
+                    Null: {
+                        w.U8(6)
+                    }
+                    Integer: {
+                        w.U8(8)
+                    }
+                    Real: {
+                        w.U8(5)
+                    }
+                    Blob: {
+                        w.U8(252)
+                    }
+                    _: {
+                        w.U8(253)
+                    }
+                }
+                w.U8(0)
+            }
+            for v2 in params.Items() {
+                const subject = v2.Kind()
+                match subject {
+                    Null: {
+                    }
+                    Integer: {
+                        w.U64(values.UlongOfI64(v2.IntValue()))
+                    }
+                    Real: {
+                        const d = v2.RealValue()
+                        var bits u64 = 0
+                        bits = reals.Bits(d)
+                        w.U64(bits)
+                    }
+                    Blob: {
+                        w.LenencBytes(v2.BlobValue())
+                    }
+                    _: {
+                        w.LenencBytes(values.OctetsOfText(cells.OrEmpty(v2.TextValue())))
+                    }
+                }
+            }
+        }
+        const done = self.Command(0x17, w.Take()) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn StmtClose(self, id u32) Result<bool, values.Fault> {
+        const w = NewMyWriter()
+        w.U32(id)
+        const done = self.Command(0x19, w.Take()) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn FetchWarnings(self, res QueryResult) void {
+        if self.LastWarnings() == 0 return
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.Command(0x03, values.OctetsOfText("SHOW WARNINGS")) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            const tmp = NewQueryResult()
+            const got = self.ReadResultHead(tmp) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const defs = got.Clone()
+            if defs.IsNull() return
+            var i i64 = 0
+            while true {
+                const before = i
+                i = i + 1
+                const got2 = self.ReadRow(defs, false, before) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const row = got2.Clone()
+                if row.IsNull() break
+                res.Notices().Add(row.Get(0).ToString() + " " + row.Get(1).ToString() + ": " + row.Get(2).ToString())
+            }
+            if !failure.IsNone() break
+            const done2 = self.DrainMoreResults(false) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done2
+            break
+        }
+    }
+
+    fn Execute(self, sql String, params cells.List<DbValue>, cancellable streams.Cancellable, maxRows i32) Result<QueryResult, values.Fault> {
+        if !self.base.Connected() {
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Tr("Not connected.")))
+        }
+        self.Acquire()
+        var handler u64 = 0
+        if !cancellable.IsNull() {
+            const owner = self.Clone()
+            handler = cancellable.OnCancelled(fn() void capture($owner) {
+                owner.CancelRunning()
+            })
+        }
+        const timer = values.MonotonicMicros()
+        var result = NewQueryResult()
+        result.SetCommand(MysqlEngineFirstWord(sql))
+        var lastRows = NoQueryResult()
+        var left Option<values.Fault> = .None
+        while true {
+            const binary = !params.IsNull() && params.Size() > 0
+            var stmt u32 = 0
+            if binary {
+                var pc = 0
+                var pcols = cells.NullList<MyColumnDef>()
+                const got = self.Prepare(sql, &pc, &pcols) else fault {
+                    left = .Some(fault)
+                    break
+                }
+                stmt = got
+                if pc != params.Size() {
+                    const done = self.StmtClose(stmt) else fault {
+                        left = .Some(fault)
+                        break
+                    }
+                    discard done
+                    left = .Some(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill2(i18n.Tr("The statement expects %d parameters but %d were given."), format.I32(pc), format.I32(params.Size()))))
+                    break
+                }
+                const done = self.StmtExecute(stmt, params) else fault {
+                    left = .Some(fault)
+                    break
+                }
+                discard done
+            } else {
+                const done = self.Command(0x03, values.OctetsOfText(sql)) else fault {
+                    left = .Some(fault)
+                    break
+                }
+                discard done
+            }
+            var more = true
+            var pending = values.NoFault()
+            while more {
+                const res = NewQueryResult()
+                res.SetCommand(result.Command())
+                var defs = cells.NullList<MyColumnDef>()
+                var failure Option<values.Fault> = .None
+                while true {
+                    const got = self.ReadResultHead(res) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    defs = got.Clone()
+                    break
+                }
+                match failure {
+                    Some(raised): {
+                        if raised.Matches("Singularity.Apps.Database.RemoteError.SERVER") {
+                            const e = raised.Clone()
+                            pending = e.Clone()
+                            break
+                        } else {
+                            left = .Some(raised.Clone())
+                            break
+                        }
+                    }
+                    None: {}
+                }
+                if !defs.IsNull() {
+                    for d in defs.Items() {
+                        res.Columns().Add(d.ToMeta())
+                    }
+                    var i i64 = 0
+                    while true {
+                        var row = NoRow()
+                        var failure2 Option<values.Fault> = .None
+                        while true {
+                            const got = self.ReadRow(defs, binary, i) else fault {
+                                failure2 = .Some(fault)
+                                break
+                            }
+                            row = got.Clone()
+                            break
+                        }
+                        match failure2 {
+                            Some(raised): {
+                                if raised.Matches("Singularity.Apps.Database.RemoteError.SERVER") {
+                                    const e = raised.Clone()
+                                    pending = e.Clone()
+                                    break
+                                } else {
+                                    left = .Some(raised.Clone())
+                                    break
+                                }
+                            }
+                            None: {}
+                        }
+                        if row.IsNull() break
+                        if maxRows < 0 || res.Rows().Size() < maxRows {
+                            res.Rows().Add(row.Clone())
+                        } else {
+                            res.SetTruncated(true)
+                        }
+                        i = i + 1
+                    }
+                    if !left.IsNone() break
+                    if !pending.IsNull() break
+                    lastRows = res.Clone()
+                } else {
+                    if result.Affected() < 0 {
+                        result.SetAffected(0)
+                    }
+                    result.SetAffected(result.Affected() + (0 if res.Affected() < 0 else res.Affected()))
+                }
+                more = (self.StatusFlags() & MyCodecStatusMoreResults()) != 0
+            }
+            if !left.IsNone() break
+            if binary {
+                const done = self.StmtClose(stmt) else fault {
+                    left = .Some(fault)
+                    break
+                }
+                discard done
+            }
+            if !pending.IsNull() {
+                if !cancellable.IsNull() && cancellable.IsCancelled() {
+                    left = .Some(values.NewFault("Singularity.Apps.Database.RemoteError.CANCELLED", i18n.Tr("The query was cancelled.")))
+                    break
+                }
+                left = .Some(pending.Clone())
+                break
+            }
+            if !lastRows.IsNull() {
+                lastRows.SetAffected(result.Affected())
+                result = lastRows.Clone()
+            }
+            self.FetchWarnings(result)
+            break
+        }
+        if handler != 0 {
+            cancellable.Disconnect(handler)
+        }
+        self.Release()
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        result.SetElapsedMs(secondsSince(timer) * 1000.0)
+        return .Ok(result)
+    }
+
+    fn OpenCursor(self, sql String, params cells.List<DbValue>, cancellable streams.Cancellable) Result<Cursor, values.Fault> {
+        if !self.base.Connected() {
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Tr("Not connected.")))
+        }
+        self.Acquire()
+        var failure Option<values.Fault> = .None
+        while true {
+            const binary = !params.IsNull() && params.Size() > 0
+            var stmt u32 = 0
+            if binary {
+                var pc = 0
+                var pcols = cells.NullList<MyColumnDef>()
+                const got = self.Prepare(sql, &pc, &pcols) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                stmt = got
+                const done = self.StmtExecute(stmt, params) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+            } else {
+                const done = self.Command(0x03, values.OctetsOfText(sql)) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+            }
+            const tmp = NewQueryResult()
+            const got = self.ReadResultHead(tmp) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const defs = got.Clone()
+            const found = defs.Clone()
+            const cursor = NewMysqlCursor(self, found.Clone() if !found.IsNull() else cells.Handles<MyColumnDef>(), binary)
+            cursor.SetStmtId(stmt)
+            cursor.SetHasStmt(binary)
+            if defs.IsNull() {
+                const done = self.DrainMoreResults(binary) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                if binary {
+                    const done2 = self.StmtClose(stmt) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done2
+                }
+                self.Release()
+            }
+            return .Ok(cursor.base.Clone())
+        }
+        match failure {
+            Some(e): {
+                self.Release()
+                return .Err(e.Clone())
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn FinishCursor(self, c MysqlCursor, clean bool) Result<bool, values.Fault> {
+        var left Option<values.Fault> = .None
+        while true {
+            if clean {
+                const done = self.DrainMoreResults(c.Binary()) else fault {
+                    left = .Some(fault)
+                    break
+                }
+                discard done
+            }
+            if c.HasStmt() {
+                const done = self.StmtClose(c.StmtId()) else fault {
+                    left = .Some(fault)
+                    break
+                }
+                discard done
+            }
+            break
+        }
+        self.Release()
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+
+    fn AbandonCursor(self, c MysqlCursor) Result<bool, values.Fault> {
+        var left Option<values.Fault> = .None
+        while true {
+            var drained = 0
+            var killed = false
+            var ended = false
+            while !ended {
+                const got = self.ReadPacket() else fault {
+                    left = .Some(fault)
+                    break
+                }
+                const p = got.Clone()
+                if p.Size() > 0 && i32.From(p.At(0)) == 0xff {
+                    ended = true
+                    self.SetStatusFlags(0)
+                    break
+                }
+                if self.IsEof(p) {
+                    const done = self.ParseEof(p) else fault {
+                        left = .Some(fault)
+                        break
+                    }
+                    discard done
+                    ended = true
+                    break
+                }
+                drained += 1
+                if !killed && drained > 5000 {
+                    killed = true
+                    self.KillFromSide(u64.From(self.ThreadId()), true)
+                }
+            }
+            if !left.IsNone() break
+            const done = self.DrainMoreResults(c.Binary()) else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done
+            if c.HasStmt() {
+                const done2 = self.StmtClose(c.StmtId()) else fault {
+                    left = .Some(fault)
+                    break
+                }
+                discard done2
+            }
+            break
+        }
+        self.Release()
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+
+    fn UseDatabase(self, database String, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        self.Acquire()
+        var left Option<values.Fault> = .None
+        while true {
+            const done = self.Command(0x02, values.OctetsOfText(database)) else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done
+            const got = self.ReadPacket() else fault {
+                left = .Some(fault)
+                break
+            }
+            const p = got.Clone()
+            if p.Size() > 0 && i32.From(p.At(0)) == 0xff {
+                left = .Some(self.ServerError(p))
+                break
+            }
+            const done2 = self.ParseOk(p, NoQueryResult()) else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done2
+            self.base.SetCurrentDatabase(strings.Copy(database))
+            break
+        }
+        self.Release()
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+
+    fn QuoteIdent(self, name String) String {
+        return "`" + values.Replaced(name, "`", "``") + "`"
+    }
+
+    fn Placeholder(self, index i32) String {
+        return "?"
+    }
+
+    fn Literal(self, v DbValue) String {
+        const subject = v.Kind()
+        match subject {
+            Null: {
+                return "NULL"
+            }
+            Integer: {
+                return format.I64(v.IntValue())
+            }
+            Real: {
+                return v.SqlLiteral()
+            }
+            Blob: {
+                return v.SqlLiteral()
+            }
+            _: {
+                return MyCodecEscapeString(cells.OrEmpty(v.TextValue()), (self.StatusFlags() & MyCodecStatusNoBackslashEscapes()) != 0)
+            }
+        }
+    }
+
+    fn LimitClause(self, limit i32, offset i64) String {
+        return " LIMIT " + format.I32(limit) + " OFFSET " + format.I64(offset) if offset > 0 else " LIMIT " + format.I32(limit)
+    }
+
+    fn TextCast(self, expr String) String {
+        return "CAST(" + expr + " AS CHAR)"
+    }
+
+    fn Keywords(self) cells.List<String> {
+        return cells.TextsOf(["ACCESSIBLE", "ADD", "ALGORITHM", "ALL", "ALTER", "ANALYZE", "AND", "AS", "ASC", "AUTO_INCREMENT", "BEFORE", "BEGIN", "BETWEEN", "BINARY", "BY", "CALL", "CASCADE", "CASE", "CHANGE", "CHARACTER", "CHARSET", "CHECK", "COLLATE", "COLUMN", "COMMENT", "COMMIT", "CONSTRAINT", "CREATE", "CROSS", "DATABASE", "DATABASES", "DECLARE", "DEFAULT", "DEFINER", "DELETE", "DELIMITER", "DESC", "DESCRIBE", "DETERMINISTIC", "DISTINCT", "DIV", "DO", "DROP", "DUPLICATE", "EACH", "ELSE", "ELSEIF", "END", "ENGINE", "ESCAPE", "EVENT", "EXISTS", "EXPLAIN", "FALSE", "FOREIGN", "FROM", "FULL", "FULLTEXT", "FUNCTION", "GRANT", "GROUP", "HAVING", "IF", "IGNORE", "IN", "INDEX", "INNER", "INSERT", "INTERVAL", "INTO", "IS", "JOIN", "KEY", "KEYS", "KILL", "LEFT", "LIKE", "LIMIT", "LOCK", "MODIFY", "NATURAL", "NOT", "NULL", "OFFSET", "ON", "OR", "ORDER", "OUTER", "PARTITION", "PRIMARY", "PROCEDURE", "PROCESSLIST", "REFERENCES", "REGEXP", "RENAME", "REPLACE", "RETURN", "RETURNS", "REVOKE", "RIGHT", "ROLLBACK", "SCHEMA", "SELECT", "SEQUENCE", "SET", "SHOW", "SPATIAL", "START", "STATUS", "STRAIGHT_JOIN", "TABLE", "TABLES", "TEMPORARY", "THEN", "TO", "TRANSACTION", "TRIGGER", "TRUE", "TRUNCATE", "UNION", "UNIQUE", "UNLOCK", "UNSIGNED", "UPDATE", "USE", "USING", "VALUES", "VARIABLES", "VIEW", "WARNINGS", "WHEN", "WHERE", "WHILE", "WITH", "ZEROFILL"])
+    }
+
+    fn TypeNames(self) cells.List<String> {
+        return cells.TextsOf(["TINYINT", "SMALLINT", "MEDIUMINT", "INT", "BIGINT", "DECIMAL(10,2)", "FLOAT", "DOUBLE", "BIT", "BOOLEAN", "CHAR(1)", "VARCHAR(255)", "TINYTEXT", "TEXT", "MEDIUMTEXT", "LONGTEXT", "BINARY(16)", "VARBINARY(255)", "TINYBLOB", "BLOB", "MEDIUMBLOB", "LONGBLOB", "DATE", "TIME", "DATETIME", "TIMESTAMP", "YEAR", "JSON", "ENUM('a','b')", "SET('a','b')", "GEOMETRY", "POINT", "UUID", "INET6"])
+    }
+
+    fn ListDatabases(self, cancellable streams.Cancellable) Result<cells.List<String>, values.Fault> {
+        const got = self.Execute("SHOW DATABASES", cells.NullList<DbValue>(), cancellable, -1) else fault { return .Err(fault) }
+        const res = got.Clone()
+        const list = cells.Texts()
+        for r in res.Rows().Items() {
+            list.Add(r.Get(0).ToString())
+        }
+        return .Ok(list)
+    }
+
+    fn ListSchemas(self, cancellable streams.Cancellable) Result<cells.List<String>, values.Fault> {
+        const got = self.ListDatabases(cancellable) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn ListObjects(self, schema String, cancellable streams.Cancellable) Result<cells.List<CatalogObject>, values.Fault> {
+        const list = cells.Handles<CatalogObject>()
+        const items = cells.Handles<DbValue>()
+        items.Add(MysqlEngineT(schema))
+        const got = self.Execute("SELECT TABLE_NAME, TABLE_TYPE, TABLE_ROWS, TABLE_COMMENT, ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? ORDER BY TABLE_NAME", items, cancellable, -1) else fault { return .Err(fault) }
+        const tables = got.Clone()
+        for r in tables.Rows().Items() {
+            const typeValue = r.Get(1).ToString()
+            var kind = ObjectKind.Table
+            if typeValue == "VIEW" || typeValue == "SYSTEM VIEW" {
+                kind = ObjectKind.View
+            } else {
+                if typeValue == "SEQUENCE" {
+                    kind = ObjectKind.Sequence
+                }
+            }
+            const o = NewCatalogObject(kind, schema, r.Get(0).ToString())
+            if !r.Get(2).IsNullValue() {
+                o.SetRowEstimate(r.Get(2).AsInt())
+            }
+            o.SetComment(r.Get(3).ToString())
+            o.SetDetail(r.Get(4).ToString())
+            list.Add(o.Clone())
+        }
+        const items2 = cells.Handles<DbValue>()
+        items2.Add(MysqlEngineT(schema))
+        const got2 = self.Execute("SELECT TABLE_NAME, INDEX_NAME, MIN(NON_UNIQUE), MIN(INDEX_TYPE), GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX SEPARATOR ', ') FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = ? GROUP BY TABLE_NAME, INDEX_NAME ORDER BY TABLE_NAME, INDEX_NAME", items2, cancellable, -1) else fault { return .Err(fault) }
+        const idx = got2.Clone()
+        for r2 in idx.Rows().Items() {
+            const o = NewCatalogObject(ObjectKind.Index, schema, r2.Get(1).ToString())
+            o.SetParent(r2.Get(0).ToString())
+            o.SetDetail(("UNIQUE " if r2.Get(2).AsInt() == 0 else "") + r2.Get(3).ToString() + " (" + r2.Get(4).ToString() + ")")
+            list.Add(o.Clone())
+        }
+        const items3 = cells.Handles<DbValue>()
+        items3.Add(MysqlEngineT(schema))
+        const got3 = self.Execute("SELECT ROUTINE_NAME, ROUTINE_TYPE, DTD_IDENTIFIER, ROUTINE_COMMENT FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = ? ORDER BY ROUTINE_NAME", items3, cancellable, -1) else fault { return .Err(fault) }
+        const routines = got3.Clone()
+        for r3 in routines.Rows().Items() {
+            const o = NewCatalogObject(ObjectKind.Procedure if r3.Get(1).ToString() == "PROCEDURE" else ObjectKind.Function, schema, r3.Get(0).ToString())
+            o.SetDetail(r3.Get(2).ToString())
+            o.SetComment(r3.Get(3).ToString())
+            list.Add(o.Clone())
+        }
+        const items4 = cells.Handles<DbValue>()
+        items4.Add(MysqlEngineT(schema))
+        const got4 = self.Execute("SELECT TRIGGER_NAME, EVENT_OBJECT_TABLE, ACTION_TIMING, EVENT_MANIPULATION FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = ? ORDER BY TRIGGER_NAME", items4, cancellable, -1) else fault { return .Err(fault) }
+        const triggers = got4.Clone()
+        for r4 in triggers.Rows().Items() {
+            const o = NewCatalogObject(ObjectKind.Trigger, schema, r4.Get(0).ToString())
+            o.SetParent(r4.Get(1).ToString())
+            o.SetDetail(r4.Get(2).ToString() + " " + r4.Get(3).ToString())
+            list.Add(o.Clone())
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const items5 = cells.Handles<DbValue>()
+            items5.Add(MysqlEngineT(schema))
+            const got5 = self.Execute("SELECT EVENT_NAME, STATUS, EVENT_COMMENT FROM information_schema.EVENTS WHERE EVENT_SCHEMA = ? ORDER BY EVENT_NAME", items5, cancellable, -1) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const events = got5.Clone()
+            for r5 in events.Rows().Items() {
+                const o = NewCatalogObject(ObjectKind.Event, schema, r5.Get(0).ToString())
+                o.SetDetail(r5.Get(1).ToString())
+                o.SetComment(r5.Get(2).ToString())
+                list.Add(o.Clone())
+            }
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Database.RemoteError.SERVER") {
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        return .Ok(list)
+    }
+
+    fn NormalizeDefault(self, v DbValue, columnType String, extra String) String {
+        if v.IsNullValue() return ""
+        const s = v.ToString()
+        if self.IsMariadb() {
+            if s == "NULL" return ""
+            return s
+        }
+        if strings.Contains(extra, "DEFAULT_GENERATED") {
+            const u = values.Up(s)
+            if strings.StartsWith(u, "CURRENT_TIMESTAMP") || strings.StartsWith(u, "NOW(") return s
+            return "(" + s + ")"
+        }
+        const ct = values.Down(columnType)
+        const numericValue = strings.StartsWith(ct, "int") || strings.StartsWith(ct, "tinyint") || strings.StartsWith(ct, "smallint") || strings.StartsWith(ct, "mediumint") || strings.StartsWith(ct, "bigint") || strings.StartsWith(ct, "decimal") || strings.StartsWith(ct, "float") || strings.StartsWith(ct, "double") || strings.StartsWith(ct, "bit")
+        if numericValue && (MysqlEngineLooksNumeric(s) || strings.StartsWith(s, "b'")) return s
+        return MyCodecEscapeString(s, false)
+    }
+
+    fn DescribeTable(self, schema String, table String, cancellable streams.Cancellable) Result<TableInfo, values.Fault> {
+        const info = NewTableInfo()
+        info.SetSchema(strings.Copy(schema))
+        info.SetName(strings.Copy(table))
+        const items = cells.Handles<DbValue>()
+        items.Add(MysqlEngineT(schema))
+        items.Add(MysqlEngineT(table))
+        const got = self.Execute("SELECT TABLE_COMMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?", items, cancellable, -1) else fault { return .Err(fault) }
+        const tr = got.Clone()
+        if tr.Rows().Size() == 0 {
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill1(i18n.Tr("The table \"%s\" does not exist."), table)))
+        }
+        info.SetComment(tr.Rows().At(0).Get(0).ToString())
+        const items2 = cells.Handles<DbValue>()
+        items2.Add(MysqlEngineT(schema))
+        items2.Add(MysqlEngineT(table))
+        const got2 = self.Execute("SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, COLUMN_COMMENT, COLUMN_KEY, EXTRA, ORDINAL_POSITION FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION", items2, cancellable, -1) else fault { return .Err(fault) }
+        const cols = got2.Clone()
+        for r in cols.Rows().Items() {
+            const c = NewColumnInfo()
+            c.SetName(r.Get(0).ToString())
+            c.SetDataType(r.Get(1).ToString())
+            c.SetNullable(r.Get(2).ToString() == "YES")
+            const extra = r.Get(6).ToString()
+            c.SetDefaultExpr(self.NormalizeDefault(r.Get(3), c.DataType(), extra))
+            c.SetComment(r.Get(4).ToString())
+            c.SetPrimaryKey(r.Get(5).ToString() == "PRI")
+            c.SetAutoIncrement(strings.Contains(values.Down(extra), "auto_increment"))
+            c.SetPosition(values.IntOfI64(r.Get(7).AsInt()))
+            info.Columns().Add(c.Clone())
+        }
+        const items3 = cells.Handles<DbValue>()
+        items3.Add(MysqlEngineT(schema))
+        items3.Add(MysqlEngineT(table))
+        const got3 = self.Execute("SELECT COLUMN_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND INDEX_NAME = 'PRIMARY' ORDER BY SEQ_IN_INDEX", items3, cancellable, -1) else fault { return .Err(fault) }
+        const pk = got3.Clone()
+        for c in info.Columns().Items() {
+            c.SetPrimaryKey(false)
+        }
+        for r2 in pk.Rows().Items() {
+            const c2 = info.Find(r2.Get(0).ToString())
+            if !c2.IsNull() {
+                c2.SetPrimaryKey(true)
+            }
+        }
+        const items4 = cells.Handles<DbValue>()
+        items4.Add(MysqlEngineT(schema))
+        items4.Add(MysqlEngineT(table))
+        const got4 = self.Execute("SELECT INDEX_NAME, COLUMN_NAME, NON_UNIQUE, INDEX_TYPE FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? ORDER BY INDEX_NAME, SEQ_IN_INDEX", items4, cancellable, -1) else fault { return .Err(fault) }
+        const idx = got4.Clone()
+        var cur = NoIndexInfo()
+        for r3 in idx.Rows().Items() {
+            const name = r3.Get(0).ToString()
+            if cur.IsNull() || cur.Name() != name {
+                cur = NewIndexInfo()
+                cur.SetName(strings.Copy(name))
+                cur.SetPrimary(name == "PRIMARY")
+                cur.SetUnique(r3.Get(2).AsInt() == 0)
+                cur.SetMethod(r3.Get(3).ToString())
+                info.Indexes().Add(cur.Clone())
+            }
+            var c2 = cur.Columns().Copy()
+            c2.Add(r3.Get(1).ToString())
+            cur.SetColumns(c2.Copy())
+        }
+        const items5 = cells.Handles<DbValue>()
+        items5.Add(MysqlEngineT(schema))
+        items5.Add(MysqlEngineT(table))
+        const got5 = self.Execute("SELECT k.CONSTRAINT_NAME, k.COLUMN_NAME, k.REFERENCED_TABLE_SCHEMA, k.REFERENCED_TABLE_NAME, k.REFERENCED_COLUMN_NAME, rc.UPDATE_RULE, rc.DELETE_RULE FROM information_schema.KEY_COLUMN_USAGE k JOIN information_schema.REFERENTIAL_CONSTRAINTS rc ON rc.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND rc.CONSTRAINT_NAME = k.CONSTRAINT_NAME AND rc.TABLE_NAME = k.TABLE_NAME WHERE k.TABLE_SCHEMA = ? AND k.TABLE_NAME = ? AND k.REFERENCED_TABLE_NAME IS NOT NULL ORDER BY k.CONSTRAINT_NAME, k.ORDINAL_POSITION", items5, cancellable, -1) else fault { return .Err(fault) }
+        const fk = got5.Clone()
+        var f = NoForeignKeyInfo()
+        for r4 in fk.Rows().Items() {
+            const name = r4.Get(0).ToString()
+            if f.IsNull() || f.Name() != name {
+                f = NewForeignKeyInfo()
+                f.SetName(strings.Copy(name))
+                f.SetRefSchema(r4.Get(2).ToString())
+                f.SetRefTable(r4.Get(3).ToString())
+                f.SetOnUpdate(r4.Get(5).ToString())
+                f.SetOnDelete(r4.Get(6).ToString())
+                info.ForeignKeys().Add(f.Clone())
+            }
+            var c2 = f.Columns().Copy()
+            c2.Add(r4.Get(1).ToString())
+            f.SetColumns(c2.Copy())
+            var rcol = f.RefColumns().Copy()
+            rcol.Add(r4.Get(4).ToString())
+            f.SetRefColumns(rcol.Copy())
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const sameTable = " AND cc.TABLE_NAME = tc.TABLE_NAME" if self.IsMariadb() else ""
+            const items6 = cells.Handles<DbValue>()
+            items6.Add(MysqlEngineT(schema))
+            items6.Add(MysqlEngineT(table))
+            const got6 = self.Execute("SELECT cc.CHECK_CLAUSE FROM information_schema.TABLE_CONSTRAINTS tc JOIN information_schema.CHECK_CONSTRAINTS cc ON cc.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA AND cc.CONSTRAINT_NAME = tc.CONSTRAINT_NAME" + sameTable + " WHERE tc.TABLE_SCHEMA = ? AND tc.TABLE_NAME = ? AND tc.CONSTRAINT_TYPE = 'CHECK' ORDER BY tc.CONSTRAINT_NAME", items6, cancellable, -1) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const ck = got6.Clone()
+            var checks = cells.Texts()
+            for r5 in ck.Rows().Items() {
+                checks.Add(r5.Get(0).ToString())
+            }
+            info.SetChecks(checks.Copy())
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Database.RemoteError.SERVER") {
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        return .Ok(info)
+    }
+
+    fn ObjectDefinition(self, obj CatalogObject, cancellable streams.Cancellable) Result<String, values.Fault> {
+        const q = self.base.Qualified(obj.Schema(), obj.Name())
+        var sql Option<String> = .None
+        var colValue Option<String> = .None
+        const subject = obj.Kind()
+        match subject {
+            Table: {
+                sql = .Some("SHOW CREATE TABLE " + q)
+                colValue = .Some("Create Table")
+            }
+            View: {
+                sql = .Some("SHOW CREATE VIEW " + q)
+                colValue = .Some("Create View")
+            }
+            Function: {
+                sql = .Some("SHOW CREATE FUNCTION " + q)
+                colValue = .Some("Create Function")
+            }
+            Procedure: {
+                sql = .Some("SHOW CREATE PROCEDURE " + q)
+                colValue = .Some("Create Procedure")
+            }
+            Trigger: {
+                sql = .Some("SHOW CREATE TRIGGER " + q)
+                colValue = .Some("SQL Original Statement")
+            }
+            Event: {
+                sql = .Some("SHOW CREATE EVENT " + q)
+                colValue = .Some("Create Event")
+            }
+            Sequence: {
+                sql = .Some("SHOW CREATE SEQUENCE " + q)
+                colValue = .Some("Create Table")
+            }
+            Index: {
+                const got = self.DescribeTable(obj.Schema(), obj.Parent(), cancellable) else fault { return .Err(fault) }
+                const info = got.Clone()
+                for i in info.Indexes().Items() {
+                    if i.Name() != obj.Name() continue
+                    var cols = cells.Texts()
+                    for c in i.Columns().Items() {
+                        cols.Add(self.QuoteIdent(c))
+                    }
+                    if i.Primary() return .Ok("ALTER TABLE " + self.base.Qualified(obj.Schema(), obj.Parent()) + " ADD PRIMARY KEY (" + cells.Join(", ", cols) + ");")
+                    const kind = "UNIQUE INDEX" if i.Unique() else ("FULLTEXT INDEX" if i.Method() == "FULLTEXT" else ("SPATIAL INDEX" if i.Method() == "SPATIAL" else "INDEX"))
+                    return .Ok("CREATE " + kind + " " + self.QuoteIdent(i.Name()) + " ON " + self.base.Qualified(obj.Schema(), obj.Parent()) + " (" + cells.Join(", ", cols) + ");")
+                }
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill1(i18n.Tr("The index \"%s\" does not exist."), obj.Name())))
+            }
+            _: {
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.Tr("This object has no definition.")))
+            }
+        }
+        const got = self.Execute(cells.OrEmpty(sql), cells.NullList<DbValue>(), cancellable, -1) else fault { return .Err(fault) }
+        const res = got.Clone()
+        if res.Rows().Size() == 0 return .Ok("")
+        var i = res.IndexOf(cells.OrEmpty(colValue))
+        if i < 0 {
+            i = numeric.MinInt(1, res.Columns().Size() - 1)
+        }
+        return .Ok(res.Rows().At(0).Get(i).ToString() + ";")
+    }
+
+    fn ColumnDefinition(self, c ColumnInfo) String {
+        const sb = cells.NewWriter()
+        sb.Append(self.QuoteIdent(c.Name()))
+        sb.Append(" ")
+        sb.Append(c.DataType() if c.DataType() != "" else "TEXT")
+        sb.Append(" NULL" if c.Nullable() && !c.PrimaryKey() else " NOT NULL")
+        if c.DefaultExpr() != "" {
+            sb.Append(" DEFAULT ")
+            sb.Append(c.DefaultExpr())
+        }
+        if c.AutoIncrement() {
+            sb.Append(" AUTO_INCREMENT")
+        }
+        if c.Comment() != "" {
+            sb.Append(" COMMENT ")
+            sb.Append(MyCodecEscapeString(c.Comment(), false))
+        }
+        return sb.Text()
+    }
+
+    fn IndexColumns(self, cols cells.List<String>) String {
+        var q = cells.Texts()
+        for c in cols.Items() {
+            q.Add(self.QuoteIdent(c))
+        }
+        return cells.Join(", ", q)
+    }
+
+    fn FkClause(self, f ForeignKeyInfo) String {
+        const target = self.base.Qualified(f.RefSchema(), f.RefTable()) if f.RefSchema() != "" else self.QuoteIdent(f.RefTable())
+        const sb = cells.NewWriter()
+        if f.Name() != "" {
+            sb.Append("CONSTRAINT " + self.QuoteIdent(f.Name()) + " ")
+        }
+        sb.Append("FOREIGN KEY (" + self.IndexColumns(f.Columns()) + ") REFERENCES " + target + " (" + self.IndexColumns(f.RefColumns()) + ")")
+        if f.OnUpdate() != "" && values.Up(f.OnUpdate()) != "RESTRICT" && values.Up(f.OnUpdate()) != "NO ACTION" {
+            sb.Append(" ON UPDATE ")
+            sb.Append(values.Up(f.OnUpdate()))
+        }
+        if f.OnDelete() != "" && values.Up(f.OnDelete()) != "RESTRICT" && values.Up(f.OnDelete()) != "NO ACTION" {
+            sb.Append(" ON DELETE ")
+            sb.Append(values.Up(f.OnDelete()))
+        }
+        return sb.Text()
+    }
+
+    fn AlterTableSql(self, before TableInfo, after TableInfo, changes cells.List<ColumnChange>) cells.List<String> {
+        const target = self.base.Qualified(before.Schema(), before.Name())
+        var statements = cells.Texts()
+        var fkDrops = cells.Texts()
+        for f in before.ForeignKeys().Items() {
+            var matchValue = NoForeignKeyInfo()
+            for g in after.ForeignKeys().Items() {
+                if g.Name() == f.Name() {
+                    matchValue = g.Clone()
+                }
+            }
+            if matchValue.IsNull() || !MysqlEngineSameFk(f, matchValue) {
+                fkDrops.Add("DROP FOREIGN KEY " + self.QuoteIdent(f.Name()))
+            }
+        }
+        if fkDrops.Size() > 0 {
+            statements.Add("ALTER TABLE " + target + " " + cells.Join(", ", fkDrops))
+        }
+        var clauses = cells.Texts()
+        for ch in changes.Items() {
+            if ch.Column().IsNull() && !ch.OldName().IsNone() {
+                clauses.Add("DROP COLUMN " + self.QuoteIdent(cells.OrEmpty(ch.OldName())))
+            } else {
+                if !ch.Column().IsNull() && ch.OldName().IsNone() {
+                    var pos = ""
+                    var idx = -1
+                    for i in range(0, after.Columns().Size(), 1) {
+                        if after.Columns().At(i).Name() == ch.Column().Name() {
+                            idx = i
+                        }
+                    }
+                    if idx == 0 {
+                        pos = " FIRST"
+                    } else {
+                        if idx > 0 {
+                            pos = " AFTER " + self.QuoteIdent(after.Columns().At(idx - 1).Name())
+                        }
+                    }
+                    clauses.Add("ADD COLUMN " + self.ColumnDefinition(ch.Column()) + pos)
+                } else {
+                    if !ch.Column().IsNull() {
+                        const old = before.Find(cells.OrEmpty(ch.OldName()))
+                        const renamed = !cells.IsText(ch.OldName(), ch.Column().Name())
+                        const changed = old.IsNull() || !old.SameDefinition(ch.Column()) || old.AutoIncrement() != ch.Column().AutoIncrement()
+                        if renamed {
+                            clauses.Add("CHANGE COLUMN " + self.QuoteIdent(cells.OrEmpty(ch.OldName())) + " " + self.ColumnDefinition(ch.Column()))
+                        } else {
+                            if changed {
+                                clauses.Add("MODIFY COLUMN " + self.ColumnDefinition(ch.Column()))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        const pkBefore = before.PrimaryKey()
+        const pkAfter = after.PrimaryKey()
+        if !MysqlEngineSamePk(pkBefore, pkAfter) {
+            if pkBefore.Size() > 0 {
+                clauses.Add("DROP PRIMARY KEY")
+            }
+            if pkAfter.Size() > 0 {
+                clauses.Add("ADD PRIMARY KEY (" + self.IndexColumns(pkAfter) + ")")
+            }
+        }
+        for i in before.Indexes().Items() {
+            if i.Primary() continue
+            var matchValue = NoIndexInfo()
+            for j in after.Indexes().Items() {
+                if j.Name() == i.Name() && !j.Primary() {
+                    matchValue = j.Clone()
+                }
+            }
+            if matchValue.IsNull() || !MysqlEngineSameIndex(i, matchValue) {
+                clauses.Add("DROP INDEX " + self.QuoteIdent(i.Name()))
+            }
+        }
+        for j in after.Indexes().Items() {
+            if j.Primary() continue
+            var matchValue = NoIndexInfo()
+            for i2 in before.Indexes().Items() {
+                if i2.Name() == j.Name() && !i2.Primary() {
+                    matchValue = i2.Clone()
+                }
+            }
+            if matchValue.IsNull() || !MysqlEngineSameIndex(matchValue, j) {
+                const kind = "UNIQUE INDEX" if j.Unique() else ("FULLTEXT INDEX" if j.Method() == "FULLTEXT" else "INDEX")
+                clauses.Add("ADD " + kind + " " + self.QuoteIdent(j.Name()) + " (" + self.IndexColumns(j.Columns()) + ")")
+            }
+        }
+        for g in after.ForeignKeys().Items() {
+            var matchValue = NoForeignKeyInfo()
+            for f2 in before.ForeignKeys().Items() {
+                if f2.Name() == g.Name() {
+                    matchValue = f2.Clone()
+                }
+            }
+            if matchValue.IsNull() || !MysqlEngineSameFk(matchValue, g) {
+                clauses.Add("ADD " + self.FkClause(g))
+            }
+        }
+        if before.Comment() != after.Comment() {
+            clauses.Add("COMMENT = " + MyCodecEscapeString(after.Comment(), false))
+        }
+        if after.Name() != before.Name() && after.Name() != "" {
+            clauses.Add("RENAME TO " + self.base.Qualified(after.Schema() if after.Schema() != "" else before.Schema(), after.Name()))
+        }
+        if clauses.Size() > 0 {
+            statements.Add("ALTER TABLE " + target + " " + cells.Join(", ", clauses))
+        }
+        return statements.Copy()
+    }
+
+    fn CreateTableSql(self, table TableInfo) String {
+        var parts = cells.Texts()
+        for c in table.Columns().Items() {
+            parts.Add("    " + self.ColumnDefinition(c))
+        }
+        const pk = table.PrimaryKey()
+        if pk.Size() > 0 {
+            parts.Add("    PRIMARY KEY (" + self.IndexColumns(pk) + ")")
+        }
+        for i in table.Indexes().Items() {
+            if i.Primary() continue
+            parts.Add("    " + ("UNIQUE KEY" if i.Unique() else "KEY") + " " + self.QuoteIdent(i.Name()) + " (" + self.IndexColumns(i.Columns()) + ")")
+        }
+        for f in table.ForeignKeys().Items() {
+            parts.Add("    " + self.FkClause(f))
+        }
+        for ck in table.Checks().Items() {
+            parts.Add("    CHECK (" + ck + ")")
+        }
+        const sb = cells.NewWriterWith("CREATE TABLE " + self.base.Qualified(table.Schema(), table.Name()) + " (\n")
+        sb.Append(cells.Join(",\n", parts))
+        sb.Append("\n)")
+        if table.Comment() != "" {
+            sb.Append(" COMMENT = ")
+            sb.Append(MyCodecEscapeString(table.Comment(), false))
+        }
+        return sb.Text()
+    }
+
+    fn ExplainSql(self, sql String, analyze bool) String {
+        var s = cells.Strip(sql)
+        while strings.EndsWith(s, ";") {
+            s = cells.Strip(cells.Substring(s, 0, cells.Length(s) - 1))
+        }
+        if !analyze return "EXPLAIN " + s
+        return "ANALYZE " + s if self.IsMariadb() else "EXPLAIN ANALYZE " + s
+    }
+
+    fn ListUsers(self, cancellable streams.Cancellable) Result<QueryResult, values.Fault> {
+        var failure Option<values.Fault> = .None
+        while true {
+            const yes = MyCodecEscapeString(i18n.Tr("Yes"), false)
+            const no = MyCodecEscapeString(i18n.Tr("No"), false)
+            if self.IsMariadb() {
+                const got = self.Execute("SELECT User AS `User`, Host AS `Host`, IFNULL(JSON_VALUE(Priv, '$.plugin'), '') AS `Plugin`, IF(JSON_VALUE(Priv, '$.is_role') = 'true', " + yes + ", " + no + ") AS `Role`, IF(JSON_VALUE(Priv, '$.account_locked') = 'true', " + yes + ", " + no + ") AS `Locked`, IF(JSON_VALUE(Priv, '$.password_last_changed') = '0', " + yes + ", " + no + ") AS `Password Expired` FROM mysql.global_priv ORDER BY User, Host", cells.NullList<DbValue>(), cancellable, -1) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                return .Ok(got.Clone())
+            }
+            const got = self.Execute("SELECT User AS `User`, Host AS `Host`, plugin AS `Plugin`, IF(account_locked = 'Y', " + yes + ", " + no + ") AS `Locked`, IF(password_expired = 'Y', " + yes + ", " + no + ") AS `Password Expired` FROM mysql.user ORDER BY User, Host", cells.NullList<DbValue>(), cancellable, -1) else fault {
+                failure = .Some(fault)
+                break
+            }
+            return .Ok(got.Clone())
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Database.RemoteError.SERVER") {
+                    const e = raised.Clone()
+                    const got = self.Execute("SELECT DISTINCT GRANTEE AS `User` FROM information_schema.USER_PRIVILEGES ORDER BY GRANTEE", cells.NullList<DbValue>(), cancellable, -1) else fault { return .Err(fault) }
+                    return .Ok(got.Clone())
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn ListPrivileges(self, user String, cancellable streams.Cancellable) Result<QueryResult, values.Fault> {
+        var u Option<String> = .None
+        var h Option<String> = .None
+        var result String = ""
+        var result2 String = ""
+        MysqlEngineSplitAccount(user, &result, &result2)
+        u = .Some(strings.Copy(result))
+        h = .Some(strings.Copy(result2))
+        const got = self.Execute("SHOW GRANTS FOR " + MyCodecEscapeString(cells.OrEmpty(u), false) + "@" + MyCodecEscapeString(cells.OrEmpty(h), false), cells.NullList<DbValue>(), cancellable, -1) else fault { return .Err(fault) }
+        const raw = got.Clone()
+        const res = NewQueryResult()
+        res.SetCommand("SHOW")
+        const names = cells.TextsOf([i18n.Tr("Privileges"), i18n.Tr("Object"), i18n.Tr("Grant Option"), i18n.Tr("Statement")])
+        for n in names.Items() {
+            res.Columns().Add(NewColumnMeta(n))
+        }
+        var i i64 = 0
+        for r in raw.Rows().Items() {
+            const stmt = r.Get(0).ToString()
+            var privs Option<String> = .None
+            var obj Option<String> = .None
+            var go = false
+            var result3 String = ""
+            var result4 String = ""
+            MysqlEngineParseGrant(stmt, &result3, &result4, &go)
+            privs = .Some(strings.Copy(result3))
+            obj = .Some(strings.Copy(result4))
+            const items = cells.Handles<DbValue>()
+            items.Add(MysqlEngineT(cells.OrEmpty(privs)))
+            items.Add(MysqlEngineT(cells.OrEmpty(obj)))
+            items.Add(MysqlEngineT(i18n.Tr("Yes") if go else i18n.Tr("No")))
+            items.Add(MysqlEngineT(stmt))
+            const vals = items.Clone()
+            const before = i
+            i = i + 1
+            res.Rows().Add(NewRow(before, vals))
+        }
+        return .Ok(res)
+    }
+
+    fn ListActivity(self, cancellable streams.Cancellable) Result<QueryResult, values.Fault> {
+        const got = self.Execute("SELECT ID AS `Id`, USER AS `User`, HOST AS `Host`, DB AS `Database`, COMMAND AS `Command`, TIME AS `Time`, STATE AS `State`, INFO AS `Query` FROM information_schema.PROCESSLIST ORDER BY ID", cells.NullList<DbValue>(), cancellable, -1) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn KillActivity(self, id String, wholeConnection bool, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        var n u64 = 0
+        if !values.TryUlong(cells.Strip(id), &n) {
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill1(i18n.Tr("\"%s\" is not a connection id."), id)))
+        }
+        const got = self.Execute("KILL " + ("CONNECTION" if wholeConnection else "QUERY") + " " + format.U64(n), cells.NullList<DbValue>(), cancellable, -1) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+}
+
+fn NoMysqlEngine() MysqlEngine { MysqlEngine { base = NoEngine() cell = cells.NullCell<mysqlEngineData>() } }
+
+fn mysqlEngineFields() mysqlEngineData {
+
+    mysqlEngineData {
+        socketConn = streams.NoIOStream()
+        io = streams.NoIOStream()
+        input = streams.NoInputStream()
+        output = streams.NoOutputStream()
+        rbuf = values.NewOctets(65536)
+        rpos = 0
+        rlen = 0
+        seq = 0
+        caps = 0
+        password = ""
+        statusFlags = 0
+        busy = false
+        waiters = cells.Handles<MyWaiter>()
+        viaSocket = false
+        lastInsertId = 0
+        lastWarnings = 0
+        authPath = ""
+        threadId = 0
+        tlsActive = false
+        isMariadb = false
+        serverCaps = 0
+    }
+}
+
+fn freshMysqlEngine() MysqlEngine {
+    const cell0 = cells.NewCell(mysqlEngineFields())
+    MysqlEngine { base = Engine { cell = cells.NewCell(engineFields()) sort = .MysqlEngine(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewMysqlEngine(config ConnectionConfig) MysqlEngine {
+    const made = freshMysqlEngine()
+    made.base.SetConfig(config.Clone())
+    made
+}
+
+fn MysqlEngineUnixAddress(path String) Result<streams.Address, values.Fault> {
+    if cells.Length(path) > 107 return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Tr("The socket path is too long.")))
+    .Ok(streams.UnixAddress(path))
+}
+
+fn MysqlEngineServerErrorCode(e values.Fault) u32 {
+    const open = values.LastIndexOf(e.Message, " (", 0)
+    if open < 0 return 0
+    const rest = cells.Substring(e.Message, open + 2, -1)
+    var v u32 = 0
+    var i = 0
+    while i < cells.Length(rest) && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(rest, i)))) {
+        v = values.AddU32(values.MulU32(v, 10), values.UintOfI32(i32.From(values.SmallOfU8(cells.ByteAt(rest, i))) - 48))
+        i += 1
+    }
+    return v
+}
+
+fn MysqlEngineFirstWord(sql String) String {
+    for t in SqlTokenize(sql, false).Items() {
+        if t.Kind() == TokenKind.Comment continue
+        return values.Up(t.Text())
+    }
+    return ""
+}
+
+fn MysqlEngineT(s String) DbValue {
+    return NewDbValueText(s)
+}
+
+fn MysqlEngineLooksNumeric(s String) bool {
+    var d = 0.0
+    return values.TryReal(s, &d)
+}
+
+fn MysqlEngineSameIndex(a IndexInfo, b IndexInfo) bool {
+    if a.Unique() != b.Unique() || a.Columns().Size() != b.Columns().Size() return false
+    for i in range(0, a.Columns().Size(), 1) {
+        if a.Columns().At(i) != b.Columns().At(i) return false
+    }
+    return true
+}
+
+fn MysqlEngineSameFk(a ForeignKeyInfo, b ForeignKeyInfo) bool {
+    if a.RefTable() != b.RefTable() || a.RefSchema() != b.RefSchema() || a.OnUpdate() != b.OnUpdate() || a.OnDelete() != b.OnDelete() return false
+    if a.Columns().Size() != b.Columns().Size() || a.RefColumns().Size() != b.RefColumns().Size() return false
+    for i in range(0, a.Columns().Size(), 1) {
+        if a.Columns().At(i) != b.Columns().At(i) return false
+    }
+    for i in range(0, a.RefColumns().Size(), 1) {
+        if a.RefColumns().At(i) != b.RefColumns().At(i) return false
+    }
+    return true
+}
+
+fn MysqlEngineSamePk(a cells.List<String>, b cells.List<String>) bool {
+    if a.Size() != b.Size() return false
+    for i in range(0, a.Size(), 1) {
+        if a.At(i) != b.At(i) return false
+    }
+    return true
+}
+
+fn MysqlEngineSplitAccount(account String, &user String, &host String) void {
+    const a = cells.Strip(account)
+    user = strings.Copy(a)
+    host = "%"
+    var at = -1
+    var q = false
+    var qc u8 = 0
+    for i in range(0, cells.Length(a), 1) {
+        const c = cells.ByteAt(a, i)
+        if q {
+            if c == qc {
+                q = false
+            }
+            continue
+        }
+        if c == 39 || c == 34 || c == 96 {
+            q = true
+            qc = c
+        } else {
+            if c == 64 {
+                at = i
+            }
+        }
+    }
+    if at >= 0 {
+        user = cells.Substring(a, 0, at)
+        host = cells.Substring(a, at + 1, -1)
+    }
+    user = MysqlEngineUnquote(user)
+    host = MysqlEngineUnquote(host)
+}
+
+fn MysqlEngineUnquote(s String) String {
+    if cells.Length(s) >= 2 && (cells.ByteAt(s, 0) == 39 || cells.ByteAt(s, 0) == 34 || cells.ByteAt(s, 0) == 96) && cells.ByteAt(s, cells.Length(s) - 1) == cells.ByteAt(s, 0) return cells.Substring(s, 1, cells.Length(s) - 2)
+    return strings.Copy(s)
+}
+
+fn MysqlEngineParseGrant(stmt String, &privileges String, &object String, &grantOption bool) void {
+    const s = cells.Strip(stmt)
+    privileges = ""
+    object = ""
+    grantOption = strings.EndsWith(values.Up(s), "WITH GRANT OPTION") || strings.Contains(values.Up(s), " WITH GRANT OPTION")
+    const u = values.Up(s)
+    if !strings.StartsWith(u, "GRANT ") {
+        privileges = strings.Copy(s)
+        return
+    }
+    const on = cells.IndexOf(u, " ON ", 0)
+    const to = cells.IndexOf(u, " TO ", 0)
+    if on < 0 || to < 0 || to < on {
+        privileges = cells.Substring(s, 6, to - 6) if to > 0 else cells.Substring(s, 6, -1)
+        return
+    }
+    privileges = cells.Strip(cells.Substring(s, 6, on - 6))
+    object = cells.Strip(cells.Substring(s, on + 4, to - on - 4))
+}

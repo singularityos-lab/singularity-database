@@ -1,0 +1,857 @@
+package database
+
+import sinty.cells
+import sinty.numeric
+import sinty.values
+import std.format
+import std.text as strings
+
+enum ATok {
+    Word
+    Ident
+    String
+    Number
+    Op
+    Space
+}
+
+methods ATok {
+    fn Value(self) i32 {
+        match self {
+            Word: 0
+            Ident: 1
+            String: 2
+            Number: 3
+            Op: 4
+            Space: 5
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn ATokOf(value i32) ATok {
+    if value == 1 return ATok.Ident
+    if value == 2 return ATok.String
+    if value == 3 return ATok.Number
+    if value == 4 return ATok.Op
+    if value == 5 return ATok.Space
+    ATok.Word
+}
+
+struct aTokenData {
+    kind ATok
+    text String
+}
+
+struct AToken implements cells.Handle<AToken> {
+    cell cells.Cell<aTokenData>
+
+    fn Clone(self) AToken { AToken { cell = self.cell.Clone() } }
+
+    fn Same(self, other AToken) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) ATok { cells.Read(self.cell, fn(data aTokenData) ATok { data.kind }) }
+
+    fn SetKind(self, value ATok) void { self.cell.Edit(fn(&data aTokenData) void capture(value) { data.kind = value }) }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data aTokenData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data aTokenData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn Is(self, w String) bool {
+        return self.Kind() == ATok.Word && strings.Compare(values.AsciiDown(self.Text()), values.AsciiDown(w)) == 0
+    }
+
+    fn Op(self, o String) bool {
+        return self.Kind() == ATok.Op && self.Text() == o
+    }
+}
+
+fn NoAToken() AToken { AToken { cell = cells.NullCell<aTokenData>() } }
+
+fn aTokenFields() aTokenData {
+
+    aTokenData {
+        kind = ATok.Word
+        text = ""
+    }
+}
+
+fn freshAToken() AToken {
+
+    AToken { cell = cells.NewCell(aTokenFields()) }
+}
+
+fn NewAToken(kind ATok, text String) AToken {
+    const made = freshAToken()
+    made.SetKind(kind)
+    made.SetText(strings.Copy(text))
+    made
+}
+
+struct accessSqlData {
+    made bool
+}
+
+struct AccessSql implements cells.Handle<AccessSql> {
+    cell cells.Cell<accessSqlData>
+
+    fn Clone(self) AccessSql { AccessSql { cell = self.cell.Clone() } }
+
+    fn Same(self, other AccessSql) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoAccessSql() AccessSql { AccessSql { cell = cells.NullCell<accessSqlData>() } }
+
+fn accessSqlFields() accessSqlData {
+
+    accessSqlData {
+        made = true
+    }
+}
+
+fn freshAccessSql() AccessSql {
+
+    AccessSql { cell = cells.NewCell(accessSqlFields()) }
+}
+
+fn NewAccessSql() AccessSql {
+    const made = freshAccessSql()
+    made
+}
+
+@threadlocal
+var accessSqlStopWordsKept cells.List<String> = cells.TextsOf(["SELECT", "FROM", "WHERE", "GROUP", "BY", "HAVING", "ORDER", "AND", "OR", "NOT", "ON", "AS", "SET", "INTO", "VALUES", "JOIN", "INNER", "LEFT", "RIGHT", "OUTER", "FULL", "CROSS", "UNION", "ALL", "BETWEEN", "IN", "IS", "LIKE", "THEN", "ELSE", "WHEN", "CASE", "END", "ASC", "DESC", "TRANSFORM", "PIVOT", "PARAMETERS", "WITH", "DISTINCT", "DISTINCTROW", "TOP", "LIMIT", "XOR", "EQV", "IMP", "OWNERACCESS", "OPTION", "DELETE", "UPDATE", "INSERT"])
+
+fn AccessSqlStopWords() cells.List<String> { accessSqlStopWordsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn AccessSqlParseUsDate(text String, &iso String) bool {
+    iso = ""
+    const t = cells.Strip(text)
+    var serial = 0.0
+    if ScriptIsoToSerial(t, &serial) {
+        iso = ScriptSerialToIso(serial)
+        return true
+    }
+    var datePart = strings.Copy(t)
+    var timePart = ""
+    const sp = cells.IndexOf(t, " ", 0)
+    if sp > 0 {
+        datePart = cells.Substring(t, 0, sp)
+        timePart = cells.Strip(cells.Substring(t, sp + 1, -1))
+    }
+    var p = cells.Split(datePart, "/", 0)
+    if p.Size() != 3 {
+        p = cells.Split(datePart, "-", 0)
+    }
+    var y = 0
+    var m = 0
+    var d = 0
+    if p.Size() == 3 {
+        if !values.TryInt(p.At(0), &m) || !values.TryInt(p.At(1), &d) || !values.TryInt(p.At(2), &y) return ScriptParseDateText(t, &serial) && AccessSqlFillIso(serial, &iso)
+        if cells.Length(p.At(0)) == 4 {
+            y = numeric.ParseInt(p.At(0))
+            m = numeric.ParseInt(p.At(1))
+            d = numeric.ParseInt(p.At(2))
+        }
+        if y < 100 {
+            y = y + (2000 if y < 30 else 1900)
+        }
+    } else {
+        if strings.Contains(datePart, ":") {
+            timePart = strings.Copy(t)
+            y = 1899
+            m = 12
+            d = 30
+        } else {
+            return ScriptParseDateText(t, &serial) && AccessSqlFillIso(serial, &iso)
+        }
+    }
+    if m < 1 || m > 12 || d < 1 || d > 31 return false
+    var hh = 0
+    var mi = 0
+    var ss = 0
+    if timePart != "" {
+        var tp = values.Down(timePart)
+        const pm = strings.EndsWith(tp, "pm") || strings.EndsWith(tp, "p")
+        const am = strings.EndsWith(tp, "am") || strings.EndsWith(tp, "a")
+        tp = cells.Strip(values.Replaced(values.Replaced(tp, "pm", ""), "am", ""))
+        const q = cells.Split(tp, ":", 0)
+        if q.Size() >= 1 {
+            discard values.TryInt(q.At(0), &hh)
+        }
+        if q.Size() >= 2 {
+            discard values.TryInt(q.At(1), &mi)
+        }
+        if q.Size() >= 3 {
+            discard values.TryInt(q.At(2), &ss)
+        }
+        if pm && hh < 12 {
+            hh += 12
+        }
+        if am && hh == 12 {
+            hh = 0
+        }
+    }
+    if y == 1899 && m == 12 && d == 30 {
+        iso = values.PadZero(format.I32(hh), 2) + ":" + values.PadZero(format.I32(mi), 2) + ":" + values.PadZero(format.I32(ss), 2)
+        return true
+    }
+    iso = values.PadZero(format.I32(y), 4) + "-" + values.PadZero(format.I32(m), 2) + "-" + values.PadZero(format.I32(d), 2) if hh == 0 && mi == 0 && ss == 0 else values.PadZero(format.I32(y), 4) + "-" + values.PadZero(format.I32(m), 2) + "-" + values.PadZero(format.I32(d), 2) + " " + values.PadZero(format.I32(hh), 2) + ":" + values.PadZero(format.I32(mi), 2) + ":" + values.PadZero(format.I32(ss), 2)
+    return true
+}
+
+fn AccessSqlFillIso(serial f64, &iso String) bool {
+    iso = ScriptSerialToIso(serial)
+    return true
+}
+
+fn AccessSqlTokenize(sql String) cells.List<AToken> {
+    const list = cells.Handles<AToken>()
+    var i = 0
+    const n = cells.Length(sql)
+    while i < n {
+        const c = cells.ByteAt(sql, i)
+        if cells.IsSpace(values.UintOfI8(values.SmallOfU8(c))) {
+            var j = i
+            while j < n && cells.IsSpace(values.UintOfI8(values.SmallOfU8(cells.ByteAt(sql, j)))) {
+                j += 1
+            }
+            list.Add(NewAToken(ATok.Space, " "))
+            i = j
+            continue
+        }
+        if c == 45 && i + 1 < n && cells.ByteAt(sql, i + 1) == 45 {
+            while i < n && cells.ByteAt(sql, i) != 10 {
+                i += 1
+            }
+            continue
+        }
+        if c == 39 || c == 34 {
+            const q = c
+            const sb = cells.NewWriter()
+            var j = i + 1
+            while j < n {
+                if cells.ByteAt(sql, j) == q {
+                    if j + 1 < n && cells.ByteAt(sql, j + 1) == q {
+                        sb.Append(values.ByteText(q))
+                        j += 2
+                        continue
+                    }
+                    break
+                }
+                sb.Append(values.ByteText(cells.ByteAt(sql, j)))
+                j += 1
+            }
+            list.Add(NewAToken(ATok.String, SqlQuoteString(sb.Text())))
+            i = numeric.MinInt(n, j + 1)
+            continue
+        }
+        if c == 35 {
+            const close = cells.IndexOfChar(sql, 35, i + 1)
+            if close > i && close - i < 40 {
+                var iso Option<String> = .None
+                var result String = ""
+                const outcome = AccessSqlParseUsDate(cells.Substring(sql, i + 1, close - i - 1), &result)
+                iso = .Some(strings.Copy(result))
+                if outcome {
+                    list.Add(NewAToken(ATok.String, SqlQuoteString(cells.OrEmpty(iso))))
+                    i = close + 1
+                    continue
+                }
+            }
+        }
+        if c == 91 {
+            var close = cells.IndexOfChar(sql, 93, i + 1)
+            if close < 0 {
+                close = n
+            }
+            list.Add(NewAToken(ATok.Ident, cells.Substring(sql, i + 1, close - i - 1)))
+            i = numeric.MinInt(n, close + 1)
+            continue
+        }
+        if c == 96 {
+            var close = cells.IndexOfChar(sql, 96, i + 1)
+            if close < 0 {
+                close = n
+            }
+            list.Add(NewAToken(ATok.Ident, cells.Substring(sql, i + 1, close - i - 1)))
+            i = numeric.MinInt(n, close + 1)
+            continue
+        }
+        if cells.IsDigit(values.UintOfI8(values.SmallOfU8(c))) || c == 46 && i + 1 < n && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(sql, i + 1)))) {
+            var j = i
+            while j < n && (cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(sql, j)))) || cells.ByteAt(sql, j) == 46) {
+                j += 1
+            }
+            if j < n && (cells.ByteAt(sql, j) == 101 || cells.ByteAt(sql, j) == 69) && j + 1 < n && (cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(sql, j + 1)))) || cells.ByteAt(sql, j + 1) == 45 || cells.ByteAt(sql, j + 1) == 43) {
+                j += 2
+                while j < n && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(sql, j)))) {
+                    j += 1
+                }
+            }
+            list.Add(NewAToken(ATok.Number, cells.Substring(sql, i, j - i)))
+            i = j
+            continue
+        }
+        if c == 38 && i + 1 < n && (cells.ByteAt(sql, i + 1) == 72 || cells.ByteAt(sql, i + 1) == 104) && i + 2 < n && values.IsHexDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(sql, i + 2)))) {
+            var j = i + 2
+            while j < n && values.IsHexDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(sql, j)))) {
+                j += 1
+            }
+            var v i64 = 0
+            discard values.TryLongIn(cells.Substring(sql, i + 2, j - i - 2), 16, &v)
+            list.Add(NewAToken(ATok.Number, format.I64(v)))
+            i = j
+            continue
+        }
+        if cells.IsLetter(values.UintOfI8(values.SmallOfU8(c))) || c == 95 || i32.From(values.SmallOfU8(c)) >= 0x80 {
+            var j = i
+            while j < n && (cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(sql, j)))) || cells.ByteAt(sql, j) == 95 || i32.From(values.SmallOfU8(cells.ByteAt(sql, j))) >= 0x80) {
+                j += 1
+            }
+            const w = cells.Substring(sql, i, j - i)
+            if j < n && cells.ByteAt(sql, j) == 36 {
+                j += 1
+            }
+            list.Add(NewAToken(ATok.Word, w))
+            i = j
+            continue
+        }
+        const two = cells.TextsOf(["<=", ">=", "<>", "!=", "||", "=="])
+        var done = false
+        for o in two.Items() {
+            if i + 1 < n && cells.ByteAt(sql, i) == cells.ByteAt(o, 0) && cells.ByteAt(sql, i + 1) == cells.ByteAt(o, 1) {
+                list.Add(NewAToken(ATok.Op, "<>" if o == "!=" else ("=" if o == "==" else strings.Copy(o))))
+                i += 2
+                done = true
+                break
+            }
+        }
+        if done continue
+        list.Add(NewAToken(ATok.Op, values.ByteText(c)))
+        i += 1
+    }
+    return list
+}
+
+fn AccessSqlIsStop(t AToken) bool {
+    if t.Kind() != ATok.Word return false
+    for w in AccessSqlStopWords().Items() {
+        if strings.Compare(values.AsciiDown(t.Text()), values.AsciiDown(w)) == 0 return true
+    }
+    return strings.Compare(values.AsciiDown(t.Text()), values.AsciiDown("Mod")) == 0 && false
+}
+
+fn AccessSqlSkipSpaceLeft(t cells.List<AToken>, i i32) i32 {
+    var i2 = i
+    while i2 >= 0 && t.At(i2).Kind() == ATok.Space {
+        i2 -= 1
+    }
+    return i2
+}
+
+fn AccessSqlSkipSpaceRight(t cells.List<AToken>, i i32) i32 {
+    var i2 = i
+    while i2 < t.Size() && t.At(i2).Kind() == ATok.Space {
+        i2 += 1
+    }
+    return i2
+}
+
+fn AccessSqlPrimaryStart(t cells.List<AToken>, i i32) i32 {
+    var i2 = i
+    i2 = AccessSqlSkipSpaceLeft(t, i2)
+    if i2 < 0 return -1
+    if t.At(i2).Op(")") {
+        var depth = 0
+        var k = i2
+        while k >= 0 {
+            if t.At(k).Op(")") {
+                depth += 1
+            } else {
+                if t.At(k).Op("(") {
+                    depth -= 1
+                    if depth == 0 break
+                }
+            }
+            k -= 1
+        }
+        if k < 0 return -1
+        const before = AccessSqlSkipSpaceLeft(t, k - 1)
+        if before >= 0 && (t.At(before).Kind() == ATok.Word && !AccessSqlIsStop(t.At(before)) || t.At(before).Kind() == ATok.Ident) return AccessSqlChainStart(t, before)
+        return k
+    }
+    if t.At(i2).Kind() == ATok.Word && AccessSqlIsStop(t.At(i2)) return -1
+    if t.At(i2).Kind() == ATok.Op return -1
+    return AccessSqlChainStart(t, i2)
+}
+
+fn AccessSqlChainStart(t cells.List<AToken>, i i32) i32 {
+    var k = i
+    while k - 2 >= 0 && (t.At(k - 1).Op(".") || t.At(k - 1).Op("!")) && (t.At(k - 2).Kind() == ATok.Ident || t.At(k - 2).Kind() == ATok.Word) {
+        k -= 2
+    }
+    return k
+}
+
+fn AccessSqlPrimaryEnd(t cells.List<AToken>, i i32) i32 {
+    var i2 = i
+    i2 = AccessSqlSkipSpaceRight(t, i2)
+    if i2 >= t.Size() return -1
+    if t.At(i2).Op("(") return AccessSqlMatchParen(t, i2)
+    if t.At(i2).Kind() == ATok.Op && (t.At(i2).Text() == "-" || t.At(i2).Text() == "+") {
+        const e = AccessSqlPrimaryEnd(t, i2 + 1)
+        return e
+    }
+    if t.At(i2).Kind() == ATok.Word && t.At(i2).Is("NOT") return AccessSqlPrimaryEnd(t, i2 + 1)
+    if t.At(i2).Kind() == ATok.Word && AccessSqlIsStop(t.At(i2)) return -1
+    if t.At(i2).Kind() == ATok.Op return -1
+    var k = i2
+    while k + 2 < t.Size() && (t.At(k + 1).Op(".") || t.At(k + 1).Op("!")) && (t.At(k + 2).Kind() == ATok.Ident || t.At(k + 2).Kind() == ATok.Word) {
+        k += 2
+    }
+    const after = AccessSqlSkipSpaceRight(t, k + 1)
+    if (t.At(k).Kind() == ATok.Word || t.At(k).Kind() == ATok.Ident) && after < t.Size() && t.At(after).Op("(") return AccessSqlMatchParen(t, after)
+    return k
+}
+
+fn AccessSqlMatchParen(t cells.List<AToken>, open i32) i32 {
+    var depth = 0
+    for k in range(open, t.Size(), 1) {
+        if t.At(k).Op("(") {
+            depth += 1
+        } else {
+            if t.At(k).Op(")") {
+                depth -= 1
+                if depth == 0 return k
+            }
+        }
+    }
+    return t.Size() - 1
+}
+
+fn AccessSqlHigherOp(t AToken, level i32) bool {
+    if t.Kind() == ATok.Op {
+        const subject = t.Text()
+        if subject == "*" || subject == "/" return level >= 1
+        if subject == "\\" || subject == "%" || subject == "+" || subject == "-" return level >= 2
+        if subject == "&" || subject == "||" return level >= 3
+        return false
+    }
+    if t.Is("MOD") return level >= 2
+    return false
+}
+
+fn AccessSqlOperandLeft(t cells.List<AToken>, opIndex i32, level i32) i32 {
+    var start = AccessSqlPrimaryStart(t, opIndex - 1)
+    if start < 0 return -1
+    while true {
+        const prev = AccessSqlSkipSpaceLeft(t, start - 1)
+        if prev < 0 || !AccessSqlHigherOp(t.At(prev), level) break
+        const s2 = AccessSqlPrimaryStart(t, prev - 1)
+        if s2 < 0 {
+            if t.At(prev).Op("-") || t.At(prev).Op("+") {
+                start = prev
+            }
+            break
+        }
+        start = s2
+    }
+    return start
+}
+
+fn AccessSqlOperandRight(t cells.List<AToken>, opIndex i32, level i32) i32 {
+    var end = AccessSqlPrimaryEnd(t, opIndex + 1)
+    if end < 0 return -1
+    while true {
+        const next = AccessSqlSkipSpaceRight(t, end + 1)
+        if next >= t.Size() || !AccessSqlHigherOp(t.At(next), level) break
+        const e2 = AccessSqlPrimaryEnd(t, next + 1)
+        if e2 < 0 break
+        end = e2
+    }
+    return end
+}
+
+fn AccessSqlJoin(t cells.List<AToken>, a i32, b i32) String {
+    const sb = cells.NewWriter()
+    var i = a
+    while i <= b && i < t.Size() {
+        sb.Append(AccessSqlRender(t.At(i)))
+        i += 1
+    }
+    return cells.Strip(sb.Text())
+}
+
+fn AccessSqlRender(t AToken) String {
+    if t.Kind() == ATok.Ident return SqlQuoteIdent(t.Text())
+    return t.Text()
+}
+
+fn AccessSqlReplaceRange(t cells.List<AToken>, a i32, b i32, text String) void {
+    for i in range(b, a - 1, -1) {
+        discard t.RemoveAt(i)
+    }
+    t.Insert(a, NewAToken(ATok.Word, text))
+}
+
+fn AccessSqlRewriteBinary(t cells.List<AToken>, matchValue String, function String, level i32, negatable bool) void {
+    var guard = 0
+    while true {
+        const before = guard
+        guard += 1
+        if !(before < 10000) break
+        var idx = -1
+        for i in range(0, t.Size(), 1) {
+            if t.At(i).Kind() == ATok.Op && t.At(i).Text() == matchValue || t.At(i).Kind() == ATok.Word && strings.Compare(values.AsciiDown(t.At(i).Text()), values.AsciiDown(matchValue)) == 0 {
+                idx = i
+                break
+            }
+        }
+        if idx < 0 return
+        var negate = false
+        var opStart = idx
+        if negatable {
+            const p = AccessSqlSkipSpaceLeft(t, idx - 1)
+            if p >= 0 && t.At(p).Is("NOT") {
+                negate = true
+                opStart = p
+            }
+        }
+        const ls = AccessSqlOperandLeft(t, opStart, level)
+        const re = AccessSqlOperandRight(t, idx, level)
+        if ls < 0 || re < 0 {
+            t.Set(idx, NewAToken(ATok.Word, "||" if matchValue == "&" else strings.Copy(function)))
+            continue
+        }
+        const left = AccessSqlJoin(t, ls, opStart - 1)
+        const right = AccessSqlJoin(t, idx + 1, re)
+        var text = function + "(" + left + ", " + right + ")"
+        if negate {
+            text = "NOT " + text
+        }
+        AccessSqlReplaceRange(t, ls, re, text)
+    }
+}
+
+fn AccessSqlMergeReferences(t cells.List<AToken>) void {
+    var i = 0
+    while i < t.Size() {
+        const forms = (t.At(i).Kind() == ATok.Ident || t.At(i).Kind() == ATok.Word) && (strings.Compare(values.AsciiDown(t.At(i).Text()), values.AsciiDown("Forms")) == 0 || strings.Compare(values.AsciiDown(t.At(i).Text()), values.AsciiDown("Reports")) == 0 || strings.Compare(values.AsciiDown(t.At(i).Text()), values.AsciiDown("TempVars")) == 0)
+        if forms && i + 2 < t.Size() && (t.At(i + 1).Op("!") || t.At(i + 1).Op(".")) {
+            const sb = cells.NewWriterWith(t.At(i).Text())
+            var k = i + 1
+            while k + 1 < t.Size() && (t.At(k).Op("!") || t.At(k).Op(".")) && (t.At(k + 1).Kind() == ATok.Ident || t.At(k + 1).Kind() == ATok.Word) {
+                sb.Append("!")
+                sb.Append(t.At(k + 1).Text())
+                k += 2
+            }
+            for r in range(k - 1, i, -1) {
+                discard t.RemoveAt(r)
+            }
+            t.Set(i, NewAToken(ATok.Ident, sb.Text()))
+            i += 1
+            continue
+        }
+        if t.At(i).Op("!") && i > 0 && i + 1 < t.Size() && (t.At(i - 1).Kind() == ATok.Ident || t.At(i - 1).Kind() == ATok.Word) && (t.At(i + 1).Kind() == ATok.Ident || t.At(i + 1).Kind() == ATok.Word) {
+            t.Set(i, NewAToken(ATok.Op, "."))
+        }
+        i += 1
+    }
+}
+
+fn AccessSqlRenamedFunction(name String) Option<String> {
+    const subject = values.Down(name)
+    if subject == "format" return .Some("acc_format")
+    if subject == "instr" return .Some("acc_instr")
+    if subject == "replace" return .Some("acc_replace")
+    if subject == "round" return .Some("acc_round")
+    if subject == "date" return .Some("acc_date")
+    if subject == "now" return .Some("acc_now")
+    if subject == "time" return .Some("acc_time")
+    return .None
+}
+
+fn AccessSqlSimpleWords(t cells.List<AToken>) void {
+    for i in range(0, t.Size(), 1) {
+        const tok = t.At(i)
+        if tok.Kind() != ATok.Word continue
+        const nx = AccessSqlSkipSpaceRight(t, i + 1)
+        if nx < t.Size() && t.At(nx).Op("(") {
+            const r = AccessSqlRenamedFunction(tok.Text())
+            if !r.IsNone() {
+                tok.SetText(cells.OrEmpty(r))
+                continue
+            }
+        }
+        if tok.Is("DISTINCTROW") {
+            tok.SetText("DISTINCT")
+        } else {
+            if tok.Is("TRUE") || tok.Is("YES") || tok.Is("ON") {
+                const pv = AccessSqlSkipSpaceLeft(t, i - 1)
+                if !(tok.Is("ON") && (pv < 0 || t.At(pv).Kind() == ATok.Ident || t.At(pv).Kind() == ATok.Word || t.At(pv).Op(")"))) {
+                    tok.SetText("1")
+                }
+            } else {
+                if tok.Is("FALSE") || tok.Is("NO") || tok.Is("OFF") {
+                    tok.SetText("0")
+                } else {
+                    if tok.Is("MOD") {
+                        tok.SetKind(ATok.Op)
+                        tok.SetText("%")
+                    } else {
+                        if tok.Is("OWNERACCESS") || tok.Is("WITH") && i + 2 < t.Size() && t.At(AccessSqlSkipSpaceRight(t, i + 1)).Is("OWNERACCESS") {
+                            tok.SetKind(ATok.Space)
+                            tok.SetText("")
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for i in range(0, t.Size(), 1) {
+        if t.At(i).Is("OPTION") && i > 0 {
+            const p = AccessSqlSkipSpaceLeft(t, i - 1)
+            if p >= 0 && t.At(p).Kind() == ATok.Space {
+                t.At(i).SetKind(ATok.Space)
+                t.At(i).SetText("")
+            }
+        }
+    }
+}
+
+fn AccessSqlExpression(accessExpr String) String {
+    const t = AccessSqlTokenize(accessExpr)
+    AccessSqlMergeReferences(t)
+    AccessSqlSimpleWords(t)
+    AccessSqlRewriteBinary(t, "^", "acc_pow", 0, false)
+    AccessSqlRewriteBinary(t, "\\", "acc_intdiv", 1, false)
+    AccessSqlRewriteBinary(t, "&", "acc_cat", 2, false)
+    AccessSqlRewriteBinary(t, "LIKE", "acc_like", 3, true)
+    return AccessSqlJoin(t, 0, t.Size() - 1)
+}
+
+fn AccessSqlExpressionFromTokens(t cells.List<AToken>) String {
+    return AccessSqlExpressionTokens(t)
+}
+
+fn AccessSqlStatement(accessSql String) String {
+    var s = cells.Strip(accessSql)
+    while strings.EndsWith(s, ";") {
+        s = cells.Strip(cells.Substring(s, 0, cells.Length(s) - 1))
+    }
+    const t = AccessSqlTokenize(s)
+    const first = AccessSqlSkipSpaceRight(t, 0)
+    if first < t.Size() && t.At(first).Is("SELECT") return AccessSqlSelectStatement(t)
+    if first < t.Size() && t.At(first).Is("DELETE") return AccessSqlDeleteStatement(t, first)
+    if first < t.Size() && t.At(first).Is("UPDATE") return AccessSqlUpdateStatement(t, first)
+    return AccessSqlExpressionTokens(t)
+}
+
+fn AccessSqlExpressionTokens(t cells.List<AToken>) String {
+    AccessSqlMergeReferences(t)
+    AccessSqlSimpleWords(t)
+    AccessSqlRewriteBinary(t, "^", "acc_pow", 0, false)
+    AccessSqlRewriteBinary(t, "\\", "acc_intdiv", 1, false)
+    AccessSqlRewriteBinary(t, "&", "acc_cat", 2, false)
+    AccessSqlRewriteBinary(t, "LIKE", "acc_like", 3, true)
+    return AccessSqlJoin(t, 0, t.Size() - 1)
+}
+
+fn AccessSqlFindTop(t cells.List<AToken>, word String, from i32) i32 {
+    var depth = 0
+    for i in range(from, t.Size(), 1) {
+        if t.At(i).Op("(") {
+            depth += 1
+        } else {
+            if t.At(i).Op(")") {
+                depth -= 1
+            } else {
+                if depth == 0 && t.At(i).Is(word) return i
+            }
+        }
+    }
+    return -1
+}
+
+fn AccessSqlSelectStatement(t cells.List<AToken>) String {
+    const sel = AccessSqlFindTop(t, "SELECT", 0)
+    var k = AccessSqlSkipSpaceRight(t, sel + 1)
+    if k < t.Size() && (t.At(k).Is("DISTINCT") || t.At(k).Is("DISTINCTROW")) {
+        k = AccessSqlSkipSpaceRight(t, k + 1)
+    }
+    var top = ""
+    var percent = false
+    if k < t.Size() && t.At(k).Is("TOP") {
+        const n = AccessSqlSkipSpaceRight(t, k + 1)
+        top = t.At(n).Text()
+        var end = n
+        const p = AccessSqlSkipSpaceRight(t, n + 1)
+        if p < t.Size() && t.At(p).Is("PERCENT") {
+            percent = true
+            end = p
+        }
+        for r in range(end, k - 1, -1) {
+            discard t.RemoveAt(r)
+        }
+    }
+    const into = AccessSqlFindTop(t, "INTO", 0)
+    var target = ""
+    if into > 0 {
+        const name = AccessSqlSkipSpaceRight(t, into + 1)
+        target = AccessSqlRender(t.At(name))
+        var after = name
+        while after + 2 < t.Size() && t.At(after + 1).Op(".") {
+            after += 2
+        }
+        for r in range(after, into - 1, -1) {
+            discard t.RemoveAt(r)
+        }
+    }
+    var body = AccessSqlExpressionTokens(t)
+    if top != "" {
+        if percent {
+            body = body + " LIMIT (SELECT max(1, CAST(((count(*) * " + top + ") + 99.999999) / 100 AS INTEGER)) FROM (" + body + "))"
+        } else {
+            body = body + " LIMIT " + top
+        }
+    }
+    if target != "" return "CREATE TABLE " + target + " AS " + body
+    return body
+}
+
+fn AccessSqlDeleteStatement(t cells.List<AToken>, first i32) String {
+    const from = AccessSqlFindTop(t, "FROM", 0)
+    if from < 0 return AccessSqlExpressionTokens(t)
+    const where = AccessSqlFindTop(t, "WHERE", 0)
+    const endFrom = where if where > 0 else t.Size()
+    const fromClause = AccessSqlJoin(t, from + 1, endFrom - 1)
+    const fromTokens = cells.Handles<AToken>()
+    for i in range(from + 1, endFrom, 1) {
+        fromTokens.Add(t.At(i))
+    }
+    const joined = AccessSqlFindTop(fromTokens, "JOIN", 0) >= 0 || AccessSqlFindTop(fromTokens, ",", 0) >= 0
+    const whereClause = AccessSqlExpressionTokens(AccessSqlSub(t, where + 1, t.Size() - 1)) if where > 0 else ""
+    if !joined {
+        return "DELETE FROM " + fromClause + (" WHERE " + whereClause if whereClause != "" else "")
+    }
+    var target = ""
+    const k = AccessSqlSkipSpaceRight(t, first + 1)
+    if k < from && (t.At(k).Kind() == ATok.Ident || t.At(k).Kind() == ATok.Word) {
+        target = AccessSqlRender(t.At(k))
+    }
+    if target == "" {
+        const f = AccessSqlSkipSpaceRight(fromTokens, 0)
+        target = AccessSqlRender(fromTokens.At(f))
+    }
+    const fc = AccessSqlExpressionTokens(fromTokens)
+    return "DELETE FROM " + target + " WHERE rowid IN (SELECT " + target + ".rowid FROM " + fc + (" WHERE " + whereClause if whereClause != "" else "") + ")"
+}
+
+fn AccessSqlSub(t cells.List<AToken>, a i32, b i32) cells.List<AToken> {
+    const list = cells.Handles<AToken>()
+    var i = a
+    while i <= b && i < t.Size() {
+        list.Add(t.At(i))
+        i += 1
+    }
+    return list
+}
+
+fn AccessSqlUpdateStatement(t cells.List<AToken>, first i32) String {
+    const set = AccessSqlFindTop(t, "SET", 0)
+    if set < 0 return AccessSqlExpressionTokens(t)
+    const targetTokens = AccessSqlSub(t, first + 1, set - 1)
+    const joinAt = AccessSqlFindTop(targetTokens, "JOIN", 0)
+    if joinAt < 0 return AccessSqlExpressionTokens(t)
+    const where = AccessSqlFindTop(t, "WHERE", set)
+    const setTokens = AccessSqlSub(t, set + 1, where - 1 if where > 0 else t.Size() - 1)
+    const whereClause = AccessSqlExpressionTokens(AccessSqlSub(t, where + 1, t.Size() - 1)) if where > 0 else ""
+    const f = AccessSqlSkipSpaceRight(targetTokens, 0)
+    const mainValue = AccessSqlRender(targetTokens.At(f))
+    const rest = AccessSqlExpressionTokens(targetTokens)
+    const fixedSets = cells.NewWriter()
+    const parts = cells.Handles<cells.List<AToken>>()
+    var cur = cells.Handles<AToken>()
+    var depth = 0
+    for tok in setTokens.Items() {
+        if tok.Op("(") {
+            depth += 1
+        }
+        if tok.Op(")") {
+            depth -= 1
+        }
+        if depth == 0 && tok.Op(",") {
+            parts.Add(cur.Clone())
+            cur = cells.Handles<AToken>()
+            continue
+        }
+        cur.Add(tok.Clone())
+    }
+    parts.Add(cur.Clone())
+    for part in parts.Items() {
+        var eq = -1
+        for k in range(0, part.Size(), 1) {
+            if part.At(k).Op("=") {
+                eq = k
+                break
+            }
+        }
+        if fixedSets.Len() > 0 {
+            fixedSets.Append(", ")
+        }
+        if eq <= 0 {
+            fixedSets.Append(AccessSqlExpressionTokens(part))
+            continue
+        }
+        var lhs = ""
+        for k in range(eq - 1, 0 - 1, -1) {
+            if part.At(k).Kind() == ATok.Ident || part.At(k).Kind() == ATok.Word {
+                lhs = AccessSqlRender(part.At(k))
+                break
+            }
+        }
+        fixedSets.Append(lhs)
+        fixedSets.Append(" = ")
+        fixedSets.Append(AccessSqlExpressionTokens(AccessSqlSub(part, eq + 1, part.Size() - 1)))
+    }
+    const onAt = AccessSqlFindTop(targetTokens, "ON", 0)
+    var joins = 0
+    for i in range(0, targetTokens.Size(), 1) {
+        if targetTokens.At(i).Is("JOIN") {
+            joins += 1
+        }
+    }
+    var paren = false
+    for tok2 in targetTokens.Items() {
+        if tok2.Op("(") {
+            paren = true
+        }
+    }
+    if joins == 1 && onAt > joinAt && !paren {
+        var kw = joinAt
+        const prev = AccessSqlSkipSpaceLeft(targetTokens, joinAt - 1)
+        if prev >= 0 && (targetTokens.At(prev).Is("INNER") || targetTokens.At(prev).Is("LEFT") || targetTokens.At(prev).Is("RIGHT") || targetTokens.At(prev).Is("OUTER")) {
+            kw = prev
+        }
+        const prev2 = AccessSqlSkipSpaceLeft(targetTokens, kw - 1)
+        if prev2 >= 0 && (targetTokens.At(prev2).Is("LEFT") || targetTokens.At(prev2).Is("RIGHT")) {
+            kw = prev2
+        }
+        const mainPart = AccessSqlExpressionTokens(AccessSqlSub(targetTokens, 0, kw - 1))
+        const other = AccessSqlExpressionTokens(AccessSqlSub(targetTokens, joinAt + 1, onAt - 1))
+        const cond = AccessSqlExpressionTokens(AccessSqlSub(targetTokens, onAt + 1, targetTokens.Size() - 1))
+        const w = "(" + cond + ") AND (" + whereClause + ")" if whereClause != "" else strings.Copy(cond)
+        return "UPDATE " + mainPart + " SET " + fixedSets.Text() + " FROM " + other + " WHERE " + w
+    }
+    return "UPDATE " + mainValue + " SET " + fixedSets.Text() + " WHERE " + mainValue + ".rowid IN (SELECT " + mainValue + ".rowid FROM " + rest + (" WHERE " + whereClause if whereClause != "" else "") + ")"
+}

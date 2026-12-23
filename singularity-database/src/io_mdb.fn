@@ -1,0 +1,3436 @@
+package database
+
+import reals
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.streams
+import sinty.values
+import std.format
+import std.text as strings
+
+enum MdbColumnType {
+    Boolean
+    Byte
+    Integer
+    Long
+    Money
+    Float
+    Double
+    Datetime
+    Binary
+    Text
+    Ole
+    Memo
+    Guid
+    Numeric
+    Complex
+    Unknown
+}
+
+methods MdbColumnType {
+    fn Value(self) i32 {
+        match self {
+            Boolean: 0
+            Byte: 1
+            Integer: 2
+            Long: 3
+            Money: 4
+            Float: 5
+            Double: 6
+            Datetime: 7
+            Binary: 8
+            Text: 9
+            Ole: 10
+            Memo: 11
+            Guid: 12
+            Numeric: 13
+            Complex: 14
+            Unknown: 15
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn MdbColumnTypeOf(value i32) MdbColumnType {
+    if value == 1 return MdbColumnType.Byte
+    if value == 2 return MdbColumnType.Integer
+    if value == 3 return MdbColumnType.Long
+    if value == 4 return MdbColumnType.Money
+    if value == 5 return MdbColumnType.Float
+    if value == 6 return MdbColumnType.Double
+    if value == 7 return MdbColumnType.Datetime
+    if value == 8 return MdbColumnType.Binary
+    if value == 9 return MdbColumnType.Text
+    if value == 10 return MdbColumnType.Ole
+    if value == 11 return MdbColumnType.Memo
+    if value == 12 return MdbColumnType.Guid
+    if value == 13 return MdbColumnType.Numeric
+    if value == 14 return MdbColumnType.Complex
+    if value == 15 return MdbColumnType.Unknown
+    MdbColumnType.Boolean
+}
+
+fn MdbColumnTypeFromCode(code i32) MdbColumnType {
+    if code == 0x01 return MdbColumnType.Boolean
+    if code == 0x02 return MdbColumnType.Byte
+    if code == 0x03 return MdbColumnType.Integer
+    if code == 0x04 return MdbColumnType.Long
+    if code == 0x05 return MdbColumnType.Money
+    if code == 0x06 return MdbColumnType.Float
+    if code == 0x07 return MdbColumnType.Double
+    if code == 0x08 return MdbColumnType.Datetime
+    if code == 0x09 return MdbColumnType.Binary
+    if code == 0x0A return MdbColumnType.Text
+    if code == 0x0B return MdbColumnType.Ole
+    if code == 0x0C return MdbColumnType.Memo
+    if code == 0x0F return MdbColumnType.Guid
+    if code == 0x10 return MdbColumnType.Numeric
+    if code == 0x11 return MdbColumnType.Complex
+    if code == 0x12 return MdbColumnType.Complex
+    if code == 0x13 return MdbColumnType.Long
+    return MdbColumnType.Unknown
+}
+
+enum MdbComplexKind {
+    None
+    Attachment
+    MultiValue
+    VersionHistory
+    Unknown
+}
+
+methods MdbComplexKind {
+    fn Value(self) i32 {
+        match self {
+            None: 0
+            Attachment: 1
+            MultiValue: 2
+            VersionHistory: 3
+            Unknown: 4
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn MdbComplexKindOf(value i32) MdbComplexKind {
+    if value == 1 return MdbComplexKind.Attachment
+    if value == 2 return MdbComplexKind.MultiValue
+    if value == 3 return MdbComplexKind.VersionHistory
+    if value == 4 return MdbComplexKind.Unknown
+    MdbComplexKind.None
+}
+
+enum MdbQueryKind {
+    Select
+    MakeTable
+    Append
+    Update
+    Delete
+    Crosstab
+    DataDefinition
+    PassThrough
+    Union
+    Unknown
+}
+
+methods MdbQueryKind {
+    fn Value(self) i32 {
+        match self {
+            Select: 0
+            MakeTable: 1
+            Append: 2
+            Update: 3
+            Delete: 4
+            Crosstab: 5
+            DataDefinition: 6
+            PassThrough: 7
+            Union: 8
+            Unknown: 9
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn MdbQueryKindOf(value i32) MdbQueryKind {
+    if value == 1 return MdbQueryKind.MakeTable
+    if value == 2 return MdbQueryKind.Append
+    if value == 3 return MdbQueryKind.Update
+    if value == 4 return MdbQueryKind.Delete
+    if value == 5 return MdbQueryKind.Crosstab
+    if value == 6 return MdbQueryKind.DataDefinition
+    if value == 7 return MdbQueryKind.PassThrough
+    if value == 8 return MdbQueryKind.Union
+    if value == 9 return MdbQueryKind.Unknown
+    MdbQueryKind.Select
+}
+
+fn MdbQueryKindFromFlag(flag i32) MdbQueryKind {
+    const subject = flag & 0xF0
+    if subject == 0 return MdbQueryKind.Select
+    if subject == 80 return MdbQueryKind.MakeTable
+    if subject == 64 return MdbQueryKind.Append
+    if subject == 48 return MdbQueryKind.Update
+    if subject == 32 return MdbQueryKind.Delete
+    if subject == 16 return MdbQueryKind.Crosstab
+    if subject == 96 return MdbQueryKind.DataDefinition
+    if subject == 112 return MdbQueryKind.PassThrough
+    if subject == 128 return MdbQueryKind.Union
+    return MdbQueryKind.Unknown
+}
+
+fn MdbQueryKindFromType(typeValue i32) MdbQueryKind {
+    if typeValue == 1 return MdbQueryKind.Select
+    if typeValue == 2 return MdbQueryKind.MakeTable
+    if typeValue == 3 return MdbQueryKind.Append
+    if typeValue == 4 return MdbQueryKind.Update
+    if typeValue == 5 return MdbQueryKind.Delete
+    if typeValue == 6 return MdbQueryKind.Crosstab
+    if typeValue == 7 return MdbQueryKind.DataDefinition
+    if typeValue == 8 return MdbQueryKind.PassThrough
+    if typeValue == 9 return MdbQueryKind.Union
+    return MdbQueryKind.Unknown
+}
+
+struct mdbQueryData {
+    name String
+    kind MdbQueryKind
+    sql String
+    parameters cells.List<String>
+    parameterNames cells.List<String>
+    parameterTypes cells.List<String>
+    connection String
+    hidden bool
+}
+
+struct MdbQuery implements cells.Handle<MdbQuery> {
+    cell cells.Cell<mdbQueryData>
+
+    fn Clone(self) MdbQuery { MdbQuery { cell = self.cell.Clone() } }
+
+    fn Same(self, other MdbQuery) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data mdbQueryData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data mdbQueryData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Kind(self) MdbQueryKind { cells.Read(self.cell, fn(data mdbQueryData) MdbQueryKind { data.kind }) }
+
+    fn SetKind(self, value MdbQueryKind) void { self.cell.Edit(fn(&data mdbQueryData) void capture(value) { data.kind = value }) }
+
+    fn Sql(self) String { cells.Read(self.cell, fn(data mdbQueryData) String { strings.Copy(data.sql) }) }
+
+    fn SetSql(self, value String) void { self.cell.Edit(fn(&data mdbQueryData) void capture(value) { data.sql = strings.Copy(value) }) }
+
+    fn Parameters(self) cells.List<String> { cells.Read(self.cell, fn(data mdbQueryData) cells.List<String> { data.parameters.Clone() }) }
+
+    fn SetParameters(self, value cells.List<String>) void { self.cell.Edit(fn(&data mdbQueryData) void capture(value) { data.parameters = value.Clone() }) }
+
+    fn ParameterNames(self) cells.List<String> { cells.Read(self.cell, fn(data mdbQueryData) cells.List<String> { data.parameterNames.Clone() }) }
+
+    fn SetParameterNames(self, value cells.List<String>) void { self.cell.Edit(fn(&data mdbQueryData) void capture(value) { data.parameterNames = value.Clone() }) }
+
+    fn ParameterTypes(self) cells.List<String> { cells.Read(self.cell, fn(data mdbQueryData) cells.List<String> { data.parameterTypes.Clone() }) }
+
+    fn SetParameterTypes(self, value cells.List<String>) void { self.cell.Edit(fn(&data mdbQueryData) void capture(value) { data.parameterTypes = value.Clone() }) }
+
+    fn Connection(self) String { cells.Read(self.cell, fn(data mdbQueryData) String { strings.Copy(data.connection) }) }
+
+    fn SetConnection(self, value String) void { self.cell.Edit(fn(&data mdbQueryData) void capture(value) { data.connection = strings.Copy(value) }) }
+
+    fn Hidden(self) bool { cells.Read(self.cell, fn(data mdbQueryData) bool { data.hidden }) }
+
+    fn SetHidden(self, value bool) void { self.cell.Edit(fn(&data mdbQueryData) void capture(value) { data.hidden = value }) }
+}
+
+fn NoMdbQuery() MdbQuery { MdbQuery { cell = cells.NullCell<mdbQueryData>() } }
+
+fn mdbQueryFields() mdbQueryData {
+
+    mdbQueryData {
+        name = ""
+        kind = MdbQueryKind.Unknown
+        sql = ""
+        parameters = cells.Texts()
+        parameterNames = cells.Texts()
+        parameterTypes = cells.Texts()
+        connection = ""
+        hidden = false
+    }
+}
+
+fn freshMdbQuery() MdbQuery {
+
+    MdbQuery { cell = cells.NewCell(mdbQueryFields()) }
+}
+
+fn NewMdbQuery() MdbQuery {
+    const made = freshMdbQuery()
+    made
+}
+
+struct mdbAttachmentData {
+    name String
+    fileType String
+    data values.Octets
+    url String
+    timestamp String
+    flags i32
+}
+
+struct MdbAttachment implements cells.Handle<MdbAttachment> {
+    cell cells.Cell<mdbAttachmentData>
+
+    fn Clone(self) MdbAttachment { MdbAttachment { cell = self.cell.Clone() } }
+
+    fn Same(self, other MdbAttachment) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data mdbAttachmentData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data mdbAttachmentData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn FileType(self) String { cells.Read(self.cell, fn(data mdbAttachmentData) String { strings.Copy(data.fileType) }) }
+
+    fn SetFileType(self, value String) void { self.cell.Edit(fn(&data mdbAttachmentData) void capture(value) { data.fileType = strings.Copy(value) }) }
+
+    fn Data(self) values.Octets { cells.Read(self.cell, fn(data mdbAttachmentData) values.Octets { data.data.Clone() }) }
+
+    fn SetData(self, value values.Octets) void { self.cell.Edit(fn(&data mdbAttachmentData) void capture(value) { data.data = value.Clone() }) }
+
+    fn Url(self) String { cells.Read(self.cell, fn(data mdbAttachmentData) String { strings.Copy(data.url) }) }
+
+    fn SetUrl(self, value String) void { self.cell.Edit(fn(&data mdbAttachmentData) void capture(value) { data.url = strings.Copy(value) }) }
+
+    fn Timestamp(self) String { cells.Read(self.cell, fn(data mdbAttachmentData) String { strings.Copy(data.timestamp) }) }
+
+    fn SetTimestamp(self, value String) void { self.cell.Edit(fn(&data mdbAttachmentData) void capture(value) { data.timestamp = strings.Copy(value) }) }
+
+    fn Flags(self) i32 { cells.Read(self.cell, fn(data mdbAttachmentData) i32 { data.flags }) }
+
+    fn SetFlags(self, value i32) void { self.cell.Edit(fn(&data mdbAttachmentData) void capture(value) { data.flags = value }) }
+}
+
+fn NoMdbAttachment() MdbAttachment { MdbAttachment { cell = cells.NullCell<mdbAttachmentData>() } }
+
+fn mdbAttachmentFields() mdbAttachmentData {
+
+    mdbAttachmentData {
+        name = ""
+        fileType = ""
+        data = values.NoOctets()
+        url = ""
+        timestamp = ""
+        flags = 0
+    }
+}
+
+fn freshMdbAttachment() MdbAttachment {
+
+    MdbAttachment { cell = cells.NewCell(mdbAttachmentFields()) }
+}
+
+fn NewMdbAttachment() MdbAttachment {
+    const made = freshMdbAttachment()
+    made.SetData(values.NewOctets(0))
+    made
+}
+
+struct mdbColumnData {
+    name String
+    kind MdbColumnType
+    size i32
+    autonumber bool
+    nullable bool
+    precision i32
+    scale i32
+    complexKind MdbComplexKind
+    complexId i32
+    code i32
+    number i32
+    varIndex i32
+    fixedOffset i32
+    isFixed bool
+    compressed bool
+    hidden bool
+}
+
+struct MdbColumn implements cells.Handle<MdbColumn> {
+    cell cells.Cell<mdbColumnData>
+
+    fn Clone(self) MdbColumn { MdbColumn { cell = self.cell.Clone() } }
+
+    fn Same(self, other MdbColumn) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data mdbColumnData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data mdbColumnData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Kind(self) MdbColumnType { cells.Read(self.cell, fn(data mdbColumnData) MdbColumnType { data.kind }) }
+
+    fn SetKind(self, value MdbColumnType) void { self.cell.Edit(fn(&data mdbColumnData) void capture(value) { data.kind = value }) }
+
+    fn Size(self) i32 { cells.Read(self.cell, fn(data mdbColumnData) i32 { data.size }) }
+
+    fn SetSize(self, value i32) void { self.cell.Edit(fn(&data mdbColumnData) void capture(value) { data.size = value }) }
+
+    fn Autonumber(self) bool { cells.Read(self.cell, fn(data mdbColumnData) bool { data.autonumber }) }
+
+    fn SetAutonumber(self, value bool) void { self.cell.Edit(fn(&data mdbColumnData) void capture(value) { data.autonumber = value }) }
+
+    fn Nullable(self) bool { cells.Read(self.cell, fn(data mdbColumnData) bool { data.nullable }) }
+
+    fn SetNullable(self, value bool) void { self.cell.Edit(fn(&data mdbColumnData) void capture(value) { data.nullable = value }) }
+
+    fn Precision(self) i32 { cells.Read(self.cell, fn(data mdbColumnData) i32 { data.precision }) }
+
+    fn SetPrecision(self, value i32) void { self.cell.Edit(fn(&data mdbColumnData) void capture(value) { data.precision = value }) }
+
+    fn Scale(self) i32 { cells.Read(self.cell, fn(data mdbColumnData) i32 { data.scale }) }
+
+    fn SetScale(self, value i32) void { self.cell.Edit(fn(&data mdbColumnData) void capture(value) { data.scale = value }) }
+
+    fn ComplexKind(self) MdbComplexKind { cells.Read(self.cell, fn(data mdbColumnData) MdbComplexKind { data.complexKind }) }
+
+    fn SetComplexKind(self, value MdbComplexKind) void { self.cell.Edit(fn(&data mdbColumnData) void capture(value) { data.complexKind = value }) }
+
+    fn ComplexId(self) i32 { cells.Read(self.cell, fn(data mdbColumnData) i32 { data.complexId }) }
+
+    fn SetComplexId(self, value i32) void { self.cell.Edit(fn(&data mdbColumnData) void capture(value) { data.complexId = value }) }
+
+    fn Code(self) i32 { cells.Read(self.cell, fn(data mdbColumnData) i32 { data.code }) }
+
+    fn SetCode(self, value i32) void { self.cell.Edit(fn(&data mdbColumnData) void capture(value) { data.code = value }) }
+
+    fn Number(self) i32 { cells.Read(self.cell, fn(data mdbColumnData) i32 { data.number }) }
+
+    fn SetNumber(self, value i32) void { self.cell.Edit(fn(&data mdbColumnData) void capture(value) { data.number = value }) }
+
+    fn VarIndex(self) i32 { cells.Read(self.cell, fn(data mdbColumnData) i32 { data.varIndex }) }
+
+    fn SetVarIndex(self, value i32) void { self.cell.Edit(fn(&data mdbColumnData) void capture(value) { data.varIndex = value }) }
+
+    fn FixedOffset(self) i32 { cells.Read(self.cell, fn(data mdbColumnData) i32 { data.fixedOffset }) }
+
+    fn SetFixedOffset(self, value i32) void { self.cell.Edit(fn(&data mdbColumnData) void capture(value) { data.fixedOffset = value }) }
+
+    fn IsFixed(self) bool { cells.Read(self.cell, fn(data mdbColumnData) bool { data.isFixed }) }
+
+    fn SetIsFixed(self, value bool) void { self.cell.Edit(fn(&data mdbColumnData) void capture(value) { data.isFixed = value }) }
+
+    fn Compressed(self) bool { cells.Read(self.cell, fn(data mdbColumnData) bool { data.compressed }) }
+
+    fn SetCompressed(self, value bool) void { self.cell.Edit(fn(&data mdbColumnData) void capture(value) { data.compressed = value }) }
+
+    fn Hidden(self) bool { cells.Read(self.cell, fn(data mdbColumnData) bool { data.hidden }) }
+
+    fn SetHidden(self, value bool) void { self.cell.Edit(fn(&data mdbColumnData) void capture(value) { data.hidden = value }) }
+}
+
+fn NoMdbColumn() MdbColumn { MdbColumn { cell = cells.NullCell<mdbColumnData>() } }
+
+fn mdbColumnFields() mdbColumnData {
+
+    mdbColumnData {
+        name = ""
+        kind = MdbColumnType.Unknown
+        size = 0
+        autonumber = false
+        nullable = true
+        precision = 0
+        scale = 0
+        complexKind = MdbComplexKind.None
+        complexId = 0
+        code = 0
+        number = 0
+        varIndex = 0
+        fixedOffset = 0
+        isFixed = false
+        compressed = false
+        hidden = false
+    }
+}
+
+fn freshMdbColumn() MdbColumn {
+
+    MdbColumn { cell = cells.NewCell(mdbColumnFields()) }
+}
+
+fn NewMdbColumn() MdbColumn {
+    const made = freshMdbColumn()
+    made
+}
+
+struct mdbTableData {
+    name String
+    columns cells.List<MdbColumn>
+    rows cells.List<Row>
+    primaryKey cells.List<String>
+    complex cells.Map<i32, MdbComplexData>
+}
+
+struct MdbTable implements cells.Handle<MdbTable> {
+    cell cells.Cell<mdbTableData>
+
+    fn Clone(self) MdbTable { MdbTable { cell = self.cell.Clone() } }
+
+    fn Same(self, other MdbTable) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data mdbTableData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data mdbTableData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Columns(self) cells.List<MdbColumn> { cells.Read(self.cell, fn(data mdbTableData) cells.List<MdbColumn> { data.columns.Clone() }) }
+
+    fn SetColumns(self, value cells.List<MdbColumn>) void { self.cell.Edit(fn(&data mdbTableData) void capture(value) { data.columns = value.Clone() }) }
+
+    fn Rows(self) cells.List<Row> { cells.Read(self.cell, fn(data mdbTableData) cells.List<Row> { data.rows.Clone() }) }
+
+    fn SetRows(self, value cells.List<Row>) void { self.cell.Edit(fn(&data mdbTableData) void capture(value) { data.rows = value.Clone() }) }
+
+    fn PrimaryKey(self) cells.List<String> { cells.Read(self.cell, fn(data mdbTableData) cells.List<String> { data.primaryKey.Clone() }) }
+
+    fn SetPrimaryKey(self, value cells.List<String>) void { self.cell.Edit(fn(&data mdbTableData) void capture(value) { data.primaryKey = value.Clone() }) }
+
+    fn Complex(self) cells.Map<i32, MdbComplexData> { cells.Read(self.cell, fn(data mdbTableData) cells.Map<i32, MdbComplexData> { data.complex.Clone() }) }
+
+    fn SetComplex(self, value cells.Map<i32, MdbComplexData>) void { self.cell.Edit(fn(&data mdbTableData) void capture(value) { data.complex = value.Clone() }) }
+
+    fn IndexOf(self, column String) i32 {
+        for i in range(0, self.Columns().Size(), 1) {
+            if platform.CaseFold(self.Columns().At(i).Name()) == platform.CaseFold(column) return i
+        }
+        return -1
+    }
+}
+
+fn NoMdbTable() MdbTable { MdbTable { cell = cells.NullCell<mdbTableData>() } }
+
+fn mdbTableFields() mdbTableData {
+
+    mdbTableData {
+        name = ""
+        columns = cells.Handles<MdbColumn>()
+        rows = cells.Handles<Row>()
+        primaryKey = cells.Texts()
+        complex = cells.IntMap<MdbComplexData>(fn(value MdbComplexData) MdbComplexData { value.Clone() })
+    }
+}
+
+fn freshMdbTable() MdbTable {
+
+    MdbTable { cell = cells.NewCell(mdbTableFields()) }
+}
+
+fn NewMdbTable() MdbTable {
+    const made = freshMdbTable()
+    made
+}
+
+struct mdbRelationshipData {
+    name String
+    table String
+    columns cells.List<String>
+    refTable String
+    refColumns cells.List<String>
+    enforce bool
+    cascadeUpdate bool
+    cascadeDelete bool
+}
+
+struct MdbRelationship implements cells.Handle<MdbRelationship> {
+    cell cells.Cell<mdbRelationshipData>
+
+    fn Clone(self) MdbRelationship { MdbRelationship { cell = self.cell.Clone() } }
+
+    fn Same(self, other MdbRelationship) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data mdbRelationshipData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data mdbRelationshipData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Table(self) String { cells.Read(self.cell, fn(data mdbRelationshipData) String { strings.Copy(data.table) }) }
+
+    fn SetTable(self, value String) void { self.cell.Edit(fn(&data mdbRelationshipData) void capture(value) { data.table = strings.Copy(value) }) }
+
+    fn Columns(self) cells.List<String> { cells.Read(self.cell, fn(data mdbRelationshipData) cells.List<String> { data.columns.Clone() }) }
+
+    fn SetColumns(self, value cells.List<String>) void { self.cell.Edit(fn(&data mdbRelationshipData) void capture(value) { data.columns = value.Clone() }) }
+
+    fn RefTable(self) String { cells.Read(self.cell, fn(data mdbRelationshipData) String { strings.Copy(data.refTable) }) }
+
+    fn SetRefTable(self, value String) void { self.cell.Edit(fn(&data mdbRelationshipData) void capture(value) { data.refTable = strings.Copy(value) }) }
+
+    fn RefColumns(self) cells.List<String> { cells.Read(self.cell, fn(data mdbRelationshipData) cells.List<String> { data.refColumns.Clone() }) }
+
+    fn SetRefColumns(self, value cells.List<String>) void { self.cell.Edit(fn(&data mdbRelationshipData) void capture(value) { data.refColumns = value.Clone() }) }
+
+    fn Enforce(self) bool { cells.Read(self.cell, fn(data mdbRelationshipData) bool { data.enforce }) }
+
+    fn SetEnforce(self, value bool) void { self.cell.Edit(fn(&data mdbRelationshipData) void capture(value) { data.enforce = value }) }
+
+    fn CascadeUpdate(self) bool { cells.Read(self.cell, fn(data mdbRelationshipData) bool { data.cascadeUpdate }) }
+
+    fn SetCascadeUpdate(self, value bool) void { self.cell.Edit(fn(&data mdbRelationshipData) void capture(value) { data.cascadeUpdate = value }) }
+
+    fn CascadeDelete(self) bool { cells.Read(self.cell, fn(data mdbRelationshipData) bool { data.cascadeDelete }) }
+
+    fn SetCascadeDelete(self, value bool) void { self.cell.Edit(fn(&data mdbRelationshipData) void capture(value) { data.cascadeDelete = value }) }
+}
+
+fn NoMdbRelationship() MdbRelationship { MdbRelationship { cell = cells.NullCell<mdbRelationshipData>() } }
+
+fn mdbRelationshipFields() mdbRelationshipData {
+
+    mdbRelationshipData {
+        name = ""
+        table = ""
+        columns = cells.Texts()
+        refTable = ""
+        refColumns = cells.Texts()
+        enforce = true
+        cascadeUpdate = false
+        cascadeDelete = false
+    }
+}
+
+fn freshMdbRelationship() MdbRelationship {
+
+    MdbRelationship { cell = cells.NewCell(mdbRelationshipFields()) }
+}
+
+fn NewMdbRelationship() MdbRelationship {
+    const made = freshMdbRelationship()
+    made
+}
+
+struct mdbQueryRowData {
+    attributeValue i32
+    expression Option<String>
+    flag i32
+    hasFlag bool
+    extra i32
+    name1 Option<String>
+    name2 Option<String>
+}
+
+struct MdbQueryRow implements cells.Handle<MdbQueryRow> {
+    cell cells.Cell<mdbQueryRowData>
+
+    fn Clone(self) MdbQueryRow { MdbQueryRow { cell = self.cell.Clone() } }
+
+    fn Same(self, other MdbQueryRow) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Attribute(self) i32 { cells.Read(self.cell, fn(data mdbQueryRowData) i32 { data.attributeValue }) }
+
+    fn SetAttribute(self, value i32) void { self.cell.Edit(fn(&data mdbQueryRowData) void capture(value) { data.attributeValue = value }) }
+
+    fn Expression(self) Option<String> { cells.Read(self.cell, fn(data mdbQueryRowData) Option<String> { cells.CopyOption(data.expression) }) }
+
+    fn SetExpression(self, value Option<String>) void { self.cell.Edit(fn(&data mdbQueryRowData) void capture(value) { data.expression = cells.CopyOption(value) }) }
+
+    fn Flag(self) i32 { cells.Read(self.cell, fn(data mdbQueryRowData) i32 { data.flag }) }
+
+    fn SetFlag(self, value i32) void { self.cell.Edit(fn(&data mdbQueryRowData) void capture(value) { data.flag = value }) }
+
+    fn HasFlag(self) bool { cells.Read(self.cell, fn(data mdbQueryRowData) bool { data.hasFlag }) }
+
+    fn SetHasFlag(self, value bool) void { self.cell.Edit(fn(&data mdbQueryRowData) void capture(value) { data.hasFlag = value }) }
+
+    fn Extra(self) i32 { cells.Read(self.cell, fn(data mdbQueryRowData) i32 { data.extra }) }
+
+    fn SetExtra(self, value i32) void { self.cell.Edit(fn(&data mdbQueryRowData) void capture(value) { data.extra = value }) }
+
+    fn Name1(self) Option<String> { cells.Read(self.cell, fn(data mdbQueryRowData) Option<String> { cells.CopyOption(data.name1) }) }
+
+    fn SetName1(self, value Option<String>) void { self.cell.Edit(fn(&data mdbQueryRowData) void capture(value) { data.name1 = cells.CopyOption(value) }) }
+
+    fn Name2(self) Option<String> { cells.Read(self.cell, fn(data mdbQueryRowData) Option<String> { cells.CopyOption(data.name2) }) }
+
+    fn SetName2(self, value Option<String>) void { self.cell.Edit(fn(&data mdbQueryRowData) void capture(value) { data.name2 = cells.CopyOption(value) }) }
+}
+
+fn NoMdbQueryRow() MdbQueryRow { MdbQueryRow { cell = cells.NullCell<mdbQueryRowData>() } }
+
+fn mdbQueryRowFields() mdbQueryRowData {
+
+    mdbQueryRowData {
+        attributeValue = -1
+        expression = .None
+        flag = 0
+        hasFlag = false
+        extra = 0
+        name1 = .None
+        name2 = .None
+    }
+}
+
+fn freshMdbQueryRow() MdbQueryRow {
+
+    MdbQueryRow { cell = cells.NewCell(mdbQueryRowFields()) }
+}
+
+fn NewMdbQueryRow() MdbQueryRow {
+    const made = freshMdbQueryRow()
+    made
+}
+
+struct mdbTableSourceData {
+    made bool
+}
+
+enum mdbTableSourceSort {
+    Plain
+    MdbSimpleSource(cells.Cell<mdbSimpleSourceData>)
+    MdbJoinSource(cells.Cell<mdbJoinSourceData>)
+}
+
+methods mdbTableSourceSort {
+    fn Clone(self) mdbTableSourceSort {
+        match self {
+            Plain: .Plain
+            MdbSimpleSource(held): .MdbSimpleSource(held.Clone())
+            MdbJoinSource(held): .MdbJoinSource(held.Clone())
+        }
+    }
+
+    fn asMdbSimpleSource(self, node MdbTableSource) MdbSimpleSource {
+        match self {
+            MdbSimpleSource(held): MdbSimpleSource { base = node.Clone() cell = held.Clone() }
+            _: NoMdbSimpleSource()
+        }
+    }
+
+    fn isMdbSimpleSource(self) bool {
+        match self {
+            MdbSimpleSource(_held): true
+            _: false
+        }
+    }
+
+    fn asMdbJoinSource(self, node MdbTableSource) MdbJoinSource {
+        match self {
+            MdbJoinSource(held): MdbJoinSource { base = node.Clone() cell = held.Clone() }
+            _: NoMdbJoinSource()
+        }
+    }
+
+    fn isMdbJoinSource(self) bool {
+        match self {
+            MdbJoinSource(_held): true
+            _: false
+        }
+    }
+}
+
+struct MdbTableSource implements cells.Handle<MdbTableSource> {
+    cell cells.Cell<mdbTableSourceData>
+    sort mdbTableSourceSort
+
+    fn Clone(self) MdbTableSource { MdbTableSource { cell = self.cell.Clone() sort = self.sort.Clone() } }
+
+    fn Same(self, other MdbTableSource) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Write(self, sb cells.Writer, top bool) void {
+        if self.IsMdbJoinSource() {
+            self.AsMdbJoinSource().Write(sb, top)
+            return
+        }
+        if self.IsMdbSimpleSource() {
+            self.AsMdbSimpleSource().Write(sb, top)
+            return
+        }
+        panic("abstract")
+    }
+
+    fn Contains(self, table String) bool {
+        if self.IsMdbJoinSource() return self.AsMdbJoinSource().Contains(table)
+        if self.IsMdbSimpleSource() return self.AsMdbSimpleSource().Contains(table)
+        panic("abstract")
+    }
+
+    fn SameJoin(self, typeValue i32, on Option<String>) bool {
+        if self.IsMdbJoinSource() return self.AsMdbJoinSource().SameJoin(typeValue, on)
+        if self.IsMdbSimpleSource() return self.AsMdbSimpleSource().SameJoin(typeValue, on)
+        panic("abstract")
+    }
+
+    fn Text(self) String {
+        const sb = cells.NewWriter()
+        self.Write(sb, true)
+        return sb.Text()
+    }
+
+    fn AsMdbSimpleSource(self) MdbSimpleSource { self.sort.asMdbSimpleSource(self) }
+
+    fn IsMdbSimpleSource(self) bool { self.sort.isMdbSimpleSource() }
+
+    fn AsMdbJoinSource(self) MdbJoinSource { self.sort.asMdbJoinSource(self) }
+
+    fn IsMdbJoinSource(self) bool { self.sort.isMdbJoinSource() }
+}
+
+fn NoMdbTableSource() MdbTableSource { MdbTableSource { cell = cells.NullCell<mdbTableSourceData>() sort = .Plain } }
+
+fn mdbTableSourceFields() mdbTableSourceData {
+
+    mdbTableSourceData {
+        made = true
+    }
+}
+
+struct mdbSimpleSourceData {
+    table String
+    expr String
+}
+
+struct MdbSimpleSource implements cells.Handle<MdbSimpleSource> {
+    base MdbTableSource
+    cell cells.Cell<mdbSimpleSourceData>
+
+    fn Clone(self) MdbSimpleSource { MdbSimpleSource { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other MdbSimpleSource) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Table(self) String { cells.Read(self.cell, fn(data mdbSimpleSourceData) String { strings.Copy(data.table) }) }
+
+    fn SetTable(self, value String) void { self.cell.Edit(fn(&data mdbSimpleSourceData) void capture(value) { data.table = strings.Copy(value) }) }
+
+    fn Expr(self) String { cells.Read(self.cell, fn(data mdbSimpleSourceData) String { strings.Copy(data.expr) }) }
+
+    fn SetExpr(self, value String) void { self.cell.Edit(fn(&data mdbSimpleSourceData) void capture(value) { data.expr = strings.Copy(value) }) }
+
+    fn Write(self, sb cells.Writer, top bool) void {
+        sb.Append(self.Expr())
+    }
+
+    fn Contains(self, t String) bool {
+        return platform.CaseFold(self.Table()) == platform.CaseFold(t)
+    }
+
+    fn SameJoin(self, typeValue i32, on Option<String>) bool {
+        return false
+    }
+}
+
+fn NoMdbSimpleSource() MdbSimpleSource { MdbSimpleSource { base = NoMdbTableSource() cell = cells.NullCell<mdbSimpleSourceData>() } }
+
+fn mdbSimpleSourceFields() mdbSimpleSourceData {
+
+    mdbSimpleSourceData {
+        table = ""
+        expr = ""
+    }
+}
+
+fn freshMdbSimpleSource() MdbSimpleSource {
+    const cell0 = cells.NewCell(mdbSimpleSourceFields())
+    MdbSimpleSource { base = MdbTableSource { cell = cells.NewCell(mdbTableSourceFields()) sort = .MdbSimpleSource(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewMdbSimpleSource(table String, expr String) MdbSimpleSource {
+    const made = freshMdbSimpleSource()
+    made.SetTable(strings.Copy(table))
+    made.SetExpr(strings.Copy(expr))
+    made
+}
+
+struct mdbJoinSourceData {
+    from MdbTableSource
+    to MdbTableSource
+    typeValue i32
+    on cells.List<String>
+}
+
+struct MdbJoinSource implements cells.Handle<MdbJoinSource> {
+    base MdbTableSource
+    cell cells.Cell<mdbJoinSourceData>
+
+    fn Clone(self) MdbJoinSource { MdbJoinSource { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other MdbJoinSource) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn From(self) MdbTableSource { cells.Read(self.cell, fn(data mdbJoinSourceData) MdbTableSource { data.from.Clone() }) }
+
+    fn SetFrom(self, value MdbTableSource) void { self.cell.Edit(fn(&data mdbJoinSourceData) void capture(value) { data.from = value.Clone() }) }
+
+    fn To(self) MdbTableSource { cells.Read(self.cell, fn(data mdbJoinSourceData) MdbTableSource { data.to.Clone() }) }
+
+    fn SetTo(self, value MdbTableSource) void { self.cell.Edit(fn(&data mdbJoinSourceData) void capture(value) { data.to = value.Clone() }) }
+
+    fn Type(self) i32 { cells.Read(self.cell, fn(data mdbJoinSourceData) i32 { data.typeValue }) }
+
+    fn SetType(self, value i32) void { self.cell.Edit(fn(&data mdbJoinSourceData) void capture(value) { data.typeValue = value }) }
+
+    fn On(self) cells.List<String> { cells.Read(self.cell, fn(data mdbJoinSourceData) cells.List<String> { data.on.Clone() }) }
+
+    fn SetOn(self, value cells.List<String>) void { self.cell.Edit(fn(&data mdbJoinSourceData) void capture(value) { data.on = value.Clone() }) }
+
+    fn Write(self, sb cells.Writer, top bool) void {
+        var kind Option<String> = .None
+        const subject = self.Type()
+        if subject == 1 {
+            kind = .Some(" INNER JOIN ")
+        }
+        if subject == 2 {
+            kind = .Some(" LEFT JOIN ")
+        }
+        if subject == 3 {
+            kind = .Some(" RIGHT JOIN ")
+        }
+        if subject != 1 && subject != 2 && subject != 3 {
+            kind = .Some(" INNER JOIN ")
+        }
+        if !top {
+            sb.Append("(")
+        }
+        self.From().Write(sb, false)
+        sb.Append(cells.OrEmpty(kind))
+        self.To().Write(sb, false)
+        sb.Append(" ON ")
+        if self.On().Size() > 1 {
+            sb.Append("(")
+        }
+        sb.Append(cells.Join(") AND (", self.On().Copy()))
+        if self.On().Size() > 1 {
+            sb.Append(")")
+        }
+        if !top {
+            sb.Append(")")
+        }
+    }
+
+    fn Contains(self, t String) bool {
+        return self.From().Contains(t) || self.To().Contains(t)
+    }
+
+    fn SameJoin(self, t i32, o Option<String>) bool {
+        if self.Type() != t return false
+        self.On().Insert(0, cells.Or(o, ""))
+        return true
+    }
+}
+
+fn NoMdbJoinSource() MdbJoinSource { MdbJoinSource { base = NoMdbTableSource() cell = cells.NullCell<mdbJoinSourceData>() } }
+
+fn mdbJoinSourceFields() mdbJoinSourceData {
+
+    mdbJoinSourceData {
+        from = NoMdbTableSource()
+        to = NoMdbTableSource()
+        typeValue = 0
+        on = cells.Texts()
+    }
+}
+
+fn freshMdbJoinSource() MdbJoinSource {
+    const cell0 = cells.NewCell(mdbJoinSourceFields())
+    MdbJoinSource { base = MdbTableSource { cell = cells.NewCell(mdbTableSourceFields()) sort = .MdbJoinSource(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewMdbJoinSource(from MdbTableSource, to MdbTableSource, typeValue i32, on Option<String>) MdbJoinSource {
+    const made = freshMdbJoinSource()
+    made.SetFrom(from.Clone())
+    made.SetTo(to.Clone())
+    made.SetType(typeValue)
+    made.On().Add(cells.Or(on, ""))
+    made
+}
+
+struct mdbQueryBuilderData {
+    rows cells.List<MdbQueryRow>
+    parameterNames cells.List<String>
+    parameterTypes cells.List<String>
+    parameterTexts cells.List<String>
+}
+
+struct MdbQueryBuilder implements cells.Handle<MdbQueryBuilder> {
+    cell cells.Cell<mdbQueryBuilderData>
+
+    fn Clone(self) MdbQueryBuilder { MdbQueryBuilder { cell = self.cell.Clone() } }
+
+    fn Same(self, other MdbQueryBuilder) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Rows(self) cells.List<MdbQueryRow> { cells.Read(self.cell, fn(data mdbQueryBuilderData) cells.List<MdbQueryRow> { data.rows.Clone() }) }
+
+    fn SetRows(self, value cells.List<MdbQueryRow>) void { self.cell.Edit(fn(&data mdbQueryBuilderData) void capture(value) { data.rows = value.Clone() }) }
+
+    fn ParameterNames(self) cells.List<String> { cells.Read(self.cell, fn(data mdbQueryBuilderData) cells.List<String> { data.parameterNames.Clone() }) }
+
+    fn SetParameterNames(self, value cells.List<String>) void { self.cell.Edit(fn(&data mdbQueryBuilderData) void capture(value) { data.parameterNames = value.Clone() }) }
+
+    fn ParameterTypes(self) cells.List<String> { cells.Read(self.cell, fn(data mdbQueryBuilderData) cells.List<String> { data.parameterTypes.Clone() }) }
+
+    fn SetParameterTypes(self, value cells.List<String>) void { self.cell.Edit(fn(&data mdbQueryBuilderData) void capture(value) { data.parameterTypes = value.Clone() }) }
+
+    fn ParameterTexts(self) cells.List<String> { cells.Read(self.cell, fn(data mdbQueryBuilderData) cells.List<String> { data.parameterTexts.Clone() }) }
+
+    fn SetParameterTexts(self, value cells.List<String>) void { self.cell.Edit(fn(&data mdbQueryBuilderData) void capture(value) { data.parameterTexts = value.Clone() }) }
+
+    fn ByAttr(self, a i32) cells.List<MdbQueryRow> {
+        const list = cells.Handles<MdbQueryRow>()
+        for r in self.Rows().Items() {
+            if r.Attribute() == a {
+                list.Add(r.Clone())
+            }
+        }
+        return list
+    }
+
+    fn Unique(self, list cells.List<MdbQueryRow>) Result<MdbQueryRow, values.Fault> {
+        if list.Size() == 1 return .Ok(list.At(0))
+        if list.Size() == 0 return .Ok(NewMdbQueryRow())
+        return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", "unexpected number of query rows"))
+    }
+
+    fn TypeRow(self) MdbQueryRow {
+        for r in self.Rows().Items() {
+            if r.Attribute() == 1 return r
+        }
+        return NewMdbQueryRow()
+    }
+
+    fn FlagRow(self) Result<MdbQueryRow, values.Fault> {
+        const got = self.Unique(self.ByAttr(3)) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn Has(self, mask i32) Result<bool, values.Fault> {
+        const got = self.FlagRow() else fault { return .Err(fault) }
+        return .Ok(((got.Flag() & 0xFFFF) & mask) != 0)
+    }
+
+    fn ResolveKind(self, objectFlag i32) MdbQueryKind {
+        const f = objectFlag & 0xF0
+        if f == 0 {
+            const t = self.TypeRow()
+            if t.HasFlag() {
+                const k = MdbQueryKindFromType(t.Flag())
+                if k != MdbQueryKind.Unknown return k
+            }
+            return MdbQueryKind.Select
+        }
+        return MdbQueryKindFromFlag(f)
+    }
+
+    fn Parameters(self) cells.List<String> {
+        return self.ParameterTexts().Copy()
+    }
+
+    fn CollectParameters(self) void {
+        var names = cells.Texts()
+        var types = cells.Texts()
+        var textsValue = cells.Texts()
+        for r in self.ByAttr(2).Items() {
+            const n = cells.Or(r.Name1(), "")
+            var t = MdbQueryBuilderParamType(r.Flag())
+            if r.Flag() == 10 && r.Extra() > 0 {
+                t += " ( " + format.I32(r.Extra()) + " )"
+            }
+            names.Add(strings.Copy(n))
+            types.Add(strings.Copy(t))
+            textsValue.Add(MdbQueryBuilderOptionalQuote(n, false) + " " + t)
+        }
+        self.SetParameterNames(names.Copy())
+        self.SetParameterTypes(types.Copy())
+        self.SetParameterTexts(textsValue.Copy())
+    }
+
+    fn FromTables(self) Result<cells.List<String>, values.Fault> {
+        const sources = cells.Handles<MdbTableSource>()
+        for t in self.ByAttr(5).Items() {
+            const sb = cells.NewWriter()
+            if !t.Expression().IsNone() {
+                sb.Append(MdbQueryBuilderQuoted(cells.OrEmpty(t.Expression())))
+                sb.AppendChar(46)
+            }
+            if !t.Name1().IsNone() {
+                sb.Append(MdbQueryBuilderOptionalQuote(cells.OrEmpty(t.Name1()), true))
+            }
+            sb.Append(MdbQueryBuilderAlias(t.Name2()))
+            sources.Add(NewMdbSimpleSource(cells.Or(t.Name2(), cells.Or(t.Name1(), "")), sb.Text()).base.Clone())
+        }
+        for j in self.ByAttr(7).Items() {
+            const fromT = cells.Or(j.Name1(), "")
+            const toT = cells.Or(j.Name2(), "")
+            var fromS = NoMdbTableSource()
+            var toS = NoMdbTableSource()
+            var i = 0
+            while i < sources.Size() && (fromS.IsNull() || toS.IsNull()) {
+                const ts = sources.At(i)
+                if fromS.IsNull() && ts.Contains(fromT) {
+                    fromS = ts.Clone()
+                    if toS.IsNull() && ts.Contains(toT) {
+                        toS = ts.Clone()
+                        break
+                    }
+                    discard sources.RemoveAt(i)
+                    i -= 1
+                } else {
+                    if toS.IsNull() && ts.Contains(toT) {
+                        toS = ts.Clone()
+                        discard sources.RemoveAt(i)
+                        i -= 1
+                    }
+                }
+                i += 1
+            }
+            if fromS.IsNull() {
+                fromS = NewMdbSimpleSource(fromT, MdbQueryBuilderOptionalQuote(fromT, true)).base.Clone()
+            }
+            if toS.IsNull() {
+                toS = NewMdbSimpleSource(toT, MdbQueryBuilderOptionalQuote(toT, true)).base.Clone()
+            }
+            if fromS.Same(toS) {
+                if fromS.SameJoin(j.Flag(), j.Expression()) continue
+                return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", "inconsistent join types"))
+            }
+            sources.Add(NewMdbJoinSource(fromS, toS, j.Flag(), j.Expression()).base.Clone())
+        }
+        var list = cells.Texts()
+        for s in sources.Items() {
+            list.Add(s.Text())
+        }
+        return .Ok(list.Copy())
+    }
+
+    fn Remote(self, path Option<String>, typeValue Option<String>) String {
+        if path.IsNone() && typeValue.IsNone() return ""
+        const sb = cells.NewWriterWith(" IN '")
+        if !path.IsNone() {
+            sb.Append(cells.OrEmpty(path))
+        }
+        sb.AppendChar(39)
+        if !typeValue.IsNone() {
+            sb.Append(" [")
+            sb.Append(cells.OrEmpty(typeValue))
+            sb.Append("]")
+        }
+        return sb.Text()
+    }
+
+    fn SelectType(self) Result<String, values.Fault> {
+        const got = self.Has(0x02) else fault { return .Err(fault) }
+        if got return .Ok("DISTINCT")
+        const got2 = self.Has(0x08) else fault { return .Err(fault) }
+        if got2 return .Ok("DISTINCTROW")
+        const got3 = self.Has(0x10) else fault { return .Err(fault) }
+        if got3 {
+            const got4 = self.FlagRow() else fault { return .Err(fault) }
+            var s = "TOP " + cells.Or(got4.Name1(), "")
+            const got5 = self.Has(0x20) else fault { return .Err(fault) }
+            if got5 {
+                s += " PERCENT"
+            }
+            return .Ok(s)
+        }
+        return .Ok("")
+    }
+
+    fn SelectString(self, sb cells.Writer, prefix bool, kind MdbQueryKind) Result<bool, values.Fault> {
+        if prefix {
+            sb.Append("SELECT ")
+            const got = self.SelectType() else fault { return .Err(fault) }
+            const st = strings.Copy(got)
+            if st != "" {
+                sb.Append(st)
+                sb.AppendChar(32)
+            }
+        }
+        var cols = cells.Texts()
+        for c in self.ByAttr(6).Items() {
+            if kind == MdbQueryKind.Crosstab && !MdbQueryBuilderHasFlag(c, 0x02) continue
+            if kind == MdbQueryKind.Append && MdbQueryBuilderHasFlag(c, 0x8000) continue
+            cols.Add(cells.Or(c.Expression(), "") + MdbQueryBuilderAlias(c.Name1()))
+        }
+        const got = self.Has(0x01) else fault { return .Err(fault) }
+        if got {
+            cols.Add("*")
+        }
+        sb.Append(cells.Join(", ", cols))
+        if kind == MdbQueryKind.MakeTable {
+            const t = self.TypeRow()
+            sb.Append(" INTO ")
+            sb.Append(MdbQueryBuilderOptionalQuote(cells.Or(t.Name1(), ""), true))
+            sb.Append(self.Remote(t.Name2(), t.Expression()))
+        }
+        const got2 = self.FromTables() else fault { return .Err(fault) }
+        const from = got2.Clone()
+        if from.Size() > 0 {
+            sb.Append("\nFROM ")
+            sb.Append(cells.Join(", ", from))
+            const got3 = self.Unique(self.ByAttr(4)) else fault { return .Err(fault) }
+            const rdb = got3.Clone()
+            sb.Append(self.Remote(rdb.Name1(), rdb.Expression()))
+        }
+        const got3 = self.Unique(self.ByAttr(8)) else fault { return .Err(fault) }
+        const whereE = got3.Expression()
+        if !whereE.IsNone() {
+            sb.Append("\nWHERE ")
+            sb.Append(cells.OrEmpty(whereE))
+        }
+        var groups = cells.Texts()
+        for g in self.ByAttr(9).Items() {
+            if kind == MdbQueryKind.Crosstab && !MdbQueryBuilderHasFlag(g, 0x02) continue
+            groups.Add(cells.Or(g.Expression(), ""))
+        }
+        if groups.Size() > 0 {
+            sb.Append("\nGROUP BY ")
+            sb.Append(cells.Join(", ", groups))
+        }
+        const got4 = self.Unique(self.ByAttr(10)) else fault { return .Err(fault) }
+        const having = got4.Expression()
+        if !having.IsNone() {
+            sb.Append("\nHAVING ")
+            sb.Append(cells.OrEmpty(having))
+        }
+        self.AppendOrder(sb)
+        .Ok(true)
+    }
+
+    fn AppendOrder(self, sb cells.Writer) void {
+        var orders = cells.Texts()
+        for o in self.ByAttr(11).Items() {
+            var s = cells.Or(o.Expression(), "")
+            if values.Up(cells.Or(o.Name1(), "")) == "D" {
+                s += " DESC"
+            }
+            orders.Add(strings.Copy(s))
+        }
+        if orders.Size() > 0 {
+            sb.Append("\nORDER BY ")
+            sb.Append(cells.Join(", ", orders))
+        }
+    }
+
+    fn ToSql(self, kind MdbQueryKind) Result<String, values.Fault> {
+        self.CollectParameters()
+        const sb = cells.NewWriter()
+        const standard = kind != MdbQueryKind.PassThrough && kind != MdbQueryKind.DataDefinition
+        if kind == MdbQueryKind.Unknown {
+            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.UNSUPPORTED", "unknown query type"))
+        }
+        const t = self.TypeRow()
+        if t.HasFlag() && MdbQueryKindFromType(t.Flag()) != kind {
+            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", "unexpected query type"))
+        }
+        if standard && self.ParameterTexts().Size() > 0 {
+            sb.Append("PARAMETERS ")
+            sb.Append(cells.Join(", ", self.ParameterTexts()))
+            sb.Append(";\n")
+        }
+        if kind == MdbQueryKind.Select || kind == MdbQueryKind.MakeTable {
+            const done = self.SelectString(sb, true, kind) else fault { return .Err(fault) }
+            discard done
+        }
+        if kind == MdbQueryKind.Delete {
+            sb.Append("DELETE ")
+            const done = self.SelectString(sb, false, kind) else fault { return .Err(fault) }
+            discard done
+        }
+        if kind == MdbQueryKind.Crosstab {
+            var transform = NoMdbQueryRow()
+            var pivot = NoMdbQueryRow()
+            for c in self.ByAttr(6).Items() {
+                if MdbQueryBuilderHasFlag(c, 0x01) {
+                    if !pivot.IsNull() {
+                        return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", "two pivot columns"))
+                    }
+                    pivot = c.Clone()
+                } else {
+                    if !MdbQueryBuilderHasFlag(c, 0x02) {
+                        if !transform.IsNull() {
+                            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", "two transform columns"))
+                        }
+                        transform = c.Clone()
+                    }
+                }
+            }
+            if !transform.IsNull() && !transform.Expression().IsNone() {
+                sb.Append("TRANSFORM ")
+                sb.Append(cells.OrEmpty(transform.Expression()))
+                sb.Append(MdbQueryBuilderAlias(transform.Name1()))
+                sb.Append("\n")
+            }
+            const done = self.SelectString(sb, true, kind) else fault { return .Err(fault) }
+            discard done
+            sb.Append("\nPIVOT ")
+            sb.Append(cells.Or(pivot.Expression(), "") if !pivot.IsNull() else "")
+        }
+        if kind == MdbQueryKind.Append {
+            sb.Append("INSERT INTO ")
+            sb.Append(MdbQueryBuilderOptionalQuote(cells.Or(t.Name1(), ""), true))
+            var targets = cells.Texts()
+            var valuesValue = cells.Texts()
+            for c in self.ByAttr(6).Items() {
+                if !c.Name2().IsNone() {
+                    targets.Add(MdbQueryBuilderOptionalQuote(cells.OrEmpty(c.Name2()), true))
+                }
+                if MdbQueryBuilderHasFlag(c, 0x8000) {
+                    valuesValue.Add(cells.Or(c.Expression(), ""))
+                }
+            }
+            if targets.Size() > 0 {
+                sb.Append(" (")
+                sb.Append(cells.Join(", ", targets))
+                sb.Append(")")
+            }
+            sb.Append(self.Remote(t.Name2(), t.Expression()))
+            sb.Append("\n")
+            if valuesValue.Size() > 0 {
+                sb.Append("VALUES (")
+                sb.Append(cells.Join(", ", valuesValue))
+                sb.Append(")")
+            } else {
+                const done = self.SelectString(sb, true, kind) else fault { return .Err(fault) }
+                discard done
+            }
+        }
+        if kind == MdbQueryKind.Update {
+            sb.Append("UPDATE ")
+            const got = self.FromTables() else fault { return .Err(fault) }
+            sb.Append(cells.Join(", ", got))
+            const got2 = self.Unique(self.ByAttr(4)) else fault { return .Err(fault) }
+            const rdb = got2.Clone()
+            sb.Append(self.Remote(rdb.Name1(), rdb.Expression()))
+            var sets = cells.Texts()
+            for c in self.ByAttr(6).Items() {
+                sets.Add(MdbQueryBuilderOptionalQuote(cells.Or(c.Name2(), ""), true) + " = " + cells.Or(c.Expression(), ""))
+            }
+            sb.Append("\nSET ")
+            sb.Append(cells.Join(", ", sets))
+            const got3 = self.Unique(self.ByAttr(8)) else fault { return .Err(fault) }
+            const w = got3.Expression()
+            if !w.IsNone() {
+                sb.Append("\nWHERE ")
+                sb.Append(cells.OrEmpty(w))
+            }
+        }
+        if kind == MdbQueryKind.Union {
+            var part1 Option<String> = .None
+            var part2 Option<String> = .None
+            for r in self.ByAttr(5).Items() {
+                if cells.IsText(r.Name2(), "X7YZ_____1") {
+                    part1 = r.Expression()
+                } else {
+                    if cells.IsText(r.Name2(), "X7YZ_____2") {
+                        part2 = r.Expression()
+                    }
+                }
+            }
+            if part1.IsNone() || part2.IsNone() {
+                return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", "union parts missing"))
+            }
+            sb.Append(MdbQueryBuilderCleanUnion(cells.OrEmpty(part1)))
+            sb.Append("\nUNION ")
+            const got = self.Has(0x02) else fault { return .Err(fault) }
+            if !got {
+                sb.Append("ALL ")
+            }
+            sb.Append(MdbQueryBuilderCleanUnion(cells.OrEmpty(part2)))
+            self.AppendOrder(sb)
+        }
+        if kind == MdbQueryKind.PassThrough || kind == MdbQueryKind.DataDefinition {
+            if !t.Expression().IsNone() {
+                sb.Append(cells.OrEmpty(t.Expression()))
+            }
+        }
+        if kind != MdbQueryKind.Select && kind != MdbQueryKind.MakeTable && kind != MdbQueryKind.Delete && kind != MdbQueryKind.Crosstab && kind != MdbQueryKind.Append && kind != MdbQueryKind.Update && kind != MdbQueryKind.Union && kind != MdbQueryKind.PassThrough && kind != MdbQueryKind.DataDefinition {
+            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.UNSUPPORTED", "unknown query type"))
+        }
+        if standard {
+            const got = self.Has(0x04) else fault { return .Err(fault) }
+            if got {
+                sb.Append("\nWITH OWNERACCESS OPTION")
+            }
+            sb.AppendChar(59)
+        }
+        return .Ok(sb.Text())
+    }
+}
+
+fn NoMdbQueryBuilder() MdbQueryBuilder { MdbQueryBuilder { cell = cells.NullCell<mdbQueryBuilderData>() } }
+
+fn mdbQueryBuilderFields() mdbQueryBuilderData {
+
+    mdbQueryBuilderData {
+        rows = cells.NullList<MdbQueryRow>()
+        parameterNames = cells.Texts()
+        parameterTypes = cells.Texts()
+        parameterTexts = cells.Texts()
+    }
+}
+
+fn freshMdbQueryBuilder() MdbQueryBuilder {
+
+    MdbQueryBuilder { cell = cells.NewCell(mdbQueryBuilderFields()) }
+}
+
+fn NewMdbQueryBuilder(rows cells.List<MdbQueryRow>) MdbQueryBuilder {
+    const made = freshMdbQueryBuilder()
+    made.SetRows(rows.Clone())
+    made
+}
+
+fn MdbQueryBuilderHasFlag(r MdbQueryRow, mask i32) bool {
+    return ((r.Flag() & 0xFFFF) & mask) != 0
+}
+
+fn MdbQueryBuilderNeedsQuote(s String) bool {
+    for i in range(0, cells.Length(s), 1) {
+        const c = cells.ByteAt(s, i)
+        if !(cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(c))) || c == 95) || i32.From(values.SmallOfU8(c)) >= 0x80 return true
+    }
+    return false
+}
+
+fn MdbQueryBuilderQuoted(expr String) String {
+    if cells.Length(expr) >= 2 && cells.ByteAt(expr, 0) == 91 && cells.ByteAt(expr, cells.Length(expr) - 1) == 93 return strings.Copy(expr)
+    return "[" + expr + "]"
+}
+
+fn MdbQueryBuilderOptionalQuote(expr String, identifier bool) String {
+    const parts = cells.Split(expr, ".", 0) if identifier else cells.TextsOf([strings.Copy(expr)])
+    const sb = cells.NewWriter()
+    for i in range(0, parts.Size(), 1) {
+        sb.Append(MdbQueryBuilderQuoted(parts.At(i)) if MdbQueryBuilderNeedsQuote(parts.At(i)) else parts.At(i))
+        if i < parts.Size() - 1 {
+            sb.AppendChar(46)
+        }
+    }
+    return sb.Text()
+}
+
+fn MdbQueryBuilderAlias(a Option<String>) String {
+    if a.IsNone() return ""
+    return " AS " + MdbQueryBuilderOptionalQuote(cells.OrEmpty(a), false)
+}
+
+fn MdbQueryBuilderParamType(flag i32) String {
+    if flag == 0 return "Value"
+    if flag == 1 return "Bit"
+    if flag == 10 return "Text"
+    if flag == 2 return "Byte"
+    if flag == 3 return "Short"
+    if flag == 4 return "Long"
+    if flag == 5 return "Currency"
+    if flag == 6 return "IEEESingle"
+    if flag == 7 return "IEEEDouble"
+    if flag == 8 return "DateTime"
+    if flag == 9 return "Binary"
+    if flag == 11 return "LongBinary"
+    if flag == 15 return "Guid"
+    return "Value"
+}
+
+fn MdbQueryBuilderCleanUnion(s String) String {
+    const t = cells.Strip(s)
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.NewRegex("[\r\n]+", 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const got2 = got.Replace(t, 0, "\n") else fault {
+            failure = .Some(fault)
+            break
+        }
+        return strings.Copy(got2)
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.RegexError") {
+                const e = raised.Clone()
+                return t
+            } else {
+            }
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+struct mdbComplexDataData {
+    kind MdbComplexKind
+    flat MdbTable
+    valueColumns cells.List<i32>
+    byKey cells.Map<String, cells.List<Row>>
+}
+
+struct MdbComplexData implements cells.Handle<MdbComplexData> {
+    cell cells.Cell<mdbComplexDataData>
+
+    fn Clone(self) MdbComplexData { MdbComplexData { cell = self.cell.Clone() } }
+
+    fn Same(self, other MdbComplexData) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) MdbComplexKind { cells.Read(self.cell, fn(data mdbComplexDataData) MdbComplexKind { data.kind }) }
+
+    fn SetKind(self, value MdbComplexKind) void { self.cell.Edit(fn(&data mdbComplexDataData) void capture(value) { data.kind = value }) }
+
+    fn Flat(self) MdbTable { cells.Read(self.cell, fn(data mdbComplexDataData) MdbTable { data.flat.Clone() }) }
+
+    fn SetFlat(self, value MdbTable) void { self.cell.Edit(fn(&data mdbComplexDataData) void capture(value) { data.flat = value.Clone() }) }
+
+    fn ValueColumns(self) cells.List<i32> { cells.Read(self.cell, fn(data mdbComplexDataData) cells.List<i32> { data.valueColumns.Clone() }) }
+
+    fn SetValueColumns(self, value cells.List<i32>) void { self.cell.Edit(fn(&data mdbComplexDataData) void capture(value) { data.valueColumns = value.Clone() }) }
+
+    fn ByKey(self) cells.Map<String, cells.List<Row>> { cells.Read(self.cell, fn(data mdbComplexDataData) cells.Map<String, cells.List<Row>> { data.byKey.Clone() }) }
+
+    fn SetByKey(self, value cells.Map<String, cells.List<Row>>) void { self.cell.Edit(fn(&data mdbComplexDataData) void capture(value) { data.byKey = value.Clone() }) }
+}
+
+fn NoMdbComplexData() MdbComplexData { MdbComplexData { cell = cells.NullCell<mdbComplexDataData>() } }
+
+fn mdbComplexDataFields() mdbComplexDataData {
+
+    mdbComplexDataData {
+        kind = MdbComplexKind.Unknown
+        flat = NewMdbTable()
+        valueColumns = cells.Ints()
+        byKey = cells.TextMap<cells.List<Row>>(fn(value cells.List<Row>) cells.List<Row> { value.Clone() })
+    }
+}
+
+fn freshMdbComplexData() MdbComplexData {
+
+    MdbComplexData { cell = cells.NewCell(mdbComplexDataFields()) }
+}
+
+fn NewMdbComplexData() MdbComplexData {
+    const made = freshMdbComplexData()
+    made
+}
+
+struct mdbCodecData {
+    made bool
+}
+
+struct MdbCodec implements cells.Handle<MdbCodec> {
+    cell cells.Cell<mdbCodecData>
+
+    fn Clone(self) MdbCodec { MdbCodec { cell = self.cell.Clone() } }
+
+    fn Same(self, other MdbCodec) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoMdbCodec() MdbCodec { MdbCodec { cell = cells.NullCell<mdbCodecData>() } }
+
+fn mdbCodecFields() mdbCodecData {
+
+    mdbCodecData {
+        made = true
+    }
+}
+
+fn freshMdbCodec() MdbCodec {
+
+    MdbCodec { cell = cells.NewCell(mdbCodecFields()) }
+}
+
+fn NewMdbCodec() MdbCodec {
+    const made = freshMdbCodec()
+    made
+}
+
+fn mdbCodecCp1252HighMade() cells.List<u16> {
+    const items = cells.NewList<u16>(fn(value u16) u16 { value }, fn(left u16, right u16) bool { left == right })
+    items.Add(0x20AC)
+    items.Add(0xFFFD)
+    items.Add(0x201A)
+    items.Add(0x0192)
+    items.Add(0x201E)
+    items.Add(0x2026)
+    items.Add(0x2020)
+    items.Add(0x2021)
+    items.Add(0x02C6)
+    items.Add(0x2030)
+    items.Add(0x0160)
+    items.Add(0x2039)
+    items.Add(0x0152)
+    items.Add(0xFFFD)
+    items.Add(0x017D)
+    items.Add(0xFFFD)
+    items.Add(0xFFFD)
+    items.Add(0x2018)
+    items.Add(0x2019)
+    items.Add(0x201C)
+    items.Add(0x201D)
+    items.Add(0x2022)
+    items.Add(0x2013)
+    items.Add(0x2014)
+    items.Add(0x02DC)
+    items.Add(0x2122)
+    items.Add(0x0161)
+    items.Add(0x203A)
+    items.Add(0x0153)
+    items.Add(0xFFFD)
+    items.Add(0x017E)
+    items.Add(0x0178)
+    items.Clone()
+}
+
+@threadlocal
+var mdbCodecCp1252HighKept cells.List<u16> = mdbCodecCp1252HighMade()
+
+fn MdbCodecCp1252High() cells.List<u16> { mdbCodecCp1252HighKept.With(fn(value cells.List<u16>) cells.List<u16> { value.Clone() }) }
+
+fn MdbCodecRc4(key values.Octets, input values.Octets) values.Octets {
+    const s = values.NewOctets(256)
+    for i in range(0, 256, 1) {
+        s.Set(i, values.ByteOfI32(i))
+    }
+    var j = 0
+    for i in range(0, 256, 1) {
+        j = (j + i32.From(s.At(i)) + i32.From(key.At(i % key.Size()))) & 0xff
+        const t = s.At(i)
+        s.Set(i, s.At(j))
+        s.Set(j, t)
+    }
+    const output = values.NewOctets(input.Size())
+    var a = 0
+    var b = 0
+    for k in range(0, input.Size(), 1) {
+        a = (a + 1) & 0xff
+        b = (b + i32.From(s.At(a))) & 0xff
+        const t = s.At(a)
+        s.Set(a, s.At(b))
+        s.Set(b, t)
+        output.Set(k, values.ByteOfI32(i32.From(input.At(k)) ^ i32.From(s.At((i32.From(s.At(a)) + i32.From(s.At(b))) & 0xff))))
+    }
+    return output.Copy()
+}
+
+fn MdbCodecUcs2(data values.Octets, start i32, len i32) String {
+    const sb = cells.NewWriter()
+    const end = start + len
+    var i = start
+    while i + 1 < end {
+        var unit = values.UintOfI32(i32.From(data.At(i)) | (i32.From(data.At(i + 1)) << 8))
+        i += 2
+        if unit >= 0xD800 && unit <= 0xDBFF && i + 1 < end {
+            const low = values.UintOfI32(i32.From(data.At(i)) | (i32.From(data.At(i + 1)) << 8))
+            if low >= 0xDC00 && low <= 0xDFFF {
+                i += 2
+                sb.AppendChar(values.AddU32(values.AddU32(u32.From(0x10000), values.ShlU32(values.SubU32(unit, 0xD800), 10)), values.SubU32(low, 0xDC00)))
+                continue
+            }
+        }
+        if unit == 0 continue
+        if unit >= 0xD800 && unit <= 0xDFFF {
+            unit = 0xFFFD
+        }
+        sb.AppendChar(unit)
+    }
+    return sb.Text()
+}
+
+fn MdbCodecJet4Text(data values.Octets, start i32, len i32) String {
+    if len >= 2 && i32.From(data.At(start)) == 0xFF && i32.From(data.At(start + 1)) == 0xFE {
+        const sb = cells.NewWriter()
+        var compressed = true
+        var i = start + 2
+        const end = start + len
+        while i < end {
+            if i32.From(data.At(i)) == 0 {
+                compressed = !compressed
+                i += 1
+                continue
+            }
+            if compressed {
+                sb.AppendChar(u32.From(data.At(i)))
+                i += 1
+            } else {
+                if i + 1 >= end break
+                const unit = values.UintOfI32(i32.From(data.At(i)) | (i32.From(data.At(i + 1)) << 8))
+                if unit != 0 && !(unit >= 0xD800 && unit <= 0xDFFF) {
+                    sb.AppendChar(unit)
+                }
+                i += 2
+            }
+        }
+        return sb.Text()
+    }
+    return MdbCodecUcs2(data, start, len)
+}
+
+fn MdbCodecCp1252(data values.Octets, start i32, len i32) String {
+    const sb = cells.NewWriter()
+    for i in range(start, start + len, 1) {
+        const c = data.At(i)
+        if i32.From(c) == 0 continue
+        if i32.From(c) >= 0x80 && i32.From(c) < 0xA0 {
+            sb.AppendChar(u32.From(MdbCodecCp1252High().At(i32.From(c) - 0x80)))
+        } else {
+            sb.AppendChar(u32.From(c))
+        }
+    }
+    return sb.Text()
+}
+
+fn MdbCodecOleDate(v f64) String {
+    var days = numeric.Floor(v) if v >= 0.0 else numeric.Ceil(v)
+    const frac = numeric.Abs(v - days)
+    var secs = values.LongOfF64(numeric.Round(frac * 86400.0))
+    if secs >= 86400 {
+        secs = secs - 86400
+        days = days + f64.From(1 if v >= 0.0 else -1)
+    }
+    const baseDate = platform.DateTimeUtc(1899, 12, 30, 0, 0, 0.0)
+    if numeric.IsNaN(days) || numeric.Abs(days) > 3000000.0 return ""
+    const day = baseDate.AddDays(values.IntOfF64(days))
+    if day.IsNull() return ""
+    const d = day.AddSeconds(values.RealOfI64(secs))
+    if d.IsNull() return ""
+    return values.PadZero(format.I32(d.GetYear()), 4) + "-" + values.PadZero(format.I32(d.GetMonth()), 2) + "-" + values.PadZero(format.I32(d.GetDayOfMonth()), 2) + " " + values.PadZero(format.I32(d.GetHour()), 2) + ":" + values.PadZero(format.I32(d.GetMinute()), 2) + ":" + values.PadZero(format.I32(d.GetSecond()), 2)
+}
+
+fn MdbCodecLe32(b values.Octets, p i32) u32 {
+    return ((u32.From(b.At(p)) | (u32.From(b.At(p + 1)) << 8)) | (u32.From(b.At(p + 2)) << 16)) | (u32.From(b.At(p + 3)) << 24)
+}
+
+fn MdbCodecAttachmentContent(encoded values.Octets) Result<values.Octets, values.Fault> {
+    if encoded.Size() < 8 {
+        return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.Tr("An attachment is damaged.")))
+    }
+    const typeFlag = MdbCodecLe32(encoded, 0)
+    const dataLen = values.IntOfU32(MdbCodecLe32(encoded, 4))
+    var content = values.NoOctets()
+    if typeFlag == 0 {
+        content = encoded.Slice(8, encoded.Size())
+    } else {
+        if typeFlag == 1 {
+            const conv = streams.ZipSettings { Format = streams.ZipFormat.Zlib Level = -1 }
+            const stream = streams.InflateInput(streams.InputFromOctets(encoded.Slice(8, encoded.Size())), conv.Format)
+            const buf = values.NewOctets(0)
+            const chunk = values.NewOctets(65536)
+            var n i64 = 0
+            while true {
+                const got = stream.Read(chunk, streams.NoCancellable()) else fault { return .Err(fault) }
+                n = got
+                if !(n > 0) break
+                buf.AddAll(chunk.Slice(0, values.IntOfI64(n)))
+            }
+            content = buf.Clone()
+        } else {
+            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.Tr("An attachment uses an unknown storage format.")))
+        }
+    }
+    if content.Size() < 4 {
+        return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.Tr("An attachment is damaged.")))
+    }
+    const headerLen = values.IntOfU32(MdbCodecLe32(content, 0))
+    if headerLen < 4 || headerLen > content.Size() {
+        return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.Tr("An attachment is damaged.")))
+    }
+    const end = dataLen if dataLen > headerLen && dataLen <= content.Size() else content.Size()
+    return .Ok(content.Slice(headerLen, end))
+}
+
+fn MdbCodecMoney(raw i64) f64 {
+    return values.RealOfI64(raw) / 10000.0
+}
+
+fn MdbCodecGuid(b values.Octets, p i32) String {
+    return "{" + values.HexUpper(u64.From(b.At(p + 3)), 2) + values.HexUpper(u64.From(b.At(p + 2)), 2) + values.HexUpper(u64.From(b.At(p + 1)), 2) + values.HexUpper(u64.From(b.At(p)), 2) + "-" + values.HexUpper(u64.From(b.At(p + 5)), 2) + values.HexUpper(u64.From(b.At(p + 4)), 2) + "-" + values.HexUpper(u64.From(b.At(p + 7)), 2) + values.HexUpper(u64.From(b.At(p + 6)), 2) + "-" + values.HexUpper(u64.From(b.At(p + 8)), 2) + values.HexUpper(u64.From(b.At(p + 9)), 2) + "-" + values.HexUpper(u64.From(b.At(p + 10)), 2) + values.HexUpper(u64.From(b.At(p + 11)), 2) + values.HexUpper(u64.From(b.At(p + 12)), 2) + values.HexUpper(u64.From(b.At(p + 13)), 2) + values.HexUpper(u64.From(b.At(p + 14)), 2) + values.HexUpper(u64.From(b.At(p + 15)), 2) + "}"
+}
+
+fn MdbCodecNumeric(b values.Octets, p i32, scale i32) f64 {
+    var v = 0.0
+    for w in range(0, 4, 1) {
+        const q = p + 1 + w * 4
+        const part = ((u32.From(b.At(q)) | (u32.From(b.At(q + 1)) << 8)) | (u32.From(b.At(q + 2)) << 16)) | (u32.From(b.At(q + 3)) << 24)
+        v = v * 4294967296.0 + f64.From(part)
+    }
+    v = v / numeric.Pow(10.0, f64.From(scale))
+    return -v if (i32.From(b.At(p)) & 0x80) != 0 else v
+}
+
+struct tableDefinitionData {
+    page i32
+    numRows i32
+    numVarCols i32
+    numCols i32
+    usedPages u32
+    columns cells.List<MdbColumn>
+    primaryKey cells.List<String>
+}
+
+struct TableDefinition implements cells.Handle<TableDefinition> {
+    cell cells.Cell<tableDefinitionData>
+
+    fn Clone(self) TableDefinition { TableDefinition { cell = self.cell.Clone() } }
+
+    fn Same(self, other TableDefinition) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Page(self) i32 { cells.Read(self.cell, fn(data tableDefinitionData) i32 { data.page }) }
+
+    fn SetPage(self, value i32) void { self.cell.Edit(fn(&data tableDefinitionData) void capture(value) { data.page = value }) }
+
+    fn NumRows(self) i32 { cells.Read(self.cell, fn(data tableDefinitionData) i32 { data.numRows }) }
+
+    fn SetNumRows(self, value i32) void { self.cell.Edit(fn(&data tableDefinitionData) void capture(value) { data.numRows = value }) }
+
+    fn NumVarCols(self) i32 { cells.Read(self.cell, fn(data tableDefinitionData) i32 { data.numVarCols }) }
+
+    fn SetNumVarCols(self, value i32) void { self.cell.Edit(fn(&data tableDefinitionData) void capture(value) { data.numVarCols = value }) }
+
+    fn NumCols(self) i32 { cells.Read(self.cell, fn(data tableDefinitionData) i32 { data.numCols }) }
+
+    fn SetNumCols(self, value i32) void { self.cell.Edit(fn(&data tableDefinitionData) void capture(value) { data.numCols = value }) }
+
+    fn UsedPages(self) u32 { cells.Read(self.cell, fn(data tableDefinitionData) u32 { data.usedPages }) }
+
+    fn SetUsedPages(self, value u32) void { self.cell.Edit(fn(&data tableDefinitionData) void capture(value) { data.usedPages = value }) }
+
+    fn Columns(self) cells.List<MdbColumn> { cells.Read(self.cell, fn(data tableDefinitionData) cells.List<MdbColumn> { data.columns.Clone() }) }
+
+    fn SetColumns(self, value cells.List<MdbColumn>) void { self.cell.Edit(fn(&data tableDefinitionData) void capture(value) { data.columns = value.Clone() }) }
+
+    fn PrimaryKey(self) cells.List<String> { cells.Read(self.cell, fn(data tableDefinitionData) cells.List<String> { data.primaryKey.Clone() }) }
+
+    fn SetPrimaryKey(self, value cells.List<String>) void { self.cell.Edit(fn(&data tableDefinitionData) void capture(value) { data.primaryKey = value.Clone() }) }
+}
+
+fn NoTableDefinition() TableDefinition { TableDefinition { cell = cells.NullCell<tableDefinitionData>() } }
+
+fn tableDefinitionFields() tableDefinitionData {
+
+    tableDefinitionData {
+        page = 0
+        numRows = 0
+        numVarCols = 0
+        numCols = 0
+        usedPages = 0
+        columns = cells.Handles<MdbColumn>()
+        primaryKey = cells.Texts()
+    }
+}
+
+fn freshTableDefinition() TableDefinition {
+
+    TableDefinition { cell = cells.NewCell(tableDefinitionFields()) }
+}
+
+fn NewTableDefinition() TableDefinition {
+    const made = freshTableDefinition()
+    made
+}
+
+struct indexColumnsData {
+    numbers cells.List<i32>
+}
+
+struct IndexColumns implements cells.Handle<IndexColumns> {
+    cell cells.Cell<indexColumnsData>
+
+    fn Clone(self) IndexColumns { IndexColumns { cell = self.cell.Clone() } }
+
+    fn Same(self, other IndexColumns) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Numbers(self) cells.List<i32> { cells.Read(self.cell, fn(data indexColumnsData) cells.List<i32> { data.numbers.Clone() }) }
+
+    fn SetNumbers(self, value cells.List<i32>) void { self.cell.Edit(fn(&data indexColumnsData) void capture(value) { data.numbers = value.Clone() }) }
+}
+
+fn NoIndexColumns() IndexColumns { IndexColumns { cell = cells.NullCell<indexColumnsData>() } }
+
+fn indexColumnsFields() indexColumnsData {
+
+    indexColumnsData {
+        numbers = cells.Ints()
+    }
+}
+
+fn freshIndexColumns() IndexColumns {
+
+    IndexColumns { cell = cells.NewCell(indexColumnsFields()) }
+}
+
+fn NewIndexColumns() IndexColumns {
+    const made = freshIndexColumns()
+    made
+}
+
+struct columnPairData {
+    column String
+    refColumn String
+}
+
+struct ColumnPair implements cells.Handle<ColumnPair> {
+    cell cells.Cell<columnPairData>
+
+    fn Clone(self) ColumnPair { ColumnPair { cell = self.cell.Clone() } }
+
+    fn Same(self, other ColumnPair) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Column(self) String { cells.Read(self.cell, fn(data columnPairData) String { strings.Copy(data.column) }) }
+
+    fn SetColumn(self, value String) void { self.cell.Edit(fn(&data columnPairData) void capture(value) { data.column = strings.Copy(value) }) }
+
+    fn RefColumn(self) String { cells.Read(self.cell, fn(data columnPairData) String { strings.Copy(data.refColumn) }) }
+
+    fn SetRefColumn(self, value String) void { self.cell.Edit(fn(&data columnPairData) void capture(value) { data.refColumn = strings.Copy(value) }) }
+}
+
+fn NoColumnPair() ColumnPair { ColumnPair { cell = cells.NullCell<columnPairData>() } }
+
+fn columnPairFields() columnPairData {
+
+    columnPairData {
+        column = ""
+        refColumn = ""
+    }
+}
+
+fn freshColumnPair() ColumnPair {
+
+    ColumnPair { cell = cells.NewCell(columnPairFields()) }
+}
+
+fn NewColumnPair() ColumnPair {
+    const made = freshColumnPair()
+    made
+}
+
+struct mdbFileData {
+    version i32
+    tables cells.List<MdbTable>
+    relationships cells.List<MdbRelationship>
+    queryNames cells.List<String>
+    queries cells.List<MdbQuery>
+    formNames cells.List<String>
+    reportNames cells.List<String>
+    macroNames cells.List<String>
+    moduleNames cells.List<String>
+    data values.Octets
+    pageSize i32
+    jet3 bool
+    pageCount i32
+    headerPlain values.Octets
+    systemPages cells.Map<String, i32>
+    objectNames cells.Map<i32, String>
+    complexColumnsCache MdbTable
+    complexColumnsRead bool
+    hasPassword bool
+    officeEncryption String
+}
+
+struct MdbFile implements cells.Handle<MdbFile> {
+    cell cells.Cell<mdbFileData>
+
+    fn Clone(self) MdbFile { MdbFile { cell = self.cell.Clone() } }
+
+    fn Same(self, other MdbFile) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Version(self) i32 { cells.Read(self.cell, fn(data mdbFileData) i32 { data.version }) }
+
+    fn SetVersion(self, value i32) void { self.cell.Edit(fn(&data mdbFileData) void capture(value) { data.version = value }) }
+
+    fn Tables(self) cells.List<MdbTable> { cells.Read(self.cell, fn(data mdbFileData) cells.List<MdbTable> { data.tables.Clone() }) }
+
+    fn SetTables(self, value cells.List<MdbTable>) void { self.cell.Edit(fn(&data mdbFileData) void capture(value) { data.tables = value.Clone() }) }
+
+    fn Relationships(self) cells.List<MdbRelationship> { cells.Read(self.cell, fn(data mdbFileData) cells.List<MdbRelationship> { data.relationships.Clone() }) }
+
+    fn SetRelationships(self, value cells.List<MdbRelationship>) void { self.cell.Edit(fn(&data mdbFileData) void capture(value) { data.relationships = value.Clone() }) }
+
+    fn QueryNames(self) cells.List<String> { cells.Read(self.cell, fn(data mdbFileData) cells.List<String> { data.queryNames.Clone() }) }
+
+    fn SetQueryNames(self, value cells.List<String>) void { self.cell.Edit(fn(&data mdbFileData) void capture(value) { data.queryNames = value.Clone() }) }
+
+    fn Queries(self) cells.List<MdbQuery> { cells.Read(self.cell, fn(data mdbFileData) cells.List<MdbQuery> { data.queries.Clone() }) }
+
+    fn SetQueries(self, value cells.List<MdbQuery>) void { self.cell.Edit(fn(&data mdbFileData) void capture(value) { data.queries = value.Clone() }) }
+
+    fn FormNames(self) cells.List<String> { cells.Read(self.cell, fn(data mdbFileData) cells.List<String> { data.formNames.Clone() }) }
+
+    fn SetFormNames(self, value cells.List<String>) void { self.cell.Edit(fn(&data mdbFileData) void capture(value) { data.formNames = value.Clone() }) }
+
+    fn ReportNames(self) cells.List<String> { cells.Read(self.cell, fn(data mdbFileData) cells.List<String> { data.reportNames.Clone() }) }
+
+    fn SetReportNames(self, value cells.List<String>) void { self.cell.Edit(fn(&data mdbFileData) void capture(value) { data.reportNames = value.Clone() }) }
+
+    fn MacroNames(self) cells.List<String> { cells.Read(self.cell, fn(data mdbFileData) cells.List<String> { data.macroNames.Clone() }) }
+
+    fn SetMacroNames(self, value cells.List<String>) void { self.cell.Edit(fn(&data mdbFileData) void capture(value) { data.macroNames = value.Clone() }) }
+
+    fn ModuleNames(self) cells.List<String> { cells.Read(self.cell, fn(data mdbFileData) cells.List<String> { data.moduleNames.Clone() }) }
+
+    fn SetModuleNames(self, value cells.List<String>) void { self.cell.Edit(fn(&data mdbFileData) void capture(value) { data.moduleNames = value.Clone() }) }
+
+    fn Data(self) values.Octets { cells.Read(self.cell, fn(data mdbFileData) values.Octets { data.data.Clone() }) }
+
+    fn SetData(self, value values.Octets) void { self.cell.Edit(fn(&data mdbFileData) void capture(value) { data.data = value.Clone() }) }
+
+    fn PageSize(self) i32 { cells.Read(self.cell, fn(data mdbFileData) i32 { data.pageSize }) }
+
+    fn SetPageSize(self, value i32) void { self.cell.Edit(fn(&data mdbFileData) void capture(value) { data.pageSize = value }) }
+
+    fn Jet3(self) bool { cells.Read(self.cell, fn(data mdbFileData) bool { data.jet3 }) }
+
+    fn SetJet3(self, value bool) void { self.cell.Edit(fn(&data mdbFileData) void capture(value) { data.jet3 = value }) }
+
+    fn PageCount(self) i32 { cells.Read(self.cell, fn(data mdbFileData) i32 { data.pageCount }) }
+
+    fn SetPageCount(self, value i32) void { self.cell.Edit(fn(&data mdbFileData) void capture(value) { data.pageCount = value }) }
+
+    fn HeaderPlain(self) values.Octets { cells.Read(self.cell, fn(data mdbFileData) values.Octets { data.headerPlain.Clone() }) }
+
+    fn SetHeaderPlain(self, value values.Octets) void { self.cell.Edit(fn(&data mdbFileData) void capture(value) { data.headerPlain = value.Clone() }) }
+
+    fn SystemPages(self) cells.Map<String, i32> { cells.Read(self.cell, fn(data mdbFileData) cells.Map<String, i32> { data.systemPages.Clone() }) }
+
+    fn SetSystemPages(self, value cells.Map<String, i32>) void { self.cell.Edit(fn(&data mdbFileData) void capture(value) { data.systemPages = value.Clone() }) }
+
+    fn ObjectNames(self) cells.Map<i32, String> { cells.Read(self.cell, fn(data mdbFileData) cells.Map<i32, String> { data.objectNames.Clone() }) }
+
+    fn SetObjectNames(self, value cells.Map<i32, String>) void { self.cell.Edit(fn(&data mdbFileData) void capture(value) { data.objectNames = value.Clone() }) }
+
+    fn ComplexColumnsCache(self) MdbTable { cells.Read(self.cell, fn(data mdbFileData) MdbTable { data.complexColumnsCache.Clone() }) }
+
+    fn SetComplexColumnsCache(self, value MdbTable) void { self.cell.Edit(fn(&data mdbFileData) void capture(value) { data.complexColumnsCache = value.Clone() }) }
+
+    fn ComplexColumnsRead(self) bool { cells.Read(self.cell, fn(data mdbFileData) bool { data.complexColumnsRead }) }
+
+    fn SetComplexColumnsRead(self, value bool) void { self.cell.Edit(fn(&data mdbFileData) void capture(value) { data.complexColumnsRead = value }) }
+
+    fn HasPassword(self) bool { cells.Read(self.cell, fn(data mdbFileData) bool { data.hasPassword }) }
+
+    fn SetHasPassword(self, value bool) void { self.cell.Edit(fn(&data mdbFileData) void capture(value) { data.hasPassword = value }) }
+
+    fn OfficeEncryption(self) String { cells.Read(self.cell, fn(data mdbFileData) String { strings.Copy(data.officeEncryption) }) }
+
+    fn SetOfficeEncryption(self, value String) void { self.cell.Edit(fn(&data mdbFileData) void capture(value) { data.officeEncryption = strings.Copy(value) }) }
+
+    fn Load(self, bytes values.Octets, password Option<String>) Result<bool, values.Fault> {
+        self.SetData(bytes.Clone())
+        if self.Data().Size() < 2048 || i32.From(self.Data().At(0)) != 0 {
+            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.Tr("This is not an Access database.")))
+        }
+        const sig = cells.NewWriter()
+        sig.Append(cells.Substring(values.TextFrom(self.Data(), 4), 0, 15))
+        if sig.Text() != "Standard Jet DB" && sig.Text() != "Standard ACE DB" {
+            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.Tr("This is not an Access database.")))
+        }
+        self.SetVersion(i32.From(self.Data().At(0x14)))
+        self.SetJet3(self.Version() == 0)
+        self.SetPageSize(2048 if self.Jet3() else 4096)
+        self.SetPageCount(self.Data().Size() / self.PageSize())
+        if self.PageCount() < 3 {
+            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.Tr("The Access database is truncated.")))
+        }
+        const hlen = 126 if self.Jet3() else 128
+        const header = MdbCodecRc4(values.OctetsOfInts([0xC7, 0xDA, 0x39, 0x6B]), self.Data().Slice(0x18, 0x18 + hlen))
+        const dbKey = ((u32.From(header.At(0x3E - 0x18)) | (u32.From(header.At(0x3F - 0x18)) << 8)) | (u32.From(header.At(0x40 - 0x18)) << 16)) | (u32.From(header.At(0x41 - 0x18)) << 24)
+        self.SetHeaderPlain(header.Copy())
+        if dbKey != 0 && self.Version() <= 1 {
+            self.DecodePages(dbKey)
+        }
+        if OfficeCryptIsEncrypted(self.Data(), self.HeaderPlain()) {
+            const got = OfficeCryptOpen(self.Data(), self.HeaderPlain(), password) else fault { return .Err(fault) }
+            const oc = got.Clone()
+            var p = 1
+            while p < self.PageCount() {
+                const done = oc.DecryptPage(self.Data(), p * self.PageSize(), self.PageSize(), p) else fault { return .Err(fault) }
+                discard done
+                p += 1
+            }
+            self.SetOfficeEncryption(oc.Kind().Label())
+            self.SetHasPassword(true)
+            if i32.From(self.Data().At(2 * self.PageSize())) != 0x02 {
+                return .Err(values.NewFault("Singularity.Apps.Database.MdbError.PASSWORD", i18n.Tr("Wrong password.")))
+            }
+            const done = self.ReadCatalog() else fault { return .Err(fault) }
+            discard done
+            return .Ok(true)
+        }
+        if i32.From(self.Data().At(2 * self.PageSize())) != 0x02 {
+            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.UNSUPPORTED", i18n.Tr("This Access database uses an encryption method that is not supported.")))
+        }
+        const stored = self.StoredPassword()
+        self.SetHasPassword(stored != "")
+        if self.HasPassword() && (password.IsNone() || !cells.IsText(password, stored)) {
+            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.PASSWORD", i18n.Tr("This Access database is protected with a password.") if password.IsNone() else i18n.Tr("Wrong password.")))
+        }
+        const done = self.ReadCatalog() else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn DecodePages(self, dbKey u32) void {
+        var p = 1
+        while p < self.PageCount() {
+            const k = dbKey ^ values.UintOfI32(p)
+            const key = values.OctetsOfInts([i32.From(values.ByteOfU32(k & 0xff)), i32.From(values.ByteOfU32((k >> 8) & 0xff)), i32.From(values.ByteOfU32((k >> 16) & 0xff)), i32.From(values.ByteOfU32((k >> 24) & 0xff))])
+            const start = p * self.PageSize()
+            const plain = MdbCodecRc4(key, self.Data().Slice(start, start + self.PageSize()))
+            self.Data().Write(start, plain, 0, self.PageSize())
+            p += 1
+        }
+    }
+
+    fn StoredPassword(self) String {
+        const at = 0x42 - 0x18
+        const len = 20 if self.Jet3() else 40
+        if self.HeaderPlain().Size() < at + len return ""
+        const pwd = self.HeaderPlain().Slice(at, at + len)
+        if !self.Jet3() && self.HeaderPlain().Size() >= 0x72 - 0x18 + 8 {
+            const date = self.F64(self.HeaderPlain(), 0x72 - 0x18)
+            const m = values.IntOfF64(date)
+            const mask = values.OctetsOfInts([i32.From(values.ByteOfI32(m & 0xff)), i32.From(values.ByteOfI32((m >> 8) & 0xff)), i32.From(values.ByteOfI32((m >> 16) & 0xff)), i32.From(values.ByteOfI32((m >> 24) & 0xff))])
+            for i in range(0, pwd.Size(), 1) {
+                pwd.Set(i, values.ByteOfI32(i32.From(pwd.At(i)) ^ i32.From(mask.At(i % 4))))
+            }
+        }
+        var any = false
+        for b in pwd.Items() {
+            if i32.From(b) != 0 {
+                any = true
+            }
+        }
+        if !any return ""
+        return MdbCodecCp1252(pwd, 0, pwd.Size()) if self.Jet3() else MdbCodecUcs2(pwd, 0, pwd.Size())
+    }
+
+    fn U16(self, b values.Octets, p i32) i32 {
+        return i32.From(b.At(p)) | (i32.From(b.At(p + 1)) << 8)
+    }
+
+    fn U32(self, b values.Octets, p i32) u32 {
+        return ((u32.From(b.At(p)) | (u32.From(b.At(p + 1)) << 8)) | (u32.From(b.At(p + 2)) << 16)) | (u32.From(b.At(p + 3)) << 24)
+    }
+
+    fn I64(self, b values.Octets, p i32) i64 {
+        const lo = u64.From(self.U32(b, p))
+        const hi = u64.From(self.U32(b, p + 4))
+        return values.LongOfU64(lo | values.ShlU64(hi, 32))
+    }
+
+    fn F64(self, b values.Octets, p i32) f64 {
+        const bits = self.I64(b, p)
+        var v = 0.0
+        v = reals.FromBits(values.UlongOfI64(bits))
+        return v
+    }
+
+    fn F32(self, b values.Octets, p i32) f64 {
+        const bits = self.U32(b, p)
+        var v = 0.0
+        v = numeric.SingleOfBits(bits)
+        return v
+    }
+
+    fn NameText(self, b values.Octets, p i32, len i32) String {
+        return MdbCodecCp1252(b, p, len) if self.Jet3() else MdbCodecJet4Text(b, p, len)
+    }
+
+    fn Page(self, n i32) values.Octets {
+        if n <= 0 || n >= self.PageCount() return values.NoOctets()
+        const s = n * self.PageSize()
+        return self.Data().Slice(s, s + self.PageSize())
+    }
+
+    fn RowBounds(self, pg values.Octets, row i32, &start i32, &end i32, &deleted bool, &lookup bool) bool {
+        end = 0
+        start = (end + 0)
+        lookup = false
+        deleted = (lookup == true)
+        const countOff = 8 if self.Jet3() else 12
+        const count = self.U16(pg, countOff)
+        if row < 0 || row >= count return false
+        const table = countOff + 2
+        const raw = self.U16(pg, table + row * 2)
+        deleted = (raw & 0x8000) != 0
+        lookup = (raw & 0x4000) != 0
+        start = raw & 0x1FFF
+        end = self.PageSize() if row == 0 else self.U16(pg, table + (row - 1) * 2) & 0x1FFF
+        if start >= self.PageSize() || end > self.PageSize() || start > end return false
+        return true
+    }
+
+    fn RowData(self, pointer u32) values.Octets {
+        const pgNo = values.IntOfU32(pointer >> 8)
+        const row = values.IntOfU32(pointer & 0xff)
+        const pg = self.Page(pgNo)
+        if pg.IsNull() return values.NoOctets()
+        var s = 0
+        var e = 0
+        var del = false
+        var look = false
+        if !self.RowBounds(pg, row, &s, &e, &del, &look) return values.NoOctets()
+        return pg.Slice(s, e)
+    }
+
+    fn Follow(self, pg values.Octets, at i32, &target values.Octets, &start i32, &end i32) bool {
+        target = pg.Copy()
+        end = 0
+        start = (end + 0)
+        var cur = pg.Copy()
+        var pos = at
+        for hop in range(0, 8, 1) {
+            const pointer = self.U32(cur, pos)
+            const next = self.Page(values.IntOfU32(pointer >> 8))
+            if next.IsNull() || i32.From(next.At(0)) != 0x01 return false
+            var s = 0
+            var e = 0
+            var del = false
+            var look = false
+            if !self.RowBounds(next, values.IntOfU32(pointer & 0xff), &s, &e, &del, &look) return false
+            if look && e - s >= 4 {
+                cur = next.Copy()
+                pos = s
+                continue
+            }
+            target = next.Copy()
+            start = s
+            end = e
+            return true
+        }
+        return false
+    }
+
+    fn TdefBytes(self, startPage i32) Result<values.Octets, values.Fault> {
+        const buf = values.NewOctets(0)
+        var p = startPage
+        var guard = 0
+        while true {
+            var holds = p > 0
+            if holds {
+                const before = guard
+                guard += 1
+                holds = before < 1000
+            }
+            if !holds break
+            const pg = self.Page(p)
+            if pg.IsNull() || i32.From(pg.At(0)) != 0x02 {
+                if buf.Size() == 0 {
+                    return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.Tr("A table definition is damaged.")))
+                }
+                break
+            }
+            if buf.Size() == 0 {
+                buf.AddAll(pg)
+            } else {
+                buf.AddAll(pg.Slice(8, self.PageSize()))
+            }
+            p = values.IntOfU32(self.U32(pg, 4))
+        }
+        return .Ok(buf.Clone())
+    }
+
+    fn ReadTdef(self, tpage i32) Result<TableDefinition, values.Fault> {
+        const got = self.TdefBytes(tpage) else fault { return .Err(fault) }
+        const t = got.Clone()
+        const def = NewTableDefinition()
+        def.SetPage(tpage)
+        var pos = 0
+        var numIdx = 0
+        var numRealIdx = 0
+        if self.Jet3() {
+            def.SetNumRows(values.IntOfU32(self.U32(t, 12)))
+            def.SetNumVarCols(self.U16(t, 23))
+            def.SetNumCols(self.U16(t, 25))
+            numIdx = values.IntOfU32(self.U32(t, 27))
+            numRealIdx = values.IntOfU32(self.U32(t, 31))
+            def.SetUsedPages(self.U32(t, 35))
+            pos = 43 + numRealIdx * 8
+        } else {
+            def.SetNumRows(values.IntOfU32(self.U32(t, 16)))
+            def.SetNumVarCols(self.U16(t, 43))
+            def.SetNumCols(self.U16(t, 45))
+            numIdx = values.IntOfU32(self.U32(t, 47))
+            numRealIdx = values.IntOfU32(self.U32(t, 51))
+            def.SetUsedPages(self.U32(t, 55))
+            pos = 63 + numRealIdx * 12
+        }
+        if def.NumCols() > 4096 || numIdx > 1000 || numRealIdx > 1000 {
+            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.Tr("A table definition is damaged.")))
+        }
+        const entry = 18 if self.Jet3() else 25
+        const cols = cells.Handles<MdbColumn>()
+        var i = 0
+        while i < def.NumCols() {
+            const e = pos + i * entry
+            if e + entry > t.Size() {
+                return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.Tr("A table definition is damaged.")))
+            }
+            const c = NewMdbColumn()
+            c.SetCode(i32.From(t.At(e)))
+            c.SetKind(MdbColumnTypeFromCode(c.Code()))
+            var flags = 0
+            if self.Jet3() {
+                c.SetNumber(self.U16(t, e + 1))
+                c.SetVarIndex(self.U16(t, e + 3))
+                c.SetPrecision(i32.From(t.At(e + 9)))
+                c.SetScale(i32.From(t.At(e + 10)))
+                flags = i32.From(t.At(e + 13))
+                c.SetFixedOffset(self.U16(t, e + 14))
+                c.SetSize(self.U16(t, e + 16))
+            } else {
+                c.SetNumber(self.U16(t, e + 5))
+                c.SetVarIndex(self.U16(t, e + 7))
+                c.SetPrecision(i32.From(t.At(e + 11)))
+                c.SetScale(i32.From(t.At(e + 12)))
+                flags = i32.From(t.At(e + 15))
+                c.SetCompressed((i32.From(t.At(e + 16)) & 0x01) != 0)
+                c.SetFixedOffset(self.U16(t, e + 21))
+                c.SetSize(self.U16(t, e + 23))
+                if c.Code() == 0x12 {
+                    c.SetComplexId(values.IntOfU32(self.U32(t, e + 11)))
+                }
+            }
+            c.SetIsFixed((flags & 0x01) != 0)
+            c.SetHidden((flags & 0x10) != 0)
+            c.SetNullable((flags & 0x02) != 0)
+            c.SetAutonumber((flags & 0x04) != 0 && c.Kind() == MdbColumnType.Long || (flags & 0x40) != 0 && c.Kind() == MdbColumnType.Guid)
+            if c.Kind() == MdbColumnType.Complex {
+                c.SetAutonumber(false)
+            }
+            cols.Add(c.Clone())
+            i += 1
+        }
+        pos += def.NumCols() * entry
+        for c in cols.Items() {
+            var len = 0
+            if self.Jet3() {
+                len = i32.From(t.At(pos))
+                pos += 1
+            } else {
+                len = self.U16(t, pos)
+                pos += 2
+            }
+            if pos + len > t.Size() {
+                return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.Tr("A table definition is damaged.")))
+            }
+            c.SetName(self.NameText(t, pos, len))
+            pos += len
+        }
+        const realCols = cells.Handles<IndexColumns>()
+        const realEntry = 39 if self.Jet3() else 52
+        for i2 in range(0, numRealIdx, 1) {
+            const e = pos + i2 * realEntry + (0 if self.Jet3() else 4)
+            const ic = NewIndexColumns()
+            for k in range(0, 10, 1) {
+                if e + k * 3 + 2 > t.Size() break
+                const n = self.U16(t, e + k * 3)
+                if n != 0xFFFF {
+                    ic.Numbers().Add(n)
+                }
+            }
+            realCols.Add(ic.Clone())
+        }
+        pos += numRealIdx * realEntry
+        const logicalEntry = 20 if self.Jet3() else 28
+        for i2 in range(0, numIdx, 1) {
+            const e = pos + i2 * logicalEntry + (0 if self.Jet3() else 4)
+            if e + logicalEntry - (0 if self.Jet3() else 4) > t.Size() break
+            const realIndex = values.IntOfU32(self.U32(t, e + 4))
+            const typeValue = i32.From(t.At(e + 19))
+            if typeValue == 1 && realIndex >= 0 && realIndex < realCols.Size() && def.PrimaryKey().Size() == 0 {
+                var pk = cells.Texts()
+                for n in realCols.At(realIndex).Numbers().Items() {
+                    for c2 in cols.Items() {
+                        if c2.Number() == n {
+                            pk.Add(c2.Name())
+                        }
+                    }
+                }
+                def.SetPrimaryKey(pk.Copy())
+            }
+        }
+        cols.Sort(fn(a MdbColumn, b MdbColumn) i32 {
+            a.Number() - b.Number()
+        })
+        def.SetColumns(cols.Clone())
+        return .Ok(def)
+    }
+
+    fn TablePages(self, def TableDefinition) cells.List<i32> {
+        const list = cells.Ints()
+        const map = self.RowData(def.UsedPages())
+        if !map.IsNull() && map.Size() > 1 {
+            if i32.From(map.At(0)) == 0 && map.Size() >= 5 {
+                const first = values.IntOfU32(self.U32(map, 1))
+                for i in range(5, map.Size(), 1) {
+                    for bit in range(0, 8, 1) {
+                        if (i32.From(map.At(i)) & values.ShlI32(1, bit)) != 0 {
+                            list.Add(first + (i - 5) * 8 + bit)
+                        }
+                    }
+                }
+            } else {
+                if i32.From(map.At(0)) == 1 {
+                    const perPage = (self.PageSize() - 4) * 8
+                    var i = 1
+                    while i + 4 <= map.Size() {
+                        const mp = values.IntOfU32(self.U32(map, i))
+                        if mp == 0 {
+                            i += 4
+                            continue
+                        }
+                        const mpg = self.Page(mp)
+                        if mpg.IsNull() || i32.From(mpg.At(0)) != 0x05 {
+                            i += 4
+                            continue
+                        }
+                        const basePage = (i - 1) / 4 * perPage
+                        var k = 4
+                        while k < self.PageSize() {
+                            if i32.From(mpg.At(k)) == 0 {
+                                k += 1
+                                continue
+                            }
+                            for bit in range(0, 8, 1) {
+                                if (i32.From(mpg.At(k)) & values.ShlI32(1, bit)) != 0 {
+                                    list.Add(basePage + (k - 4) * 8 + bit)
+                                }
+                            }
+                            k += 1
+                        }
+                        i += 4
+                    }
+                }
+            }
+        }
+        const valid = cells.Ints()
+        for p in list.Items() {
+            const pg = self.Page(p)
+            if !pg.IsNull() && i32.From(pg.At(0)) == 0x01 && self.U32(pg, 4) == values.UintOfI32(def.Page()) {
+                valid.Add(p)
+            }
+        }
+        if valid.Size() > 0 || def.NumRows() == 0 return valid
+        var p2 = 3
+        while p2 < self.PageCount() {
+            const s = p2 * self.PageSize()
+            if i32.From(self.Data().At(s)) == 0x01 && self.U32(self.Data(), s + 4) == values.UintOfI32(def.Page()) {
+                valid.Add(p2)
+            }
+            p2 += 1
+        }
+        return valid
+    }
+
+    fn ReadRows(self, def TableDefinition) cells.List<Row> {
+        const rows = cells.Handles<Row>()
+        for p in self.TablePages(def).Items() {
+            const pg = self.Page(p)
+            const count = self.U16(pg, 8 if self.Jet3() else 12)
+            for r in range(0, count, 1) {
+                var s = 0
+                var e = 0
+                var del = false
+                var look = false
+                if !self.RowBounds(pg, r, &s, &e, &del, &look) continue
+                if del continue
+                var rpg = pg.Copy()
+                if look {
+                    if !self.Follow(pg, s, &rpg, &s, &e) continue
+                }
+                if e - s < 1 continue
+                const valuesValue = self.Crack(def, rpg, s, e)
+                if !valuesValue.IsNull() {
+                    rows.Add(NewRow(i64.From(rows.Size()), valuesValue))
+                }
+            }
+        }
+        return rows
+    }
+
+    fn Crack(self, def TableDefinition, pg values.Octets, start i32, end i32) cells.List<DbValue> {
+        const numCols = i32.From(pg.At(start)) if self.Jet3() else self.U16(pg, start)
+        const maskSize = (numCols + 7) / 8
+        if end - start < maskSize + 1 return cells.NullList<DbValue>()
+        const maskAt = end - maskSize
+        const fixedBase = start + (1 if self.Jet3() else 2)
+        var varStart = cells.Ints()
+        var varEnd = cells.Ints()
+        var varLen = 0
+        if def.NumVarCols() > 0 {
+            if self.Jet3() {
+                varLen = i32.From(pg.At(maskAt - 1))
+                const rowLen = end - start
+                var jumps = (rowLen - 1) / 256
+                const ptr = maskAt - jumps - 1
+                if (ptr - start - varLen) / 256 < jumps {
+                    jumps -= 1
+                }
+                if jumps < 0 {
+                    jumps = 0
+                }
+                const jump = values.IntsFilled(jumps, 0)
+                for k in range(0, jumps, 1) {
+                    jump.Set(k, i32.From(pg.At(maskAt - 2 - k)))
+                }
+                const tableEnd = maskAt - 1 - jumps
+                const offs = values.IntsFilled(varLen + 1, 0)
+                for j in range(0, varLen + 1, 1) {
+                    const at = tableEnd - 1 - j
+                    if at < start return cells.NullList<DbValue>()
+                    var o = i32.From(pg.At(at))
+                    for jv in jump.Items() {
+                        if jv <= j {
+                            o += 256
+                        }
+                    }
+                    offs.Set(j, o)
+                }
+                for j in range(0, varLen, 1) {
+                    varStart.Add(start + offs.At(j))
+                    varEnd.Add(start + offs.At(j + 1))
+                }
+            } else {
+                varLen = self.U16(pg, maskAt - 2)
+                const offs = values.IntsFilled(varLen + 1, 0)
+                for j in range(0, varLen + 1, 1) {
+                    const at = maskAt - 4 - 2 * j
+                    if at < start return cells.NullList<DbValue>()
+                    offs.Set(j, self.U16(pg, at))
+                }
+                for j in range(0, varLen, 1) {
+                    varStart.Add(start + offs.At(j))
+                    varEnd.Add(start + offs.At(j + 1))
+                }
+            }
+        }
+        const items = cells.Handles<DbValue>()
+        items.Resize(def.Columns().Size(), NoDbValue())
+        const valuesValue = items.Clone()
+        var i = 0
+        while i < def.Columns().Size() {
+            const c = def.Columns().At(i)
+            const present = c.Number() < numCols && (i32.From(pg.At(maskAt + c.Number() / 8)) & values.ShlI32(1, c.Number() % 8)) != 0
+            if c.Kind() == MdbColumnType.Boolean {
+                valuesValue.Set(i, NewDbValueBool(present))
+                i += 1
+                continue
+            }
+            if !present {
+                valuesValue.Set(i, NewDbValueNull())
+                i += 1
+                continue
+            }
+            if c.IsFixed() {
+                const p = fixedBase + c.FixedOffset()
+                const size = self.FixedSize(c)
+                if p + size > maskAt {
+                    valuesValue.Set(i, NewDbValueNull())
+                    i += 1
+                    continue
+                }
+                valuesValue.Set(i, self.Decode(c, pg, p, size))
+            } else {
+                if c.VarIndex() >= varLen {
+                    valuesValue.Set(i, NewDbValueNull())
+                    i += 1
+                    continue
+                }
+                const s = varStart.At(c.VarIndex())
+                const e = varEnd.At(c.VarIndex())
+                if s < start || e > maskAt || e < s {
+                    valuesValue.Set(i, NewDbValueNull())
+                    i += 1
+                    continue
+                }
+                valuesValue.Set(i, self.Decode(c, pg, s, e - s))
+            }
+            i += 1
+        }
+        return valuesValue.Copy()
+    }
+
+    fn FixedSize(self, c MdbColumn) i32 {
+        const subject = c.Kind()
+        if subject == MdbColumnType.Byte return 1
+        if subject == MdbColumnType.Integer return 2
+        if subject == MdbColumnType.Long {
+            return 8 if c.Code() == 0x13 else 4
+        }
+        if subject == MdbColumnType.Complex return 4
+        if subject == MdbColumnType.Float return 4
+        if subject == MdbColumnType.Money || subject == MdbColumnType.Double || subject == MdbColumnType.Datetime {
+            return 8
+        }
+        if subject == MdbColumnType.Guid return 16
+        if subject == MdbColumnType.Numeric return 17
+        return c.Size()
+    }
+
+    fn Decode(self, c MdbColumn, b values.Octets, p i32, len i32) DbValue {
+        const subject = c.Kind()
+        match subject {
+            Byte: {
+                return NewDbValueInt(i64.From(b.At(p)))
+            }
+            Integer: {
+                return NewDbValueInt(i64.From(values.ShortOfI32(self.U16(b, p))))
+            }
+            Long: {
+                if c.Code() == 0x13 && len >= 8 return NewDbValueInt(self.I64(b, p))
+                return NewDbValueInt(i64.From(values.IntOfU32(self.U32(b, p))))
+            }
+            Complex: {
+                return NewDbValueInt(i64.From(values.IntOfU32(self.U32(b, p))))
+            }
+            Money: {
+                return NewDbValueReal(MdbCodecMoney(self.I64(b, p)))
+            }
+            Float: {
+                return NewDbValueReal(self.F32(b, p))
+            }
+            Double: {
+                return NewDbValueReal(self.F64(b, p))
+            }
+            Datetime: {
+                const iso = MdbCodecOleDate(self.F64(b, p))
+                return NewDbValueNull() if iso == "" else NewDbValueText(iso)
+            }
+            Guid: {
+                if len < 16 return NewDbValueNull()
+                return NewDbValueText(MdbCodecGuid(b, p))
+            }
+            Numeric: {
+                if len < 17 return NewDbValueNull()
+                return NewDbValueReal(MdbCodecNumeric(b, p, c.Scale()))
+            }
+            Text: {
+                return NewDbValueText(self.NameText(b, p, len))
+            }
+            Memo: {
+                const mem = self.LongValue(b, p, len)
+                if mem.IsNull() return NewDbValueNull()
+                return NewDbValueText(self.NameText(mem, 0, mem.Size()))
+            }
+            Ole: {
+                const ole = self.LongValue(b, p, len)
+                if ole.IsNull() return NewDbValueNull()
+                return NewDbValueBlob(ole.Copy())
+            }
+            _: {
+                return NewDbValueBlob(b.Slice(p, p + len))
+            }
+        }
+    }
+
+    fn LongValue(self, b values.Octets, p i32, len i32) values.Octets {
+        if len < 12 return values.NoOctets()
+        const head = self.U32(b, p)
+        const total = values.IntOfU32(head & 0x3FFFFFFF)
+        const kind = head & 0xC0000000
+        if total == 0 return values.NewOctets(0)
+        if kind == 0x80000000 {
+            const n = numeric.MinInt(total, len - 12)
+            return b.Slice(p + 12, p + 12 + n)
+        }
+        var pointer = self.U32(b, p + 4)
+        if kind == 0x40000000 {
+            const r = self.RowData(pointer)
+            if r.IsNull() return values.NoOctets()
+            return (r.Slice(0, total) if r.Size() > total else r.Clone()).Copy()
+        }
+        const buf = values.NewOctets(0)
+        var guard = 0
+        while true {
+            var holds = pointer != 0 && buf.Size() < total
+            if holds {
+                const before = guard
+                guard += 1
+                holds = before < 1000000
+            }
+            if !holds break
+            const r = self.RowData(pointer)
+            if r.IsNull() || r.Size() < 4 break
+            pointer = self.U32(r, 0)
+            buf.AddAll(r.Slice(4, r.Size()))
+        }
+        const result = buf.Clone()
+        if result.Size() > total {
+            result.Resize(total)
+        }
+        return result.Copy()
+    }
+
+    fn ReadCatalog(self) Result<bool, values.Fault> {
+        const got = self.ReadTdef(2) else fault { return .Err(fault) }
+        const cat = got.Clone()
+        const rows = self.ReadRows(cat)
+        var idI = -1
+        var nameI = -1
+        var typeI = -1
+        var flagsI = -1
+        for i in range(0, cat.Columns().Size(), 1) {
+            const subject = cat.Columns().At(i).Name()
+            if subject == "Id" {
+                idI = i
+            }
+            if subject == "Name" {
+                nameI = i
+            }
+            if subject == "Type" {
+                typeI = i
+            }
+            if subject == "Flags" {
+                flagsI = i
+            }
+        }
+        if idI < 0 || nameI < 0 || typeI < 0 {
+            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.Tr("Couldn't read the Access catalog.")))
+        }
+        var relPage = -1
+        const user = cells.Ints()
+        const names = cells.Texts()
+        var queries = cells.Texts()
+        const queryIds = cells.Ints()
+        const queryFlags = cells.Ints()
+        const queryList = cells.Texts()
+        var forms = cells.Texts()
+        var reports = cells.Texts()
+        var macros = cells.Texts()
+        var modules = cells.Texts()
+        for r in rows.Items() {
+            const rawType = values.IntOfI64(r.Get(typeI).AsInt())
+            const typeValue = rawType & 0x7FFF
+            const name = r.Get(nameI).ToString()
+            const flags = r.Get(flagsI).AsInt() if flagsI >= 0 else 0
+            const tpage = values.IntOfI64(r.Get(idI).AsInt() & 0x00FFFFFF)
+            if rawType == -32768 {
+                if !strings.StartsWith(name, "~") {
+                    forms.Add(strings.Copy(name))
+                }
+                continue
+            }
+            if rawType == -32764 {
+                if !strings.StartsWith(name, "~") {
+                    reports.Add(strings.Copy(name))
+                }
+                continue
+            }
+            if rawType == -32766 {
+                if !strings.StartsWith(name, "~") {
+                    macros.Add(strings.Copy(name))
+                }
+                continue
+            }
+            if rawType == -32761 {
+                if !strings.StartsWith(name, "~") {
+                    modules.Add(strings.Copy(name))
+                }
+                continue
+            }
+            if typeValue == 1 {
+                self.ObjectNames().Set(tpage, strings.Copy(name))
+                if !self.SystemPages().Has(platform.CaseFold(name)) {
+                    self.SystemPages().Set(platform.CaseFold(name), tpage)
+                }
+                if name == "MSysRelationships" {
+                    relPage = tpage
+                }
+                const system = (flags & 0x80000002) != 0 || strings.StartsWith(name, "MSys") || strings.StartsWith(name, "USys") || strings.StartsWith(name, "~")
+                if !system {
+                    user.Add(tpage)
+                    names.Add(strings.Copy(name))
+                }
+            } else {
+                if typeValue == 5 && !strings.StartsWith(name, "~") {
+                    queries.Add(strings.Copy(name))
+                    queryList.Add(strings.Copy(name))
+                    queryIds.Add(values.IntOfI64(r.Get(idI).AsInt()))
+                    queryFlags.Add(values.IntOfI64(flags))
+                }
+            }
+        }
+        self.SetFormNames(forms.Copy())
+        self.SetReportNames(reports.Copy())
+        self.SetMacroNames(macros.Copy())
+        self.SetModuleNames(modules.Copy())
+        self.SetQueryNames(queries.Copy())
+        for i in range(0, user.Size(), 1) {
+            const pg = self.Page(user.At(i))
+            if pg.IsNull() || i32.From(pg.At(0)) != 0x02 continue
+            const got2 = self.ReadTdef(user.At(i)) else fault { return .Err(fault) }
+            const def = got2.Clone()
+            const t = NewMdbTable()
+            t.SetName(names.At(i))
+            for c in def.Columns().Items() {
+                if c.Hidden() && (strings.StartsWith(c.Name(), "s_") || strings.StartsWith(c.Name(), "Gen_")) continue
+                t.Columns().Add(c.Clone())
+            }
+            const raw = self.ReadRows(def)
+            if t.Columns().Size() == def.Columns().Size() {
+                t.SetRows(raw.Clone())
+            } else {
+                var keep = cells.Ints()
+                for k in range(0, def.Columns().Size(), 1) {
+                    if t.Columns().Contains(def.Columns().At(k)) {
+                        keep.Add(k)
+                    }
+                }
+                for r2 in raw.Items() {
+                    const items = cells.Handles<DbValue>()
+                    items.Resize(keep.Size(), NoDbValue())
+                    const v = items.Clone()
+                    for k in range(0, keep.Size(), 1) {
+                        v.Set(k, r2.Values().At(keep.At(k)))
+                    }
+                    t.Rows().Add(NewRow(r2.Rowid(), v))
+                }
+            }
+            t.SetPrimaryKey(def.PrimaryKey().Copy())
+            self.Tables().Add(t.Clone())
+            for c2 in t.Columns().Items() {
+                if c2.Kind() == MdbColumnType.Complex {
+                    self.LoadComplex(t, c2, user.At(i))
+                }
+            }
+        }
+        if relPage > 0 {
+            self.ReadRelationships(relPage)
+        }
+        self.ReadQueries(queryList, queryIds, queryFlags)
+        .Ok(true)
+    }
+
+    fn ReadRelationships(self, tpage i32) void {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.ReadTdef(tpage) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const def = got.Clone()
+            const rows = self.ReadRows(def)
+            var grbit = -1
+            var icol = -1
+            var colValue = -1
+            var obj = -1
+            var rcol = -1
+            var robj = -1
+            var rname = -1
+            for i in range(0, def.Columns().Size(), 1) {
+                const subject = def.Columns().At(i).Name()
+                if subject == "grbit" {
+                    grbit = i
+                }
+                if subject == "icolumn" {
+                    icol = i
+                }
+                if subject == "szColumn" {
+                    colValue = i
+                }
+                if subject == "szObject" {
+                    obj = i
+                }
+                if subject == "szReferencedColumn" {
+                    rcol = i
+                }
+                if subject == "szReferencedObject" {
+                    robj = i
+                }
+                if subject == "szRelationship" {
+                    rname = i
+                }
+            }
+            if colValue < 0 || obj < 0 || rcol < 0 || robj < 0 || rname < 0 return
+            const byName = cells.TextMap<MdbRelationship>(fn(value MdbRelationship) MdbRelationship { value.Clone() })
+            const order = cells.TextMap<cells.Map<i32, ColumnPair>>(fn(value cells.Map<i32, ColumnPair>) cells.Map<i32, ColumnPair> { value.Clone() })
+            for r in rows.Items() {
+                const n = r.Get(rname).ToString()
+                var rel = values.ValueOr<MdbRelationship>(byName.Get(n), NoMdbRelationship())
+                if rel.IsNull() {
+                    rel = NewMdbRelationship()
+                    rel.SetName(strings.Copy(n))
+                    rel.SetTable(r.Get(obj).ToString())
+                    rel.SetRefTable(r.Get(robj).ToString())
+                    const g = r.Get(grbit).AsInt() if grbit >= 0 else 0
+                    rel.SetEnforce((g & 0x02) == 0)
+                    rel.SetCascadeUpdate((g & 0x100) != 0)
+                    rel.SetCascadeDelete((g & 0x1000) != 0)
+                    byName.Set(strings.Copy(n), rel.Clone())
+                    order.Set(strings.Copy(n), cells.IntMap<ColumnPair>(fn(value ColumnPair) ColumnPair { value.Clone() }).Ordered(cells.CompareInts))
+                    self.Relationships().Add(rel.Clone())
+                }
+                const k = values.IntOfI64(r.Get(icol).AsInt()) if icol >= 0 else values.ValueOr<cells.Map<i32, ColumnPair>>(order.Get(n), cells.NullMap<i32, ColumnPair>()).Size()
+                const pair = NewColumnPair()
+                pair.SetColumn(r.Get(colValue).ToString())
+                pair.SetRefColumn(r.Get(rcol).ToString())
+                values.ValueOr<cells.Map<i32, ColumnPair>>(order.Get(n), cells.NullMap<i32, ColumnPair>()).Set(k, pair.Clone())
+            }
+            const userRels = cells.Handles<MdbRelationship>()
+            for rel in self.Relationships().Items() {
+                if !self.FindTable(rel.Table()).IsNull() && !self.FindTable(rel.RefTable()).IsNull() {
+                    userRels.Add(rel.Clone())
+                }
+            }
+            self.SetRelationships(userRels.Clone())
+            for rel2 in self.Relationships().Items() {
+                var a = cells.Texts()
+                var b = cells.Texts()
+                for pair in values.ValueOr<cells.Map<i32, ColumnPair>>(order.Get(rel2.Name()), cells.NullMap<i32, ColumnPair>()).Values().Items() {
+                    a.Add(pair.Column())
+                    b.Add(pair.RefColumn())
+                }
+                rel2.SetColumns(a.Copy())
+                rel2.SetRefColumns(b.Copy())
+            }
+            break
+        }
+    }
+
+    fn ReadQueries(self, names cells.List<String>, ids cells.List<i32>, flags cells.List<i32>) void {
+        if names.Size() == 0 return
+        const qt = self.ReadSystemNamed("MSysQueries")
+        const byId = cells.TextMap<cells.List<MdbQueryRow>>(fn(value cells.List<MdbQueryRow>) cells.List<MdbQueryRow> { value.Clone() })
+        if !qt.IsNull() {
+            const ai = qt.IndexOf("Attribute")
+            const ei = qt.IndexOf("Expression")
+            const fi = qt.IndexOf("Flag")
+            const xi = qt.IndexOf("LvExtra")
+            const n1I = qt.IndexOf("Name1")
+            const n2I = qt.IndexOf("Name2")
+            const oi = qt.IndexOf("ObjectId")
+            for r in qt.Rows().Items() {
+                const q = NewMdbQueryRow()
+                q.SetAttribute(values.IntOfI64(r.Get(ai).AsInt()) if ai >= 0 else -1)
+                q.SetExpression(MdbFileTextOrNull(r, ei))
+                q.SetFlag(values.IntOfI64(r.Get(fi).AsInt()) if fi >= 0 && !r.Get(fi).IsNullValue() else 0)
+                q.SetHasFlag(fi >= 0 && !r.Get(fi).IsNullValue())
+                if xi >= 0 {
+                    const xv = r.Get(xi)
+                    if xv.IsNumber() {
+                        q.SetExtra(values.IntOfI64(xv.AsInt()))
+                    } else {
+                        if xv.Kind() == ValueKind.Blob && xv.BlobValue().Size() >= 4 {
+                            q.SetExtra(values.IntOfU32(MdbFileLe32(xv.BlobValue(), 0)))
+                        }
+                    }
+                }
+                q.SetName1(MdbFileTextOrNull(r, n1I))
+                q.SetName2(MdbFileTextOrNull(r, n2I))
+                const key = format.I64(r.Get(oi).AsInt()) if oi >= 0 else ""
+                var list = values.ValueOr<cells.List<MdbQueryRow>>(byId.Get(key), cells.NullList<MdbQueryRow>())
+                if list.IsNull() {
+                    list = cells.Handles<MdbQueryRow>()
+                    byId.Set(strings.Copy(key), list.Clone())
+                }
+                list.Add(q.Clone())
+            }
+        }
+        for i in range(0, names.Size(), 1) {
+            const q = NewMdbQuery()
+            q.SetName(names.At(i))
+            const found = values.ValueOr<cells.List<MdbQueryRow>>(byId.Get(format.I32(ids.At(i))), cells.NullList<MdbQueryRow>())
+            const rows = found.Clone() if !found.IsNull() else cells.Handles<MdbQueryRow>()
+            const builder = NewMdbQueryBuilder(rows)
+            q.SetKind(builder.ResolveKind(flags.At(i)))
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = builder.ToSql(q.Kind()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                q.SetSql(strings.Copy(got))
+                q.SetParameters(builder.Parameters())
+                q.SetParameterNames(builder.ParameterNames().Copy())
+                q.SetParameterTypes(builder.ParameterTypes().Copy())
+                if q.Kind() == MdbQueryKind.PassThrough {
+                    q.SetConnection(cells.Or(builder.TypeRow().Name1(), ""))
+                }
+                break
+            }
+            match failure {
+                Some(e): {
+                    q.SetSql("")
+                }
+                None: {}
+            }
+            q.SetHidden((flags.At(i) & 0x08) != 0)
+            self.Queries().Add(q.Clone())
+        }
+    }
+
+    fn ReadSystemTable(self, tpage i32) MdbTable {
+        var failure Option<values.Fault> = .None
+        while true {
+            const pg = self.Page(tpage)
+            if pg.IsNull() || i32.From(pg.At(0)) != 0x02 return NoMdbTable()
+            const got = self.ReadTdef(tpage) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const def = got.Clone()
+            const t = NewMdbTable()
+            t.SetName(cells.OrEmpty(self.ObjectNames().Get(tpage) if self.ObjectNames().Has(tpage) else .Some("")))
+            t.SetColumns(def.Columns())
+            t.SetRows(self.ReadRows(def))
+            t.SetPrimaryKey(def.PrimaryKey().Copy())
+            return t
+        }
+        match failure {
+            Some(e): {
+                return NoMdbTable()
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn ReadSystemNamed(self, name String) MdbTable {
+        if !self.SystemPages().Has(platform.CaseFold(name)) return NoMdbTable()
+        return self.ReadSystemTable(values.ValueOr<i32>(self.SystemPages().Get(platform.CaseFold(name)), 0))
+    }
+
+    fn LoadComplex(self, t MdbTable, c MdbColumn, tdefPage i32) void {
+        const colIndex = t.Columns().IndexOf(c)
+        if colIndex < 0 return
+        c.SetComplexKind(MdbComplexKind.Unknown)
+        if !self.ComplexColumnsRead() {
+            self.SetComplexColumnsCache(self.ReadSystemNamed("MSysComplexColumns"))
+            self.SetComplexColumnsRead(true)
+        }
+        const cc = self.ComplexColumnsCache()
+        if cc.IsNull() return
+        const idI = cc.IndexOf("ComplexID")
+        const flatI = cc.IndexOf("FlatTableID")
+        const typeI = cc.IndexOf("ComplexTypeObjectID")
+        const nameI = cc.IndexOf("ColumnName")
+        const tableI = cc.IndexOf("ConceptualTableID")
+        if idI < 0 || flatI < 0 || typeI < 0 return
+        var info = NoRow()
+        for r in cc.Rows().Items() {
+            if r.Get(idI).AsInt() == i64.From(c.ComplexId()) {
+                info = r.Clone()
+                break
+            }
+        }
+        if info.IsNull() {
+            for r2 in cc.Rows().Items() {
+                const sameTable = tableI < 0 || values.IntOfI64(r2.Get(tableI).AsInt() & 0x00FFFFFF) == tdefPage
+                if sameTable && nameI >= 0 && platform.CaseFold(r2.Get(nameI).ToString()) == platform.CaseFold(c.Name()) {
+                    info = r2.Clone()
+                    break
+                }
+            }
+        }
+        if info.IsNull() return
+        const typeTable = self.ReadSystemTable(values.IntOfI64(info.Get(typeI).AsInt() & 0x00FFFFFF))
+        const flat = self.ReadSystemTable(values.IntOfI64(info.Get(flatI).AsInt() & 0x00FFFFFF))
+        if typeTable.IsNull() || flat.IsNull() return
+        const data = NewMdbComplexData()
+        data.SetFlat(flat.Clone())
+        var valuesValue = cells.Ints()
+        var pk = -1
+        var fk = -1
+        var k = 0
+        while k < flat.Columns().Size() {
+            const fc = flat.Columns().At(k)
+            if typeTable.IndexOf(fc.Name()) >= 0 {
+                valuesValue.Add(k)
+            } else {
+                if fc.Kind() == MdbColumnType.Complex {
+                    fk = k
+                } else {
+                    if fc.Autonumber() {
+                        pk = k
+                    }
+                }
+            }
+            k += 1
+        }
+        if fk < 0 {
+            for k2 in range(0, flat.Columns().Size(), 1) {
+                const fc = flat.Columns().At(k2)
+                if valuesValue.Contains(k2) || k2 == pk continue
+                if fc.Kind() == MdbColumnType.Long && !fc.Autonumber() {
+                    fk = k2
+                }
+            }
+        }
+        if fk < 0 return
+        data.SetValueColumns(valuesValue.Copy())
+        const tname = typeTable.Name()
+        if platform.CaseFold(tname) == platform.CaseFold("msyscomplextype_attachment") {
+            data.SetKind(MdbComplexKind.Attachment)
+        } else {
+            if strings.StartsWith(values.Down(tname), "msyscomplextypevh_") {
+                data.SetKind(MdbComplexKind.VersionHistory)
+            } else {
+                if typeTable.Columns().Size() == 1 && MdbFileMultiValueType(typeTable.Columns().At(0).Kind()) {
+                    data.SetKind(MdbComplexKind.MultiValue)
+                } else {
+                    if MdbFileAttachmentShape(typeTable) {
+                        data.SetKind(MdbComplexKind.Attachment)
+                    } else {
+                        data.SetKind(MdbComplexKind.Unknown)
+                    }
+                }
+            }
+        }
+        for r2 in flat.Rows().Items() {
+            const key = format.I64(r2.Get(fk).AsInt())
+            var list = values.ValueOr<cells.List<Row>>(data.ByKey().Get(key), cells.NullList<Row>())
+            if list.IsNull() {
+                list = cells.Handles<Row>()
+                data.ByKey().Set(strings.Copy(key), list.Clone())
+            }
+            list.Add(r2.Clone())
+        }
+        if pk >= 0 {
+            const p = pk
+            for list in data.ByKey().Values().Items() {
+                list.Sort(fn(a Row, b Row) i32 capture(p) {
+                    a.Get(p).Compare(b.Get(p))
+                })
+            }
+        }
+        c.SetComplexKind(data.Kind())
+        t.Complex().Set(colIndex, data.Clone())
+    }
+
+    fn ComplexRows(self, t MdbTable, row i32, column i32, &data MdbComplexData) cells.List<Row> {
+        data = values.ValueOr<MdbComplexData>(t.Complex().Get(column), NoMdbComplexData())
+        const empty = cells.Handles<Row>()
+        if data.IsNull() || row < 0 || row >= t.Rows().Size() return empty
+        const v = t.Rows().At(row).Get(column)
+        if v.IsNullValue() return empty
+        const found = values.ValueOr<cells.List<Row>>(data.ByKey().Get(format.I64(v.AsInt())), cells.NullList<Row>())
+        return found.Clone() if !found.IsNull() else empty.Clone()
+    }
+
+    fn MultiValues(self, t MdbTable, row i32, column i32) cells.List<DbValue> {
+        const list = cells.Handles<DbValue>()
+        var data = NoMdbComplexData()
+        const rows = self.ComplexRows(t, row, column, &data)
+        if data.IsNull() || data.Kind() != MdbComplexKind.MultiValue || data.ValueColumns().Size() == 0 return list
+        for r in rows.Items() {
+            list.Add(r.Get(data.ValueColumns().At(0)))
+        }
+        return list
+    }
+
+    fn Attachments(self, t MdbTable, row i32, column i32) cells.List<MdbAttachment> {
+        const list = cells.Handles<MdbAttachment>()
+        var data = NoMdbComplexData()
+        const rows = self.ComplexRows(t, row, column, &data)
+        if data.IsNull() || data.Kind() != MdbComplexKind.Attachment return list
+        var nameC = -1
+        var typeC = -1
+        var dataC = -1
+        var urlC = -1
+        var timeC = -1
+        var flagsC = -1
+        for k in data.ValueColumns().Items() {
+            const c = data.Flat().Columns().At(k)
+            const subject = c.Kind()
+            match subject {
+                Text: {
+                    if platform.CaseFold(c.Name()) == "filename" {
+                        nameC = k
+                    } else {
+                        if platform.CaseFold(c.Name()) == "filetype" {
+                            typeC = k
+                        } else {
+                            if nameC < 0 {
+                                nameC = k
+                            } else {
+                                if typeC < 0 {
+                                    typeC = k
+                                }
+                            }
+                        }
+                    }
+                }
+                Long: {
+                    flagsC = k
+                }
+                Datetime: {
+                    timeC = k
+                }
+                Ole: {
+                    dataC = k
+                }
+                Memo: {
+                    urlC = k
+                }
+                _: {
+                }
+            }
+        }
+        for r in rows.Items() {
+            const a = NewMdbAttachment()
+            if nameC >= 0 {
+                a.SetName(r.Get(nameC).ToString())
+            }
+            if typeC >= 0 {
+                a.SetFileType(r.Get(typeC).ToString())
+            }
+            if urlC >= 0 {
+                a.SetUrl(r.Get(urlC).ToString())
+            }
+            if timeC >= 0 {
+                a.SetTimestamp(r.Get(timeC).ToString())
+            }
+            if flagsC >= 0 {
+                a.SetFlags(values.IntOfI64(r.Get(flagsC).AsInt()))
+            }
+            if dataC >= 0 {
+                const raw = r.Get(dataC)
+                if raw.Kind() == ValueKind.Blob {
+                    var failure Option<values.Fault> = .None
+                    while true {
+                        const got = MdbCodecAttachmentContent(raw.BlobValue()) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        a.SetData(got.Clone())
+                        break
+                    }
+                    match failure {
+                        Some(e): {
+                            a.SetData(raw.BlobValue())
+                        }
+                        None: {}
+                    }
+                }
+            }
+            list.Add(a.Clone())
+        }
+        return list
+    }
+
+    fn ComplexKind(self, t MdbTable, column i32) MdbComplexKind {
+        const data = values.ValueOr<MdbComplexData>(t.Complex().Get(column), NoMdbComplexData())
+        return data.Kind() if !data.IsNull() else MdbComplexKind.None
+    }
+
+    fn FindTable(self, name String) MdbTable {
+        for t in self.Tables().Items() {
+            if platform.CaseFold(t.Name()) == platform.CaseFold(name) return t
+        }
+        return NoMdbTable()
+    }
+}
+
+fn NoMdbFile() MdbFile { MdbFile { cell = cells.NullCell<mdbFileData>() } }
+
+fn mdbFileFields() mdbFileData {
+
+    mdbFileData {
+        version = 0
+        tables = cells.Handles<MdbTable>()
+        relationships = cells.Handles<MdbRelationship>()
+        queryNames = cells.Texts()
+        queries = cells.Handles<MdbQuery>()
+        formNames = cells.Texts()
+        reportNames = cells.Texts()
+        macroNames = cells.Texts()
+        moduleNames = cells.Texts()
+        data = values.NoOctets()
+        pageSize = 0
+        jet3 = false
+        pageCount = 0
+        headerPlain = values.NoOctets()
+        systemPages = cells.TextMap<i32>(fn(value i32) i32 { value })
+        objectNames = cells.IntMap<String>(fn(value String) String { strings.Copy(value) })
+        complexColumnsCache = NoMdbTable()
+        complexColumnsRead = false
+        hasPassword = false
+        officeEncryption = ""
+    }
+}
+
+fn freshMdbFile() MdbFile {
+
+    MdbFile { cell = cells.NewCell(mdbFileFields()) }
+}
+
+fn NewMdbFile() MdbFile {
+    const made = freshMdbFile()
+    made
+}
+
+fn MdbFileOpen(path String, password Option<String>) Result<MdbFile, values.Fault> {
+    var bytes = values.NoOctets()
+    const got = values.ReadFile(path) else fault { return .Err(fault) }
+    bytes = got.Clone()
+    const f = NewMdbFile()
+    const done = f.Load(bytes, password) else fault { return .Err(fault) }
+    discard done
+    return .Ok(f)
+}
+
+fn MdbFileFromData(bytes values.Octets, password Option<String>) Result<MdbFile, values.Fault> {
+    const f = NewMdbFile()
+    const done = f.Load(bytes, password) else fault { return .Err(fault) }
+    discard done
+    return .Ok(f)
+}
+
+fn MdbFileIsAccdbEncrypted(bytes values.Octets) bool {
+    if bytes.Size() < 3 * 4096 || i32.From(bytes.At(0x14)) < 2 return false
+    return i32.From(bytes.At(2 * 4096)) != 0x02
+}
+
+fn MdbFileWithPassword(file values.Octets, password String) values.Octets {
+    const result = file.Copy()
+    const j3 = i32.From(result.At(0x14)) == 0
+    const hlen = 126 if j3 else 128
+    const key = values.OctetsOfInts([0xC7, 0xDA, 0x39, 0x6B])
+    const header = MdbCodecRc4(key, result.Slice(0x18, 0x18 + hlen))
+    const at = 0x42 - 0x18
+    const len = 20 if j3 else 40
+    const pwd = values.NewOctets(len)
+    if j3 {
+        var i = 0
+        var k = 0
+        var ch u32 = 0
+        while cells.NextChar(password, &i, &ch) && k < len {
+            const before = k
+            k += 1
+            pwd.Set(before, values.ByteOfU32(ch if ch < 256 else 63))
+        }
+    } else {
+        var i = 0
+        var ch u32 = 0
+        var k = 0
+        while cells.NextChar(password, &i, &ch) && k + 1 < len {
+            const before = k
+            k += 1
+            pwd.Set(before, values.ByteOfU32(ch & 0xff))
+            const before2 = k
+            k += 1
+            pwd.Set(before2, values.ByteOfU32((ch >> 8) & 0xff))
+        }
+        var bits i64 = 0
+        const dp = 0x72 - 0x18
+        for b in range(7, 0 - 1, -1) {
+            bits = values.ShlI64(bits, 8) | i64.From(header.At(dp + b))
+        }
+        var date = 0.0
+        date = reals.FromBits(values.UlongOfI64(bits))
+        const m = values.IntOfF64(date)
+        const mask = values.OctetsOfInts([i32.From(values.ByteOfI32(m & 0xff)), i32.From(values.ByteOfI32((m >> 8) & 0xff)), i32.From(values.ByteOfI32((m >> 16) & 0xff)), i32.From(values.ByteOfI32((m >> 24) & 0xff))])
+        for j in range(0, len, 1) {
+            pwd.Set(j, values.ByteOfI32(i32.From(pwd.At(j)) ^ i32.From(mask.At(j % 4))))
+        }
+    }
+    for j in range(0, len, 1) {
+        header.Set(at + j, pwd.At(j))
+    }
+    const enc = MdbCodecRc4(key, header)
+    for j in range(0, hlen, 1) {
+        result.Set(0x18 + j, enc.At(j))
+    }
+    return result.Copy()
+}
+
+fn MdbFileLe32(b values.Octets, p i32) u32 {
+    return ((u32.From(b.At(p)) | (u32.From(b.At(p + 1)) << 8)) | (u32.From(b.At(p + 2)) << 16)) | (u32.From(b.At(p + 3)) << 24)
+}
+
+fn MdbFileTextOrNull(r Row, i i32) Option<String> {
+    if i < 0 return .None
+    const v = r.Get(i)
+    if v.IsNullValue() return .None
+    return .Some(v.ToString())
+}
+
+fn MdbFileMultiValueType(k MdbColumnType) bool {
+    return k == MdbColumnType.Byte || k == MdbColumnType.Integer || k == MdbColumnType.Long || k == MdbColumnType.Float || k == MdbColumnType.Double || k == MdbColumnType.Guid || k == MdbColumnType.Numeric || k == MdbColumnType.Text
+}
+
+fn MdbFileAttachmentShape(t MdbTable) bool {
+    var memo = 0
+    var text = 0
+    var date = 0
+    var ole = 0
+    var lng = 0
+    for c in t.Columns().Items() {
+        const subject = c.Kind()
+        match subject {
+            Memo: {
+                memo += 1
+            }
+            Text: {
+                text += 1
+            }
+            Datetime: {
+                date += 1
+            }
+            Ole: {
+                ole += 1
+            }
+            Long: {
+                lng += 1
+            }
+            _: {
+            }
+        }
+    }
+    return t.Columns().Size() >= 6 && memo >= 1 && text >= 2 && date >= 1 && ole >= 1 && lng >= 1
+}

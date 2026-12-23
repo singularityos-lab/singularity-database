@@ -1,0 +1,2969 @@
+package database
+
+import sinty.cells
+import sinty.drawing
+import sinty.i18n
+import sinty.jsondoc
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+enum ReportLayoutKind {
+    Tabular
+    Stacked
+    Labels
+}
+
+methods ReportLayoutKind {
+    fn Value(self) i32 {
+        match self {
+            Tabular: 0
+            Stacked: 1
+            Labels: 2
+        }
+    }
+
+    fn IdValue(self) String {
+        match self {
+            Stacked: {
+                return "stacked"
+            }
+            Labels: {
+                return "labels"
+            }
+            _: {
+                return "tabular"
+            }
+        }
+    }
+
+    fn Label(self) String {
+        match self {
+            Stacked: {
+                return i18n.Tr("Stacked")
+            }
+            Labels: {
+                return i18n.Tr("Labels")
+            }
+            _: {
+                return i18n.Tr("Tabular")
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn ReportLayoutKindOf(value i32) ReportLayoutKind {
+    if value == 1 return ReportLayoutKind.Stacked
+    if value == 2 return ReportLayoutKind.Labels
+    ReportLayoutKind.Tabular
+}
+
+fn ReportLayoutKindFromId(s String) ReportLayoutKind {
+    if s == "stacked" return ReportLayoutKind.Stacked
+    if s == "labels" return ReportLayoutKind.Labels
+    return ReportLayoutKind.Tabular
+}
+
+enum ReportTotal {
+    None
+    Sum
+    Avg
+    Count
+    Min
+    Max
+}
+
+methods ReportTotal {
+    fn Value(self) i32 {
+        match self {
+            None: 0
+            Sum: 1
+            Avg: 2
+            Count: 3
+            Min: 4
+            Max: 5
+        }
+    }
+
+    fn IdValue(self) String {
+        match self {
+            Sum: {
+                return "sum"
+            }
+            Avg: {
+                return "avg"
+            }
+            Count: {
+                return "count"
+            }
+            Min: {
+                return "min"
+            }
+            Max: {
+                return "max"
+            }
+            _: {
+                return "none"
+            }
+        }
+    }
+
+    fn Label(self) String {
+        match self {
+            Sum: {
+                return i18n.Tr("Sum")
+            }
+            Avg: {
+                return i18n.Tr("Average")
+            }
+            Count: {
+                return i18n.Tr("Count")
+            }
+            Min: {
+                return i18n.Tr("Minimum")
+            }
+            Max: {
+                return i18n.Tr("Maximum")
+            }
+            _: {
+                return i18n.Tr("None")
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn ReportTotalOf(value i32) ReportTotal {
+    if value == 1 return ReportTotal.Sum
+    if value == 2 return ReportTotal.Avg
+    if value == 3 return ReportTotal.Count
+    if value == 4 return ReportTotal.Min
+    if value == 5 return ReportTotal.Max
+    ReportTotal.None
+}
+
+fn ReportTotalFromId(s String) ReportTotal {
+    for t in ReportTotalAll().Items() {
+        if t.IdValue() == s return t
+    }
+    return ReportTotal.None
+}
+
+fn reportTotalAllMade() cells.List<ReportTotal> {
+    const items = cells.NewList<ReportTotal>(fn(value ReportTotal) ReportTotal { value }, fn(left ReportTotal, right ReportTotal) bool { left == right })
+    items.Add(ReportTotal.None)
+    items.Add(ReportTotal.Sum)
+    items.Add(ReportTotal.Avg)
+    items.Add(ReportTotal.Count)
+    items.Add(ReportTotal.Min)
+    items.Add(ReportTotal.Max)
+    items.Clone()
+}
+
+@threadlocal
+var reportTotalAllKept cells.List<ReportTotal> = reportTotalAllMade()
+
+fn ReportTotalAll() cells.List<ReportTotal> { reportTotalAllKept.With(fn(value cells.List<ReportTotal>) cells.List<ReportTotal> { value.Clone() }) }
+
+enum ReportAlign {
+    Auto
+    Left
+    Center
+    Right
+}
+
+methods ReportAlign {
+    fn Value(self) i32 {
+        match self {
+            Auto: 0
+            Left: 1
+            Center: 2
+            Right: 3
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn ReportAlignOf(value i32) ReportAlign {
+    if value == 1 return ReportAlign.Left
+    if value == 2 return ReportAlign.Center
+    if value == 3 return ReportAlign.Right
+    ReportAlign.Auto
+}
+
+enum TextRole {
+    Title
+    Subtitle
+    ColumnHeader
+    Body
+    GroupHeader
+    Subtotal
+    GrandTotal
+    Footer
+    FieldLabel
+}
+
+methods TextRole {
+    fn Value(self) i32 {
+        match self {
+            Title: 0
+            Subtitle: 1
+            ColumnHeader: 2
+            Body: 3
+            GroupHeader: 4
+            Subtotal: 5
+            GrandTotal: 6
+            Footer: 7
+            FieldLabel: 8
+        }
+    }
+
+    fn Size(self) f64 {
+        match self {
+            Title: {
+                return 20.0
+            }
+            Subtitle: {
+                return 10.0
+            }
+            ColumnHeader: {
+                return 8.5
+            }
+            GroupHeader: {
+                return 11.0
+            }
+            Subtotal: {
+                return 9.0
+            }
+            GrandTotal: {
+                return 10.0
+            }
+            Footer: {
+                return 8.0
+            }
+            FieldLabel: {
+                return 8.0
+            }
+            _: {
+                return 9.0
+            }
+        }
+    }
+
+    fn Bold(self) bool {
+        return self == TextRole.Title || self == TextRole.ColumnHeader || self == TextRole.GroupHeader || self == TextRole.Subtotal || self == TextRole.GrandTotal
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn TextRoleOf(value i32) TextRole {
+    if value == 1 return TextRole.Subtitle
+    if value == 2 return TextRole.ColumnHeader
+    if value == 3 return TextRole.Body
+    if value == 4 return TextRole.GroupHeader
+    if value == 5 return TextRole.Subtotal
+    if value == 6 return TextRole.GrandTotal
+    if value == 7 return TextRole.Footer
+    if value == 8 return TextRole.FieldLabel
+    TextRole.Title
+}
+
+enum ItemKind {
+    Text
+    Line
+    Fill
+    Rect
+    Image
+    Chart
+    Check
+}
+
+methods ItemKind {
+    fn Value(self) i32 {
+        match self {
+            Text: 0
+            Line: 1
+            Fill: 2
+            Rect: 3
+            Image: 4
+            Chart: 5
+            Check: 6
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn ItemKindOf(value i32) ItemKind {
+    if value == 1 return ItemKind.Line
+    if value == 2 return ItemKind.Fill
+    if value == 3 return ItemKind.Rect
+    if value == 4 return ItemKind.Image
+    if value == 5 return ItemKind.Chart
+    if value == 6 return ItemKind.Check
+    ItemKind.Text
+}
+
+struct measureFuncData {
+    run fn(String, TextRole, f64, f64) f64
+}
+
+struct MeasureFunc implements cells.Handle<MeasureFunc> {
+    cell cells.Cell<measureFuncData>
+
+    fn Clone(self) MeasureFunc { MeasureFunc { cell = self.cell.Clone() } }
+
+    fn Same(self, other MeasureFunc) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, text String, role TextRole, width f64, scale f64) f64 { cells.Read(self.cell, fn(data measureFuncData) f64 capture(text, role, width, scale) { runMeasureFunc(data.run, text, role, width, scale) }) }
+}
+
+fn NoMeasureFunc() MeasureFunc { MeasureFunc { cell = cells.NullCell<measureFuncData>() } }
+
+fn NewMeasureFunc($run fn(String, TextRole, f64, f64) f64) MeasureFunc { MeasureFunc { cell = cells.NewCell<measureFuncData>(measureFuncData { run = run }) } }
+
+fn runMeasureFunc(call fn(String, TextRole, f64, f64) f64, text String, role TextRole, width f64, scale f64) f64 { call(text, role, width, scale) }
+
+struct paramSupplierData {
+    run fn(String) DbValue
+}
+
+struct ParamSupplier implements cells.Handle<ParamSupplier> {
+    cell cells.Cell<paramSupplierData>
+
+    fn Clone(self) ParamSupplier { ParamSupplier { cell = self.cell.Clone() } }
+
+    fn Same(self, other ParamSupplier) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, name String) DbValue { cells.Read(self.cell, fn(data paramSupplierData) DbValue capture(name) { runParamSupplier(data.run, name) }) }
+}
+
+fn NoParamSupplier() ParamSupplier { ParamSupplier { cell = cells.NullCell<paramSupplierData>() } }
+
+fn NewParamSupplier($run fn(String) DbValue) ParamSupplier { ParamSupplier { cell = cells.NewCell<paramSupplierData>(paramSupplierData { run = run }) } }
+
+fn runParamSupplier(call fn(String) DbValue, name String) DbValue { call(name) }
+
+struct reportColumnData {
+    field String
+    label String
+    width f64
+    align ReportAlign
+    total ReportTotal
+}
+
+struct ReportColumn implements cells.Handle<ReportColumn> {
+    cell cells.Cell<reportColumnData>
+
+    fn Clone(self) ReportColumn { ReportColumn { cell = self.cell.Clone() } }
+
+    fn Same(self, other ReportColumn) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Field(self) String { cells.Read(self.cell, fn(data reportColumnData) String { strings.Copy(data.field) }) }
+
+    fn SetField(self, value String) void { self.cell.Edit(fn(&data reportColumnData) void capture(value) { data.field = strings.Copy(value) }) }
+
+    fn Label(self) String { cells.Read(self.cell, fn(data reportColumnData) String { strings.Copy(data.label) }) }
+
+    fn SetLabel(self, value String) void { self.cell.Edit(fn(&data reportColumnData) void capture(value) { data.label = strings.Copy(value) }) }
+
+    fn Width(self) f64 { cells.Read(self.cell, fn(data reportColumnData) f64 { data.width }) }
+
+    fn SetWidth(self, value f64) void { self.cell.Edit(fn(&data reportColumnData) void capture(value) { data.width = value }) }
+
+    fn Align(self) ReportAlign { cells.Read(self.cell, fn(data reportColumnData) ReportAlign { data.align }) }
+
+    fn SetAlign(self, value ReportAlign) void { self.cell.Edit(fn(&data reportColumnData) void capture(value) { data.align = value }) }
+
+    fn Total(self) ReportTotal { cells.Read(self.cell, fn(data reportColumnData) ReportTotal { data.total }) }
+
+    fn SetTotal(self, value ReportTotal) void { self.cell.Edit(fn(&data reportColumnData) void capture(value) { data.total = value }) }
+}
+
+fn NoReportColumn() ReportColumn { ReportColumn { cell = cells.NullCell<reportColumnData>() } }
+
+fn reportColumnFields() reportColumnData {
+
+    reportColumnData {
+        field = ""
+        label = ""
+        width = 1.0
+        align = ReportAlign.Auto
+        total = ReportTotal.None
+    }
+}
+
+fn freshReportColumn() ReportColumn {
+
+    ReportColumn { cell = cells.NewCell(reportColumnFields()) }
+}
+
+fn NewReportColumn(field String, label String) ReportColumn {
+    const made = freshReportColumn()
+    made.SetField(strings.Copy(field))
+    made.SetLabel(strings.Copy(label))
+    made
+}
+
+struct reportGroupData {
+    field String
+    descending bool
+    header bool
+    footer bool
+    pageBreak bool
+    interval String
+    intervalSize i32
+    keepTogether bool
+}
+
+struct ReportGroup implements cells.Handle<ReportGroup> {
+    cell cells.Cell<reportGroupData>
+
+    fn Clone(self) ReportGroup { ReportGroup { cell = self.cell.Clone() } }
+
+    fn Same(self, other ReportGroup) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Field(self) String { cells.Read(self.cell, fn(data reportGroupData) String { strings.Copy(data.field) }) }
+
+    fn SetField(self, value String) void { self.cell.Edit(fn(&data reportGroupData) void capture(value) { data.field = strings.Copy(value) }) }
+
+    fn Descending(self) bool { cells.Read(self.cell, fn(data reportGroupData) bool { data.descending }) }
+
+    fn SetDescending(self, value bool) void { self.cell.Edit(fn(&data reportGroupData) void capture(value) { data.descending = value }) }
+
+    fn Header(self) bool { cells.Read(self.cell, fn(data reportGroupData) bool { data.header }) }
+
+    fn SetHeader(self, value bool) void { self.cell.Edit(fn(&data reportGroupData) void capture(value) { data.header = value }) }
+
+    fn Footer(self) bool { cells.Read(self.cell, fn(data reportGroupData) bool { data.footer }) }
+
+    fn SetFooter(self, value bool) void { self.cell.Edit(fn(&data reportGroupData) void capture(value) { data.footer = value }) }
+
+    fn PageBreak(self) bool { cells.Read(self.cell, fn(data reportGroupData) bool { data.pageBreak }) }
+
+    fn SetPageBreak(self, value bool) void { self.cell.Edit(fn(&data reportGroupData) void capture(value) { data.pageBreak = value }) }
+
+    fn Interval(self) String { cells.Read(self.cell, fn(data reportGroupData) String { strings.Copy(data.interval) }) }
+
+    fn SetInterval(self, value String) void { self.cell.Edit(fn(&data reportGroupData) void capture(value) { data.interval = strings.Copy(value) }) }
+
+    fn IntervalSize(self) i32 { cells.Read(self.cell, fn(data reportGroupData) i32 { data.intervalSize }) }
+
+    fn SetIntervalSize(self, value i32) void { self.cell.Edit(fn(&data reportGroupData) void capture(value) { data.intervalSize = value }) }
+
+    fn KeepTogether(self) bool { cells.Read(self.cell, fn(data reportGroupData) bool { data.keepTogether }) }
+
+    fn SetKeepTogether(self, value bool) void { self.cell.Edit(fn(&data reportGroupData) void capture(value) { data.keepTogether = value }) }
+
+    fn IntervalLabel(self) String {
+        const subject = self.Interval()
+        if subject == "prefix" {
+            return i18n.Fill1(i18n.TrN("By first %d character", "By first %d characters", self.IntervalSize()), format.I32(self.IntervalSize()))
+        }
+        if subject == "year" return i18n.Tr("By year")
+        if subject == "quarter" return i18n.Tr("By quarter")
+        if subject == "month" return i18n.Tr("By month")
+        if subject == "week" return i18n.Tr("By week")
+        if subject == "day" return i18n.Tr("By day")
+        if subject == "hour" return i18n.Tr("By hour")
+        if subject == "interval" {
+            return i18n.Fill1(i18n.Tr("By intervals of %d"), format.I32(self.IntervalSize()))
+        }
+        return i18n.Tr("By entire value")
+    }
+
+    fn KeyOf(self, v DbValue) DbValue {
+        if v.IsNullValue() || self.Interval() == "each" return v.Clone()
+        const subject = self.Interval()
+        if subject == "prefix" {
+            const t = v.ToString()
+            const n = numeric.MaxInt(1, self.IntervalSize())
+            return NewDbValueText(values.Up(t) if cells.CharCount(t) <= n else values.Up(cells.Substring(t, 0, cells.CharOffset(t, n))))
+        }
+        if subject == "interval" {
+            const d = v.AsDouble()
+            const step = numeric.Max(1.0, f64.From(self.IntervalSize()))
+            return NewDbValueReal(numeric.Floor(d / step) * step)
+        }
+        var serial = 0.0
+        if !ScriptIsoToSerial(v.ToString(), &serial) return v.Clone()
+        var y = 0
+        var m = 0
+        var d = 0
+        var hh = 0
+        var mm = 0
+        var ss = 0
+        ScriptSplitSerial(serial, &y, &m, &d, &hh, &mm, &ss)
+        const subject2 = self.Interval()
+        if subject2 == "year" return NewDbValueInt(i64.From(y))
+        if subject2 == "quarter" {
+            return NewDbValueText(values.PadZero(format.I32(y), 4) + " Q" + format.I32((m - 1) / 3 + 1))
+        }
+        if subject2 == "month" {
+            return NewDbValueText(values.PadZero(format.I32(y), 4) + "-" + values.PadZero(format.I32(m), 2))
+        }
+        if subject2 == "week" {
+            const start = numeric.Floor(serial) - f64.From(AccessFormatWeekday(serial, 1) - 1)
+            return NewDbValueText(ScriptSerialToIso(start))
+        }
+        if subject2 == "day" {
+            return NewDbValueText(values.PadZero(format.I32(y), 4) + "-" + values.PadZero(format.I32(m), 2) + "-" + values.PadZero(format.I32(d), 2))
+        }
+        if subject2 == "hour" {
+            return NewDbValueText(values.PadZero(format.I32(y), 4) + "-" + values.PadZero(format.I32(m), 2) + "-" + values.PadZero(format.I32(d), 2) + " " + values.PadZero(format.I32(hh), 2) + ":00")
+        }
+        return v.Clone()
+    }
+
+    fn KeyLabel(self, key DbValue) String {
+        if key.IsNullValue() return i18n.Tr("(Empty)")
+        const subject = self.Interval()
+        if subject == "year" return key.ToString()
+        if subject == "month" {
+            const t = key.ToString()
+            if cells.Length(t) == 7 return AccessFormatMonthName(numeric.ParseInt(cells.Substring(t, 5, 2)), false) + " " + cells.Substring(t, 0, 4)
+            return t
+        }
+        if subject == "week" return i18n.Fill1(i18n.Tr("Week of %s"), CodecDisplayDate(key.ToString()))
+        if subject == "day" return CodecDisplayDate(key.ToString())
+        if subject == "interval" {
+            const a = key.AsDouble()
+            return CodecFormatNumber(a, -1, true) + " - " + CodecFormatNumber(a + f64.From(self.IntervalSize()) - f64.From(1 if self.IntervalSize() >= 1 else 0), -1, true)
+        }
+        return key.ToString()
+    }
+}
+
+fn NoReportGroup() ReportGroup { ReportGroup { cell = cells.NullCell<reportGroupData>() } }
+
+fn reportGroupFields() reportGroupData {
+
+    reportGroupData {
+        field = ""
+        descending = false
+        header = true
+        footer = true
+        pageBreak = false
+        interval = "each"
+        intervalSize = 1
+        keepTogether = false
+    }
+}
+
+fn freshReportGroup() ReportGroup {
+
+    ReportGroup { cell = cells.NewCell(reportGroupFields()) }
+}
+
+fn NewReportGroup(field String) ReportGroup {
+    const made = freshReportGroup()
+    made.SetField(strings.Copy(field))
+    made
+}
+
+struct reportSectionData {
+    kind String
+    height i32
+    visible bool
+    keepTogether bool
+    newPageBefore bool
+    newPageAfter bool
+    canGrow bool
+    backColor String
+    onFormat String
+}
+
+struct ReportSection implements cells.Handle<ReportSection> {
+    cell cells.Cell<reportSectionData>
+
+    fn Clone(self) ReportSection { ReportSection { cell = self.cell.Clone() } }
+
+    fn Same(self, other ReportSection) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) String { cells.Read(self.cell, fn(data reportSectionData) String { strings.Copy(data.kind) }) }
+
+    fn SetKind(self, value String) void { self.cell.Edit(fn(&data reportSectionData) void capture(value) { data.kind = strings.Copy(value) }) }
+
+    fn Height(self) i32 { cells.Read(self.cell, fn(data reportSectionData) i32 { data.height }) }
+
+    fn SetHeight(self, value i32) void { self.cell.Edit(fn(&data reportSectionData) void capture(value) { data.height = value }) }
+
+    fn Visible(self) bool { cells.Read(self.cell, fn(data reportSectionData) bool { data.visible }) }
+
+    fn SetVisible(self, value bool) void { self.cell.Edit(fn(&data reportSectionData) void capture(value) { data.visible = value }) }
+
+    fn KeepTogether(self) bool { cells.Read(self.cell, fn(data reportSectionData) bool { data.keepTogether }) }
+
+    fn SetKeepTogether(self, value bool) void { self.cell.Edit(fn(&data reportSectionData) void capture(value) { data.keepTogether = value }) }
+
+    fn NewPageBefore(self) bool { cells.Read(self.cell, fn(data reportSectionData) bool { data.newPageBefore }) }
+
+    fn SetNewPageBefore(self, value bool) void { self.cell.Edit(fn(&data reportSectionData) void capture(value) { data.newPageBefore = value }) }
+
+    fn NewPageAfter(self) bool { cells.Read(self.cell, fn(data reportSectionData) bool { data.newPageAfter }) }
+
+    fn SetNewPageAfter(self, value bool) void { self.cell.Edit(fn(&data reportSectionData) void capture(value) { data.newPageAfter = value }) }
+
+    fn CanGrow(self) bool { cells.Read(self.cell, fn(data reportSectionData) bool { data.canGrow }) }
+
+    fn SetCanGrow(self, value bool) void { self.cell.Edit(fn(&data reportSectionData) void capture(value) { data.canGrow = value }) }
+
+    fn BackColor(self) String { cells.Read(self.cell, fn(data reportSectionData) String { strings.Copy(data.backColor) }) }
+
+    fn SetBackColor(self, value String) void { self.cell.Edit(fn(&data reportSectionData) void capture(value) { data.backColor = strings.Copy(value) }) }
+
+    fn OnFormat(self) String { cells.Read(self.cell, fn(data reportSectionData) String { strings.Copy(data.onFormat) }) }
+
+    fn SetOnFormat(self, value String) void { self.cell.Edit(fn(&data reportSectionData) void capture(value) { data.onFormat = strings.Copy(value) }) }
+
+    fn Label(self) String {
+        const subject = self.Kind()
+        if subject == "report-header" return i18n.Tr("Report Header")
+        if subject == "page-header" return i18n.Tr("Page Header")
+        if subject == "detail" return i18n.Tr("Detail")
+        if subject == "page-footer" return i18n.Tr("Page Footer")
+        if subject == "report-footer" return i18n.Tr("Report Footer")
+        if strings.StartsWith(self.Kind(), "group-header:") return i18n.Fill1(i18n.Tr("Group Header %s"), format.I32(numeric.ParseInt(cells.Substring(self.Kind(), 13, -1)) + 1))
+        if strings.StartsWith(self.Kind(), "group-footer:") return i18n.Fill1(i18n.Tr("Group Footer %s"), format.I32(numeric.ParseInt(cells.Substring(self.Kind(), 13, -1)) + 1))
+        return self.Kind()
+    }
+}
+
+fn NoReportSection() ReportSection { ReportSection { cell = cells.NullCell<reportSectionData>() } }
+
+fn reportSectionFields() reportSectionData {
+
+    reportSectionData {
+        kind = ""
+        height = 24
+        visible = true
+        keepTogether = true
+        newPageBefore = false
+        newPageAfter = false
+        canGrow = true
+        backColor = ""
+        onFormat = ""
+    }
+}
+
+fn freshReportSection() ReportSection {
+
+    ReportSection { cell = cells.NewCell(reportSectionFields()) }
+}
+
+fn NewReportSection(kind String, height i32) ReportSection {
+    const made = freshReportSection()
+    made.SetKind(strings.Copy(kind))
+    made.SetHeight(height)
+    made
+}
+
+struct reportControlData {
+    kind String
+    section String
+    name String
+    x f64
+    y f64
+    w f64
+    h f64
+    source String
+    caption String
+    format String
+    fontSize f64
+    bold bool
+    italic bool
+    align String
+    fore String
+    back String
+    runningSum String
+    canGrow bool
+    hideDuplicates bool
+    visible bool
+    border bool
+    image String
+    subreport String
+    linkMaster String
+    linkChild String
+    chartType String
+    chartSource String
+    chartCategory String
+    chartValue String
+    chartAggregate String
+    chartSeries String
+    conditions cells.List<CondRule>
+}
+
+struct ReportControl implements cells.Handle<ReportControl> {
+    cell cells.Cell<reportControlData>
+
+    fn Clone(self) ReportControl { ReportControl { cell = self.cell.Clone() } }
+
+    fn Same(self, other ReportControl) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) String { cells.Read(self.cell, fn(data reportControlData) String { strings.Copy(data.kind) }) }
+
+    fn SetKind(self, value String) void { self.cell.Edit(fn(&data reportControlData) void capture(value) { data.kind = strings.Copy(value) }) }
+
+    fn Section(self) String { cells.Read(self.cell, fn(data reportControlData) String { strings.Copy(data.section) }) }
+
+    fn SetSection(self, value String) void { self.cell.Edit(fn(&data reportControlData) void capture(value) { data.section = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data reportControlData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data reportControlData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn X(self) f64 { cells.Read(self.cell, fn(data reportControlData) f64 { data.x }) }
+
+    fn SetX(self, value f64) void { self.cell.Edit(fn(&data reportControlData) void capture(value) { data.x = value }) }
+
+    fn Y(self) f64 { cells.Read(self.cell, fn(data reportControlData) f64 { data.y }) }
+
+    fn SetY(self, value f64) void { self.cell.Edit(fn(&data reportControlData) void capture(value) { data.y = value }) }
+
+    fn W(self) f64 { cells.Read(self.cell, fn(data reportControlData) f64 { data.w }) }
+
+    fn SetW(self, value f64) void { self.cell.Edit(fn(&data reportControlData) void capture(value) { data.w = value }) }
+
+    fn H(self) f64 { cells.Read(self.cell, fn(data reportControlData) f64 { data.h }) }
+
+    fn SetH(self, value f64) void { self.cell.Edit(fn(&data reportControlData) void capture(value) { data.h = value }) }
+
+    fn Source(self) String { cells.Read(self.cell, fn(data reportControlData) String { strings.Copy(data.source) }) }
+
+    fn SetSource(self, value String) void { self.cell.Edit(fn(&data reportControlData) void capture(value) { data.source = strings.Copy(value) }) }
+
+    fn Caption(self) String { cells.Read(self.cell, fn(data reportControlData) String { strings.Copy(data.caption) }) }
+
+    fn SetCaption(self, value String) void { self.cell.Edit(fn(&data reportControlData) void capture(value) { data.caption = strings.Copy(value) }) }
+
+    fn Format(self) String { cells.Read(self.cell, fn(data reportControlData) String { strings.Copy(data.format) }) }
+
+    fn SetFormat(self, value String) void { self.cell.Edit(fn(&data reportControlData) void capture(value) { data.format = strings.Copy(value) }) }
+
+    fn FontSize(self) f64 { cells.Read(self.cell, fn(data reportControlData) f64 { data.fontSize }) }
+
+    fn SetFontSize(self, value f64) void { self.cell.Edit(fn(&data reportControlData) void capture(value) { data.fontSize = value }) }
+
+    fn Bold(self) bool { cells.Read(self.cell, fn(data reportControlData) bool { data.bold }) }
+
+    fn SetBold(self, value bool) void { self.cell.Edit(fn(&data reportControlData) void capture(value) { data.bold = value }) }
+
+    fn Italic(self) bool { cells.Read(self.cell, fn(data reportControlData) bool { data.italic }) }
+
+    fn SetItalic(self, value bool) void { self.cell.Edit(fn(&data reportControlData) void capture(value) { data.italic = value }) }
+
+    fn Align(self) String { cells.Read(self.cell, fn(data reportControlData) String { strings.Copy(data.align) }) }
+
+    fn SetAlign(self, value String) void { self.cell.Edit(fn(&data reportControlData) void capture(value) { data.align = strings.Copy(value) }) }
+
+    fn Fore(self) String { cells.Read(self.cell, fn(data reportControlData) String { strings.Copy(data.fore) }) }
+
+    fn SetFore(self, value String) void { self.cell.Edit(fn(&data reportControlData) void capture(value) { data.fore = strings.Copy(value) }) }
+
+    fn Back(self) String { cells.Read(self.cell, fn(data reportControlData) String { strings.Copy(data.back) }) }
+
+    fn SetBack(self, value String) void { self.cell.Edit(fn(&data reportControlData) void capture(value) { data.back = strings.Copy(value) }) }
+
+    fn RunningSum(self) String { cells.Read(self.cell, fn(data reportControlData) String { strings.Copy(data.runningSum) }) }
+
+    fn SetRunningSum(self, value String) void { self.cell.Edit(fn(&data reportControlData) void capture(value) { data.runningSum = strings.Copy(value) }) }
+
+    fn CanGrow(self) bool { cells.Read(self.cell, fn(data reportControlData) bool { data.canGrow }) }
+
+    fn SetCanGrow(self, value bool) void { self.cell.Edit(fn(&data reportControlData) void capture(value) { data.canGrow = value }) }
+
+    fn HideDuplicates(self) bool { cells.Read(self.cell, fn(data reportControlData) bool { data.hideDuplicates }) }
+
+    fn SetHideDuplicates(self, value bool) void { self.cell.Edit(fn(&data reportControlData) void capture(value) { data.hideDuplicates = value }) }
+
+    fn Visible(self) bool { cells.Read(self.cell, fn(data reportControlData) bool { data.visible }) }
+
+    fn SetVisible(self, value bool) void { self.cell.Edit(fn(&data reportControlData) void capture(value) { data.visible = value }) }
+
+    fn Border(self) bool { cells.Read(self.cell, fn(data reportControlData) bool { data.border }) }
+
+    fn SetBorder(self, value bool) void { self.cell.Edit(fn(&data reportControlData) void capture(value) { data.border = value }) }
+
+    fn Image(self) String { cells.Read(self.cell, fn(data reportControlData) String { strings.Copy(data.image) }) }
+
+    fn SetImage(self, value String) void { self.cell.Edit(fn(&data reportControlData) void capture(value) { data.image = strings.Copy(value) }) }
+
+    fn Subreport(self) String { cells.Read(self.cell, fn(data reportControlData) String { strings.Copy(data.subreport) }) }
+
+    fn SetSubreport(self, value String) void { self.cell.Edit(fn(&data reportControlData) void capture(value) { data.subreport = strings.Copy(value) }) }
+
+    fn LinkMaster(self) String { cells.Read(self.cell, fn(data reportControlData) String { strings.Copy(data.linkMaster) }) }
+
+    fn SetLinkMaster(self, value String) void { self.cell.Edit(fn(&data reportControlData) void capture(value) { data.linkMaster = strings.Copy(value) }) }
+
+    fn LinkChild(self) String { cells.Read(self.cell, fn(data reportControlData) String { strings.Copy(data.linkChild) }) }
+
+    fn SetLinkChild(self, value String) void { self.cell.Edit(fn(&data reportControlData) void capture(value) { data.linkChild = strings.Copy(value) }) }
+
+    fn ChartType(self) String { cells.Read(self.cell, fn(data reportControlData) String { strings.Copy(data.chartType) }) }
+
+    fn SetChartType(self, value String) void { self.cell.Edit(fn(&data reportControlData) void capture(value) { data.chartType = strings.Copy(value) }) }
+
+    fn ChartSource(self) String { cells.Read(self.cell, fn(data reportControlData) String { strings.Copy(data.chartSource) }) }
+
+    fn SetChartSource(self, value String) void { self.cell.Edit(fn(&data reportControlData) void capture(value) { data.chartSource = strings.Copy(value) }) }
+
+    fn ChartCategory(self) String { cells.Read(self.cell, fn(data reportControlData) String { strings.Copy(data.chartCategory) }) }
+
+    fn SetChartCategory(self, value String) void { self.cell.Edit(fn(&data reportControlData) void capture(value) { data.chartCategory = strings.Copy(value) }) }
+
+    fn ChartValue(self) String { cells.Read(self.cell, fn(data reportControlData) String { strings.Copy(data.chartValue) }) }
+
+    fn SetChartValue(self, value String) void { self.cell.Edit(fn(&data reportControlData) void capture(value) { data.chartValue = strings.Copy(value) }) }
+
+    fn ChartAggregate(self) String { cells.Read(self.cell, fn(data reportControlData) String { strings.Copy(data.chartAggregate) }) }
+
+    fn SetChartAggregate(self, value String) void { self.cell.Edit(fn(&data reportControlData) void capture(value) { data.chartAggregate = strings.Copy(value) }) }
+
+    fn ChartSeries(self) String { cells.Read(self.cell, fn(data reportControlData) String { strings.Copy(data.chartSeries) }) }
+
+    fn SetChartSeries(self, value String) void { self.cell.Edit(fn(&data reportControlData) void capture(value) { data.chartSeries = strings.Copy(value) }) }
+
+    fn Conditions(self) cells.List<CondRule> { cells.Read(self.cell, fn(data reportControlData) cells.List<CondRule> { data.conditions.Clone() }) }
+
+    fn SetConditions(self, value cells.List<CondRule>) void { self.cell.Edit(fn(&data reportControlData) void capture(value) { data.conditions = value.Clone() }) }
+
+    fn Build(self, b jsondoc.Builder) void {
+        b.BeginObject()
+        b.SetMemberName("kind")
+        b.AddStringValue(self.Kind())
+        b.SetMemberName("section")
+        b.AddStringValue(self.Section())
+        b.SetMemberName("name")
+        b.AddStringValue(self.Name())
+        b.SetMemberName("x")
+        b.AddDoubleValue(self.X())
+        b.SetMemberName("y")
+        b.AddDoubleValue(self.Y())
+        b.SetMemberName("w")
+        b.AddDoubleValue(self.W())
+        b.SetMemberName("h")
+        b.AddDoubleValue(self.H())
+        b.SetMemberName("source")
+        b.AddStringValue(self.Source())
+        b.SetMemberName("caption")
+        b.AddStringValue(self.Caption())
+        b.SetMemberName("format")
+        b.AddStringValue(self.Format())
+        b.SetMemberName("font-size")
+        b.AddDoubleValue(self.FontSize())
+        b.SetMemberName("bold")
+        b.AddBooleanValue(self.Bold())
+        b.SetMemberName("italic")
+        b.AddBooleanValue(self.Italic())
+        b.SetMemberName("align")
+        b.AddStringValue(self.Align())
+        b.SetMemberName("fore")
+        b.AddStringValue(self.Fore())
+        b.SetMemberName("back")
+        b.AddStringValue(self.Back())
+        b.SetMemberName("running-sum")
+        b.AddStringValue(self.RunningSum())
+        b.SetMemberName("can-grow")
+        b.AddBooleanValue(self.CanGrow())
+        b.SetMemberName("hide-duplicates")
+        b.AddBooleanValue(self.HideDuplicates())
+        b.SetMemberName("visible")
+        b.AddBooleanValue(self.Visible())
+        b.SetMemberName("border")
+        b.AddBooleanValue(self.Border())
+        if self.Image() != "" {
+            b.SetMemberName("image")
+            b.AddStringValue(self.Image())
+        }
+        if self.Subreport() != "" {
+            b.SetMemberName("subreport")
+            b.AddStringValue(self.Subreport())
+            b.SetMemberName("link-master")
+            b.AddStringValue(self.LinkMaster())
+            b.SetMemberName("link-child")
+            b.AddStringValue(self.LinkChild())
+        }
+        if self.Kind() == "chart" {
+            b.SetMemberName("chart-type")
+            b.AddStringValue(self.ChartType())
+            b.SetMemberName("chart-source")
+            b.AddStringValue(self.ChartSource())
+            b.SetMemberName("chart-category")
+            b.AddStringValue(self.ChartCategory())
+            b.SetMemberName("chart-value")
+            b.AddStringValue(self.ChartValue())
+            b.SetMemberName("chart-aggregate")
+            b.AddStringValue(self.ChartAggregate())
+            b.SetMemberName("chart-series")
+            b.AddStringValue(self.ChartSeries())
+            b.SetMemberName("link-master")
+            b.AddStringValue(self.LinkMaster())
+            b.SetMemberName("link-child")
+            b.AddStringValue(self.LinkChild())
+        }
+        CondRuleBuildList(b, "conditions", self.Conditions())
+        b.EndObject()
+    }
+
+    fn Copy(self) ReportControl {
+        const b = jsondoc.NewBuilder()
+        self.Build(b)
+        return ReportControlRead(b.GetRoot().GetObject())
+    }
+}
+
+fn NoReportControl() ReportControl { ReportControl { cell = cells.NullCell<reportControlData>() } }
+
+fn reportControlFields() reportControlData {
+
+    reportControlData {
+        kind = "text"
+        section = "detail"
+        name = ""
+        x = 0.0
+        y = 0.0
+        w = 120.0
+        h = 16.0
+        source = ""
+        caption = ""
+        format = ""
+        fontSize = 9.0
+        bold = false
+        italic = false
+        align = "left"
+        fore = ""
+        back = ""
+        runningSum = "no"
+        canGrow = true
+        hideDuplicates = false
+        visible = true
+        border = false
+        image = ""
+        subreport = ""
+        linkMaster = ""
+        linkChild = ""
+        chartType = "column"
+        chartSource = ""
+        chartCategory = ""
+        chartValue = ""
+        chartAggregate = "sum"
+        chartSeries = ""
+        conditions = cells.Handles<CondRule>()
+    }
+}
+
+fn freshReportControl() ReportControl {
+
+    ReportControl { cell = cells.NewCell(reportControlFields()) }
+}
+
+fn NewReportControl() ReportControl {
+    const made = freshReportControl()
+    made
+}
+
+fn ReportControlRead(o jsondoc.Object) ReportControl {
+    const c = NewReportControl()
+    c.SetKind(o.GetStringMemberWithDefault("kind", "text"))
+    c.SetSection(o.GetStringMemberWithDefault("section", "detail"))
+    c.SetName(o.GetStringMemberWithDefault("name", ""))
+    c.SetX(o.GetDoubleMemberWithDefault("x", 0.0))
+    c.SetY(o.GetDoubleMemberWithDefault("y", 0.0))
+    c.SetW(o.GetDoubleMemberWithDefault("w", 120.0))
+    c.SetH(o.GetDoubleMemberWithDefault("h", 16.0))
+    c.SetSource(o.GetStringMemberWithDefault("source", ""))
+    c.SetCaption(o.GetStringMemberWithDefault("caption", ""))
+    c.SetFormat(o.GetStringMemberWithDefault("format", ""))
+    c.SetFontSize(o.GetDoubleMemberWithDefault("font-size", 9.0))
+    c.SetBold(o.GetBooleanMemberWithDefault("bold", false))
+    c.SetItalic(o.GetBooleanMemberWithDefault("italic", false))
+    c.SetAlign(o.GetStringMemberWithDefault("align", "left"))
+    c.SetFore(o.GetStringMemberWithDefault("fore", ""))
+    c.SetBack(o.GetStringMemberWithDefault("back", ""))
+    c.SetRunningSum(o.GetStringMemberWithDefault("running-sum", "no"))
+    c.SetCanGrow(o.GetBooleanMemberWithDefault("can-grow", true))
+    c.SetHideDuplicates(o.GetBooleanMemberWithDefault("hide-duplicates", false))
+    c.SetVisible(o.GetBooleanMemberWithDefault("visible", true))
+    c.SetBorder(o.GetBooleanMemberWithDefault("border", false))
+    c.SetImage(o.GetStringMemberWithDefault("image", ""))
+    c.SetSubreport(o.GetStringMemberWithDefault("subreport", ""))
+    c.SetLinkMaster(o.GetStringMemberWithDefault("link-master", ""))
+    c.SetLinkChild(o.GetStringMemberWithDefault("link-child", ""))
+    c.SetChartType(o.GetStringMemberWithDefault("chart-type", "column"))
+    c.SetChartSource(o.GetStringMemberWithDefault("chart-source", ""))
+    c.SetChartCategory(o.GetStringMemberWithDefault("chart-category", ""))
+    c.SetChartValue(o.GetStringMemberWithDefault("chart-value", ""))
+    c.SetChartAggregate(o.GetStringMemberWithDefault("chart-aggregate", "sum"))
+    c.SetChartSeries(o.GetStringMemberWithDefault("chart-series", ""))
+    c.SetConditions(CondRuleReadList(o, "conditions"))
+    return c
+}
+
+struct reportDefData {
+    name String
+    source String
+    title String
+    subtitle String
+    layout ReportLayoutKind
+    columns cells.List<ReportColumn>
+    groups cells.List<ReportGroup>
+    stateValue ViewState
+    landscape bool
+    paper String
+    marginMm f64
+    grandTotal bool
+    showCount bool
+    showDate bool
+    pageNumbers bool
+    labelColumns i32
+    fontScale f64
+    designed bool
+    sections cells.List<ReportSection>
+    controls cells.List<ReportControl>
+    events OrderedMap
+    code String
+    pageW f64
+    pageH f64
+    openWhere String
+    openArgs String
+}
+
+struct ReportDef implements cells.Handle<ReportDef> {
+    cell cells.Cell<reportDefData>
+
+    fn Clone(self) ReportDef { ReportDef { cell = self.cell.Clone() } }
+
+    fn Same(self, other ReportDef) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data reportDefData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data reportDefData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Source(self) String { cells.Read(self.cell, fn(data reportDefData) String { strings.Copy(data.source) }) }
+
+    fn SetSource(self, value String) void { self.cell.Edit(fn(&data reportDefData) void capture(value) { data.source = strings.Copy(value) }) }
+
+    fn Title(self) String { cells.Read(self.cell, fn(data reportDefData) String { strings.Copy(data.title) }) }
+
+    fn SetTitle(self, value String) void { self.cell.Edit(fn(&data reportDefData) void capture(value) { data.title = strings.Copy(value) }) }
+
+    fn Subtitle(self) String { cells.Read(self.cell, fn(data reportDefData) String { strings.Copy(data.subtitle) }) }
+
+    fn SetSubtitle(self, value String) void { self.cell.Edit(fn(&data reportDefData) void capture(value) { data.subtitle = strings.Copy(value) }) }
+
+    fn Layout(self) ReportLayoutKind { cells.Read(self.cell, fn(data reportDefData) ReportLayoutKind { data.layout }) }
+
+    fn SetLayout(self, value ReportLayoutKind) void { self.cell.Edit(fn(&data reportDefData) void capture(value) { data.layout = value }) }
+
+    fn Columns(self) cells.List<ReportColumn> { cells.Read(self.cell, fn(data reportDefData) cells.List<ReportColumn> { data.columns.Clone() }) }
+
+    fn SetColumns(self, value cells.List<ReportColumn>) void { self.cell.Edit(fn(&data reportDefData) void capture(value) { data.columns = value.Clone() }) }
+
+    fn Groups(self) cells.List<ReportGroup> { cells.Read(self.cell, fn(data reportDefData) cells.List<ReportGroup> { data.groups.Clone() }) }
+
+    fn SetGroups(self, value cells.List<ReportGroup>) void { self.cell.Edit(fn(&data reportDefData) void capture(value) { data.groups = value.Clone() }) }
+
+    fn State(self) ViewState { cells.Read(self.cell, fn(data reportDefData) ViewState { data.stateValue.Clone() }) }
+
+    fn SetState(self, value ViewState) void { self.cell.Edit(fn(&data reportDefData) void capture(value) { data.stateValue = value.Clone() }) }
+
+    fn Landscape(self) bool { cells.Read(self.cell, fn(data reportDefData) bool { data.landscape }) }
+
+    fn SetLandscape(self, value bool) void { self.cell.Edit(fn(&data reportDefData) void capture(value) { data.landscape = value }) }
+
+    fn Paper(self) String { cells.Read(self.cell, fn(data reportDefData) String { strings.Copy(data.paper) }) }
+
+    fn SetPaper(self, value String) void { self.cell.Edit(fn(&data reportDefData) void capture(value) { data.paper = strings.Copy(value) }) }
+
+    fn MarginMm(self) f64 { cells.Read(self.cell, fn(data reportDefData) f64 { data.marginMm }) }
+
+    fn SetMarginMm(self, value f64) void { self.cell.Edit(fn(&data reportDefData) void capture(value) { data.marginMm = value }) }
+
+    fn GrandTotal(self) bool { cells.Read(self.cell, fn(data reportDefData) bool { data.grandTotal }) }
+
+    fn SetGrandTotal(self, value bool) void { self.cell.Edit(fn(&data reportDefData) void capture(value) { data.grandTotal = value }) }
+
+    fn ShowCount(self) bool { cells.Read(self.cell, fn(data reportDefData) bool { data.showCount }) }
+
+    fn SetShowCount(self, value bool) void { self.cell.Edit(fn(&data reportDefData) void capture(value) { data.showCount = value }) }
+
+    fn ShowDate(self) bool { cells.Read(self.cell, fn(data reportDefData) bool { data.showDate }) }
+
+    fn SetShowDate(self, value bool) void { self.cell.Edit(fn(&data reportDefData) void capture(value) { data.showDate = value }) }
+
+    fn PageNumbers(self) bool { cells.Read(self.cell, fn(data reportDefData) bool { data.pageNumbers }) }
+
+    fn SetPageNumbers(self, value bool) void { self.cell.Edit(fn(&data reportDefData) void capture(value) { data.pageNumbers = value }) }
+
+    fn LabelColumns(self) i32 { cells.Read(self.cell, fn(data reportDefData) i32 { data.labelColumns }) }
+
+    fn SetLabelColumns(self, value i32) void { self.cell.Edit(fn(&data reportDefData) void capture(value) { data.labelColumns = value }) }
+
+    fn FontScale(self) f64 { cells.Read(self.cell, fn(data reportDefData) f64 { data.fontScale }) }
+
+    fn SetFontScale(self, value f64) void { self.cell.Edit(fn(&data reportDefData) void capture(value) { data.fontScale = value }) }
+
+    fn Designed(self) bool { cells.Read(self.cell, fn(data reportDefData) bool { data.designed }) }
+
+    fn SetDesigned(self, value bool) void { self.cell.Edit(fn(&data reportDefData) void capture(value) { data.designed = value }) }
+
+    fn Sections(self) cells.List<ReportSection> { cells.Read(self.cell, fn(data reportDefData) cells.List<ReportSection> { data.sections.Clone() }) }
+
+    fn SetSections(self, value cells.List<ReportSection>) void { self.cell.Edit(fn(&data reportDefData) void capture(value) { data.sections = value.Clone() }) }
+
+    fn Controls(self) cells.List<ReportControl> { cells.Read(self.cell, fn(data reportDefData) cells.List<ReportControl> { data.controls.Clone() }) }
+
+    fn SetControls(self, value cells.List<ReportControl>) void { self.cell.Edit(fn(&data reportDefData) void capture(value) { data.controls = value.Clone() }) }
+
+    fn Events(self) OrderedMap { cells.Read(self.cell, fn(data reportDefData) OrderedMap { data.events.Clone() }) }
+
+    fn SetEvents(self, value OrderedMap) void { self.cell.Edit(fn(&data reportDefData) void capture(value) { data.events = value.Clone() }) }
+
+    fn Code(self) String { cells.Read(self.cell, fn(data reportDefData) String { strings.Copy(data.code) }) }
+
+    fn SetCode(self, value String) void { self.cell.Edit(fn(&data reportDefData) void capture(value) { data.code = strings.Copy(value) }) }
+
+    fn PageW(self) f64 { cells.Read(self.cell, fn(data reportDefData) f64 { data.pageW }) }
+
+    fn SetPageW(self, value f64) void { self.cell.Edit(fn(&data reportDefData) void capture(value) { data.pageW = value }) }
+
+    fn PageH(self) f64 { cells.Read(self.cell, fn(data reportDefData) f64 { data.pageH }) }
+
+    fn SetPageH(self, value f64) void { self.cell.Edit(fn(&data reportDefData) void capture(value) { data.pageH = value }) }
+
+    fn OpenWhere(self) String { cells.Read(self.cell, fn(data reportDefData) String { strings.Copy(data.openWhere) }) }
+
+    fn SetOpenWhere(self, value String) void { self.cell.Edit(fn(&data reportDefData) void capture(value) { data.openWhere = strings.Copy(value) }) }
+
+    fn OpenArgs(self) String { cells.Read(self.cell, fn(data reportDefData) String { strings.Copy(data.openArgs) }) }
+
+    fn SetOpenArgs(self, value String) void { self.cell.Edit(fn(&data reportDefData) void capture(value) { data.openArgs = strings.Copy(value) }) }
+
+    fn Section(self, kind String) ReportSection {
+        for s in self.Sections().Items() {
+            if s.Kind() == kind return s
+        }
+        return NoReportSection()
+    }
+
+    fn EnsureSection(self, kind String, height i32) ReportSection {
+        var s = self.Section(kind)
+        if !s.IsNull() return s
+        s = NewReportSection(kind, height)
+        self.Sections().Add(s.Clone())
+        return s
+    }
+
+    fn FindControl(self, name String) ReportControl {
+        for c in self.Controls().Items() {
+            if platform.CaseFold(c.Name()) == platform.CaseFold(name) return c
+        }
+        return NoReportControl()
+    }
+
+    fn UniqueControlName(self, baseName String) String {
+        if self.FindControl(baseName).IsNull() return strings.Copy(baseName)
+        var i = 1
+        while true {
+            if self.FindControl(baseName + format.I32(i)).IsNull() return baseName + format.I32(i)
+            i += 1
+        }
+        panic("not reached")
+    }
+
+    fn PaperSize(self, &w f64, &h f64) void {
+        if self.PageW() > 0.0 && self.PageH() > 0.0 {
+            w = self.PageW()
+            h = self.PageH()
+            return
+        }
+        if self.Paper() == "letter" {
+            w = 612.0
+            h = 792.0
+        } else {
+            if self.Paper() == "legal" {
+                w = 612.0
+                h = 1008.0
+            } else {
+                if self.Paper() == "a3" {
+                    w = 841.89
+                    h = 1190.55
+                } else {
+                    w = 595.28
+                    h = 841.89
+                }
+            }
+        }
+        if self.Landscape() {
+            const t = (w * 1.0)
+            w = (h * 1.0)
+            h = t
+        }
+    }
+
+    fn ToJson(self) String {
+        const b = jsondoc.NewBuilder()
+        b.BeginObject()
+        b.SetMemberName("source")
+        b.AddStringValue(self.Source())
+        b.SetMemberName("title")
+        b.AddStringValue(self.Title())
+        b.SetMemberName("subtitle")
+        b.AddStringValue(self.Subtitle())
+        b.SetMemberName("layout")
+        b.AddStringValue(self.Layout().IdValue())
+        b.SetMemberName("landscape")
+        b.AddBooleanValue(self.Landscape())
+        b.SetMemberName("paper")
+        b.AddStringValue(self.Paper())
+        b.SetMemberName("margin")
+        b.AddDoubleValue(self.MarginMm())
+        b.SetMemberName("grand-total")
+        b.AddBooleanValue(self.GrandTotal())
+        b.SetMemberName("count")
+        b.AddBooleanValue(self.ShowCount())
+        b.SetMemberName("date")
+        b.AddBooleanValue(self.ShowDate())
+        b.SetMemberName("page-numbers")
+        b.AddBooleanValue(self.PageNumbers())
+        b.SetMemberName("label-columns")
+        b.AddIntValue(i64.From(self.LabelColumns()))
+        b.SetMemberName("font-scale")
+        b.AddDoubleValue(self.FontScale())
+        b.SetMemberName("columns")
+        b.BeginArray()
+        for c in self.Columns().Items() {
+            b.BeginObject()
+            b.SetMemberName("field")
+            b.AddStringValue(c.Field())
+            b.SetMemberName("label")
+            b.AddStringValue(c.Label())
+            b.SetMemberName("width")
+            b.AddDoubleValue(c.Width())
+            b.SetMemberName("align")
+            b.AddIntValue(i64.From(c.Align().Value()))
+            b.SetMemberName("total")
+            b.AddStringValue(c.Total().IdValue())
+            b.EndObject()
+        }
+        b.EndArray()
+        b.SetMemberName("groups")
+        b.BeginArray()
+        for g in self.Groups().Items() {
+            b.BeginObject()
+            b.SetMemberName("field")
+            b.AddStringValue(g.Field())
+            b.SetMemberName("desc")
+            b.AddBooleanValue(g.Descending())
+            b.SetMemberName("header")
+            b.AddBooleanValue(g.Header())
+            b.SetMemberName("footer")
+            b.AddBooleanValue(g.Footer())
+            b.SetMemberName("page-break")
+            b.AddBooleanValue(g.PageBreak())
+            b.SetMemberName("interval")
+            b.AddStringValue(g.Interval())
+            b.SetMemberName("interval-size")
+            b.AddIntValue(i64.From(g.IntervalSize()))
+            b.SetMemberName("keep-together")
+            b.AddBooleanValue(g.KeepTogether())
+            b.EndObject()
+        }
+        b.EndArray()
+        if self.Designed() {
+            b.SetMemberName("designed")
+            b.AddBooleanValue(true)
+            b.SetMemberName("sections")
+            b.BeginArray()
+            for sec in self.Sections().Items() {
+                b.BeginObject()
+                b.SetMemberName("kind")
+                b.AddStringValue(sec.Kind())
+                b.SetMemberName("height")
+                b.AddIntValue(i64.From(sec.Height()))
+                b.SetMemberName("visible")
+                b.AddBooleanValue(sec.Visible())
+                b.SetMemberName("keep-together")
+                b.AddBooleanValue(sec.KeepTogether())
+                b.SetMemberName("new-page-before")
+                b.AddBooleanValue(sec.NewPageBefore())
+                b.SetMemberName("new-page-after")
+                b.AddBooleanValue(sec.NewPageAfter())
+                b.SetMemberName("can-grow")
+                b.AddBooleanValue(sec.CanGrow())
+                b.SetMemberName("back-color")
+                b.AddStringValue(sec.BackColor())
+                b.SetMemberName("on-format")
+                b.AddStringValue(sec.OnFormat())
+                b.EndObject()
+            }
+            b.EndArray()
+            b.SetMemberName("controls")
+            b.BeginArray()
+            for c2 in self.Controls().Items() {
+                c2.Build(b)
+            }
+            b.EndArray()
+        }
+        if self.Events().Size() > 0 {
+            b.SetMemberName("events")
+            b.BeginObject()
+            for e in self.Events().Entries().Items() {
+                b.SetMemberName(e.Key())
+                b.AddStringValue(e.Value())
+            }
+            b.EndObject()
+        }
+        if self.Code() != "" {
+            b.SetMemberName("code")
+            b.AddStringValue(self.Code())
+        }
+        b.SetMemberName("state")
+        b.BeginObject()
+        self.State().Build(b)
+        b.EndObject()
+        b.EndObject()
+        return jsondoc.ToString(b.GetRoot(), false)
+    }
+}
+
+fn NoReportDef() ReportDef { ReportDef { cell = cells.NullCell<reportDefData>() } }
+
+fn reportDefFields() reportDefData {
+
+    reportDefData {
+        name = ""
+        source = ""
+        title = ""
+        subtitle = ""
+        layout = ReportLayoutKind.Tabular
+        columns = cells.Handles<ReportColumn>()
+        groups = cells.Handles<ReportGroup>()
+        stateValue = NewViewState()
+        landscape = false
+        paper = "a4"
+        marginMm = 15.0
+        grandTotal = true
+        showCount = true
+        showDate = true
+        pageNumbers = true
+        labelColumns = 3
+        fontScale = 1.0
+        designed = false
+        sections = cells.Handles<ReportSection>()
+        controls = cells.Handles<ReportControl>()
+        events = NewOrderedMap()
+        code = ""
+        pageW = 0.0
+        pageH = 0.0
+        openWhere = ""
+        openArgs = ""
+    }
+}
+
+fn freshReportDef() ReportDef {
+
+    ReportDef { cell = cells.NewCell(reportDefFields()) }
+}
+
+fn NewReportDef() ReportDef {
+    const made = freshReportDef()
+    made
+}
+
+fn ReportDefGenerate(db Database, source String) Result<ReportDef, values.Fault> {
+    const r = NewReportDef()
+    r.SetSource(strings.Copy(source))
+    r.SetName(db.UniqueObjectName(source))
+    r.SetTitle(strings.Copy(source))
+    const got = NewRecordSource(db, source, NoViewState()) else fault { return .Err(fault) }
+    const rs = got.Clone()
+    var n = 0
+    for f in rs.Def().Fields().Items() {
+        if f.FieldType() == FieldType.Attachment || f.FieldType() == FieldType.Autonumber continue
+        const before = n
+        n += 1
+        if before >= 7 break
+        const c = NewReportColumn(f.Name(), f.Name())
+        c.SetWidth(2.5 if f.FieldType() == FieldType.LongText else (1.6 if f.FieldType().IsText() || f.FieldType() == FieldType.Lookup else 1.0))
+        if f.FieldType() == FieldType.Currency {
+            c.SetTotal(ReportTotal.Sum)
+        }
+        r.Columns().Add(c.Clone())
+    }
+    if r.Columns().Size() > 5 {
+        r.SetLandscape(true)
+    }
+    return .Ok(r)
+}
+
+fn ReportDefFromJson(name String, jsonValue Option<String>) ReportDef {
+    const o = MetaParseObject(jsonValue)
+    if o.IsNull() return NoReportDef()
+    const r = NewReportDef()
+    r.SetName(strings.Copy(name))
+    r.SetSource(o.GetStringMemberWithDefault("source", ""))
+    r.SetTitle(o.GetStringMemberWithDefault("title", name))
+    r.SetSubtitle(o.GetStringMemberWithDefault("subtitle", ""))
+    r.SetLayout(ReportLayoutKindFromId(o.GetStringMemberWithDefault("layout", "tabular")))
+    r.SetLandscape(o.GetBooleanMemberWithDefault("landscape", false))
+    r.SetPaper(o.GetStringMemberWithDefault("paper", "a4"))
+    r.SetMarginMm(o.GetDoubleMemberWithDefault("margin", 15.0))
+    r.SetGrandTotal(o.GetBooleanMemberWithDefault("grand-total", true))
+    r.SetShowCount(o.GetBooleanMemberWithDefault("count", true))
+    r.SetShowDate(o.GetBooleanMemberWithDefault("date", true))
+    r.SetPageNumbers(o.GetBooleanMemberWithDefault("page-numbers", true))
+    r.SetLabelColumns(values.IntOfI64(o.GetIntMemberWithDefault("label-columns", 3)))
+    r.SetFontScale(o.GetDoubleMemberWithDefault("font-scale", 1.0))
+    if o.HasMember("columns") {
+        const r2 = r.Clone()
+        o.GetArrayMember("columns").ForeachElement(fn(a jsondoc.Array, i u32, n jsondoc.Node) void capture($r2) {
+            const c = n.GetObject()
+            const rc = NewReportColumn(c.GetStringMemberWithDefault("field", ""), c.GetStringMemberWithDefault("label", ""))
+            rc.SetWidth(c.GetDoubleMemberWithDefault("width", 1.0))
+            rc.SetAlign(ReportAlignOf(values.IntOfI64(c.GetIntMemberWithDefault("align", 0))))
+            rc.SetTotal(ReportTotalFromId(c.GetStringMemberWithDefault("total", "none")))
+            r2.Columns().Add(rc.Clone())
+        })
+    }
+    if o.HasMember("groups") {
+        const r2 = r.Clone()
+        o.GetArrayMember("groups").ForeachElement(fn(a jsondoc.Array, i u32, n jsondoc.Node) void capture($r2) {
+            const c = n.GetObject()
+            const g = NewReportGroup(c.GetStringMemberWithDefault("field", ""))
+            g.SetDescending(c.GetBooleanMemberWithDefault("desc", false))
+            g.SetHeader(c.GetBooleanMemberWithDefault("header", true))
+            g.SetFooter(c.GetBooleanMemberWithDefault("footer", true))
+            g.SetPageBreak(c.GetBooleanMemberWithDefault("page-break", false))
+            g.SetInterval(c.GetStringMemberWithDefault("interval", "each"))
+            g.SetIntervalSize(values.IntOfI64(c.GetIntMemberWithDefault("interval-size", 1)))
+            g.SetKeepTogether(c.GetBooleanMemberWithDefault("keep-together", false))
+            r2.Groups().Add(g.Clone())
+        })
+    }
+    r.SetDesigned(o.GetBooleanMemberWithDefault("designed", false))
+    if o.HasMember("sections") {
+        const r2 = r.Clone()
+        o.GetArrayMember("sections").ForeachElement(fn(a jsondoc.Array, i u32, n jsondoc.Node) void capture($r2) {
+            const so = n.GetObject()
+            const sec = NewReportSection(so.GetStringMemberWithDefault("kind", "detail"), values.IntOfI64(so.GetIntMemberWithDefault("height", 24)))
+            sec.SetVisible(so.GetBooleanMemberWithDefault("visible", true))
+            sec.SetKeepTogether(so.GetBooleanMemberWithDefault("keep-together", true))
+            sec.SetNewPageBefore(so.GetBooleanMemberWithDefault("new-page-before", false))
+            sec.SetNewPageAfter(so.GetBooleanMemberWithDefault("new-page-after", false))
+            sec.SetCanGrow(so.GetBooleanMemberWithDefault("can-grow", true))
+            sec.SetBackColor(so.GetStringMemberWithDefault("back-color", ""))
+            sec.SetOnFormat(so.GetStringMemberWithDefault("on-format", ""))
+            r2.Sections().Add(sec.Clone())
+        })
+    }
+    if o.HasMember("controls") && r.Designed() {
+        r.Controls().Clear()
+        const r2 = r.Clone()
+        o.GetArrayMember("controls").ForeachElement(fn(a jsondoc.Array, i u32, n jsondoc.Node) void capture($r2) {
+            const no = n.GetObject()
+            if no.HasMember("kind") && no.HasMember("section") {
+                r2.Controls().Add(ReportControlRead(no))
+            }
+        })
+    }
+    if o.HasMember("events") {
+        const ev = o.GetObjectMember("events")
+        for k in ev.GetMembers().Items() {
+            r.Events().Set(k, ev.GetStringMember(k))
+        }
+    }
+    r.SetCode(o.GetStringMemberWithDefault("code", ""))
+    if o.HasMember("state") {
+        r.SetState(ViewStateRead(o.GetObjectMember("state")))
+    }
+    return r
+}
+
+struct pageItemData {
+    kind ItemKind
+    x f64
+    y f64
+    w f64
+    h f64
+    text String
+    markup String
+    role TextRole
+    align ReportAlign
+    shade f64
+    custom bool
+    fontSize f64
+    bold bool
+    italic bool
+    color String
+    fillColor String
+    image values.Octets
+    chart ChartData
+    chartType String
+    checkedState bool
+    x2 f64
+    y2 f64
+}
+
+struct PageItem implements cells.Handle<PageItem> {
+    cell cells.Cell<pageItemData>
+
+    fn Clone(self) PageItem { PageItem { cell = self.cell.Clone() } }
+
+    fn Same(self, other PageItem) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) ItemKind { cells.Read(self.cell, fn(data pageItemData) ItemKind { data.kind }) }
+
+    fn SetKind(self, value ItemKind) void { self.cell.Edit(fn(&data pageItemData) void capture(value) { data.kind = value }) }
+
+    fn X(self) f64 { cells.Read(self.cell, fn(data pageItemData) f64 { data.x }) }
+
+    fn SetX(self, value f64) void { self.cell.Edit(fn(&data pageItemData) void capture(value) { data.x = value }) }
+
+    fn Y(self) f64 { cells.Read(self.cell, fn(data pageItemData) f64 { data.y }) }
+
+    fn SetY(self, value f64) void { self.cell.Edit(fn(&data pageItemData) void capture(value) { data.y = value }) }
+
+    fn W(self) f64 { cells.Read(self.cell, fn(data pageItemData) f64 { data.w }) }
+
+    fn SetW(self, value f64) void { self.cell.Edit(fn(&data pageItemData) void capture(value) { data.w = value }) }
+
+    fn H(self) f64 { cells.Read(self.cell, fn(data pageItemData) f64 { data.h }) }
+
+    fn SetH(self, value f64) void { self.cell.Edit(fn(&data pageItemData) void capture(value) { data.h = value }) }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data pageItemData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data pageItemData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn Markup(self) String { cells.Read(self.cell, fn(data pageItemData) String { strings.Copy(data.markup) }) }
+
+    fn SetMarkup(self, value String) void { self.cell.Edit(fn(&data pageItemData) void capture(value) { data.markup = strings.Copy(value) }) }
+
+    fn Role(self) TextRole { cells.Read(self.cell, fn(data pageItemData) TextRole { data.role }) }
+
+    fn SetRole(self, value TextRole) void { self.cell.Edit(fn(&data pageItemData) void capture(value) { data.role = value }) }
+
+    fn Align(self) ReportAlign { cells.Read(self.cell, fn(data pageItemData) ReportAlign { data.align }) }
+
+    fn SetAlign(self, value ReportAlign) void { self.cell.Edit(fn(&data pageItemData) void capture(value) { data.align = value }) }
+
+    fn Shade(self) f64 { cells.Read(self.cell, fn(data pageItemData) f64 { data.shade }) }
+
+    fn SetShade(self, value f64) void { self.cell.Edit(fn(&data pageItemData) void capture(value) { data.shade = value }) }
+
+    fn Custom(self) bool { cells.Read(self.cell, fn(data pageItemData) bool { data.custom }) }
+
+    fn SetCustom(self, value bool) void { self.cell.Edit(fn(&data pageItemData) void capture(value) { data.custom = value }) }
+
+    fn FontSize(self) f64 { cells.Read(self.cell, fn(data pageItemData) f64 { data.fontSize }) }
+
+    fn SetFontSize(self, value f64) void { self.cell.Edit(fn(&data pageItemData) void capture(value) { data.fontSize = value }) }
+
+    fn Bold(self) bool { cells.Read(self.cell, fn(data pageItemData) bool { data.bold }) }
+
+    fn SetBold(self, value bool) void { self.cell.Edit(fn(&data pageItemData) void capture(value) { data.bold = value }) }
+
+    fn Italic(self) bool { cells.Read(self.cell, fn(data pageItemData) bool { data.italic }) }
+
+    fn SetItalic(self, value bool) void { self.cell.Edit(fn(&data pageItemData) void capture(value) { data.italic = value }) }
+
+    fn Color(self) String { cells.Read(self.cell, fn(data pageItemData) String { strings.Copy(data.color) }) }
+
+    fn SetColor(self, value String) void { self.cell.Edit(fn(&data pageItemData) void capture(value) { data.color = strings.Copy(value) }) }
+
+    fn FillColor(self) String { cells.Read(self.cell, fn(data pageItemData) String { strings.Copy(data.fillColor) }) }
+
+    fn SetFillColor(self, value String) void { self.cell.Edit(fn(&data pageItemData) void capture(value) { data.fillColor = strings.Copy(value) }) }
+
+    fn Image(self) values.Octets { cells.Read(self.cell, fn(data pageItemData) values.Octets { data.image.Clone() }) }
+
+    fn SetImage(self, value values.Octets) void { self.cell.Edit(fn(&data pageItemData) void capture(value) { data.image = value.Clone() }) }
+
+    fn Chart(self) ChartData { cells.Read(self.cell, fn(data pageItemData) ChartData { data.chart.Clone() }) }
+
+    fn SetChart(self, value ChartData) void { self.cell.Edit(fn(&data pageItemData) void capture(value) { data.chart = value.Clone() }) }
+
+    fn ChartType(self) String { cells.Read(self.cell, fn(data pageItemData) String { strings.Copy(data.chartType) }) }
+
+    fn SetChartType(self, value String) void { self.cell.Edit(fn(&data pageItemData) void capture(value) { data.chartType = strings.Copy(value) }) }
+
+    fn CheckedState(self) bool { cells.Read(self.cell, fn(data pageItemData) bool { data.checkedState }) }
+
+    fn SetCheckedState(self, value bool) void { self.cell.Edit(fn(&data pageItemData) void capture(value) { data.checkedState = value }) }
+
+    fn X2(self) f64 { cells.Read(self.cell, fn(data pageItemData) f64 { data.x2 }) }
+
+    fn SetX2(self, value f64) void { self.cell.Edit(fn(&data pageItemData) void capture(value) { data.x2 = value }) }
+
+    fn Y2(self) f64 { cells.Read(self.cell, fn(data pageItemData) f64 { data.y2 }) }
+
+    fn SetY2(self, value f64) void { self.cell.Edit(fn(&data pageItemData) void capture(value) { data.y2 = value }) }
+}
+
+fn NoPageItem() PageItem { PageItem { cell = cells.NullCell<pageItemData>() } }
+
+fn pageItemFields() pageItemData {
+
+    pageItemData {
+        kind = ItemKind.Text
+        x = 0.0
+        y = 0.0
+        w = 0.0
+        h = 0.0
+        text = ""
+        markup = ""
+        role = TextRole.Body
+        align = ReportAlign.Left
+        shade = 0.0
+        custom = false
+        fontSize = 0.0
+        bold = false
+        italic = false
+        color = ""
+        fillColor = ""
+        image = values.NoOctets()
+        chart = NoChartData()
+        chartType = "column"
+        checkedState = false
+        x2 = 0.0
+        y2 = 0.0
+    }
+}
+
+fn freshPageItem() PageItem {
+
+    PageItem { cell = cells.NewCell(pageItemFields()) }
+}
+
+fn NewPageItemLabel(x f64, y f64, w f64, h f64, text String, role TextRole, align ReportAlign) PageItem {
+    const made = freshPageItem()
+    made.SetKind(ItemKind.Text)
+    made.SetX(x)
+    made.SetY(y)
+    made.SetW(w)
+    made.SetH(h)
+    made.SetText(strings.Copy(text))
+    made.SetRole(role)
+    made.SetAlign(align)
+    made
+}
+
+fn NewPageItemLine(x f64, y f64, w f64, shade f64) PageItem {
+    const made = freshPageItem()
+    made.SetKind(ItemKind.Line)
+    made.SetX(x)
+    made.SetY(y)
+    made.SetW(w)
+    made.SetShade(shade)
+    made
+}
+
+fn NewPageItemFill(x f64, y f64, w f64, h f64, shade f64) PageItem {
+    const made = freshPageItem()
+    made.SetKind(ItemKind.Fill)
+    made.SetX(x)
+    made.SetY(y)
+    made.SetW(w)
+    made.SetH(h)
+    made.SetShade(shade)
+    made
+}
+
+fn NewPageItem() PageItem {
+    const made = freshPageItem()
+    made
+}
+
+struct layoutPageData {
+    items cells.List<PageItem>
+    width f64
+    height f64
+    fontScale f64
+}
+
+struct LayoutPage implements cells.Handle<LayoutPage> {
+    cell cells.Cell<layoutPageData>
+
+    fn Clone(self) LayoutPage { LayoutPage { cell = self.cell.Clone() } }
+
+    fn Same(self, other LayoutPage) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Items(self) cells.List<PageItem> { cells.Read(self.cell, fn(data layoutPageData) cells.List<PageItem> { data.items.Clone() }) }
+
+    fn SetItems(self, value cells.List<PageItem>) void { self.cell.Edit(fn(&data layoutPageData) void capture(value) { data.items = value.Clone() }) }
+
+    fn Width(self) f64 { cells.Read(self.cell, fn(data layoutPageData) f64 { data.width }) }
+
+    fn SetWidth(self, value f64) void { self.cell.Edit(fn(&data layoutPageData) void capture(value) { data.width = value }) }
+
+    fn Height(self) f64 { cells.Read(self.cell, fn(data layoutPageData) f64 { data.height }) }
+
+    fn SetHeight(self, value f64) void { self.cell.Edit(fn(&data layoutPageData) void capture(value) { data.height = value }) }
+
+    fn FontScale(self) f64 { cells.Read(self.cell, fn(data layoutPageData) f64 { data.fontScale }) }
+
+    fn SetFontScale(self, value f64) void { self.cell.Edit(fn(&data layoutPageData) void capture(value) { data.fontScale = value }) }
+
+    fn Texts(self, role Option<TextRole>) cells.List<String> {
+        const list = cells.Texts()
+        for i in self.Items().Items() {
+            if i.Kind() == ItemKind.Text && (role.IsNone() || (role.IsSome() && values.Must(role) == i.Role())) {
+                list.Add(i.Text())
+            }
+        }
+        return list
+    }
+}
+
+fn NoLayoutPage() LayoutPage { LayoutPage { cell = cells.NullCell<layoutPageData>() } }
+
+fn layoutPageFields() layoutPageData {
+
+    layoutPageData {
+        items = cells.Handles<PageItem>()
+        width = 0.0
+        height = 0.0
+        fontScale = 1.0
+    }
+}
+
+fn freshLayoutPage() LayoutPage {
+
+    LayoutPage { cell = cells.NewCell(layoutPageFields()) }
+}
+
+fn NewLayoutPage() LayoutPage {
+    const made = freshLayoutPage()
+    made
+}
+
+struct accumulatorData {
+    sum f64
+    count i32
+    numeric i32
+    min f64
+    max f64
+    minText String
+    maxText String
+    textMode bool
+}
+
+struct Accumulator implements cells.Handle<Accumulator> {
+    cell cells.Cell<accumulatorData>
+
+    fn Clone(self) Accumulator { Accumulator { cell = self.cell.Clone() } }
+
+    fn Same(self, other Accumulator) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Sum(self) f64 { cells.Read(self.cell, fn(data accumulatorData) f64 { data.sum }) }
+
+    fn SetSum(self, value f64) void { self.cell.Edit(fn(&data accumulatorData) void capture(value) { data.sum = value }) }
+
+    fn Count(self) i32 { cells.Read(self.cell, fn(data accumulatorData) i32 { data.count }) }
+
+    fn SetCount(self, value i32) void { self.cell.Edit(fn(&data accumulatorData) void capture(value) { data.count = value }) }
+
+    fn Numeric(self) i32 { cells.Read(self.cell, fn(data accumulatorData) i32 { data.numeric }) }
+
+    fn SetNumeric(self, value i32) void { self.cell.Edit(fn(&data accumulatorData) void capture(value) { data.numeric = value }) }
+
+    fn Min(self) f64 { cells.Read(self.cell, fn(data accumulatorData) f64 { data.min }) }
+
+    fn SetMin(self, value f64) void { self.cell.Edit(fn(&data accumulatorData) void capture(value) { data.min = value }) }
+
+    fn Max(self) f64 { cells.Read(self.cell, fn(data accumulatorData) f64 { data.max }) }
+
+    fn SetMax(self, value f64) void { self.cell.Edit(fn(&data accumulatorData) void capture(value) { data.max = value }) }
+
+    fn MinText(self) String { cells.Read(self.cell, fn(data accumulatorData) String { strings.Copy(data.minText) }) }
+
+    fn SetMinText(self, value String) void { self.cell.Edit(fn(&data accumulatorData) void capture(value) { data.minText = strings.Copy(value) }) }
+
+    fn MaxText(self) String { cells.Read(self.cell, fn(data accumulatorData) String { strings.Copy(data.maxText) }) }
+
+    fn SetMaxText(self, value String) void { self.cell.Edit(fn(&data accumulatorData) void capture(value) { data.maxText = strings.Copy(value) }) }
+
+    fn TextMode(self) bool { cells.Read(self.cell, fn(data accumulatorData) bool { data.textMode }) }
+
+    fn SetTextMode(self, value bool) void { self.cell.Edit(fn(&data accumulatorData) void capture(value) { data.textMode = value }) }
+
+    fn Add(self, v DbValue) void {
+        if v.IsNullValue() return
+        self.SetCount(self.Count() + 1)
+        if v.IsNumber() {
+            const d = v.AsDouble()
+            self.SetNumeric(self.Numeric() + 1)
+            self.SetSum(self.Sum() + d)
+            self.SetMin(numeric.Min(self.Min(), d))
+            self.SetMax(numeric.Max(self.Max(), d))
+        } else {
+            self.SetTextMode(true)
+            const s = v.ToString()
+            if self.MinText() == "" || values.Collate(s, self.MinText()) < 0 {
+                self.SetMinText(strings.Copy(s))
+            }
+            if self.MaxText() == "" || values.Collate(s, self.MaxText()) > 0 {
+                self.SetMaxText(strings.Copy(s))
+            }
+        }
+    }
+
+    fn Result(self, t ReportTotal) DbValue {
+        match t {
+            Sum: {
+                return NewDbValueReal(self.Sum())
+            }
+            Avg: {
+                return NewDbValueReal(self.Sum() / f64.From(self.Numeric())) if self.Numeric() > 0 else NewDbValueNull()
+            }
+            Count: {
+                return NewDbValueInt(i64.From(self.Count()))
+            }
+            Min: {
+                if self.Numeric() > 0 return NewDbValueReal(self.Min())
+                return NewDbValueText(self.MinText()) if self.MinText() != "" else NewDbValueNull()
+            }
+            Max: {
+                if self.Numeric() > 0 return NewDbValueReal(self.Max())
+                return NewDbValueText(self.MaxText()) if self.MaxText() != "" else NewDbValueNull()
+            }
+            _: {
+                return NewDbValueNull()
+            }
+        }
+    }
+}
+
+fn NoAccumulator() Accumulator { Accumulator { cell = cells.NullCell<accumulatorData>() } }
+
+fn accumulatorFields() accumulatorData {
+
+    accumulatorData {
+        sum = 0.0
+        count = 0
+        numeric = 0
+        min = numeric.Infinity()
+        max = -numeric.Infinity()
+        minText = ""
+        maxText = ""
+        textMode = false
+    }
+}
+
+fn freshAccumulator() Accumulator {
+
+    Accumulator { cell = cells.NewCell(accumulatorFields()) }
+}
+
+fn NewAccumulator() Accumulator {
+    const made = freshAccumulator()
+    made
+}
+
+struct reportEngineData {
+    def ReportDef
+    data RecordSource
+    measure MeasureFunc
+    pages cells.List<LayoutPage>
+    page LayoutPage
+    pw f64
+    ph f64
+    left f64
+    top f64
+    right f64
+    bottom f64
+    y f64
+    colX cells.List<f64>
+    colW cells.List<f64>
+    colField cells.List<Field>
+    groupField cells.List<Field>
+    acc values.Grid<Accumulator>
+    groupCounts cells.List<i32>
+    totalCount i32
+    groupKeys cells.List<DbValue>
+    dateText String
+    scale f64
+    labelIndex i32
+    labelRowTop f64
+    labelRowH f64
+}
+
+struct ReportEngine implements cells.Handle<ReportEngine> {
+    cell cells.Cell<reportEngineData>
+
+    fn Clone(self) ReportEngine { ReportEngine { cell = self.cell.Clone() } }
+
+    fn Same(self, other ReportEngine) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Def(self) ReportDef { cells.Read(self.cell, fn(data reportEngineData) ReportDef { data.def.Clone() }) }
+
+    fn SetDef(self, value ReportDef) void { self.cell.Edit(fn(&data reportEngineData) void capture(value) { data.def = value.Clone() }) }
+
+    fn Data(self) RecordSource { cells.Read(self.cell, fn(data reportEngineData) RecordSource { data.data.Clone() }) }
+
+    fn SetData(self, value RecordSource) void { self.cell.Edit(fn(&data reportEngineData) void capture(value) { data.data = value.Clone() }) }
+
+    fn Measure(self) MeasureFunc { cells.Read(self.cell, fn(data reportEngineData) MeasureFunc { data.measure.Clone() }) }
+
+    fn SetMeasure(self, value MeasureFunc) void { self.cell.Edit(fn(&data reportEngineData) void capture(value) { data.measure = value.Clone() }) }
+
+    fn Pages(self) cells.List<LayoutPage> { cells.Read(self.cell, fn(data reportEngineData) cells.List<LayoutPage> { data.pages.Clone() }) }
+
+    fn SetPages(self, value cells.List<LayoutPage>) void { self.cell.Edit(fn(&data reportEngineData) void capture(value) { data.pages = value.Clone() }) }
+
+    fn Page(self) LayoutPage { cells.Read(self.cell, fn(data reportEngineData) LayoutPage { data.page.Clone() }) }
+
+    fn SetPage(self, value LayoutPage) void { self.cell.Edit(fn(&data reportEngineData) void capture(value) { data.page = value.Clone() }) }
+
+    fn Pw(self) f64 { cells.Read(self.cell, fn(data reportEngineData) f64 { data.pw }) }
+
+    fn SetPw(self, value f64) void { self.cell.Edit(fn(&data reportEngineData) void capture(value) { data.pw = value }) }
+
+    fn Ph(self) f64 { cells.Read(self.cell, fn(data reportEngineData) f64 { data.ph }) }
+
+    fn SetPh(self, value f64) void { self.cell.Edit(fn(&data reportEngineData) void capture(value) { data.ph = value }) }
+
+    fn Left(self) f64 { cells.Read(self.cell, fn(data reportEngineData) f64 { data.left }) }
+
+    fn SetLeft(self, value f64) void { self.cell.Edit(fn(&data reportEngineData) void capture(value) { data.left = value }) }
+
+    fn Top(self) f64 { cells.Read(self.cell, fn(data reportEngineData) f64 { data.top }) }
+
+    fn SetTop(self, value f64) void { self.cell.Edit(fn(&data reportEngineData) void capture(value) { data.top = value }) }
+
+    fn Right(self) f64 { cells.Read(self.cell, fn(data reportEngineData) f64 { data.right }) }
+
+    fn SetRight(self, value f64) void { self.cell.Edit(fn(&data reportEngineData) void capture(value) { data.right = value }) }
+
+    fn Bottom(self) f64 { cells.Read(self.cell, fn(data reportEngineData) f64 { data.bottom }) }
+
+    fn SetBottom(self, value f64) void { self.cell.Edit(fn(&data reportEngineData) void capture(value) { data.bottom = value }) }
+
+    fn Y(self) f64 { cells.Read(self.cell, fn(data reportEngineData) f64 { data.y }) }
+
+    fn SetY(self, value f64) void { self.cell.Edit(fn(&data reportEngineData) void capture(value) { data.y = value }) }
+
+    fn ColX(self) cells.List<f64> { cells.Read(self.cell, fn(data reportEngineData) cells.List<f64> { data.colX.Clone() }) }
+
+    fn SetColX(self, value cells.List<f64>) void { self.cell.Edit(fn(&data reportEngineData) void capture(value) { data.colX = value.Clone() }) }
+
+    fn ColW(self) cells.List<f64> { cells.Read(self.cell, fn(data reportEngineData) cells.List<f64> { data.colW.Clone() }) }
+
+    fn SetColW(self, value cells.List<f64>) void { self.cell.Edit(fn(&data reportEngineData) void capture(value) { data.colW = value.Clone() }) }
+
+    fn ColField(self) cells.List<Field> { cells.Read(self.cell, fn(data reportEngineData) cells.List<Field> { data.colField.Clone() }) }
+
+    fn SetColField(self, value cells.List<Field>) void { self.cell.Edit(fn(&data reportEngineData) void capture(value) { data.colField = value.Clone() }) }
+
+    fn GroupField(self) cells.List<Field> { cells.Read(self.cell, fn(data reportEngineData) cells.List<Field> { data.groupField.Clone() }) }
+
+    fn SetGroupField(self, value cells.List<Field>) void { self.cell.Edit(fn(&data reportEngineData) void capture(value) { data.groupField = value.Clone() }) }
+
+    fn Acc(self) values.Grid<Accumulator> { cells.Read(self.cell, fn(data reportEngineData) values.Grid<Accumulator> { data.acc.Clone() }) }
+
+    fn SetAcc(self, value values.Grid<Accumulator>) void { self.cell.Edit(fn(&data reportEngineData) void capture(value) { data.acc = value.Clone() }) }
+
+    fn GroupCounts(self) cells.List<i32> { cells.Read(self.cell, fn(data reportEngineData) cells.List<i32> { data.groupCounts.Clone() }) }
+
+    fn SetGroupCounts(self, value cells.List<i32>) void { self.cell.Edit(fn(&data reportEngineData) void capture(value) { data.groupCounts = value.Clone() }) }
+
+    fn TotalCount(self) i32 { cells.Read(self.cell, fn(data reportEngineData) i32 { data.totalCount }) }
+
+    fn SetTotalCount(self, value i32) void { self.cell.Edit(fn(&data reportEngineData) void capture(value) { data.totalCount = value }) }
+
+    fn GroupKeys(self) cells.List<DbValue> { cells.Read(self.cell, fn(data reportEngineData) cells.List<DbValue> { data.groupKeys.Clone() }) }
+
+    fn SetGroupKeys(self, value cells.List<DbValue>) void { self.cell.Edit(fn(&data reportEngineData) void capture(value) { data.groupKeys = value.Clone() }) }
+
+    fn DateText(self) String { cells.Read(self.cell, fn(data reportEngineData) String { strings.Copy(data.dateText) }) }
+
+    fn SetDateText(self, value String) void { self.cell.Edit(fn(&data reportEngineData) void capture(value) { data.dateText = strings.Copy(value) }) }
+
+    fn Scale(self) f64 { cells.Read(self.cell, fn(data reportEngineData) f64 { data.scale }) }
+
+    fn SetScale(self, value f64) void { self.cell.Edit(fn(&data reportEngineData) void capture(value) { data.scale = value }) }
+
+    fn LabelIndex(self) i32 { cells.Read(self.cell, fn(data reportEngineData) i32 { data.labelIndex }) }
+
+    fn SetLabelIndex(self, value i32) void { self.cell.Edit(fn(&data reportEngineData) void capture(value) { data.labelIndex = value }) }
+
+    fn LabelRowTop(self) f64 { cells.Read(self.cell, fn(data reportEngineData) f64 { data.labelRowTop }) }
+
+    fn SetLabelRowTop(self, value f64) void { self.cell.Edit(fn(&data reportEngineData) void capture(value) { data.labelRowTop = value }) }
+
+    fn LabelRowH(self) f64 { cells.Read(self.cell, fn(data reportEngineData) f64 { data.labelRowH }) }
+
+    fn SetLabelRowH(self, value f64) void { self.cell.Edit(fn(&data reportEngineData) void capture(value) { data.labelRowH = value }) }
+
+    fn ApplyDateText(self, text String) void {
+        self.SetDateText(strings.Copy(text))
+    }
+
+    fn Rich(self, f Field, v DbValue) String {
+        if f.IsNull() || !f.RichText() || v.Kind() != ValueKind.Text return ""
+        return RichTextToMarkup(cells.OrEmpty(v.TextValue()))
+    }
+
+    fn Fmt(self, f Field, v DbValue) String {
+        if f.IsNull() return v.ToString()
+        return self.Data().Display(f, v)
+    }
+
+    fn FmtTotal(self, f Field, t ReportTotal, v DbValue) String {
+        if v.IsNullValue() return ""
+        if t == ReportTotal.Count return CodecFormatNumber(v.AsDouble(), 0, true)
+        if !f.IsNull() && (f.FieldType().IsNumeric() || f.FieldType() == FieldType.Lookup) {
+            const shown = NewField(f.Name(), FieldType.Number) if f.FieldType() == FieldType.Integer && t == ReportTotal.Avg else f.Clone()
+            if shown.FieldType() == FieldType.Number && shown.Decimals() < 0 && t == ReportTotal.Avg {
+                shown.SetDecimals(2)
+            }
+            if f.FieldType() == FieldType.Lookup || f.FieldType() == FieldType.Autonumber return CodecFormatNumber(v.AsDouble(), -1, true)
+            return CodecDisplay(shown, v)
+        }
+        if v.Kind() == ValueKind.Text && !f.IsNull() return self.Fmt(f, v)
+        return CodecFormatNumber(v.AsDouble(), -1, true)
+    }
+
+    fn AlignFor(self, c ReportColumn, f Field) ReportAlign {
+        if c.Align() != ReportAlign.Auto return c.Align()
+        if !f.IsNull() && (f.FieldType().IsNumeric() && f.FieldType() != FieldType.Autonumber) return ReportAlign.Right
+        if !f.IsNull() && f.FieldType() == FieldType.Boolean return ReportAlign.Center
+        return ReportAlign.Left
+    }
+
+    fn TextH(self, text String, role TextRole, width f64) f64 {
+        return self.Measure().Call(text, role, width, self.Scale())
+    }
+
+    fn NewPage(self) void {
+        self.SetPage(NewLayoutPage())
+        self.Page().SetWidth(self.Pw())
+        self.Page().SetHeight(self.Ph())
+        self.Page().SetFontScale(self.Scale())
+        self.Pages().Add(self.Page())
+        self.SetY(self.Top())
+        if self.Def().Layout() == ReportLayoutKind.Tabular {
+            self.ColumnHeaders()
+        }
+        self.SetLabelIndex(0)
+    }
+
+    fn Ensure(self, h f64) void {
+        if self.Y() + h > self.Bottom() && self.Y() > self.Top() + 0.5 {
+            self.NewPage()
+        }
+    }
+
+    fn ColumnHeaders(self) void {
+        var h = 0.0
+        var i = 0
+        while i < self.Def().Columns().Size() {
+            h = numeric.Max(h, self.TextH(self.Def().Columns().At(i).Label(), TextRole.ColumnHeader, self.ColW().At(i) - 6.0))
+            i += 1
+        }
+        h += ReportEngineRowPad() * 2.0
+        self.Page().Items().Add(NewPageItemFill(self.Left(), self.Y(), self.Right() - self.Left(), h, 0.08))
+        var i2 = 0
+        while i2 < self.Def().Columns().Size() {
+            self.Page().Items().Add(NewPageItemLabel(self.ColX().At(i2) + 3.0, self.Y() + ReportEngineRowPad(), self.ColW().At(i2) - 6.0, h - ReportEngineRowPad() * 2.0, self.Def().Columns().At(i2).Label(), TextRole.ColumnHeader, self.AlignFor(self.Def().Columns().At(i2), self.ColField().At(i2))))
+            i2 += 1
+        }
+        self.SetY(self.Y() + h)
+        self.Page().Items().Add(NewPageItemLine(self.Left(), self.Y(), self.Right() - self.Left(), 0.5))
+        self.SetY(self.Y() + 2.0)
+    }
+
+    fn Run(self) cells.List<LayoutPage> {
+        var result f64 = 0.0
+        var result2 f64 = 0.0
+        self.Def().PaperSize(&result, &result2)
+        self.SetPw(result)
+        self.SetPh(result2)
+        const margin = self.Def().MarginMm() / 25.4 * 72.0
+        self.SetLeft(margin)
+        self.SetTop(margin)
+        self.SetRight(self.Pw() - margin)
+        self.SetBottom(self.Ph() - margin - 24.0)
+        var totalW = 0.0
+        for c in self.Def().Columns().Items() {
+            totalW += numeric.Max(0.1, c.Width())
+        }
+        var x = self.Left()
+        self.SetColX(values.RealsFilled(self.Def().Columns().Size(), 0.0))
+        self.SetColW(values.RealsFilled(self.Def().Columns().Size(), 0.0))
+        const items = cells.Handles<Field>()
+        items.Resize(self.Def().Columns().Size(), NoField())
+        self.SetColField(items.Clone())
+        var i = 0
+        while i < self.Def().Columns().Size() {
+            self.ColX().Set(i, x)
+            self.ColW().Set(i, (self.Right() - self.Left()) * numeric.Max(0.1, self.Def().Columns().At(i).Width()) / totalW)
+            x += self.ColW().At(i)
+            self.ColField().Set(i, self.Data().Def().Find(self.Def().Columns().At(i).Field()))
+            i += 1
+        }
+        const ng = self.Def().Groups().Size()
+        const items2 = cells.Handles<Field>()
+        items2.Resize(ng, NoField())
+        self.SetGroupField(items2.Clone())
+        for g in range(0, ng, 1) {
+            self.GroupField().Set(g, self.Data().Def().Find(self.Def().Groups().At(g).Field()))
+        }
+        self.SetAcc(values.NewGrid<Accumulator>(cells.Handles<Accumulator>(), ng + 1, self.Def().Columns().Size(), NoAccumulator()))
+        for g in range(0, ng + 1, 1) {
+            for i2 in range(0, self.Def().Columns().Size(), 1) {
+                self.Acc().Set(g, i2, NewAccumulator())
+            }
+        }
+        self.SetGroupCounts(values.IntsFilled(ng + 1, 0))
+        const items3 = cells.Handles<DbValue>()
+        items3.Resize(ng, NoDbValue())
+        self.SetGroupKeys(items3.Clone())
+        self.SetPage(NewLayoutPage())
+        self.Page().SetWidth(self.Pw())
+        self.Page().SetHeight(self.Ph())
+        self.Page().SetFontScale(self.Scale())
+        self.Pages().Add(self.Page())
+        self.SetY(self.Top())
+        if self.Def().Title() != "" {
+            const th = self.TextH(self.Def().Title(), TextRole.Title, self.Right() - self.Left())
+            self.Page().Items().Add(NewPageItemLabel(self.Left(), self.Y(), self.Right() - self.Left(), th, self.Def().Title(), TextRole.Title, ReportAlign.Left))
+            self.SetY(self.Y() + (th + 2.0))
+        }
+        if self.Def().Subtitle() != "" {
+            const sh = self.TextH(self.Def().Subtitle(), TextRole.Subtitle, self.Right() - self.Left())
+            self.Page().Items().Add(NewPageItemLabel(self.Left(), self.Y(), self.Right() - self.Left(), sh, self.Def().Subtitle(), TextRole.Subtitle, ReportAlign.Left))
+            self.SetY(self.Y() + sh)
+        }
+        if self.Def().Title() != "" || self.Def().Subtitle() != "" {
+            self.SetY(self.Y() + 6.0)
+            self.Page().Items().Add(NewPageItemLine(self.Left(), self.Y(), self.Right() - self.Left(), 0.8))
+            self.SetY(self.Y() + 10.0)
+        }
+        if self.Def().Layout() == ReportLayoutKind.Tabular {
+            self.ColumnHeaders()
+        }
+        const n = self.Data().Count()
+        var r i64 = 0
+        while r < n {
+            const row = self.Data().Row(r)
+            if row.IsNull() break
+            var changed = ng
+            for g in range(0, ng, 1) {
+                const f = self.GroupField().At(g)
+                const idx = self.Data().Def().IndexOf(f.Name()) if !f.IsNull() else -1
+                const key = row.Get(idx) if idx >= 0 else NewDbValueNull()
+                if self.GroupKeys().At(g).IsNull() || !ReportEngineSameKey(self.GroupKeys().At(g), key, f) {
+                    changed = g
+                    break
+                }
+            }
+            if r == 0 {
+                changed = 0
+            }
+            if changed < ng {
+                if r > 0 {
+                    for g in range(ng - 1, changed - 1, -1) {
+                        self.CloseGroup(g)
+                    }
+                }
+                for g in range(changed, ng, 1) {
+                    const f = self.GroupField().At(g)
+                    const idx = self.Data().Def().IndexOf(f.Name()) if !f.IsNull() else -1
+                    self.GroupKeys().Set(g, row.Get(idx) if idx >= 0 else NewDbValueNull())
+                    self.OpenGroup(g, r == 0)
+                }
+            }
+            self.EmitRow(row)
+            self.SetTotalCount(self.TotalCount() + 1)
+            for g in range(0, ng + 1, 1) {
+                self.GroupCounts().Set(g, self.GroupCounts().At(g) + 1)
+            }
+            var i2 = 0
+            while i2 < self.Def().Columns().Size() {
+                const idx = self.Data().Def().IndexOf(self.ColField().At(i2).Name()) if !self.ColField().At(i2).IsNull() else -1
+                if idx < 0 {
+                    i2 += 1
+                    continue
+                }
+                const v = row.Get(idx)
+                for g in range(0, ng + 1, 1) {
+                    self.Acc().At(g, i2).Add(v)
+                }
+                i2 += 1
+            }
+            r = r + 1
+        }
+        if n > 0 {
+            for g in range(ng - 1, 0 - 1, -1) {
+                self.CloseGroup(g)
+            }
+        }
+        self.FinishLabels()
+        if self.Def().GrandTotal() || self.Def().ShowCount() {
+            self.GrandTotals()
+        }
+        if n == 0 {
+            const h = self.TextH(i18n.Tr("No records to show."), TextRole.Body, self.Right() - self.Left())
+            self.Page().Items().Add(NewPageItemLabel(self.Left(), self.Y() + 8.0, self.Right() - self.Left(), h, i18n.Tr("No records to show."), TextRole.Body, ReportAlign.Left))
+        }
+        self.PageFooters()
+        return self.Pages()
+    }
+
+    fn OpenGroup(self, g i32, first bool) void {
+        const gd = self.Def().Groups().At(g)
+        self.FinishLabels()
+        if gd.PageBreak() && !first && self.Y() > self.Top() + 40.0 {
+            self.NewPage()
+        }
+        for k in range(g, self.Def().Groups().Size(), 1) {
+            self.GroupCounts().Set(k, 0)
+        }
+        for i in range(0, self.Def().Columns().Size(), 1) {
+            for k in range(g, self.Def().Groups().Size(), 1) {
+                self.Acc().Set(k, i, NewAccumulator())
+            }
+        }
+        if !gd.Header() return
+        const f = self.GroupField().At(g)
+        const label = i18n.Tr("(Empty)") if self.GroupKeys().At(g).IsNullValue() else self.Fmt(f, self.GroupKeys().At(g))
+        const text = (f.Name() if !f.IsNull() else gd.Field()) + ": " + label
+        const indent = f64.From(g * 12)
+        const h = self.TextH(text, TextRole.GroupHeader, self.Right() - self.Left() - indent) + ReportEngineRowPad() * 2.0 + 4.0
+        self.Ensure(h + 24.0)
+        self.SetY(self.Y() + 4.0)
+        self.Page().Items().Add(NewPageItemLabel(self.Left() + indent, self.Y() + ReportEngineRowPad(), self.Right() - self.Left() - indent, h - ReportEngineRowPad() * 2.0 - 4.0, text, TextRole.GroupHeader, ReportAlign.Left))
+        self.SetY(self.Y() + (h - 4.0))
+        self.Page().Items().Add(NewPageItemLine(self.Left() + indent, self.Y(), self.Right() - self.Left() - indent, 0.25))
+        self.SetY(self.Y() + 2.0)
+    }
+
+    fn CloseGroup(self, g i32) void {
+        self.FinishLabels()
+        const gd = self.Def().Groups().At(g)
+        if !gd.Footer() return
+        var anyTotal = false
+        for c in self.Def().Columns().Items() {
+            if c.Total() != ReportTotal.None {
+                anyTotal = true
+            }
+        }
+        const f = self.GroupField().At(g)
+        const label = i18n.Tr("(Empty)") if self.GroupKeys().At(g).IsNull() || self.GroupKeys().At(g).IsNullValue() else self.Fmt(f, self.GroupKeys().At(g))
+        const caption = i18n.Fill2(i18n.Tr("Total for %s (%d)"), label, format.I32(self.GroupCounts().At(g))) if self.Def().ShowCount() else i18n.Fill1(i18n.Tr("Total for %s"), label)
+        self.TotalsRow(caption, g, TextRole.Subtotal, anyTotal)
+    }
+
+    fn TotalsRow(self, caption String, level i32, role TextRole, withValues bool) void {
+        if self.Def().Layout() != ReportLayoutKind.Tabular || self.Def().Columns().Size() == 0 {
+            const h = self.TextH(caption, role, self.Right() - self.Left()) + ReportEngineRowPad() * 2.0
+            self.Ensure(h)
+            self.Page().Items().Add(NewPageItemLabel(self.Left(), self.Y() + ReportEngineRowPad(), self.Right() - self.Left(), h - ReportEngineRowPad() * 2.0, caption, role, ReportAlign.Left))
+            var parts = cells.Texts()
+            if withValues {
+                var i = 0
+                while i < self.Def().Columns().Size() {
+                    const c = self.Def().Columns().At(i)
+                    if c.Total() == ReportTotal.None {
+                        i += 1
+                        continue
+                    }
+                    parts.Add(c.Total().Label() + " " + c.Label() + ": " + self.FmtTotal(self.ColField().At(i), c.Total(), self.Acc().At(level, i).Result(c.Total())))
+                    i += 1
+                }
+            }
+            self.SetY(self.Y() + h)
+            if parts.Size() > 0 {
+                const t = cells.Join("    ", parts)
+                const h2 = self.TextH(t, role, self.Right() - self.Left()) + ReportEngineRowPad()
+                self.Ensure(h2)
+                self.Page().Items().Add(NewPageItemLabel(self.Left(), self.Y(), self.Right() - self.Left(), h2 - ReportEngineRowPad(), t, role, ReportAlign.Left))
+                self.SetY(self.Y() + h2)
+            }
+            self.SetY(self.Y() + 4.0)
+            return
+        }
+        var h = 0.0
+        const textsValue = values.TextsFilled(self.Def().Columns().Size(), "")
+        var firstTotal = self.Def().Columns().Size()
+        var i = 0
+        while i < self.Def().Columns().Size() {
+            const c = self.Def().Columns().At(i)
+            textsValue.Set(i, self.FmtTotal(self.ColField().At(i), c.Total(), self.Acc().At(level, i).Result(c.Total())) if withValues && c.Total() != ReportTotal.None else "")
+            if textsValue.At(i) != "" && i < firstTotal {
+                firstTotal = i
+            }
+            h = numeric.Max(h, self.TextH(textsValue.At(i), role, self.ColW().At(i) - 6.0))
+            i += 1
+        }
+        var capW = self.ColX().At(numeric.MinInt(firstTotal, self.Def().Columns().Size() - 1)) - self.Left() - 6.0 if firstTotal > 0 else self.Right() - self.Left()
+        if firstTotal == self.Def().Columns().Size() {
+            capW = self.Right() - self.Left() - 6.0
+        }
+        if firstTotal == 0 {
+            capW = self.Right() - self.Left() - 6.0
+        }
+        const capH = self.TextH(caption, role, capW)
+        h = numeric.Max(h, capH) + ReportEngineRowPad() * 2.0
+        const captionOwnLine = firstTotal == 0
+        self.Ensure(h * f64.From(2 if captionOwnLine else 1))
+        self.Page().Items().Add(NewPageItemLine(self.Left(), self.Y(), self.Right() - self.Left(), 0.35))
+        self.Page().Items().Add(NewPageItemFill(self.Left(), self.Y(), self.Right() - self.Left(), h * f64.From(2 if captionOwnLine else 1), 0.1 if role == TextRole.GrandTotal else 0.05))
+        self.Page().Items().Add(NewPageItemLabel(self.Left() + 3.0, self.Y() + ReportEngineRowPad(), capW, capH, caption, role, ReportAlign.Left))
+        if captionOwnLine {
+            self.SetY(self.Y() + h)
+        }
+        var i2 = 0
+        while i2 < self.Def().Columns().Size() {
+            if textsValue.At(i2) == "" {
+                i2 += 1
+                continue
+            }
+            self.Page().Items().Add(NewPageItemLabel(self.ColX().At(i2) + 3.0, self.Y() + ReportEngineRowPad(), self.ColW().At(i2) - 6.0, h - ReportEngineRowPad() * 2.0, textsValue.At(i2), role, self.AlignFor(self.Def().Columns().At(i2), self.ColField().At(i2))))
+            i2 += 1
+        }
+        self.SetY(self.Y() + (h + 6.0))
+    }
+
+    fn GrandTotals(self) void {
+        var anyTotal = false
+        for c in self.Def().Columns().Items() {
+            if c.Total() != ReportTotal.None {
+                anyTotal = true
+            }
+        }
+        if !self.Def().GrandTotal() {
+            anyTotal = false
+        }
+        if !anyTotal && !self.Def().ShowCount() return
+        var caption = i18n.Fill1(i18n.TrN("Grand Total (%d record)", "Grand Total (%d records)", self.TotalCount()), format.I32(self.TotalCount())) if self.Def().ShowCount() else i18n.Tr("Grand Total")
+        if !anyTotal {
+            caption = i18n.Fill1(i18n.TrN("%d record", "%d records", self.TotalCount()), format.I32(self.TotalCount()))
+        }
+        self.SetY(self.Y() + 4.0)
+        self.TotalsRow(caption, self.Def().Groups().Size(), TextRole.GrandTotal, anyTotal)
+    }
+
+    fn EmitRow(self, row Row) void {
+        const subject = self.Def().Layout()
+        match subject {
+            Stacked: {
+                self.EmitStacked(row)
+                return
+            }
+            Labels: {
+                self.EmitLabel(row)
+                return
+            }
+            _: {
+            }
+        }
+        var h = 0.0
+        const textsValue = values.TextsFilled(self.Def().Columns().Size(), "")
+        const marks = values.TextsFilled(self.Def().Columns().Size(), "")
+        var i = 0
+        while i < self.Def().Columns().Size() {
+            const idx = self.Data().Def().IndexOf(self.ColField().At(i).Name()) if !self.ColField().At(i).IsNull() else -1
+            textsValue.Set(i, self.Fmt(self.ColField().At(i), row.Get(idx)) if idx >= 0 else "")
+            marks.Set(i, self.Rich(self.ColField().At(i), row.Get(idx)) if idx >= 0 else "")
+            h = numeric.Max(h, self.TextH(textsValue.At(i), TextRole.Body, self.ColW().At(i) - 6.0))
+            i += 1
+        }
+        h += ReportEngineRowPad() * 2.0
+        self.Ensure(h)
+        var i2 = 0
+        while i2 < self.Def().Columns().Size() {
+            if textsValue.At(i2) == "" {
+                i2 += 1
+                continue
+            }
+            const it = NewPageItemLabel(self.ColX().At(i2) + 3.0, self.Y() + ReportEngineRowPad(), self.ColW().At(i2) - 6.0, h - ReportEngineRowPad() * 2.0, textsValue.At(i2), TextRole.Body, self.AlignFor(self.Def().Columns().At(i2), self.ColField().At(i2)))
+            it.SetMarkup(marks.At(i2))
+            self.Page().Items().Add(it.Clone())
+            i2 += 1
+        }
+        self.SetY(self.Y() + h)
+        self.Page().Items().Add(NewPageItemLine(self.Left(), self.Y(), self.Right() - self.Left(), 0.1))
+    }
+
+    fn EmitStacked(self, row Row) void {
+        const labelW = numeric.Min(160.0, (self.Right() - self.Left()) * 0.3)
+        const valueW = self.Right() - self.Left() - labelW - 12.0
+        var total = 0.0
+        const hs = values.RealsFilled(self.Def().Columns().Size(), 0.0)
+        const textsValue = values.TextsFilled(self.Def().Columns().Size(), "")
+        const marks = values.TextsFilled(self.Def().Columns().Size(), "")
+        var i = 0
+        while i < self.Def().Columns().Size() {
+            const idx = self.Data().Def().IndexOf(self.ColField().At(i).Name()) if !self.ColField().At(i).IsNull() else -1
+            textsValue.Set(i, self.Fmt(self.ColField().At(i), row.Get(idx)) if idx >= 0 else "")
+            marks.Set(i, self.Rich(self.ColField().At(i), row.Get(idx)) if idx >= 0 else "")
+            hs.Set(i, numeric.Max(self.TextH(self.Def().Columns().At(i).Label(), TextRole.FieldLabel, labelW), self.TextH(textsValue.At(i), TextRole.Body, valueW)) + 3.0)
+            total += hs.At(i)
+            i += 1
+        }
+        self.Ensure(numeric.Min(total + 12.0, self.Bottom() - self.Top()))
+        var i2 = 0
+        while i2 < self.Def().Columns().Size() {
+            if self.Y() + hs.At(i2) > self.Bottom() {
+                self.NewPage()
+            }
+            self.Page().Items().Add(NewPageItemLabel(self.Left(), self.Y(), labelW, hs.At(i2) - 3.0, self.Def().Columns().At(i2).Label(), TextRole.FieldLabel, ReportAlign.Left))
+            const vi = NewPageItemLabel(self.Left() + labelW + 12.0, self.Y(), valueW, hs.At(i2) - 3.0, textsValue.At(i2), TextRole.Body, ReportAlign.Left)
+            vi.SetMarkup(marks.At(i2))
+            self.Page().Items().Add(vi.Clone())
+            self.SetY(self.Y() + hs.At(i2))
+            i2 += 1
+        }
+        self.SetY(self.Y() + 6.0)
+        self.Page().Items().Add(NewPageItemLine(self.Left(), self.Y(), self.Right() - self.Left(), 0.25))
+        self.SetY(self.Y() + 8.0)
+    }
+
+    fn EmitLabel(self, row Row) void {
+        const perRow = numeric.MaxInt(1, self.Def().LabelColumns())
+        const gap = 10.0
+        const w = (self.Right() - self.Left() - gap * f64.From(perRow - 1)) / f64.From(perRow)
+        var lines = cells.Texts()
+        var i = 0
+        while i < self.Def().Columns().Size() {
+            const idx = self.Data().Def().IndexOf(self.ColField().At(i).Name()) if !self.ColField().At(i).IsNull() else -1
+            const t = self.Fmt(self.ColField().At(i), row.Get(idx)) if idx >= 0 else ""
+            if t != "" {
+                lines.Add(strings.Copy(t))
+            }
+            i += 1
+        }
+        var h = 12.0
+        const hs = values.RealsFilled(lines.Size(), 0.0)
+        for i2 in range(0, lines.Size(), 1) {
+            hs.Set(i2, self.TextH(lines.At(i2), TextRole.Subtotal if i2 == 0 else TextRole.Body, w - 16.0) + 2.0)
+            h += hs.At(i2)
+        }
+        h = numeric.Max(h, 64.0)
+        const colValue = self.LabelIndex() % perRow
+        if colValue == 0 {
+            if self.LabelIndex() > 0 {
+                self.SetY(self.LabelRowTop() + self.LabelRowH() + gap)
+            }
+            if self.Y() + h > self.Bottom() && self.Y() > self.Top() + 0.5 {
+                self.NewPage()
+            }
+            self.SetLabelRowTop(self.Y())
+            self.SetLabelRowH(0.0)
+        }
+        self.SetLabelRowH(numeric.Max(self.LabelRowH(), h))
+        const x = self.Left() + f64.From(colValue) * (w + gap)
+        var ly = self.LabelRowTop() + 8.0
+        self.Page().Items().Add(NewPageItemFill(x, self.LabelRowTop(), w, h, 0.04))
+        for i2 in range(0, lines.Size(), 1) {
+            self.Page().Items().Add(NewPageItemLabel(x + 8.0, ly, w - 16.0, hs.At(i2) - 2.0, lines.At(i2), TextRole.Subtotal if i2 == 0 else TextRole.Body, ReportAlign.Left))
+            ly += hs.At(i2)
+        }
+        self.SetLabelIndex(self.LabelIndex() + 1)
+    }
+
+    fn FinishLabels(self) void {
+        if self.Def().Layout() != ReportLayoutKind.Labels || self.LabelIndex() == 0 return
+        self.SetY(self.LabelRowTop() + self.LabelRowH() + 12.0)
+        self.SetLabelIndex(0)
+    }
+
+    fn PageFooters(self) void {
+        const total = self.Pages().Size()
+        for i in range(0, total, 1) {
+            const p = self.Pages().At(i)
+            const fy = self.Ph() - self.Def().MarginMm() / 25.4 * 72.0 - 12.0
+            p.Items().Add(NewPageItemLine(self.Left(), fy - 6.0, self.Right() - self.Left(), 0.2))
+            if self.Def().ShowDate() {
+                p.Items().Add(NewPageItemLabel(self.Left(), fy, (self.Right() - self.Left()) / 2.0, 12.0, self.DateText(), TextRole.Footer, ReportAlign.Left))
+            }
+            if self.Def().PageNumbers() {
+                p.Items().Add(NewPageItemLabel(self.Left() + (self.Right() - self.Left()) / 2.0, fy, (self.Right() - self.Left()) / 2.0, 12.0, i18n.Fill2(i18n.Tr("Page %d of %d"), format.I32(i + 1), format.I32(total)), TextRole.Footer, ReportAlign.Right))
+            }
+        }
+    }
+}
+
+fn NoReportEngine() ReportEngine { ReportEngine { cell = cells.NullCell<reportEngineData>() } }
+
+fn reportEngineFields() reportEngineData {
+
+    reportEngineData {
+        def = NoReportDef()
+        data = NoRecordSource()
+        measure = NoMeasureFunc()
+        pages = cells.Handles<LayoutPage>()
+        page = NoLayoutPage()
+        pw = 0.0
+        ph = 0.0
+        left = 0.0
+        top = 0.0
+        right = 0.0
+        bottom = 0.0
+        y = 0.0
+        colX = cells.Reals()
+        colW = cells.Reals()
+        colField = cells.Handles<Field>()
+        groupField = cells.Handles<Field>()
+        acc = values.NoGrid<Accumulator>()
+        groupCounts = cells.NullList<i32>()
+        totalCount = 0
+        groupKeys = cells.NullList<DbValue>()
+        dateText = ""
+        scale = 0.0
+        labelIndex = 0
+        labelRowTop = 0.0
+        labelRowH = 0.0
+    }
+}
+
+fn freshReportEngine() ReportEngine {
+
+    ReportEngine { cell = cells.NewCell(reportEngineFields()) }
+}
+
+fn NewReportEngine(def ReportDef, data RecordSource, measure MeasureFunc) ReportEngine {
+    const made = freshReportEngine()
+    made.SetDef(def.Clone())
+    made.SetData(data.Clone())
+    made.SetMeasure(measure.Clone())
+    made.SetScale(def.FontScale())
+    made.SetDateText(CodecDisplayDate(platform.DateTimeNowLocal().Format("%Y-%m-%d")))
+    made
+}
+
+fn ReportEngineRowPad() f64 { 4.0 }
+
+@threadlocal
+var reportEngineParamSupplierKept ParamSupplier = NoParamSupplier()
+
+fn ReportEngineParamSupplier() ParamSupplier { reportEngineParamSupplierKept.With(fn(value ParamSupplier) ParamSupplier { value.Clone() }) }
+
+fn SetReportEngineParamSupplier(fresh ParamSupplier) void {
+    reportEngineParamSupplierKept.Edit(fn(&value ParamSupplier) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn ReportEngineOpenSource(db Database, def ReportDef) Result<RecordSource, values.Fault> {
+    const st = def.State().Copy()
+    st.Sorts().Clear()
+    st.SetGroupBy("")
+    for g in def.Groups().Items() {
+        st.Sorts().Add(NewSortSpec(g.Field(), g.Descending()))
+    }
+    for s in def.State().Sorts().Items() {
+        st.Sorts().Add(NewSortSpec(s.Column(), s.Descending()))
+    }
+    if cells.Strip(def.OpenWhere()) != "" {
+        st.SetExtraWhere("(" + st.ExtraWhere() + ") And (" + def.OpenWhere() + ")" if cells.Strip(st.ExtraWhere()) != "" else def.OpenWhere())
+    }
+    const s0 = cells.Strip(def.Source())
+    if strings.StartsWith(values.Down(s0), "select ") {
+        const got = NewRecordSourceForSql(db, AccessSqlStatement(s0)) else fault { return .Err(fault) }
+        const rs = got.Clone()
+        rs.SetState(st.Clone())
+        rs.Invalidate()
+        return .Ok(rs)
+    }
+    if !db.ObjectExists(s0, .None) {
+        const saved = SavedQueriesLoad(db, s0)
+        if !saved.IsNull() {
+            const got = QueryPrepPrepare(db, saved.Sql(), ReportEngineReportParams(db, saved.Sql())) else fault { return .Err(fault) }
+            const got2 = NewRecordSourceForSql(db, got) else fault { return .Err(fault) }
+            const rs = got2.Clone()
+            rs.SetState(st.Clone())
+            rs.Invalidate()
+            return .Ok(rs)
+        }
+    }
+    const got = NewRecordSource(db, def.Source(), st) else fault { return .Err(fault) }
+    return .Ok(got.Clone())
+}
+
+fn ReportEngineReportParams(db Database, sql String) cells.List<QueryParam> {
+    const ps = QueryPrepFindParameters(db, sql, cells.NullList<QueryParam>())
+    for p in ps.Items() {
+        if !ReportEngineParamSupplier().IsNull() {
+            const v = ReportEngineParamSupplier().Call(p.Name())
+            if !v.IsNull() {
+                p.SetValue(v.Clone())
+            }
+        }
+    }
+    return ps
+}
+
+fn ReportEngineSameKey(a DbValue, b DbValue, f Field) bool {
+    if a.IsNullValue() || b.IsNullValue() return a.IsNullValue() && b.IsNullValue()
+    if !f.IsNull() && f.FieldType().IsText() return platform.CaseFold(a.ToString()) == platform.CaseFold(b.ToString())
+    return a.Equals(b)
+}
+
+struct reportRendererData {
+    probe drawing.Picture
+    fixedDate Option<String>
+}
+
+struct ReportRenderer implements cells.Handle<ReportRenderer> {
+    cell cells.Cell<reportRendererData>
+
+    fn Clone(self) ReportRenderer { ReportRenderer { cell = self.cell.Clone() } }
+
+    fn Same(self, other ReportRenderer) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Probe(self) drawing.Picture { cells.Read(self.cell, fn(data reportRendererData) drawing.Picture { data.probe.Clone() }) }
+
+    fn SetProbe(self, value drawing.Picture) void { self.cell.Edit(fn(&data reportRendererData) void capture(value) { data.probe = value.Clone() }) }
+
+    fn FixedDate(self) Option<String> { cells.Read(self.cell, fn(data reportRendererData) Option<String> { cells.CopyOption(data.fixedDate) }) }
+
+    fn SetFixedDate(self, value Option<String>) void { self.cell.Edit(fn(&data reportRendererData) void capture(value) { data.fixedDate = cells.CopyOption(value) }) }
+
+    fn MeasureCustom(self, it PageItem, width f64) f64 {
+        const layout = drawing.NewTextLayout(self.Probe().Canvas())
+        layout.SetFont(ReportRendererFontCustom(it, 1.0))
+        layout.SetWidth(values.IntOfF64(numeric.Max(1.0, width) * f64.From(1024)))
+        layout.SetWrap(sit.WrapMode.WordChar)
+        if it.Markup() != "" {
+            layout.SetMarkup(it.Markup())
+        } else {
+            layout.SetText(" " if it.Text() == "" else it.Text())
+        }
+        var w = 0
+        var h = 0
+        const size = layout.PixelSize()
+        w = size.Width
+        h = size.Height
+        return f64.From(h)
+    }
+
+    fn Measure(self, text String, role TextRole, width f64, scale f64) f64 {
+        const layout = drawing.NewTextLayout(self.Probe().Canvas())
+        layout.SetFont(ReportRendererFontFor(role, scale))
+        layout.SetWidth(values.IntOfF64(numeric.Max(1.0, width) * f64.From(1024)))
+        layout.SetWrap(sit.WrapMode.WordChar)
+        layout.SetText(" " if text == "" else strings.Copy(text))
+        var w = 0
+        var h = 0
+        const size = layout.PixelSize()
+        w = size.Width
+        h = size.Height
+        return f64.From(h)
+    }
+
+    fn Layout(self, def ReportDef, data RecordSource) cells.List<LayoutPage> {
+        if def.Designed() {
+            const banded = NewBandedEngine(def, data.Db(), ReportRendererRuntime(), self)
+            return banded.Run(data)
+        }
+        const owner = self.Clone()
+        const engine = NewReportEngine(def, data, NewMeasureFunc(fn(value1 String, value2 TextRole, value3 f64, value4 f64) f64 capture($owner) { owner.Measure(value1, value2, value3, value4) }))
+        if !self.FixedDate().IsNone() {
+            engine.ApplyDateText(cells.OrEmpty(self.FixedDate()))
+        }
+        return engine.Run()
+    }
+}
+
+fn NoReportRenderer() ReportRenderer { ReportRenderer { cell = cells.NullCell<reportRendererData>() } }
+
+fn reportRendererFields() reportRendererData {
+
+    reportRendererData {
+        probe = drawing.NoPicture()
+        fixedDate = .None
+    }
+}
+
+fn freshReportRenderer() ReportRenderer {
+
+    ReportRenderer { cell = cells.NewCell(reportRendererFields()) }
+}
+
+fn NewReportRenderer() ReportRenderer {
+    const made = freshReportRenderer()
+    made.SetProbe(drawing.NewPicture(4, 4))
+    const cr = made.Probe().Canvas()
+    made
+}
+
+@threadlocal
+var reportRendererRuntimeKept ScriptRuntime = NoScriptRuntime()
+
+fn ReportRendererRuntime() ScriptRuntime { reportRendererRuntimeKept.With(fn(value ScriptRuntime) ScriptRuntime { value.Clone() }) }
+
+fn SetReportRendererRuntime(fresh ScriptRuntime) void {
+    reportRendererRuntimeKept.Edit(fn(&value ScriptRuntime) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn ReportRendererRgbaHex(cr sit.Canvas, hex String, r f64, g f64, b f64) void {
+    if cells.Length(hex) == 7 && cells.ByteAt(hex, 0) == 35 {
+        var v i64 = 0
+        if values.TryLongIn(cells.Substring(hex, 1, -1), 16, &v) {
+            cr.SetSourceRgb(values.RealOfI64((v >> 16) & 255) / 255.0, values.RealOfI64((v >> 8) & 255) / 255.0, values.RealOfI64(v & 255) / 255.0)
+            return
+        }
+    }
+    cr.SetSourceRgb(r, g, b)
+}
+
+fn ReportRendererSurfaceFromPixbuf(pb drawing.Picture) drawing.Picture {
+    pb.Clone()
+}
+
+fn ReportRendererFontCustom(it PageItem, scale f64) drawing.FontSpec {
+    const fd = drawing.ParseFontSpec("Sans")
+    fd.SetAbsoluteSize((it.FontSize() if it.FontSize() > 0.0 else 9.0) * scale * f64.From(1024))
+    if it.Bold() {
+        fd.SetWeight(sit.FontWeight.Bold)
+    }
+    if it.Italic() {
+        fd.SetStyle(sit.FontStyle.Italic)
+    }
+    return fd
+}
+
+fn ReportRendererFontFor(role TextRole, scale f64) drawing.FontSpec {
+    const fd = drawing.ParseFontSpec("Sans")
+    fd.SetAbsoluteSize(role.Size() * scale * f64.From(1024))
+    if role.Bold() {
+        fd.SetWeight(sit.FontWeight.Bold)
+    }
+    return fd
+}
+
+fn ReportRendererDrawPage(cr sit.Canvas, page LayoutPage, scale f64) void {
+    cr.Save()
+    cr.Scale(scale, scale)
+    cr.SetSourceRgb(1.0, 1.0, 1.0)
+    cr.Rectangle(0.0, 0.0, page.Width(), page.Height())
+    cr.Fill()
+    for it in page.Items().Items() {
+        const subject = it.Kind()
+        if subject == ItemKind.Fill {
+            cr.SetSourceRgba(0.16, 0.3, 0.55, it.Shade())
+            cr.Rectangle(it.X(), it.Y(), it.W(), it.H())
+            cr.Fill()
+        }
+        if subject == ItemKind.Line {
+            cr.SetSourceRgba(0.1, 0.12, 0.16, it.Shade())
+            cr.SetLineWidth(0.6)
+            cr.MoveTo(it.X(), numeric.Round(it.Y()) + 0.3)
+            cr.LineTo(it.X() + it.W(), numeric.Round(it.Y()) + 0.3)
+            cr.Stroke()
+        }
+        if subject == ItemKind.Rect {
+            if it.FillColor() != "" {
+                ReportRendererRgbaHex(cr, it.FillColor(), 1.0, 1.0, 1.0)
+                cr.Rectangle(it.X(), it.Y(), it.W(), it.H())
+                cr.Fill()
+            }
+            if it.Shade() > 0.0 {
+                ReportRendererRgbaHex(cr, it.Color(), 0.1, 0.12, 0.16)
+                cr.SetLineWidth(0.7)
+                cr.Rectangle(it.X(), it.Y(), it.W(), it.H())
+                cr.Stroke()
+            }
+        }
+        if subject == ItemKind.Image {
+            while true {
+                if it.Image().IsNull() break
+                var failure Option<values.Fault> = .None
+                var failureBreak = false
+                while true {
+                    const loader = drawing.NewPictureLoader()
+                    loader.Write(it.Image())
+                    const done = loader.Close() else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done
+                    const pb = loader.Picture()
+                    if pb.IsNull() {
+                        failureBreak = true
+                        break
+                    }
+                    const sx = it.W() / f64.From(pb.Width())
+                    const sy = it.H() / f64.From(pb.Height())
+                    const sc = numeric.Min(sx, sy)
+                    cr.Save()
+                    cr.Translate(it.X() + (it.W() - f64.From(pb.Width()) * sc) / 2.0, it.Y() + (it.H() - f64.From(pb.Height()) * sc) / 2.0)
+                    cr.Scale(sc, sc)
+                    cr.SetSourceSurface(ReportRendererSurfaceFromPixbuf(pb).Surface(), 0.0, 0.0)
+                    cr.Paint()
+                    cr.Restore()
+                    break
+                }
+                if failureBreak {
+                    break
+                }
+                break
+            }
+        }
+        if subject == ItemKind.Chart {
+            if !it.Chart().IsNull() {
+                it.Chart().Draw(cr, it.X(), it.Y(), it.W(), it.H(), it.ChartType(), true)
+            }
+        }
+        if subject == ItemKind.Check {
+            cr.SetSourceRgb(0.1, 0.12, 0.16)
+            cr.SetLineWidth(0.8)
+            const cs = numeric.Min(it.H(), 10.0)
+            cr.Rectangle(it.X(), it.Y(), cs, cs)
+            cr.Stroke()
+            if it.CheckedState() {
+                cr.MoveTo(it.X() + 2.0, it.Y() + cs / 2.0)
+                cr.LineTo(it.X() + cs / 2.5, it.Y() + cs - 2.0)
+                cr.LineTo(it.X() + cs - 1.5, it.Y() + 1.5)
+                cr.Stroke()
+            }
+        }
+        if subject == ItemKind.Text {
+            while true {
+                if it.Custom() {
+                    if it.FillColor() != "" {
+                        ReportRendererRgbaHex(cr, it.FillColor(), 1.0, 1.0, 1.0)
+                        cr.Rectangle(it.X(), it.Y(), it.W(), it.H())
+                        cr.Fill()
+                    }
+                    const cl = drawing.NewTextLayout(cr)
+                    cl.SetFont(ReportRendererFontCustom(it, 1.0))
+                    cl.SetWidth(values.IntOfF64(numeric.Max(1.0, it.W()) * f64.From(1024)))
+                    cl.SetWrap(sit.WrapMode.WordChar)
+                    const subject2 = it.Align()
+                    match subject2 {
+                        Right: {
+                            cl.SetAlignment(sit.LayoutAlignment.Right)
+                        }
+                        Center: {
+                            cl.SetAlignment(sit.LayoutAlignment.Center)
+                        }
+                        _: {
+                            cl.SetAlignment(sit.LayoutAlignment.Left)
+                        }
+                    }
+                    if it.Markup() != "" {
+                        cl.SetMarkup(it.Markup())
+                    } else {
+                        cl.SetText(it.Text())
+                    }
+                    ReportRendererRgbaHex(cr, it.Color(), 0.08, 0.09, 0.11)
+                    cr.MoveTo(it.X(), it.Y())
+                    cl.Show(cr)
+                    break
+                }
+                const layout = drawing.NewTextLayout(cr)
+                layout.SetFont(ReportRendererFontFor(it.Role(), page.FontScale()))
+                layout.SetWidth(values.IntOfF64(numeric.Max(1.0, it.W()) * f64.From(1024)))
+                layout.SetWrap(sit.WrapMode.WordChar)
+                const subject2 = it.Align()
+                match subject2 {
+                    Right: {
+                        layout.SetAlignment(sit.LayoutAlignment.Right)
+                    }
+                    Center: {
+                        layout.SetAlignment(sit.LayoutAlignment.Center)
+                    }
+                    _: {
+                        layout.SetAlignment(sit.LayoutAlignment.Left)
+                    }
+                }
+                if it.Markup() != "" {
+                    layout.SetMarkup(it.Markup())
+                } else {
+                    layout.SetText(it.Text())
+                }
+                if it.Role() == TextRole.Subtitle || it.Role() == TextRole.Footer || it.Role() == TextRole.FieldLabel {
+                    cr.SetSourceRgb(0.38, 0.4, 0.45)
+                } else {
+                    if it.Role() == TextRole.Title || it.Role() == TextRole.GroupHeader {
+                        cr.SetSourceRgb(0.1, 0.22, 0.42)
+                    } else {
+                        cr.SetSourceRgb(0.08, 0.09, 0.11)
+                    }
+                }
+                cr.MoveTo(it.X(), it.Y())
+                layout.Show(cr)
+                break
+            }
+        }
+    }
+    cr.Restore()
+}
+
+fn ReportRendererExportPdf(pages cells.List<LayoutPage>, path String, title String) Result<bool, values.Fault> {
+    if pages.Size() == 0 {
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("The report has no pages.")))
+    }
+    const surface = drawing.NewPdfPicture(path, pages.At(0).Width(), pages.At(0).Height())
+    surface.Surface().RestrictToVersion(sit.PdfVersion.Version14)
+    if title != "" {
+        surface.Surface().SetMetadata(sit.PdfMetadata.Title, title)
+    }
+    surface.Surface().SetMetadata(sit.PdfMetadata.Creator, "Singularity Database")
+    const cr = surface.Canvas()
+    for p in pages.Items() {
+        surface.Surface().SetSize(p.Width(), p.Height())
+        ReportRendererDrawPage(cr, p, 1.0)
+        cr.ShowPage()
+    }
+    surface.Surface().Finish()
+    if surface.Surface().Status() != 0 {
+        return .Err(values.NewFault("GLib.IOError.FAILED", i18n.Tr("Couldn't write the PDF.")))
+    }
+    .Ok(true)
+}

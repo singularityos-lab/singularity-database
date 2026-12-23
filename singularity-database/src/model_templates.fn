@@ -1,0 +1,950 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+struct templateInfoData {
+    id String
+    title String
+    description String
+    icon String
+    color String
+}
+
+struct TemplateInfo implements cells.Handle<TemplateInfo> {
+    cell cells.Cell<templateInfoData>
+
+    fn Clone(self) TemplateInfo { TemplateInfo { cell = self.cell.Clone() } }
+
+    fn Same(self, other TemplateInfo) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data templateInfoData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data templateInfoData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Title(self) String { cells.Read(self.cell, fn(data templateInfoData) String { strings.Copy(data.title) }) }
+
+    fn SetTitle(self, value String) void { self.cell.Edit(fn(&data templateInfoData) void capture(value) { data.title = strings.Copy(value) }) }
+
+    fn Description(self) String { cells.Read(self.cell, fn(data templateInfoData) String { strings.Copy(data.description) }) }
+
+    fn SetDescription(self, value String) void { self.cell.Edit(fn(&data templateInfoData) void capture(value) { data.description = strings.Copy(value) }) }
+
+    fn Icon(self) String { cells.Read(self.cell, fn(data templateInfoData) String { strings.Copy(data.icon) }) }
+
+    fn SetIcon(self, value String) void { self.cell.Edit(fn(&data templateInfoData) void capture(value) { data.icon = strings.Copy(value) }) }
+
+    fn Color(self) String { cells.Read(self.cell, fn(data templateInfoData) String { strings.Copy(data.color) }) }
+
+    fn SetColor(self, value String) void { self.cell.Edit(fn(&data templateInfoData) void capture(value) { data.color = strings.Copy(value) }) }
+}
+
+fn NoTemplateInfo() TemplateInfo { TemplateInfo { cell = cells.NullCell<templateInfoData>() } }
+
+fn templateInfoFields() templateInfoData {
+
+    templateInfoData {
+        id = ""
+        title = ""
+        description = ""
+        icon = ""
+        color = ""
+    }
+}
+
+fn freshTemplateInfo() TemplateInfo {
+
+    TemplateInfo { cell = cells.NewCell(templateInfoFields()) }
+}
+
+fn NewTemplateInfo(id String, title String, description String, icon String, color String) TemplateInfo {
+    const made = freshTemplateInfo()
+    made.SetIdValue(strings.Copy(id))
+    made.SetTitle(strings.Copy(title))
+    made.SetDescription(strings.Copy(description))
+    made.SetIcon(strings.Copy(icon))
+    made.SetColor(strings.Copy(color))
+    made
+}
+
+struct templatesData {
+    made bool
+}
+
+struct Templates implements cells.Handle<Templates> {
+    cell cells.Cell<templatesData>
+
+    fn Clone(self) Templates { Templates { cell = self.cell.Clone() } }
+
+    fn Same(self, other Templates) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoTemplates() Templates { Templates { cell = cells.NullCell<templatesData>() } }
+
+fn templatesFields() templatesData {
+
+    templatesData {
+        made = true
+    }
+}
+
+fn freshTemplates() Templates {
+
+    Templates { cell = cells.NewCell(templatesFields()) }
+}
+
+fn NewTemplates() Templates {
+    const made = freshTemplates()
+    made
+}
+
+fn TemplatesList() cells.List<TemplateInfo> {
+    const l = cells.Handles<TemplateInfo>()
+    l.Add(NewTemplateInfo("contacts", i18n.Tr("Contacts"), i18n.Tr("People and companies with categories and birthdays"), "dev.sinty.contacts", "#2a78d6"))
+    l.Add(NewTemplateInfo("inventory", i18n.Tr("Inventory"), i18n.Tr("Products, suppliers, stock levels and movements"), "x-office-inventory", "#1baf7a"))
+    l.Add(NewTemplateInfo("tasks", i18n.Tr("Tasks"), i18n.Tr("Projects and tasks with status, priority and due dates"), "dev.sinty.tasks", "#eb6834"))
+    l.Add(NewTemplateInfo("invoices", i18n.Tr("Invoices"), i18n.Tr("Customers, invoices and invoice lines with totals"), "x-office-invoice", "#8b5cf6"))
+    return l
+}
+
+fn TemplatesDay(offset i32) String {
+    return platform.DateTimeNowLocal().AddDays(offset).Format("%Y-%m-%d")
+}
+
+fn TemplatesField(t TableDef, name String, typeValue FieldType) Field {
+    return t.AddField(name, typeValue)
+}
+
+fn TemplatesTable(name String) TableDef {
+    const t = NewTableDef(name)
+    const id = t.AddField("ID", FieldType.Autonumber)
+    id.SetPrimaryKey(true)
+    return t
+}
+
+fn TemplatesLookup(t TableDef, name String, target String, display String) Field {
+    const f = t.AddField(name, FieldType.Lookup)
+    f.SetLookupTable(strings.Copy(target))
+    f.SetLookupField("ID")
+    f.SetLookupDisplay(strings.Copy(display))
+    f.SetIndexed(true)
+    return f
+}
+
+fn TemplatesChoice(t TableDef, name String, items cells.List<String>, def String) Field {
+    const f = t.AddField(name, FieldType.Choice)
+    f.SetChoices(items.Copy())
+    f.SetDefaultValue(strings.Copy(def))
+    return f
+}
+
+fn TemplatesRows(db Database, table String, cols cells.List<String>, data values.Grid<DbValue>) Result<bool, values.Fault> {
+    var q = cells.Texts()
+    var ph = cells.Texts()
+    for c in cols.Items() {
+        q.Add(SqlQuoteIdent(c))
+        ph.Add("?")
+    }
+    const stmt = "INSERT INTO " + SqlQuoteIdent(table) + " (" + cells.Join(", ", q) + ") VALUES (" + cells.Join(", ", ph) + ")"
+    var r = 0
+    while r < data.Rows() {
+        const items = cells.Handles<DbValue>()
+        items.Resize(cols.Size(), NoDbValue())
+        const args = items.Clone()
+        for c2 in range(0, cols.Size(), 1) {
+            args.Set(c2, data.At(r, c2))
+        }
+        const got = db.Run(stmt, args) else fault { return .Err(fault) }
+        r += 1
+    }
+    .Ok(true)
+}
+
+fn TemplatesT(s String) DbValue {
+    return NewDbValueText(s)
+}
+
+fn TemplatesI(v i64) DbValue {
+    return NewDbValueInt(v)
+}
+
+fn TemplatesR(v f64) DbValue {
+    return NewDbValueReal(v)
+}
+
+fn TemplatesN() DbValue {
+    return NewDbValueNull()
+}
+
+fn TemplatesSaveForm(db Database, f FormDef) Result<bool, values.Fault> {
+    const done = db.SetMeta("form:" + f.Name(), .Some(f.ToJson())) else fault { return .Err(fault) }
+    discard done
+    .Ok(true)
+}
+
+fn TemplatesSaveReport(db Database, r ReportDef) Result<bool, values.Fault> {
+    const done = db.SetMeta("report:" + r.Name(), .Some(r.ToJson())) else fault { return .Err(fault) }
+    discard done
+    .Ok(true)
+}
+
+fn TemplatesBuild(db Database, id String) Result<bool, values.Fault> {
+    const done = db.SetMeta("template", .Some(strings.Copy(id))) else fault { return .Err(fault) }
+    discard done
+    if id == "contacts" {
+        const done2 = TemplatesContacts(db) else fault { return .Err(fault) }
+        discard done2
+    }
+    if id == "inventory" {
+        const done2 = TemplatesInventory(db) else fault { return .Err(fault) }
+        discard done2
+    }
+    if id == "tasks" {
+        const done2 = TemplatesTasks(db) else fault { return .Err(fault) }
+        discard done2
+    }
+    if id == "invoices" {
+        const done2 = TemplatesInvoices(db) else fault { return .Err(fault) }
+        discard done2
+    }
+    if id != "contacts" && id != "inventory" && id != "tasks" && id != "invoices" {
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.NOT_FOUND", i18n.Tr("Unknown template.")))
+    }
+    db.ClearHistory()
+    db.Invalidate()
+    .Ok(true)
+}
+
+fn TemplatesContacts(db Database) Result<bool, values.Fault> {
+    const co = TemplatesTable(i18n.Tr("Companies"))
+    TemplatesField(co, i18n.Tr("Name"), FieldType.Text).SetRequired(true)
+    discard TemplatesChoice(co, i18n.Tr("Industry"), cells.TextsOf([i18n.Tr("Technology"), i18n.Tr("Retail"), i18n.Tr("Health"), i18n.Tr("Education"), i18n.Tr("Finance"), i18n.Tr("Other")]), i18n.Tr("Other"))
+    discard TemplatesField(co, i18n.Tr("Website"), FieldType.Url)
+    discard TemplatesField(co, i18n.Tr("Phone"), FieldType.Phone)
+    discard TemplatesField(co, i18n.Tr("City"), FieldType.Text)
+    const done = db.CreateTable(co) else fault { return .Err(fault) }
+    discard done
+    const c = TemplatesTable(i18n.Tr("Contacts"))
+    TemplatesField(c, i18n.Tr("First Name"), FieldType.Text).SetRequired(true)
+    TemplatesField(c, i18n.Tr("Last Name"), FieldType.Text).SetIndexed(true)
+    discard TemplatesLookup(c, i18n.Tr("Company"), i18n.Tr("Companies"), i18n.Tr("Name"))
+    discard TemplatesField(c, i18n.Tr("Email"), FieldType.Email)
+    discard TemplatesField(c, i18n.Tr("Phone"), FieldType.Phone)
+    discard TemplatesField(c, i18n.Tr("Birthday"), FieldType.Date)
+    discard TemplatesChoice(c, i18n.Tr("Category"), cells.TextsOf([i18n.Tr("Family"), i18n.Tr("Friend"), i18n.Tr("Work"), i18n.Tr("Customer"), i18n.Tr("Supplier")]), i18n.Tr("Work"))
+    TemplatesField(c, i18n.Tr("Favorite"), FieldType.Boolean).SetDefaultValue("0")
+    discard TemplatesField(c, i18n.Tr("Notes"), FieldType.LongText)
+    discard TemplatesField(c, i18n.Tr("Photo"), FieldType.Attachment)
+    const done2 = db.CreateTable(c) else fault { return .Err(fault) }
+    discard done2
+    const cells2 = cells.Handles<DbValue>()
+    cells2.Add(TemplatesT("Northwind Labs"))
+    cells2.Add(TemplatesT(i18n.Tr("Technology")))
+    cells2.Add(TemplatesT("https://northwind.example"))
+    cells2.Add(TemplatesT("+39 02 5550 1100"))
+    cells2.Add(TemplatesT("Milano"))
+    cells2.Add(TemplatesT("Blue Harbor Foods"))
+    cells2.Add(TemplatesT(i18n.Tr("Retail")))
+    cells2.Add(TemplatesT("https://blueharbor.example"))
+    cells2.Add(TemplatesT("+39 06 5550 2200"))
+    cells2.Add(TemplatesT("Roma"))
+    cells2.Add(TemplatesT("Clinica Aurora"))
+    cells2.Add(TemplatesT(i18n.Tr("Health")))
+    cells2.Add(TemplatesT("https://aurora.example"))
+    cells2.Add(TemplatesT("+39 011 5550 3300"))
+    cells2.Add(TemplatesT("Torino"))
+    cells2.Add(TemplatesT("Studio Vela"))
+    cells2.Add(TemplatesT(i18n.Tr("Other")))
+    cells2.Add(TemplatesN())
+    cells2.Add(TemplatesT("+39 055 5550 4400"))
+    cells2.Add(TemplatesT("Firenze"))
+    const done3 = TemplatesRows(db, co.Name(), cells.TextsOf([co.Fields().At(1).Name(), co.Fields().At(2).Name(), co.Fields().At(3).Name(), co.Fields().At(4).Name(), co.Fields().At(5).Name()]), values.GridOf<DbValue>(cells2, 5)) else fault { return .Err(fault) }
+    discard done3
+    const cc = cells.TextsOf([c.Fields().At(1).Name(), c.Fields().At(2).Name(), c.Fields().At(3).Name(), c.Fields().At(4).Name(), c.Fields().At(5).Name(), c.Fields().At(6).Name(), c.Fields().At(7).Name(), c.Fields().At(8).Name(), c.Fields().At(9).Name()])
+    const cells3 = cells.Handles<DbValue>()
+    cells3.Add(TemplatesT("Ada"))
+    cells3.Add(TemplatesT("Ferri"))
+    cells3.Add(TemplatesI(1))
+    cells3.Add(TemplatesT("ada.ferri@northwind.example"))
+    cells3.Add(TemplatesT("+39 333 100 2001"))
+    cells3.Add(TemplatesT(TemplatesDay(-10000)))
+    cells3.Add(TemplatesT(i18n.Tr("Work")))
+    cells3.Add(TemplatesI(1))
+    cells3.Add(TemplatesT(i18n.Tr("Leads the data team.")))
+    cells3.Add(TemplatesT("Luca"))
+    cells3.Add(TemplatesT("Bianchi"))
+    cells3.Add(TemplatesI(1))
+    cells3.Add(TemplatesT("luca.bianchi@northwind.example"))
+    cells3.Add(TemplatesT("+39 333 100 2002"))
+    cells3.Add(TemplatesT(TemplatesDay(-12040)))
+    cells3.Add(TemplatesT(i18n.Tr("Work")))
+    cells3.Add(TemplatesI(0))
+    cells3.Add(TemplatesN())
+    cells3.Add(TemplatesT("Sara"))
+    cells3.Add(TemplatesT("Conti"))
+    cells3.Add(TemplatesI(2))
+    cells3.Add(TemplatesT("sara@blueharbor.example"))
+    cells3.Add(TemplatesT("+39 333 100 2003"))
+    cells3.Add(TemplatesT(TemplatesDay(-9100)))
+    cells3.Add(TemplatesT(i18n.Tr("Customer")))
+    cells3.Add(TemplatesI(1))
+    cells3.Add(TemplatesT(i18n.Tr("Prefers email.")))
+    cells3.Add(TemplatesT("Marco"))
+    cells3.Add(TemplatesT("Rossi"))
+    cells3.Add(TemplatesI(3))
+    cells3.Add(TemplatesT("m.rossi@aurora.example"))
+    cells3.Add(TemplatesT("+39 333 100 2004"))
+    cells3.Add(TemplatesT(TemplatesDay(-15000)))
+    cells3.Add(TemplatesT(i18n.Tr("Supplier")))
+    cells3.Add(TemplatesI(0))
+    cells3.Add(TemplatesN())
+    cells3.Add(TemplatesT("Giulia"))
+    cells3.Add(TemplatesT("Moretti"))
+    cells3.Add(TemplatesN())
+    cells3.Add(TemplatesT("giulia.moretti@mail.example"))
+    cells3.Add(TemplatesT("+39 333 100 2005"))
+    cells3.Add(TemplatesT(TemplatesDay(-8000)))
+    cells3.Add(TemplatesT(i18n.Tr("Friend")))
+    cells3.Add(TemplatesI(1))
+    cells3.Add(TemplatesN())
+    cells3.Add(TemplatesT("Paolo"))
+    cells3.Add(TemplatesT("Greco"))
+    cells3.Add(TemplatesN())
+    cells3.Add(TemplatesT("paolo.greco@mail.example"))
+    cells3.Add(TemplatesT("+39 333 100 2006"))
+    cells3.Add(TemplatesT(TemplatesDay(-20000)))
+    cells3.Add(TemplatesT(i18n.Tr("Family")))
+    cells3.Add(TemplatesI(0))
+    cells3.Add(TemplatesT(i18n.Tr("Uncle.")))
+    cells3.Add(TemplatesT("Elena"))
+    cells3.Add(TemplatesT("Galli"))
+    cells3.Add(TemplatesI(4))
+    cells3.Add(TemplatesT("elena@studiovela.example"))
+    cells3.Add(TemplatesT("+39 333 100 2007"))
+    cells3.Add(TemplatesT(TemplatesDay(-11000)))
+    cells3.Add(TemplatesT(i18n.Tr("Customer")))
+    cells3.Add(TemplatesI(0))
+    cells3.Add(TemplatesN())
+    cells3.Add(TemplatesT("Davide"))
+    cells3.Add(TemplatesT("Costa"))
+    cells3.Add(TemplatesI(2))
+    cells3.Add(TemplatesT("davide@blueharbor.example"))
+    cells3.Add(TemplatesT("+39 333 100 2008"))
+    cells3.Add(TemplatesT(TemplatesDay(-10500)))
+    cells3.Add(TemplatesT(i18n.Tr("Work")))
+    cells3.Add(TemplatesI(0))
+    cells3.Add(TemplatesN())
+    const done4 = TemplatesRows(db, c.Name(), cc, values.GridOf<DbValue>(cells3, 9)) else fault { return .Err(fault) }
+    discard done4
+    const done5 = db.SaveQuery(NewQueryDef(i18n.Tr("Favorite Contacts"), "SELECT " + SqlQuoteIdent(cc.At(0)) + ", " + SqlQuoteIdent(cc.At(1)) + ", " + SqlQuoteIdent(cc.At(3)) + ", " + SqlQuoteIdent(cc.At(4)) + " FROM " + SqlQuoteIdent(c.Name()) + " WHERE " + SqlQuoteIdent(cc.At(7)) + " = 1 ORDER BY " + SqlQuoteIdent(cc.At(1))), .None) else fault { return .Err(fault) }
+    discard done5
+    const views = ViewDefLoadAll(db, c.Name())
+    const kb = NewViewDef(i18n.Tr("By Category"), ViewKind.Kanban)
+    kb.SetGroupField(cc.At(6))
+    const got = db.LoadTable(c.Name()) else fault { return .Err(fault) }
+    kb.PickDefaults(got)
+    kb.SetTitleField(cc.At(0))
+    views.Add(kb.Clone())
+    const gal = NewViewDef(i18n.Tr("Cards"), ViewKind.Gallery)
+    const got2 = db.LoadTable(c.Name()) else fault { return .Err(fault) }
+    gal.PickDefaults(got2)
+    gal.SetTitleField(cc.At(0))
+    views.Add(gal.Clone())
+    const done6 = db.SetMeta("views:" + c.Name(), .Some(ViewDefToJsonAll(views))) else fault { return .Err(fault) }
+    discard done6
+    const got3 = FormDefGenerate(db, c.Name(), FormLayout.TwoColumns) else fault { return .Err(fault) }
+    const form = got3.Clone()
+    form.SetName(i18n.Tr("Contact Details"))
+    form.SetTitle(i18n.Tr("Contact Details"))
+    const done7 = TemplatesSaveForm(db, form) else fault { return .Err(fault) }
+    discard done7
+    const got4 = FormDefGenerate(db, co.Name(), FormLayout.Columnar) else fault { return .Err(fault) }
+    const cform = got4.Clone()
+    cform.SetName(i18n.Tr("Companies and People"))
+    cform.SetTitle(i18n.Tr("Companies and People"))
+    const done8 = TemplatesSaveForm(db, cform) else fault { return .Err(fault) }
+    discard done8
+    const rep = NewReportDef()
+    rep.SetName(i18n.Tr("Contacts by Company"))
+    rep.SetSource(c.Name())
+    rep.SetTitle(i18n.Tr("Contacts by Company"))
+    rep.Columns().Add(NewReportColumn(cc.At(0), cc.At(0)))
+    rep.Columns().Add(NewReportColumn(cc.At(1), cc.At(1)))
+    const em = NewReportColumn(cc.At(3), cc.At(3))
+    em.SetWidth(2.0)
+    rep.Columns().Add(em.Clone())
+    rep.Columns().Add(NewReportColumn(cc.At(4), cc.At(4)))
+    rep.Groups().Add(NewReportGroup(cc.At(2)))
+    rep.State().Sorts().Add(NewSortSpec(cc.At(1), false))
+    const done9 = TemplatesSaveReport(db, rep) else fault { return .Err(fault) }
+    discard done9
+    .Ok(true)
+}
+
+fn TemplatesInventory(db Database) Result<bool, values.Fault> {
+    const cat = TemplatesTable(i18n.Tr("Categories"))
+    const cn = TemplatesField(cat, i18n.Tr("Name"), FieldType.Text)
+    cn.SetRequired(true)
+    cn.SetUnique(true)
+    discard TemplatesField(cat, i18n.Tr("Description"), FieldType.LongText)
+    const done = db.CreateTable(cat) else fault { return .Err(fault) }
+    discard done
+    const sup = TemplatesTable(i18n.Tr("Suppliers"))
+    TemplatesField(sup, i18n.Tr("Name"), FieldType.Text).SetRequired(true)
+    discard TemplatesField(sup, i18n.Tr("Contact"), FieldType.Text)
+    discard TemplatesField(sup, i18n.Tr("Email"), FieldType.Email)
+    discard TemplatesField(sup, i18n.Tr("Phone"), FieldType.Phone)
+    const done2 = db.CreateTable(sup) else fault { return .Err(fault) }
+    discard done2
+    const p = TemplatesTable(i18n.Tr("Products"))
+    TemplatesField(p, i18n.Tr("Name"), FieldType.Text).SetRequired(true)
+    const sku = TemplatesField(p, i18n.Tr("SKU"), FieldType.Text)
+    sku.SetUnique(true)
+    sku.SetMaxLength(16)
+    discard TemplatesLookup(p, i18n.Tr("Category"), cat.Name(), cn.Name())
+    discard TemplatesLookup(p, i18n.Tr("Supplier"), sup.Name(), i18n.Tr("Name"))
+    const price = TemplatesField(p, i18n.Tr("Unit Price"), FieldType.Currency)
+    price.SetDecimals(2)
+    price.SetValidation(SqlQuoteIdent(price.Name()) + " >= 0")
+    TemplatesField(p, i18n.Tr("In Stock"), FieldType.Integer).SetDefaultValue("0")
+    TemplatesField(p, i18n.Tr("Reorder Level"), FieldType.Integer).SetDefaultValue("5")
+    TemplatesField(p, i18n.Tr("Discontinued"), FieldType.Boolean).SetDefaultValue("0")
+    discard TemplatesField(p, i18n.Tr("Photo"), FieldType.Attachment)
+    const done3 = db.CreateTable(p) else fault { return .Err(fault) }
+    discard done3
+    const mv = TemplatesTable(i18n.Tr("Stock Movements"))
+    const mp = TemplatesLookup(mv, i18n.Tr("Product"), p.Name(), i18n.Tr("Name"))
+    mp.SetRequired(true)
+    TemplatesField(mv, i18n.Tr("Date"), FieldType.Date).SetDefaultValue("Date()")
+    discard TemplatesChoice(mv, i18n.Tr("Kind"), cells.TextsOf([i18n.Tr("In"), i18n.Tr("Out")]), i18n.Tr("In"))
+    TemplatesField(mv, i18n.Tr("Quantity"), FieldType.Integer).SetRequired(true)
+    discard TemplatesField(mv, i18n.Tr("Note"), FieldType.Text)
+    const rel = NewRelationship(mv.Name(), mp.Name(), p.Name(), "ID")
+    rel.SetOnDelete(RefAction.Cascade)
+    mv.Relationships().Add(rel.Clone())
+    const done4 = db.CreateTable(mv) else fault { return .Err(fault) }
+    discard done4
+    const cells2 = cells.Handles<DbValue>()
+    cells2.Add(TemplatesT(i18n.Tr("Beverages")))
+    cells2.Add(TemplatesT(i18n.Tr("Coffee, tea and soft drinks")))
+    cells2.Add(TemplatesT(i18n.Tr("Snacks")))
+    cells2.Add(TemplatesT(i18n.Tr("Biscuits, chips and bars")))
+    cells2.Add(TemplatesT(i18n.Tr("Stationery")))
+    cells2.Add(TemplatesT(i18n.Tr("Paper, pens and office supplies")))
+    const done5 = TemplatesRows(db, cat.Name(), cells.TextsOf([cn.Name(), cat.Fields().At(2).Name()]), values.GridOf<DbValue>(cells2, 2)) else fault { return .Err(fault) }
+    discard done5
+    const cells3 = cells.Handles<DbValue>()
+    cells3.Add(TemplatesT("Caffe Alpino"))
+    cells3.Add(TemplatesT("Anna Riva"))
+    cells3.Add(TemplatesT("orders@alpino.example"))
+    cells3.Add(TemplatesT("+39 0461 555 010"))
+    cells3.Add(TemplatesT("Dolce Forno"))
+    cells3.Add(TemplatesT("Piero Sala"))
+    cells3.Add(TemplatesT("sales@dolceforno.example"))
+    cells3.Add(TemplatesT("+39 051 555 020"))
+    cells3.Add(TemplatesT("Carta Viva"))
+    cells3.Add(TemplatesT("Irene Neri"))
+    cells3.Add(TemplatesT("hello@cartaviva.example"))
+    cells3.Add(TemplatesT("+39 049 555 030"))
+    const done6 = TemplatesRows(db, sup.Name(), cells.TextsOf([sup.Fields().At(1).Name(), sup.Fields().At(2).Name(), sup.Fields().At(3).Name(), sup.Fields().At(4).Name()]), values.GridOf<DbValue>(cells3, 4)) else fault { return .Err(fault) }
+    discard done6
+    const pc = cells.TextsOf([p.Fields().At(1).Name(), p.Fields().At(2).Name(), p.Fields().At(3).Name(), p.Fields().At(4).Name(), p.Fields().At(5).Name(), p.Fields().At(6).Name(), p.Fields().At(7).Name(), p.Fields().At(8).Name()])
+    const cells4 = cells.Handles<DbValue>()
+    cells4.Add(TemplatesT(i18n.Tr("Espresso Beans 1 kg")))
+    cells4.Add(TemplatesT("BEV-001"))
+    cells4.Add(TemplatesI(1))
+    cells4.Add(TemplatesI(1))
+    cells4.Add(TemplatesR(18.9))
+    cells4.Add(TemplatesI(42))
+    cells4.Add(TemplatesI(10))
+    cells4.Add(TemplatesI(0))
+    cells4.Add(TemplatesT(i18n.Tr("Green Tea 100 bags")))
+    cells4.Add(TemplatesT("BEV-002"))
+    cells4.Add(TemplatesI(1))
+    cells4.Add(TemplatesI(1))
+    cells4.Add(TemplatesR(6.5))
+    cells4.Add(TemplatesI(8))
+    cells4.Add(TemplatesI(10))
+    cells4.Add(TemplatesI(0))
+    cells4.Add(TemplatesT(i18n.Tr("Sparkling Water 24 pack")))
+    cells4.Add(TemplatesT("BEV-003"))
+    cells4.Add(TemplatesI(1))
+    cells4.Add(TemplatesI(1))
+    cells4.Add(TemplatesR(7.2))
+    cells4.Add(TemplatesI(3))
+    cells4.Add(TemplatesI(6))
+    cells4.Add(TemplatesI(0))
+    cells4.Add(TemplatesT(i18n.Tr("Butter Biscuits")))
+    cells4.Add(TemplatesT("SNK-001"))
+    cells4.Add(TemplatesI(2))
+    cells4.Add(TemplatesI(2))
+    cells4.Add(TemplatesR(3.4))
+    cells4.Add(TemplatesI(60))
+    cells4.Add(TemplatesI(20))
+    cells4.Add(TemplatesI(0))
+    cells4.Add(TemplatesT(i18n.Tr("Hazelnut Bars")))
+    cells4.Add(TemplatesT("SNK-002"))
+    cells4.Add(TemplatesI(2))
+    cells4.Add(TemplatesI(2))
+    cells4.Add(TemplatesR(1.2))
+    cells4.Add(TemplatesI(15))
+    cells4.Add(TemplatesI(25))
+    cells4.Add(TemplatesI(0))
+    cells4.Add(TemplatesT(i18n.Tr("Rice Crackers")))
+    cells4.Add(TemplatesT("SNK-003"))
+    cells4.Add(TemplatesI(2))
+    cells4.Add(TemplatesI(2))
+    cells4.Add(TemplatesR(2.1))
+    cells4.Add(TemplatesI(0))
+    cells4.Add(TemplatesI(10))
+    cells4.Add(TemplatesI(1))
+    cells4.Add(TemplatesT(i18n.Tr("A4 Paper 500 sheets")))
+    cells4.Add(TemplatesT("STA-001"))
+    cells4.Add(TemplatesI(3))
+    cells4.Add(TemplatesI(3))
+    cells4.Add(TemplatesR(5.9))
+    cells4.Add(TemplatesI(120))
+    cells4.Add(TemplatesI(30))
+    cells4.Add(TemplatesI(0))
+    cells4.Add(TemplatesT(i18n.Tr("Gel Pens 12 pack")))
+    cells4.Add(TemplatesT("STA-002"))
+    cells4.Add(TemplatesI(3))
+    cells4.Add(TemplatesI(3))
+    cells4.Add(TemplatesR(9.5))
+    cells4.Add(TemplatesI(4))
+    cells4.Add(TemplatesI(5))
+    cells4.Add(TemplatesI(0))
+    cells4.Add(TemplatesT(i18n.Tr("Sticky Notes")))
+    cells4.Add(TemplatesT("STA-003"))
+    cells4.Add(TemplatesI(3))
+    cells4.Add(TemplatesI(3))
+    cells4.Add(TemplatesR(2.8))
+    cells4.Add(TemplatesI(33))
+    cells4.Add(TemplatesI(10))
+    cells4.Add(TemplatesI(0))
+    const done7 = TemplatesRows(db, p.Name(), pc, values.GridOf<DbValue>(cells4, 8)) else fault { return .Err(fault) }
+    discard done7
+    const mc = cells.TextsOf([mv.Fields().At(1).Name(), mv.Fields().At(2).Name(), mv.Fields().At(3).Name(), mv.Fields().At(4).Name(), mv.Fields().At(5).Name()])
+    const cells5 = cells.Handles<DbValue>()
+    cells5.Add(TemplatesI(1))
+    cells5.Add(TemplatesT(TemplatesDay(-20)))
+    cells5.Add(TemplatesT(i18n.Tr("In")))
+    cells5.Add(TemplatesI(50))
+    cells5.Add(TemplatesT(i18n.Tr("Initial stock")))
+    cells5.Add(TemplatesI(1))
+    cells5.Add(TemplatesT(TemplatesDay(-6)))
+    cells5.Add(TemplatesT(i18n.Tr("Out")))
+    cells5.Add(TemplatesI(8))
+    cells5.Add(TemplatesN())
+    cells5.Add(TemplatesI(2))
+    cells5.Add(TemplatesT(TemplatesDay(-15)))
+    cells5.Add(TemplatesT(i18n.Tr("In")))
+    cells5.Add(TemplatesI(20))
+    cells5.Add(TemplatesN())
+    cells5.Add(TemplatesI(2))
+    cells5.Add(TemplatesT(TemplatesDay(-2)))
+    cells5.Add(TemplatesT(i18n.Tr("Out")))
+    cells5.Add(TemplatesI(12))
+    cells5.Add(TemplatesT(i18n.Tr("Office restock")))
+    cells5.Add(TemplatesI(5))
+    cells5.Add(TemplatesT(TemplatesDay(-9)))
+    cells5.Add(TemplatesT(i18n.Tr("Out")))
+    cells5.Add(TemplatesI(25))
+    cells5.Add(TemplatesN())
+    cells5.Add(TemplatesI(7))
+    cells5.Add(TemplatesT(TemplatesDay(-30)))
+    cells5.Add(TemplatesT(i18n.Tr("In")))
+    cells5.Add(TemplatesI(150))
+    cells5.Add(TemplatesN())
+    cells5.Add(TemplatesI(7))
+    cells5.Add(TemplatesT(TemplatesDay(-1)))
+    cells5.Add(TemplatesT(i18n.Tr("Out")))
+    cells5.Add(TemplatesI(30))
+    cells5.Add(TemplatesN())
+    const done8 = TemplatesRows(db, mv.Name(), mc, values.GridOf<DbValue>(cells5, 5)) else fault { return .Err(fault) }
+    discard done8
+    const done9 = db.SaveQuery(NewQueryDef(i18n.Tr("Products to Reorder"), "SELECT p." + SqlQuoteIdent(pc.At(0)) + ", p." + SqlQuoteIdent(pc.At(1)) + ", s." + SqlQuoteIdent(sup.Fields().At(1).Name()) + " AS " + SqlQuoteIdent(i18n.Tr("Supplier")) + ", p." + SqlQuoteIdent(pc.At(5)) + ", p." + SqlQuoteIdent(pc.At(6)) + " FROM " + SqlQuoteIdent(p.Name()) + " AS p LEFT JOIN " + SqlQuoteIdent(sup.Name()) + " AS s ON s.\"ID\" = p." + SqlQuoteIdent(pc.At(3)) + " WHERE p." + SqlQuoteIdent(pc.At(5)) + " <= p." + SqlQuoteIdent(pc.At(6)) + " AND p." + SqlQuoteIdent(pc.At(7)) + " = 0 ORDER BY p." + SqlQuoteIdent(pc.At(5))), .None) else fault { return .Err(fault) }
+    discard done9
+    const done10 = db.SaveQuery(NewQueryDef(i18n.Tr("Stock Value"), "SELECT c." + SqlQuoteIdent(cn.Name()) + " AS " + SqlQuoteIdent(i18n.Tr("Category")) + ", p." + SqlQuoteIdent(pc.At(0)) + ", p." + SqlQuoteIdent(pc.At(4)) + ", p." + SqlQuoteIdent(pc.At(5)) + ", p." + SqlQuoteIdent(pc.At(4)) + " * p." + SqlQuoteIdent(pc.At(5)) + " AS " + SqlQuoteIdent(i18n.Tr("Value")) + " FROM " + SqlQuoteIdent(p.Name()) + " AS p JOIN " + SqlQuoteIdent(cat.Name()) + " AS c ON c.\"ID\" = p." + SqlQuoteIdent(pc.At(2))), .None) else fault { return .Err(fault) }
+    discard done10
+    const views = ViewDefLoadAll(db, p.Name())
+    const gal = NewViewDef(i18n.Tr("Catalog"), ViewKind.Gallery)
+    const got = db.LoadTable(p.Name()) else fault { return .Err(fault) }
+    gal.PickDefaults(got)
+    gal.SetCardFields(cells.TextsOf([pc.At(1), pc.At(4), pc.At(5)]))
+    views.Add(gal.Clone())
+    const kb = NewViewDef(i18n.Tr("By Category"), ViewKind.Kanban)
+    const got2 = db.LoadTable(p.Name()) else fault { return .Err(fault) }
+    kb.PickDefaults(got2)
+    kb.SetGroupField(pc.At(2))
+    kb.SetCardFields(cells.TextsOf([pc.At(1), pc.At(5)]))
+    views.Add(kb.Clone())
+    const done11 = db.SetMeta("views:" + p.Name(), .Some(ViewDefToJsonAll(views))) else fault { return .Err(fault) }
+    discard done11
+    const got3 = FormDefGenerate(db, p.Name(), FormLayout.TwoColumns) else fault { return .Err(fault) }
+    const form = got3.Clone()
+    form.SetName(i18n.Tr("Product Card"))
+    form.SetTitle(i18n.Tr("Product Card"))
+    const done12 = TemplatesSaveForm(db, form) else fault { return .Err(fault) }
+    discard done12
+    const rep = NewReportDef()
+    rep.SetName(i18n.Tr("Stock Value by Category"))
+    rep.SetSource(i18n.Tr("Stock Value"))
+    rep.SetTitle(i18n.Tr("Stock Value by Category"))
+    rep.SetSubtitle(i18n.Tr("Units in stock at their unit price"))
+    const c0 = NewReportColumn(pc.At(0), pc.At(0))
+    c0.SetWidth(2.4)
+    rep.Columns().Add(c0.Clone())
+    rep.Columns().Add(NewReportColumn(pc.At(4), pc.At(4)))
+    const qty = NewReportColumn(pc.At(5), pc.At(5))
+    qty.SetTotal(ReportTotal.Sum)
+    rep.Columns().Add(qty.Clone())
+    const val = NewReportColumn(i18n.Tr("Value"), i18n.Tr("Value"))
+    val.SetTotal(ReportTotal.Sum)
+    rep.Columns().Add(val.Clone())
+    rep.Groups().Add(NewReportGroup(i18n.Tr("Category")))
+    const done13 = TemplatesSaveReport(db, rep) else fault { return .Err(fault) }
+    discard done13
+    .Ok(true)
+}
+
+fn TemplatesTasks(db Database) Result<bool, values.Fault> {
+    const pr = TemplatesTable(i18n.Tr("Projects"))
+    TemplatesField(pr, i18n.Tr("Name"), FieldType.Text).SetRequired(true)
+    discard TemplatesField(pr, i18n.Tr("Owner"), FieldType.Text)
+    discard TemplatesField(pr, i18n.Tr("Start"), FieldType.Date)
+    discard TemplatesField(pr, i18n.Tr("Due"), FieldType.Date)
+    discard TemplatesChoice(pr, i18n.Tr("Status"), cells.TextsOf([i18n.Tr("Planned"), i18n.Tr("Active"), i18n.Tr("On Hold"), i18n.Tr("Completed")]), i18n.Tr("Planned"))
+    const done = db.CreateTable(pr) else fault { return .Err(fault) }
+    discard done
+    const tk = TemplatesTable(i18n.Tr("Tasks"))
+    TemplatesField(tk, i18n.Tr("Title"), FieldType.Text).SetRequired(true)
+    const tp = TemplatesLookup(tk, i18n.Tr("Project"), pr.Name(), i18n.Tr("Name"))
+    discard TemplatesField(tk, i18n.Tr("Assigned To"), FieldType.Text)
+    discard TemplatesChoice(tk, i18n.Tr("Status"), cells.TextsOf([i18n.Tr("Not Started"), i18n.Tr("In Progress"), i18n.Tr("Blocked"), i18n.Tr("Done")]), i18n.Tr("Not Started"))
+    discard TemplatesChoice(tk, i18n.Tr("Priority"), cells.TextsOf([i18n.Tr("Low"), i18n.Tr("Medium"), i18n.Tr("High")]), i18n.Tr("Medium"))
+    discard TemplatesField(tk, i18n.Tr("Due Date"), FieldType.Date)
+    const est = TemplatesField(tk, i18n.Tr("Estimate Hours"), FieldType.Number)
+    est.SetDecimals(1)
+    discard TemplatesField(tk, i18n.Tr("Notes"), FieldType.LongText)
+    const rel = NewRelationship(tk.Name(), tp.Name(), pr.Name(), "ID")
+    rel.SetOnDelete(RefAction.Cascade)
+    tk.Relationships().Add(rel.Clone())
+    const done2 = db.CreateTable(tk) else fault { return .Err(fault) }
+    discard done2
+    const cells2 = cells.Handles<DbValue>()
+    cells2.Add(TemplatesT(i18n.Tr("Website Redesign")))
+    cells2.Add(TemplatesT("Ada"))
+    cells2.Add(TemplatesT(TemplatesDay(-21)))
+    cells2.Add(TemplatesT(TemplatesDay(20)))
+    cells2.Add(TemplatesT(i18n.Tr("Active")))
+    cells2.Add(TemplatesT(i18n.Tr("Spring Campaign")))
+    cells2.Add(TemplatesT("Luca"))
+    cells2.Add(TemplatesT(TemplatesDay(-5)))
+    cells2.Add(TemplatesT(TemplatesDay(40)))
+    cells2.Add(TemplatesT(i18n.Tr("Active")))
+    cells2.Add(TemplatesT(i18n.Tr("Office Move")))
+    cells2.Add(TemplatesT("Sara"))
+    cells2.Add(TemplatesT(TemplatesDay(10)))
+    cells2.Add(TemplatesT(TemplatesDay(70)))
+    cells2.Add(TemplatesT(i18n.Tr("Planned")))
+    const done3 = TemplatesRows(db, pr.Name(), cells.TextsOf([pr.Fields().At(1).Name(), pr.Fields().At(2).Name(), pr.Fields().At(3).Name(), pr.Fields().At(4).Name(), pr.Fields().At(5).Name()]), values.GridOf<DbValue>(cells2, 5)) else fault { return .Err(fault) }
+    discard done3
+    const tc = cells.TextsOf([tk.Fields().At(1).Name(), tk.Fields().At(2).Name(), tk.Fields().At(3).Name(), tk.Fields().At(4).Name(), tk.Fields().At(5).Name(), tk.Fields().At(6).Name(), tk.Fields().At(7).Name()])
+    const cells3 = cells.Handles<DbValue>()
+    cells3.Add(TemplatesT(i18n.Tr("Collect requirements")))
+    cells3.Add(TemplatesI(1))
+    cells3.Add(TemplatesT("Ada"))
+    cells3.Add(TemplatesT(i18n.Tr("Done")))
+    cells3.Add(TemplatesT(i18n.Tr("High")))
+    cells3.Add(TemplatesT(TemplatesDay(-14)))
+    cells3.Add(TemplatesR(6.0))
+    cells3.Add(TemplatesT(i18n.Tr("Wireframes")))
+    cells3.Add(TemplatesI(1))
+    cells3.Add(TemplatesT("Luca"))
+    cells3.Add(TemplatesT(i18n.Tr("Done")))
+    cells3.Add(TemplatesT(i18n.Tr("Medium")))
+    cells3.Add(TemplatesT(TemplatesDay(-7)))
+    cells3.Add(TemplatesR(10.0))
+    cells3.Add(TemplatesT(i18n.Tr("Visual design")))
+    cells3.Add(TemplatesI(1))
+    cells3.Add(TemplatesT("Sara"))
+    cells3.Add(TemplatesT(i18n.Tr("In Progress")))
+    cells3.Add(TemplatesT(i18n.Tr("High")))
+    cells3.Add(TemplatesT(TemplatesDay(3)))
+    cells3.Add(TemplatesR(16.0))
+    cells3.Add(TemplatesT(i18n.Tr("Build pages")))
+    cells3.Add(TemplatesI(1))
+    cells3.Add(TemplatesT("Ada"))
+    cells3.Add(TemplatesT(i18n.Tr("Not Started")))
+    cells3.Add(TemplatesT(i18n.Tr("High")))
+    cells3.Add(TemplatesT(TemplatesDay(12)))
+    cells3.Add(TemplatesR(24.0))
+    cells3.Add(TemplatesT(i18n.Tr("Content review")))
+    cells3.Add(TemplatesI(1))
+    cells3.Add(TemplatesT("Giulia"))
+    cells3.Add(TemplatesT(i18n.Tr("Blocked")))
+    cells3.Add(TemplatesT(i18n.Tr("Medium")))
+    cells3.Add(TemplatesT(TemplatesDay(5)))
+    cells3.Add(TemplatesR(4.0))
+    cells3.Add(TemplatesT(i18n.Tr("Choose channels")))
+    cells3.Add(TemplatesI(2))
+    cells3.Add(TemplatesT("Luca"))
+    cells3.Add(TemplatesT(i18n.Tr("In Progress")))
+    cells3.Add(TemplatesT(i18n.Tr("Medium")))
+    cells3.Add(TemplatesT(TemplatesDay(1)))
+    cells3.Add(TemplatesR(3.0))
+    cells3.Add(TemplatesT(i18n.Tr("Write copy")))
+    cells3.Add(TemplatesI(2))
+    cells3.Add(TemplatesT("Giulia"))
+    cells3.Add(TemplatesT(i18n.Tr("Not Started")))
+    cells3.Add(TemplatesT(i18n.Tr("Low")))
+    cells3.Add(TemplatesT(TemplatesDay(9)))
+    cells3.Add(TemplatesR(8.0))
+    cells3.Add(TemplatesT(i18n.Tr("Budget approval")))
+    cells3.Add(TemplatesI(2))
+    cells3.Add(TemplatesT("Luca"))
+    cells3.Add(TemplatesT(i18n.Tr("Not Started")))
+    cells3.Add(TemplatesT(i18n.Tr("High")))
+    cells3.Add(TemplatesT(TemplatesDay(6)))
+    cells3.Add(TemplatesR(2.0))
+    cells3.Add(TemplatesT(i18n.Tr("Find movers")))
+    cells3.Add(TemplatesI(3))
+    cells3.Add(TemplatesT("Sara"))
+    cells3.Add(TemplatesT(i18n.Tr("Not Started")))
+    cells3.Add(TemplatesT(i18n.Tr("Medium")))
+    cells3.Add(TemplatesT(TemplatesDay(18)))
+    cells3.Add(TemplatesR(3.0))
+    cells3.Add(TemplatesT(i18n.Tr("Plan desks")))
+    cells3.Add(TemplatesI(3))
+    cells3.Add(TemplatesT("Sara"))
+    cells3.Add(TemplatesT(i18n.Tr("Not Started")))
+    cells3.Add(TemplatesT(i18n.Tr("Low")))
+    cells3.Add(TemplatesT(TemplatesDay(25)))
+    cells3.Add(TemplatesR(5.0))
+    const done4 = TemplatesRows(db, tk.Name(), tc, values.GridOf<DbValue>(cells3, 7)) else fault { return .Err(fault) }
+    discard done4
+    const done5 = db.SaveQuery(NewQueryDef(i18n.Tr("Open Tasks"), "SELECT t." + SqlQuoteIdent(tc.At(0)) + ", p." + SqlQuoteIdent(pr.Fields().At(1).Name()) + " AS " + SqlQuoteIdent(i18n.Tr("Project")) + ", t." + SqlQuoteIdent(tc.At(2)) + ", t." + SqlQuoteIdent(tc.At(3)) + ", t." + SqlQuoteIdent(tc.At(4)) + ", t." + SqlQuoteIdent(tc.At(5)) + " FROM " + SqlQuoteIdent(tk.Name()) + " AS t JOIN " + SqlQuoteIdent(pr.Name()) + " AS p ON p.\"ID\" = t." + SqlQuoteIdent(tc.At(1)) + " WHERE t." + SqlQuoteIdent(tc.At(3)) + " <> " + SqlQuoteString(i18n.Tr("Done")) + " ORDER BY t." + SqlQuoteIdent(tc.At(5))), .None) else fault { return .Err(fault) }
+    discard done5
+    const views = ViewDefLoadAll(db, tk.Name())
+    const kb = NewViewDef(i18n.Tr("Board"), ViewKind.Kanban)
+    const got = db.LoadTable(tk.Name()) else fault { return .Err(fault) }
+    kb.PickDefaults(got)
+    kb.SetGroupField(tc.At(3))
+    kb.SetCardFields(cells.TextsOf([tc.At(1), tc.At(2), tc.At(4), tc.At(5)]))
+    views.Add(kb.Clone())
+    const cal = NewViewDef(i18n.Tr("Due Dates"), ViewKind.Calendar)
+    const got2 = db.LoadTable(tk.Name()) else fault { return .Err(fault) }
+    cal.PickDefaults(got2)
+    cal.SetDateField(tc.At(5))
+    views.Add(cal.Clone())
+    const done6 = db.SetMeta("views:" + tk.Name(), .Some(ViewDefToJsonAll(views))) else fault { return .Err(fault) }
+    discard done6
+    const got3 = FormDefGenerate(db, pr.Name(), FormLayout.Columnar) else fault { return .Err(fault) }
+    const form = got3.Clone()
+    form.SetName(i18n.Tr("Project Overview"))
+    form.SetTitle(i18n.Tr("Project Overview"))
+    const done7 = TemplatesSaveForm(db, form) else fault { return .Err(fault) }
+    discard done7
+    const rep = NewReportDef()
+    rep.SetName(i18n.Tr("Tasks by Project"))
+    rep.SetSource(tk.Name())
+    rep.SetTitle(i18n.Tr("Tasks by Project"))
+    const c0 = NewReportColumn(tc.At(0), tc.At(0))
+    c0.SetWidth(2.2)
+    rep.Columns().Add(c0.Clone())
+    rep.Columns().Add(NewReportColumn(tc.At(2), tc.At(2)))
+    rep.Columns().Add(NewReportColumn(tc.At(3), tc.At(3)))
+    rep.Columns().Add(NewReportColumn(tc.At(5), tc.At(5)))
+    const hc = NewReportColumn(tc.At(6), tc.At(6))
+    hc.SetTotal(ReportTotal.Sum)
+    rep.Columns().Add(hc.Clone())
+    rep.Groups().Add(NewReportGroup(tc.At(1)))
+    rep.State().Sorts().Add(NewSortSpec(tc.At(5), false))
+    const done8 = TemplatesSaveReport(db, rep) else fault { return .Err(fault) }
+    discard done8
+    .Ok(true)
+}
+
+fn TemplatesInvoices(db Database) Result<bool, values.Fault> {
+    const cu = TemplatesTable(i18n.Tr("Customers"))
+    TemplatesField(cu, i18n.Tr("Name"), FieldType.Text).SetRequired(true)
+    discard TemplatesField(cu, i18n.Tr("Email"), FieldType.Email)
+    discard TemplatesField(cu, i18n.Tr("Address"), FieldType.LongText)
+    discard TemplatesField(cu, i18n.Tr("City"), FieldType.Text)
+    TemplatesField(cu, i18n.Tr("Country"), FieldType.Text).SetDefaultValue(i18n.Tr("Italy"))
+    const done = db.CreateTable(cu) else fault { return .Err(fault) }
+    discard done
+    const inv = TemplatesTable(i18n.Tr("Invoices"))
+    const num = TemplatesField(inv, i18n.Tr("Number"), FieldType.Text)
+    num.SetRequired(true)
+    num.SetUnique(true)
+    const ic = TemplatesLookup(inv, i18n.Tr("Customer"), cu.Name(), i18n.Tr("Name"))
+    ic.SetRequired(true)
+    TemplatesField(inv, i18n.Tr("Date"), FieldType.Date).SetDefaultValue("Date()")
+    discard TemplatesField(inv, i18n.Tr("Due Date"), FieldType.Date)
+    discard TemplatesChoice(inv, i18n.Tr("Status"), cells.TextsOf([i18n.Tr("Draft"), i18n.Tr("Sent"), i18n.Tr("Paid"), i18n.Tr("Overdue")]), i18n.Tr("Draft"))
+    discard TemplatesField(inv, i18n.Tr("Notes"), FieldType.LongText)
+    const done2 = db.CreateTable(inv) else fault { return .Err(fault) }
+    discard done2
+    const ln = TemplatesTable(i18n.Tr("Invoice Lines"))
+    const li = TemplatesLookup(ln, i18n.Tr("Invoice"), inv.Name(), i18n.Tr("Number"))
+    li.SetRequired(true)
+    TemplatesField(ln, i18n.Tr("Description"), FieldType.Text).SetRequired(true)
+    const q = TemplatesField(ln, i18n.Tr("Quantity"), FieldType.Number)
+    q.SetDefaultValue("1")
+    const up = TemplatesField(ln, i18n.Tr("Unit Price"), FieldType.Currency)
+    up.SetDecimals(2)
+    const tax = TemplatesField(ln, i18n.Tr("Tax Rate"), FieldType.Percent)
+    tax.SetDefaultValue("0.22")
+    const rel = NewRelationship(ln.Name(), li.Name(), inv.Name(), "ID")
+    rel.SetOnDelete(RefAction.Cascade)
+    ln.Relationships().Add(rel.Clone())
+    const done3 = db.CreateTable(ln) else fault { return .Err(fault) }
+    discard done3
+    const cells2 = cells.Handles<DbValue>()
+    cells2.Add(TemplatesT("Blue Harbor Foods"))
+    cells2.Add(TemplatesT("billing@blueharbor.example"))
+    cells2.Add(TemplatesT("Via del Porto 12"))
+    cells2.Add(TemplatesT("Genova"))
+    cells2.Add(TemplatesT(i18n.Tr("Italy")))
+    cells2.Add(TemplatesT("Studio Vela"))
+    cells2.Add(TemplatesT("admin@studiovela.example"))
+    cells2.Add(TemplatesT("Piazza Duomo 3"))
+    cells2.Add(TemplatesT("Firenze"))
+    cells2.Add(TemplatesT(i18n.Tr("Italy")))
+    cells2.Add(TemplatesT("Alpine Tours GmbH"))
+    cells2.Add(TemplatesT("office@alpinetours.example"))
+    cells2.Add(TemplatesT("Hauptstrasse 8"))
+    cells2.Add(TemplatesT("Innsbruck"))
+    cells2.Add(TemplatesT(i18n.Tr("Austria")))
+    const done4 = TemplatesRows(db, cu.Name(), cells.TextsOf([cu.Fields().At(1).Name(), cu.Fields().At(2).Name(), cu.Fields().At(3).Name(), cu.Fields().At(4).Name(), cu.Fields().At(5).Name()]), values.GridOf<DbValue>(cells2, 5)) else fault { return .Err(fault) }
+    discard done4
+    const ivc = cells.TextsOf([inv.Fields().At(1).Name(), inv.Fields().At(2).Name(), inv.Fields().At(3).Name(), inv.Fields().At(4).Name(), inv.Fields().At(5).Name()])
+    const cells3 = cells.Handles<DbValue>()
+    cells3.Add(TemplatesT("2026-001"))
+    cells3.Add(TemplatesI(1))
+    cells3.Add(TemplatesT(TemplatesDay(-40)))
+    cells3.Add(TemplatesT(TemplatesDay(-10)))
+    cells3.Add(TemplatesT(i18n.Tr("Paid")))
+    cells3.Add(TemplatesT("2026-002"))
+    cells3.Add(TemplatesI(2))
+    cells3.Add(TemplatesT(TemplatesDay(-25)))
+    cells3.Add(TemplatesT(TemplatesDay(5)))
+    cells3.Add(TemplatesT(i18n.Tr("Sent")))
+    cells3.Add(TemplatesT("2026-003"))
+    cells3.Add(TemplatesI(1))
+    cells3.Add(TemplatesT(TemplatesDay(-12)))
+    cells3.Add(TemplatesT(TemplatesDay(18)))
+    cells3.Add(TemplatesT(i18n.Tr("Sent")))
+    cells3.Add(TemplatesT("2026-004"))
+    cells3.Add(TemplatesI(3))
+    cells3.Add(TemplatesT(TemplatesDay(-50)))
+    cells3.Add(TemplatesT(TemplatesDay(-20)))
+    cells3.Add(TemplatesT(i18n.Tr("Overdue")))
+    cells3.Add(TemplatesT("2026-005"))
+    cells3.Add(TemplatesI(2))
+    cells3.Add(TemplatesT(TemplatesDay(-1)))
+    cells3.Add(TemplatesT(TemplatesDay(29)))
+    cells3.Add(TemplatesT(i18n.Tr("Draft")))
+    const done5 = TemplatesRows(db, inv.Name(), ivc, values.GridOf<DbValue>(cells3, 5)) else fault { return .Err(fault) }
+    discard done5
+    const lc = cells.TextsOf([ln.Fields().At(1).Name(), ln.Fields().At(2).Name(), ln.Fields().At(3).Name(), ln.Fields().At(4).Name(), ln.Fields().At(5).Name()])
+    const cells4 = cells.Handles<DbValue>()
+    cells4.Add(TemplatesI(1))
+    cells4.Add(TemplatesT(i18n.Tr("Catalog photography")))
+    cells4.Add(TemplatesR(1.0))
+    cells4.Add(TemplatesR(850.0))
+    cells4.Add(TemplatesR(0.22))
+    cells4.Add(TemplatesI(1))
+    cells4.Add(TemplatesT(i18n.Tr("Retouching, per image")))
+    cells4.Add(TemplatesR(40.0))
+    cells4.Add(TemplatesR(12.5))
+    cells4.Add(TemplatesR(0.22))
+    cells4.Add(TemplatesI(2))
+    cells4.Add(TemplatesT(i18n.Tr("Brand workshop")))
+    cells4.Add(TemplatesR(2.0))
+    cells4.Add(TemplatesR(600.0))
+    cells4.Add(TemplatesR(0.22))
+    cells4.Add(TemplatesI(3))
+    cells4.Add(TemplatesT(i18n.Tr("Packaging design")))
+    cells4.Add(TemplatesR(1.0))
+    cells4.Add(TemplatesR(1200.0))
+    cells4.Add(TemplatesR(0.22))
+    cells4.Add(TemplatesI(3))
+    cells4.Add(TemplatesT(i18n.Tr("Print proofs")))
+    cells4.Add(TemplatesR(3.0))
+    cells4.Add(TemplatesR(45.0))
+    cells4.Add(TemplatesR(0.22))
+    cells4.Add(TemplatesI(4))
+    cells4.Add(TemplatesT(i18n.Tr("Tour booking system")))
+    cells4.Add(TemplatesR(1.0))
+    cells4.Add(TemplatesR(3400.0))
+    cells4.Add(TemplatesR(0.0))
+    cells4.Add(TemplatesI(4))
+    cells4.Add(TemplatesT(i18n.Tr("Hosting, one year")))
+    cells4.Add(TemplatesR(1.0))
+    cells4.Add(TemplatesR(240.0))
+    cells4.Add(TemplatesR(0.0))
+    cells4.Add(TemplatesI(5))
+    cells4.Add(TemplatesT(i18n.Tr("Social media kit")))
+    cells4.Add(TemplatesR(1.0))
+    cells4.Add(TemplatesR(480.0))
+    cells4.Add(TemplatesR(0.22))
+    const done6 = TemplatesRows(db, ln.Name(), lc, values.GridOf<DbValue>(cells4, 5)) else fault { return .Err(fault) }
+    discard done6
+    const nq = SqlQuoteIdent(ivc.At(0))
+    const done7 = db.SaveQuery(NewQueryDef(i18n.Tr("Invoice Totals"), "SELECT i." + nq + ", c." + SqlQuoteIdent(cu.Fields().At(1).Name()) + " AS " + SqlQuoteIdent(i18n.Tr("Customer")) + ", i." + SqlQuoteIdent(ivc.At(2)) + ", i." + SqlQuoteIdent(ivc.At(3)) + ", i." + SqlQuoteIdent(ivc.At(4)) + ", round(sum(l." + SqlQuoteIdent(lc.At(2)) + " * l." + SqlQuoteIdent(lc.At(3)) + "), 2) AS " + SqlQuoteIdent(i18n.Tr("Net")) + ", round(sum(l." + SqlQuoteIdent(lc.At(2)) + " * l." + SqlQuoteIdent(lc.At(3)) + " * l." + SqlQuoteIdent(lc.At(4)) + "), 2) AS " + SqlQuoteIdent(i18n.Tr("Tax")) + ", round(sum(l." + SqlQuoteIdent(lc.At(2)) + " * l." + SqlQuoteIdent(lc.At(3)) + " * (1 + l." + SqlQuoteIdent(lc.At(4)) + ")), 2) AS " + SqlQuoteIdent(i18n.Tr("Total")) + " FROM " + SqlQuoteIdent(inv.Name()) + " AS i JOIN " + SqlQuoteIdent(cu.Name()) + " AS c ON c.\"ID\" = i." + SqlQuoteIdent(ivc.At(1)) + " JOIN " + SqlQuoteIdent(ln.Name()) + " AS l ON l." + SqlQuoteIdent(lc.At(0)) + " = i.\"ID\" GROUP BY i.\"ID\" ORDER BY i." + nq), .None) else fault { return .Err(fault) }
+    discard done7
+    const views = ViewDefLoadAll(db, inv.Name())
+    const kb = NewViewDef(i18n.Tr("By Status"), ViewKind.Kanban)
+    const got = db.LoadTable(inv.Name()) else fault { return .Err(fault) }
+    kb.PickDefaults(got)
+    kb.SetGroupField(ivc.At(4))
+    kb.SetTitleField(ivc.At(0))
+    kb.SetCardFields(cells.TextsOf([ivc.At(1), ivc.At(3)]))
+    views.Add(kb.Clone())
+    const cal = NewViewDef(i18n.Tr("Due Calendar"), ViewKind.Calendar)
+    const got2 = db.LoadTable(inv.Name()) else fault { return .Err(fault) }
+    cal.PickDefaults(got2)
+    cal.SetDateField(ivc.At(3))
+    cal.SetTitleField(ivc.At(0))
+    views.Add(cal.Clone())
+    const done8 = db.SetMeta("views:" + inv.Name(), .Some(ViewDefToJsonAll(views))) else fault { return .Err(fault) }
+    discard done8
+    const got3 = FormDefGenerate(db, inv.Name(), FormLayout.TwoColumns) else fault { return .Err(fault) }
+    const form = got3.Clone()
+    form.SetName(i18n.Tr("Invoice"))
+    form.SetTitle(i18n.Tr("Invoice"))
+    const done9 = TemplatesSaveForm(db, form) else fault { return .Err(fault) }
+    discard done9
+    const rep = NewReportDef()
+    rep.SetName(i18n.Tr("Invoices by Customer"))
+    rep.SetSource(i18n.Tr("Invoice Totals"))
+    rep.SetTitle(i18n.Tr("Invoices by Customer"))
+    rep.SetSubtitle(i18n.Tr("Net, tax and total per invoice"))
+    rep.Columns().Add(NewReportColumn(ivc.At(0), ivc.At(0)))
+    rep.Columns().Add(NewReportColumn(ivc.At(2), ivc.At(2)))
+    rep.Columns().Add(NewReportColumn(ivc.At(4), ivc.At(4)))
+    const money = cells.TextsOf([i18n.Tr("Net"), i18n.Tr("Tax"), i18n.Tr("Total")])
+    for m in money.Items() {
+        const c = NewReportColumn(m, m)
+        c.SetTotal(ReportTotal.Sum)
+        rep.Columns().Add(c.Clone())
+    }
+    rep.Groups().Add(NewReportGroup(i18n.Tr("Customer")))
+    const done10 = TemplatesSaveReport(db, rep) else fault { return .Err(fault) }
+    discard done10
+    .Ok(true)
+}

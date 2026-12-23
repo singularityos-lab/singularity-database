@@ -1,0 +1,2145 @@
+package database
+
+import sinty.cells
+import sinty.values
+import std.text as strings
+
+struct sExprData {
+    line i32
+}
+
+enum sExprSort {
+    Plain
+    SLiteral(cells.Cell<sLiteralData>)
+    SName(cells.Cell<sNameData>)
+    SMember(cells.Cell<sMemberData>)
+    SCall(cells.Cell<sCallData>)
+    SBinary(cells.Cell<sBinaryData>)
+    SUnary(cells.Cell<sUnaryData>)
+    SNew(cells.Cell<sNewData>)
+    STypeOf(cells.Cell<sTypeOfData>)
+    SParen(cells.Cell<sParenData>)
+}
+
+methods sExprSort {
+    fn Clone(self) sExprSort {
+        match self {
+            Plain: .Plain
+            SLiteral(held): .SLiteral(held.Clone())
+            SName(held): .SName(held.Clone())
+            SMember(held): .SMember(held.Clone())
+            SCall(held): .SCall(held.Clone())
+            SBinary(held): .SBinary(held.Clone())
+            SUnary(held): .SUnary(held.Clone())
+            SNew(held): .SNew(held.Clone())
+            STypeOf(held): .STypeOf(held.Clone())
+            SParen(held): .SParen(held.Clone())
+        }
+    }
+
+    fn asSLiteral(self, node SExpr) SLiteral {
+        match self {
+            SLiteral(held): SLiteral { base = node.Clone() cell = held.Clone() }
+            _: NoSLiteral()
+        }
+    }
+
+    fn isSLiteral(self) bool {
+        match self {
+            SLiteral(_held): true
+            _: false
+        }
+    }
+
+    fn asSName(self, node SExpr) SName {
+        match self {
+            SName(held): SName { base = node.Clone() cell = held.Clone() }
+            _: NoSName()
+        }
+    }
+
+    fn isSName(self) bool {
+        match self {
+            SName(_held): true
+            _: false
+        }
+    }
+
+    fn asSMember(self, node SExpr) SMember {
+        match self {
+            SMember(held): SMember { base = node.Clone() cell = held.Clone() }
+            _: NoSMember()
+        }
+    }
+
+    fn isSMember(self) bool {
+        match self {
+            SMember(_held): true
+            _: false
+        }
+    }
+
+    fn asSCall(self, node SExpr) SCall {
+        match self {
+            SCall(held): SCall { base = node.Clone() cell = held.Clone() }
+            _: NoSCall()
+        }
+    }
+
+    fn isSCall(self) bool {
+        match self {
+            SCall(_held): true
+            _: false
+        }
+    }
+
+    fn asSBinary(self, node SExpr) SBinary {
+        match self {
+            SBinary(held): SBinary { base = node.Clone() cell = held.Clone() }
+            _: NoSBinary()
+        }
+    }
+
+    fn isSBinary(self) bool {
+        match self {
+            SBinary(_held): true
+            _: false
+        }
+    }
+
+    fn asSUnary(self, node SExpr) SUnary {
+        match self {
+            SUnary(held): SUnary { base = node.Clone() cell = held.Clone() }
+            _: NoSUnary()
+        }
+    }
+
+    fn isSUnary(self) bool {
+        match self {
+            SUnary(_held): true
+            _: false
+        }
+    }
+
+    fn asSNew(self, node SExpr) SNew {
+        match self {
+            SNew(held): SNew { base = node.Clone() cell = held.Clone() }
+            _: NoSNew()
+        }
+    }
+
+    fn isSNew(self) bool {
+        match self {
+            SNew(_held): true
+            _: false
+        }
+    }
+
+    fn asSTypeOf(self, node SExpr) STypeOf {
+        match self {
+            STypeOf(held): STypeOf { base = node.Clone() cell = held.Clone() }
+            _: NoSTypeOf()
+        }
+    }
+
+    fn isSTypeOf(self) bool {
+        match self {
+            STypeOf(_held): true
+            _: false
+        }
+    }
+
+    fn asSParen(self, node SExpr) SParen {
+        match self {
+            SParen(held): SParen { base = node.Clone() cell = held.Clone() }
+            _: NoSParen()
+        }
+    }
+
+    fn isSParen(self) bool {
+        match self {
+            SParen(_held): true
+            _: false
+        }
+    }
+}
+
+struct SExpr implements cells.Handle<SExpr> {
+    cell cells.Cell<sExprData>
+    sort sExprSort
+
+    fn Clone(self) SExpr { SExpr { cell = self.cell.Clone() sort = self.sort.Clone() } }
+
+    fn Same(self, other SExpr) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Line(self) i32 { cells.Read(self.cell, fn(data sExprData) i32 { data.line }) }
+
+    fn SetLine(self, value i32) void { self.cell.Edit(fn(&data sExprData) void capture(value) { data.line = value }) }
+
+    fn AsSLiteral(self) SLiteral { self.sort.asSLiteral(self) }
+
+    fn IsSLiteral(self) bool { self.sort.isSLiteral() }
+
+    fn AsSName(self) SName { self.sort.asSName(self) }
+
+    fn IsSName(self) bool { self.sort.isSName() }
+
+    fn AsSMember(self) SMember { self.sort.asSMember(self) }
+
+    fn IsSMember(self) bool { self.sort.isSMember() }
+
+    fn AsSCall(self) SCall { self.sort.asSCall(self) }
+
+    fn IsSCall(self) bool { self.sort.isSCall() }
+
+    fn AsSBinary(self) SBinary { self.sort.asSBinary(self) }
+
+    fn IsSBinary(self) bool { self.sort.isSBinary() }
+
+    fn AsSUnary(self) SUnary { self.sort.asSUnary(self) }
+
+    fn IsSUnary(self) bool { self.sort.isSUnary() }
+
+    fn AsSNew(self) SNew { self.sort.asSNew(self) }
+
+    fn IsSNew(self) bool { self.sort.isSNew() }
+
+    fn AsSTypeOf(self) STypeOf { self.sort.asSTypeOf(self) }
+
+    fn IsSTypeOf(self) bool { self.sort.isSTypeOf() }
+
+    fn AsSParen(self) SParen { self.sort.asSParen(self) }
+
+    fn IsSParen(self) bool { self.sort.isSParen() }
+}
+
+fn NoSExpr() SExpr { SExpr { cell = cells.NullCell<sExprData>() sort = .Plain } }
+
+fn sExprFields() sExprData {
+
+    sExprData {
+        line = 0
+    }
+}
+
+struct sLiteralData {
+    value SValue
+}
+
+struct SLiteral implements cells.Handle<SLiteral> {
+    base SExpr
+    cell cells.Cell<sLiteralData>
+
+    fn Clone(self) SLiteral { SLiteral { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other SLiteral) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Value(self) SValue { cells.Read(self.cell, fn(data sLiteralData) SValue { data.value.Clone() }) }
+
+    fn SetValue(self, value SValue) void { self.cell.Edit(fn(&data sLiteralData) void capture(value) { data.value = value.Clone() }) }
+}
+
+fn NoSLiteral() SLiteral { SLiteral { base = NoSExpr() cell = cells.NullCell<sLiteralData>() } }
+
+fn sLiteralFields() sLiteralData {
+
+    sLiteralData {
+        value = NoSValue()
+    }
+}
+
+fn freshSLiteral() SLiteral {
+    const cell0 = cells.NewCell(sLiteralFields())
+    SLiteral { base = SExpr { cell = cells.NewCell(sExprFields()) sort = .SLiteral(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewSLiteral(v SValue) SLiteral {
+    const made = freshSLiteral()
+    made.SetValue(v.Clone())
+    made
+}
+
+struct sNameData {
+    name String
+}
+
+struct SName implements cells.Handle<SName> {
+    base SExpr
+    cell cells.Cell<sNameData>
+
+    fn Clone(self) SName { SName { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other SName) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data sNameData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data sNameData) void capture(value) { data.name = strings.Copy(value) }) }
+}
+
+fn NoSName() SName { SName { base = NoSExpr() cell = cells.NullCell<sNameData>() } }
+
+fn sNameFields() sNameData {
+
+    sNameData {
+        name = ""
+    }
+}
+
+fn freshSName() SName {
+    const cell0 = cells.NewCell(sNameFields())
+    SName { base = SExpr { cell = cells.NewCell(sExprFields()) sort = .SName(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewSName(name String) SName {
+    const made = freshSName()
+    made.SetName(strings.Copy(name))
+    made
+}
+
+struct sMemberData {
+    target SExpr
+    name String
+    bang bool
+}
+
+struct SMember implements cells.Handle<SMember> {
+    base SExpr
+    cell cells.Cell<sMemberData>
+
+    fn Clone(self) SMember { SMember { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other SMember) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Target(self) SExpr { cells.Read(self.cell, fn(data sMemberData) SExpr { data.target.Clone() }) }
+
+    fn SetTarget(self, value SExpr) void { self.cell.Edit(fn(&data sMemberData) void capture(value) { data.target = value.Clone() }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data sMemberData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data sMemberData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Bang(self) bool { cells.Read(self.cell, fn(data sMemberData) bool { data.bang }) }
+
+    fn SetBang(self, value bool) void { self.cell.Edit(fn(&data sMemberData) void capture(value) { data.bang = value }) }
+}
+
+fn NoSMember() SMember { SMember { base = NoSExpr() cell = cells.NullCell<sMemberData>() } }
+
+fn sMemberFields() sMemberData {
+
+    sMemberData {
+        target = NoSExpr()
+        name = ""
+        bang = false
+    }
+}
+
+fn freshSMember() SMember {
+    const cell0 = cells.NewCell(sMemberFields())
+    SMember { base = SExpr { cell = cells.NewCell(sExprFields()) sort = .SMember(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewSMember(target SExpr, name String, bang bool) SMember {
+    const made = freshSMember()
+    made.SetTarget(target.Clone())
+    made.SetName(strings.Copy(name))
+    made.SetBang(bang)
+    made
+}
+
+struct sArgData {
+    value SExpr
+    name Option<String>
+}
+
+struct SArg implements cells.Handle<SArg> {
+    cell cells.Cell<sArgData>
+
+    fn Clone(self) SArg { SArg { cell = self.cell.Clone() } }
+
+    fn Same(self, other SArg) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Value(self) SExpr { cells.Read(self.cell, fn(data sArgData) SExpr { data.value.Clone() }) }
+
+    fn SetValue(self, value SExpr) void { self.cell.Edit(fn(&data sArgData) void capture(value) { data.value = value.Clone() }) }
+
+    fn Name(self) Option<String> { cells.Read(self.cell, fn(data sArgData) Option<String> { cells.CopyOption(data.name) }) }
+
+    fn SetName(self, value Option<String>) void { self.cell.Edit(fn(&data sArgData) void capture(value) { data.name = cells.CopyOption(value) }) }
+}
+
+fn NoSArg() SArg { SArg { cell = cells.NullCell<sArgData>() } }
+
+fn sArgFields() sArgData {
+
+    sArgData {
+        value = NoSExpr()
+        name = .None
+    }
+}
+
+fn freshSArg() SArg {
+
+    SArg { cell = cells.NewCell(sArgFields()) }
+}
+
+fn NewSArg(valueValue SExpr, name Option<String>) SArg {
+    const made = freshSArg()
+    made.SetValue(valueValue.Clone())
+    made.SetName(cells.CopyOption(name))
+    made
+}
+
+struct sCallData {
+    target SExpr
+    args cells.List<SArg>
+    parens bool
+}
+
+struct SCall implements cells.Handle<SCall> {
+    base SExpr
+    cell cells.Cell<sCallData>
+
+    fn Clone(self) SCall { SCall { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other SCall) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Target(self) SExpr { cells.Read(self.cell, fn(data sCallData) SExpr { data.target.Clone() }) }
+
+    fn SetTarget(self, value SExpr) void { self.cell.Edit(fn(&data sCallData) void capture(value) { data.target = value.Clone() }) }
+
+    fn Args(self) cells.List<SArg> { cells.Read(self.cell, fn(data sCallData) cells.List<SArg> { data.args.Clone() }) }
+
+    fn SetArgs(self, value cells.List<SArg>) void { self.cell.Edit(fn(&data sCallData) void capture(value) { data.args = value.Clone() }) }
+
+    fn Parens(self) bool { cells.Read(self.cell, fn(data sCallData) bool { data.parens }) }
+
+    fn SetParens(self, value bool) void { self.cell.Edit(fn(&data sCallData) void capture(value) { data.parens = value }) }
+}
+
+fn NoSCall() SCall { SCall { base = NoSExpr() cell = cells.NullCell<sCallData>() } }
+
+fn sCallFields() sCallData {
+
+    sCallData {
+        target = NoSExpr()
+        args = cells.Handles<SArg>()
+        parens = true
+    }
+}
+
+fn freshSCall() SCall {
+    const cell0 = cells.NewCell(sCallFields())
+    SCall { base = SExpr { cell = cells.NewCell(sExprFields()) sort = .SCall(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewSCall(target SExpr) SCall {
+    const made = freshSCall()
+    made.SetTarget(target.Clone())
+    made
+}
+
+struct sBinaryData {
+    op String
+    left SExpr
+    right SExpr
+}
+
+struct SBinary implements cells.Handle<SBinary> {
+    base SExpr
+    cell cells.Cell<sBinaryData>
+
+    fn Clone(self) SBinary { SBinary { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other SBinary) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Op(self) String { cells.Read(self.cell, fn(data sBinaryData) String { strings.Copy(data.op) }) }
+
+    fn SetOp(self, value String) void { self.cell.Edit(fn(&data sBinaryData) void capture(value) { data.op = strings.Copy(value) }) }
+
+    fn Left(self) SExpr { cells.Read(self.cell, fn(data sBinaryData) SExpr { data.left.Clone() }) }
+
+    fn SetLeft(self, value SExpr) void { self.cell.Edit(fn(&data sBinaryData) void capture(value) { data.left = value.Clone() }) }
+
+    fn Right(self) SExpr { cells.Read(self.cell, fn(data sBinaryData) SExpr { data.right.Clone() }) }
+
+    fn SetRight(self, value SExpr) void { self.cell.Edit(fn(&data sBinaryData) void capture(value) { data.right = value.Clone() }) }
+}
+
+fn NoSBinary() SBinary { SBinary { base = NoSExpr() cell = cells.NullCell<sBinaryData>() } }
+
+fn sBinaryFields() sBinaryData {
+
+    sBinaryData {
+        op = ""
+        left = NoSExpr()
+        right = NoSExpr()
+    }
+}
+
+fn freshSBinary() SBinary {
+    const cell0 = cells.NewCell(sBinaryFields())
+    SBinary { base = SExpr { cell = cells.NewCell(sExprFields()) sort = .SBinary(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewSBinary(op String, left SExpr, right SExpr) SBinary {
+    const made = freshSBinary()
+    made.SetOp(strings.Copy(op))
+    made.SetLeft(left.Clone())
+    made.SetRight(right.Clone())
+    made
+}
+
+struct sUnaryData {
+    op String
+    operand SExpr
+}
+
+struct SUnary implements cells.Handle<SUnary> {
+    base SExpr
+    cell cells.Cell<sUnaryData>
+
+    fn Clone(self) SUnary { SUnary { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other SUnary) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Op(self) String { cells.Read(self.cell, fn(data sUnaryData) String { strings.Copy(data.op) }) }
+
+    fn SetOp(self, value String) void { self.cell.Edit(fn(&data sUnaryData) void capture(value) { data.op = strings.Copy(value) }) }
+
+    fn Operand(self) SExpr { cells.Read(self.cell, fn(data sUnaryData) SExpr { data.operand.Clone() }) }
+
+    fn SetOperand(self, value SExpr) void { self.cell.Edit(fn(&data sUnaryData) void capture(value) { data.operand = value.Clone() }) }
+}
+
+fn NoSUnary() SUnary { SUnary { base = NoSExpr() cell = cells.NullCell<sUnaryData>() } }
+
+fn sUnaryFields() sUnaryData {
+
+    sUnaryData {
+        op = ""
+        operand = NoSExpr()
+    }
+}
+
+fn freshSUnary() SUnary {
+    const cell0 = cells.NewCell(sUnaryFields())
+    SUnary { base = SExpr { cell = cells.NewCell(sExprFields()) sort = .SUnary(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewSUnary(op String, operand SExpr) SUnary {
+    const made = freshSUnary()
+    made.SetOp(strings.Copy(op))
+    made.SetOperand(operand.Clone())
+    made
+}
+
+struct sNewData {
+    className String
+}
+
+struct SNew implements cells.Handle<SNew> {
+    base SExpr
+    cell cells.Cell<sNewData>
+
+    fn Clone(self) SNew { SNew { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other SNew) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn ClassName(self) String { cells.Read(self.cell, fn(data sNewData) String { strings.Copy(data.className) }) }
+
+    fn SetClassName(self, value String) void { self.cell.Edit(fn(&data sNewData) void capture(value) { data.className = strings.Copy(value) }) }
+}
+
+fn NoSNew() SNew { SNew { base = NoSExpr() cell = cells.NullCell<sNewData>() } }
+
+fn sNewFields() sNewData {
+
+    sNewData {
+        className = ""
+    }
+}
+
+fn freshSNew() SNew {
+    const cell0 = cells.NewCell(sNewFields())
+    SNew { base = SExpr { cell = cells.NewCell(sExprFields()) sort = .SNew(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewSNew(className String) SNew {
+    const made = freshSNew()
+    made.SetClassName(strings.Copy(className))
+    made
+}
+
+struct sTypeOfData {
+    operand SExpr
+    typeName String
+}
+
+struct STypeOf implements cells.Handle<STypeOf> {
+    base SExpr
+    cell cells.Cell<sTypeOfData>
+
+    fn Clone(self) STypeOf { STypeOf { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other STypeOf) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Operand(self) SExpr { cells.Read(self.cell, fn(data sTypeOfData) SExpr { data.operand.Clone() }) }
+
+    fn SetOperand(self, value SExpr) void { self.cell.Edit(fn(&data sTypeOfData) void capture(value) { data.operand = value.Clone() }) }
+
+    fn TypeName(self) String { cells.Read(self.cell, fn(data sTypeOfData) String { strings.Copy(data.typeName) }) }
+
+    fn SetTypeName(self, value String) void { self.cell.Edit(fn(&data sTypeOfData) void capture(value) { data.typeName = strings.Copy(value) }) }
+}
+
+fn NoSTypeOf() STypeOf { STypeOf { base = NoSExpr() cell = cells.NullCell<sTypeOfData>() } }
+
+fn sTypeOfFields() sTypeOfData {
+
+    sTypeOfData {
+        operand = NoSExpr()
+        typeName = ""
+    }
+}
+
+fn freshSTypeOf() STypeOf {
+    const cell0 = cells.NewCell(sTypeOfFields())
+    STypeOf { base = SExpr { cell = cells.NewCell(sExprFields()) sort = .STypeOf(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewSTypeOf(operand SExpr, typeName String) STypeOf {
+    const made = freshSTypeOf()
+    made.SetOperand(operand.Clone())
+    made.SetTypeName(strings.Copy(typeName))
+    made
+}
+
+struct sParenData {
+    inner SExpr
+}
+
+struct SParen implements cells.Handle<SParen> {
+    base SExpr
+    cell cells.Cell<sParenData>
+
+    fn Clone(self) SParen { SParen { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other SParen) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Inner(self) SExpr { cells.Read(self.cell, fn(data sParenData) SExpr { data.inner.Clone() }) }
+
+    fn SetInner(self, value SExpr) void { self.cell.Edit(fn(&data sParenData) void capture(value) { data.inner = value.Clone() }) }
+}
+
+fn NoSParen() SParen { SParen { base = NoSExpr() cell = cells.NullCell<sParenData>() } }
+
+fn sParenFields() sParenData {
+
+    sParenData {
+        inner = NoSExpr()
+    }
+}
+
+fn freshSParen() SParen {
+    const cell0 = cells.NewCell(sParenFields())
+    SParen { base = SExpr { cell = cells.NewCell(sExprFields()) sort = .SParen(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewSParen(inner SExpr) SParen {
+    const made = freshSParen()
+    made.SetInner(inner.Clone())
+    made
+}
+
+struct sStmtData {
+    line i32
+}
+
+enum sStmtSort {
+    Plain
+    SAssign(cells.Cell<sAssignData>)
+    SExprStmt(cells.Cell<sExprStmtData>)
+    SIf(cells.Cell<sIfData>)
+    SSelect(cells.Cell<sSelectData>)
+    SFor(cells.Cell<sForData>)
+    SForEach(cells.Cell<sForEachData>)
+    SDo(cells.Cell<sDoData>)
+    SExit(cells.Cell<sExitData>)
+    SDim(cells.Cell<sDimData>)
+    SWith(cells.Cell<sWithData>)
+    SOnError(cells.Cell<sOnErrorData>)
+    SResume(cells.Cell<sResumeData>)
+    SGoTo(cells.Cell<sGoToData>)
+    SLabel(cells.Cell<sLabelData>)
+}
+
+methods sStmtSort {
+    fn Clone(self) sStmtSort {
+        match self {
+            Plain: .Plain
+            SAssign(held): .SAssign(held.Clone())
+            SExprStmt(held): .SExprStmt(held.Clone())
+            SIf(held): .SIf(held.Clone())
+            SSelect(held): .SSelect(held.Clone())
+            SFor(held): .SFor(held.Clone())
+            SForEach(held): .SForEach(held.Clone())
+            SDo(held): .SDo(held.Clone())
+            SExit(held): .SExit(held.Clone())
+            SDim(held): .SDim(held.Clone())
+            SWith(held): .SWith(held.Clone())
+            SOnError(held): .SOnError(held.Clone())
+            SResume(held): .SResume(held.Clone())
+            SGoTo(held): .SGoTo(held.Clone())
+            SLabel(held): .SLabel(held.Clone())
+        }
+    }
+
+    fn asSAssign(self, node SStmt) SAssign {
+        match self {
+            SAssign(held): SAssign { base = node.Clone() cell = held.Clone() }
+            _: NoSAssign()
+        }
+    }
+
+    fn isSAssign(self) bool {
+        match self {
+            SAssign(_held): true
+            _: false
+        }
+    }
+
+    fn asSExprStmt(self, node SStmt) SExprStmt {
+        match self {
+            SExprStmt(held): SExprStmt { base = node.Clone() cell = held.Clone() }
+            _: NoSExprStmt()
+        }
+    }
+
+    fn isSExprStmt(self) bool {
+        match self {
+            SExprStmt(_held): true
+            _: false
+        }
+    }
+
+    fn asSIf(self, node SStmt) SIf {
+        match self {
+            SIf(held): SIf { base = node.Clone() cell = held.Clone() }
+            _: NoSIf()
+        }
+    }
+
+    fn isSIf(self) bool {
+        match self {
+            SIf(_held): true
+            _: false
+        }
+    }
+
+    fn asSSelect(self, node SStmt) SSelect {
+        match self {
+            SSelect(held): SSelect { base = node.Clone() cell = held.Clone() }
+            _: NoSSelect()
+        }
+    }
+
+    fn isSSelect(self) bool {
+        match self {
+            SSelect(_held): true
+            _: false
+        }
+    }
+
+    fn asSFor(self, node SStmt) SFor {
+        match self {
+            SFor(held): SFor { base = node.Clone() cell = held.Clone() }
+            _: NoSFor()
+        }
+    }
+
+    fn isSFor(self) bool {
+        match self {
+            SFor(_held): true
+            _: false
+        }
+    }
+
+    fn asSForEach(self, node SStmt) SForEach {
+        match self {
+            SForEach(held): SForEach { base = node.Clone() cell = held.Clone() }
+            _: NoSForEach()
+        }
+    }
+
+    fn isSForEach(self) bool {
+        match self {
+            SForEach(_held): true
+            _: false
+        }
+    }
+
+    fn asSDo(self, node SStmt) SDo {
+        match self {
+            SDo(held): SDo { base = node.Clone() cell = held.Clone() }
+            _: NoSDo()
+        }
+    }
+
+    fn isSDo(self) bool {
+        match self {
+            SDo(_held): true
+            _: false
+        }
+    }
+
+    fn asSExit(self, node SStmt) SExit {
+        match self {
+            SExit(held): SExit { base = node.Clone() cell = held.Clone() }
+            _: NoSExit()
+        }
+    }
+
+    fn isSExit(self) bool {
+        match self {
+            SExit(_held): true
+            _: false
+        }
+    }
+
+    fn asSDim(self, node SStmt) SDim {
+        match self {
+            SDim(held): SDim { base = node.Clone() cell = held.Clone() }
+            _: NoSDim()
+        }
+    }
+
+    fn isSDim(self) bool {
+        match self {
+            SDim(_held): true
+            _: false
+        }
+    }
+
+    fn asSWith(self, node SStmt) SWith {
+        match self {
+            SWith(held): SWith { base = node.Clone() cell = held.Clone() }
+            _: NoSWith()
+        }
+    }
+
+    fn isSWith(self) bool {
+        match self {
+            SWith(_held): true
+            _: false
+        }
+    }
+
+    fn asSOnError(self, node SStmt) SOnError {
+        match self {
+            SOnError(held): SOnError { base = node.Clone() cell = held.Clone() }
+            _: NoSOnError()
+        }
+    }
+
+    fn isSOnError(self) bool {
+        match self {
+            SOnError(_held): true
+            _: false
+        }
+    }
+
+    fn asSResume(self, node SStmt) SResume {
+        match self {
+            SResume(held): SResume { base = node.Clone() cell = held.Clone() }
+            _: NoSResume()
+        }
+    }
+
+    fn isSResume(self) bool {
+        match self {
+            SResume(_held): true
+            _: false
+        }
+    }
+
+    fn asSGoTo(self, node SStmt) SGoTo {
+        match self {
+            SGoTo(held): SGoTo { base = node.Clone() cell = held.Clone() }
+            _: NoSGoTo()
+        }
+    }
+
+    fn isSGoTo(self) bool {
+        match self {
+            SGoTo(_held): true
+            _: false
+        }
+    }
+
+    fn asSLabel(self, node SStmt) SLabel {
+        match self {
+            SLabel(held): SLabel { base = node.Clone() cell = held.Clone() }
+            _: NoSLabel()
+        }
+    }
+
+    fn isSLabel(self) bool {
+        match self {
+            SLabel(_held): true
+            _: false
+        }
+    }
+}
+
+struct SStmt implements cells.Handle<SStmt> {
+    cell cells.Cell<sStmtData>
+    sort sStmtSort
+
+    fn Clone(self) SStmt { SStmt { cell = self.cell.Clone() sort = self.sort.Clone() } }
+
+    fn Same(self, other SStmt) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Line(self) i32 { cells.Read(self.cell, fn(data sStmtData) i32 { data.line }) }
+
+    fn SetLine(self, value i32) void { self.cell.Edit(fn(&data sStmtData) void capture(value) { data.line = value }) }
+
+    fn AsSAssign(self) SAssign { self.sort.asSAssign(self) }
+
+    fn IsSAssign(self) bool { self.sort.isSAssign() }
+
+    fn AsSExprStmt(self) SExprStmt { self.sort.asSExprStmt(self) }
+
+    fn IsSExprStmt(self) bool { self.sort.isSExprStmt() }
+
+    fn AsSIf(self) SIf { self.sort.asSIf(self) }
+
+    fn IsSIf(self) bool { self.sort.isSIf() }
+
+    fn AsSSelect(self) SSelect { self.sort.asSSelect(self) }
+
+    fn IsSSelect(self) bool { self.sort.isSSelect() }
+
+    fn AsSFor(self) SFor { self.sort.asSFor(self) }
+
+    fn IsSFor(self) bool { self.sort.isSFor() }
+
+    fn AsSForEach(self) SForEach { self.sort.asSForEach(self) }
+
+    fn IsSForEach(self) bool { self.sort.isSForEach() }
+
+    fn AsSDo(self) SDo { self.sort.asSDo(self) }
+
+    fn IsSDo(self) bool { self.sort.isSDo() }
+
+    fn AsSExit(self) SExit { self.sort.asSExit(self) }
+
+    fn IsSExit(self) bool { self.sort.isSExit() }
+
+    fn AsSDim(self) SDim { self.sort.asSDim(self) }
+
+    fn IsSDim(self) bool { self.sort.isSDim() }
+
+    fn AsSWith(self) SWith { self.sort.asSWith(self) }
+
+    fn IsSWith(self) bool { self.sort.isSWith() }
+
+    fn AsSOnError(self) SOnError { self.sort.asSOnError(self) }
+
+    fn IsSOnError(self) bool { self.sort.isSOnError() }
+
+    fn AsSResume(self) SResume { self.sort.asSResume(self) }
+
+    fn IsSResume(self) bool { self.sort.isSResume() }
+
+    fn AsSGoTo(self) SGoTo { self.sort.asSGoTo(self) }
+
+    fn IsSGoTo(self) bool { self.sort.isSGoTo() }
+
+    fn AsSLabel(self) SLabel { self.sort.asSLabel(self) }
+
+    fn IsSLabel(self) bool { self.sort.isSLabel() }
+}
+
+fn NoSStmt() SStmt { SStmt { cell = cells.NullCell<sStmtData>() sort = .Plain } }
+
+fn sStmtFields() sStmtData {
+
+    sStmtData {
+        line = 0
+    }
+}
+
+struct sAssignData {
+    target SExpr
+    value SExpr
+    isSet bool
+}
+
+struct SAssign implements cells.Handle<SAssign> {
+    base SStmt
+    cell cells.Cell<sAssignData>
+
+    fn Clone(self) SAssign { SAssign { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other SAssign) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Target(self) SExpr { cells.Read(self.cell, fn(data sAssignData) SExpr { data.target.Clone() }) }
+
+    fn SetTarget(self, value SExpr) void { self.cell.Edit(fn(&data sAssignData) void capture(value) { data.target = value.Clone() }) }
+
+    fn Value(self) SExpr { cells.Read(self.cell, fn(data sAssignData) SExpr { data.value.Clone() }) }
+
+    fn SetValue(self, value SExpr) void { self.cell.Edit(fn(&data sAssignData) void capture(value) { data.value = value.Clone() }) }
+
+    fn IsSet(self) bool { cells.Read(self.cell, fn(data sAssignData) bool { data.isSet }) }
+
+    fn SetIsSet(self, value bool) void { self.cell.Edit(fn(&data sAssignData) void capture(value) { data.isSet = value }) }
+}
+
+fn NoSAssign() SAssign { SAssign { base = NoSStmt() cell = cells.NullCell<sAssignData>() } }
+
+fn sAssignFields() sAssignData {
+
+    sAssignData {
+        target = NoSExpr()
+        value = NoSExpr()
+        isSet = false
+    }
+}
+
+fn freshSAssign() SAssign {
+    const cell0 = cells.NewCell(sAssignFields())
+    SAssign { base = SStmt { cell = cells.NewCell(sStmtFields()) sort = .SAssign(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewSAssign() SAssign {
+    const made = freshSAssign()
+    made
+}
+
+struct sExprStmtData {
+    expr SExpr
+}
+
+struct SExprStmt implements cells.Handle<SExprStmt> {
+    base SStmt
+    cell cells.Cell<sExprStmtData>
+
+    fn Clone(self) SExprStmt { SExprStmt { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other SExprStmt) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Expr(self) SExpr { cells.Read(self.cell, fn(data sExprStmtData) SExpr { data.expr.Clone() }) }
+
+    fn SetExpr(self, value SExpr) void { self.cell.Edit(fn(&data sExprStmtData) void capture(value) { data.expr = value.Clone() }) }
+}
+
+fn NoSExprStmt() SExprStmt { SExprStmt { base = NoSStmt() cell = cells.NullCell<sExprStmtData>() } }
+
+fn sExprStmtFields() sExprStmtData {
+
+    sExprStmtData {
+        expr = NoSExpr()
+    }
+}
+
+fn freshSExprStmt() SExprStmt {
+    const cell0 = cells.NewCell(sExprStmtFields())
+    SExprStmt { base = SStmt { cell = cells.NewCell(sStmtFields()) sort = .SExprStmt(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewSExprStmt() SExprStmt {
+    const made = freshSExprStmt()
+    made
+}
+
+struct sIfBranchData {
+    condition SExpr
+    body cells.List<SStmt>
+}
+
+struct SIfBranch implements cells.Handle<SIfBranch> {
+    cell cells.Cell<sIfBranchData>
+
+    fn Clone(self) SIfBranch { SIfBranch { cell = self.cell.Clone() } }
+
+    fn Same(self, other SIfBranch) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Condition(self) SExpr { cells.Read(self.cell, fn(data sIfBranchData) SExpr { data.condition.Clone() }) }
+
+    fn SetCondition(self, value SExpr) void { self.cell.Edit(fn(&data sIfBranchData) void capture(value) { data.condition = value.Clone() }) }
+
+    fn Body(self) cells.List<SStmt> { cells.Read(self.cell, fn(data sIfBranchData) cells.List<SStmt> { data.body.Clone() }) }
+
+    fn SetBody(self, value cells.List<SStmt>) void { self.cell.Edit(fn(&data sIfBranchData) void capture(value) { data.body = value.Clone() }) }
+}
+
+fn NoSIfBranch() SIfBranch { SIfBranch { cell = cells.NullCell<sIfBranchData>() } }
+
+fn sIfBranchFields() sIfBranchData {
+
+    sIfBranchData {
+        condition = NoSExpr()
+        body = cells.Handles<SStmt>()
+    }
+}
+
+fn freshSIfBranch() SIfBranch {
+
+    SIfBranch { cell = cells.NewCell(sIfBranchFields()) }
+}
+
+fn NewSIfBranch() SIfBranch {
+    const made = freshSIfBranch()
+    made
+}
+
+struct sIfData {
+    branches cells.List<SIfBranch>
+}
+
+struct SIf implements cells.Handle<SIf> {
+    base SStmt
+    cell cells.Cell<sIfData>
+
+    fn Clone(self) SIf { SIf { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other SIf) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Branches(self) cells.List<SIfBranch> { cells.Read(self.cell, fn(data sIfData) cells.List<SIfBranch> { data.branches.Clone() }) }
+
+    fn SetBranches(self, value cells.List<SIfBranch>) void { self.cell.Edit(fn(&data sIfData) void capture(value) { data.branches = value.Clone() }) }
+}
+
+fn NoSIf() SIf { SIf { base = NoSStmt() cell = cells.NullCell<sIfData>() } }
+
+fn sIfFields() sIfData {
+
+    sIfData {
+        branches = cells.Handles<SIfBranch>()
+    }
+}
+
+fn freshSIf() SIf {
+    const cell0 = cells.NewCell(sIfFields())
+    SIf { base = SStmt { cell = cells.NewCell(sStmtFields()) sort = .SIf(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewSIf() SIf {
+    const made = freshSIf()
+    made
+}
+
+struct sCaseTestData {
+    kind String
+    op String
+    a SExpr
+    b SExpr
+}
+
+struct SCaseTest implements cells.Handle<SCaseTest> {
+    cell cells.Cell<sCaseTestData>
+
+    fn Clone(self) SCaseTest { SCaseTest { cell = self.cell.Clone() } }
+
+    fn Same(self, other SCaseTest) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) String { cells.Read(self.cell, fn(data sCaseTestData) String { strings.Copy(data.kind) }) }
+
+    fn SetKind(self, value String) void { self.cell.Edit(fn(&data sCaseTestData) void capture(value) { data.kind = strings.Copy(value) }) }
+
+    fn Op(self) String { cells.Read(self.cell, fn(data sCaseTestData) String { strings.Copy(data.op) }) }
+
+    fn SetOp(self, value String) void { self.cell.Edit(fn(&data sCaseTestData) void capture(value) { data.op = strings.Copy(value) }) }
+
+    fn A(self) SExpr { cells.Read(self.cell, fn(data sCaseTestData) SExpr { data.a.Clone() }) }
+
+    fn SetA(self, value SExpr) void { self.cell.Edit(fn(&data sCaseTestData) void capture(value) { data.a = value.Clone() }) }
+
+    fn B(self) SExpr { cells.Read(self.cell, fn(data sCaseTestData) SExpr { data.b.Clone() }) }
+
+    fn SetB(self, value SExpr) void { self.cell.Edit(fn(&data sCaseTestData) void capture(value) { data.b = value.Clone() }) }
+}
+
+fn NoSCaseTest() SCaseTest { SCaseTest { cell = cells.NullCell<sCaseTestData>() } }
+
+fn sCaseTestFields() sCaseTestData {
+
+    sCaseTestData {
+        kind = "value"
+        op = "="
+        a = NoSExpr()
+        b = NoSExpr()
+    }
+}
+
+fn freshSCaseTest() SCaseTest {
+
+    SCaseTest { cell = cells.NewCell(sCaseTestFields()) }
+}
+
+fn NewSCaseTest() SCaseTest {
+    const made = freshSCaseTest()
+    made
+}
+
+struct sCaseData {
+    tests cells.List<SCaseTest>
+    isElse bool
+    body cells.List<SStmt>
+}
+
+struct SCase implements cells.Handle<SCase> {
+    cell cells.Cell<sCaseData>
+
+    fn Clone(self) SCase { SCase { cell = self.cell.Clone() } }
+
+    fn Same(self, other SCase) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Tests(self) cells.List<SCaseTest> { cells.Read(self.cell, fn(data sCaseData) cells.List<SCaseTest> { data.tests.Clone() }) }
+
+    fn SetTests(self, value cells.List<SCaseTest>) void { self.cell.Edit(fn(&data sCaseData) void capture(value) { data.tests = value.Clone() }) }
+
+    fn IsElse(self) bool { cells.Read(self.cell, fn(data sCaseData) bool { data.isElse }) }
+
+    fn SetIsElse(self, value bool) void { self.cell.Edit(fn(&data sCaseData) void capture(value) { data.isElse = value }) }
+
+    fn Body(self) cells.List<SStmt> { cells.Read(self.cell, fn(data sCaseData) cells.List<SStmt> { data.body.Clone() }) }
+
+    fn SetBody(self, value cells.List<SStmt>) void { self.cell.Edit(fn(&data sCaseData) void capture(value) { data.body = value.Clone() }) }
+}
+
+fn NoSCase() SCase { SCase { cell = cells.NullCell<sCaseData>() } }
+
+fn sCaseFields() sCaseData {
+
+    sCaseData {
+        tests = cells.Handles<SCaseTest>()
+        isElse = false
+        body = cells.Handles<SStmt>()
+    }
+}
+
+fn freshSCase() SCase {
+
+    SCase { cell = cells.NewCell(sCaseFields()) }
+}
+
+fn NewSCase() SCase {
+    const made = freshSCase()
+    made
+}
+
+struct sSelectData {
+    subject SExpr
+    cases cells.List<SCase>
+}
+
+struct SSelect implements cells.Handle<SSelect> {
+    base SStmt
+    cell cells.Cell<sSelectData>
+
+    fn Clone(self) SSelect { SSelect { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other SSelect) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Subject(self) SExpr { cells.Read(self.cell, fn(data sSelectData) SExpr { data.subject.Clone() }) }
+
+    fn SetSubject(self, value SExpr) void { self.cell.Edit(fn(&data sSelectData) void capture(value) { data.subject = value.Clone() }) }
+
+    fn Cases(self) cells.List<SCase> { cells.Read(self.cell, fn(data sSelectData) cells.List<SCase> { data.cases.Clone() }) }
+
+    fn SetCases(self, value cells.List<SCase>) void { self.cell.Edit(fn(&data sSelectData) void capture(value) { data.cases = value.Clone() }) }
+}
+
+fn NoSSelect() SSelect { SSelect { base = NoSStmt() cell = cells.NullCell<sSelectData>() } }
+
+fn sSelectFields() sSelectData {
+
+    sSelectData {
+        subject = NoSExpr()
+        cases = cells.Handles<SCase>()
+    }
+}
+
+fn freshSSelect() SSelect {
+    const cell0 = cells.NewCell(sSelectFields())
+    SSelect { base = SStmt { cell = cells.NewCell(sStmtFields()) sort = .SSelect(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewSSelect() SSelect {
+    const made = freshSSelect()
+    made
+}
+
+struct sForData {
+    variable SExpr
+    from SExpr
+    to SExpr
+    step SExpr
+    body cells.List<SStmt>
+}
+
+struct SFor implements cells.Handle<SFor> {
+    base SStmt
+    cell cells.Cell<sForData>
+
+    fn Clone(self) SFor { SFor { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other SFor) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Variable(self) SExpr { cells.Read(self.cell, fn(data sForData) SExpr { data.variable.Clone() }) }
+
+    fn SetVariable(self, value SExpr) void { self.cell.Edit(fn(&data sForData) void capture(value) { data.variable = value.Clone() }) }
+
+    fn From(self) SExpr { cells.Read(self.cell, fn(data sForData) SExpr { data.from.Clone() }) }
+
+    fn SetFrom(self, value SExpr) void { self.cell.Edit(fn(&data sForData) void capture(value) { data.from = value.Clone() }) }
+
+    fn To(self) SExpr { cells.Read(self.cell, fn(data sForData) SExpr { data.to.Clone() }) }
+
+    fn SetTo(self, value SExpr) void { self.cell.Edit(fn(&data sForData) void capture(value) { data.to = value.Clone() }) }
+
+    fn Step(self) SExpr { cells.Read(self.cell, fn(data sForData) SExpr { data.step.Clone() }) }
+
+    fn SetStep(self, value SExpr) void { self.cell.Edit(fn(&data sForData) void capture(value) { data.step = value.Clone() }) }
+
+    fn Body(self) cells.List<SStmt> { cells.Read(self.cell, fn(data sForData) cells.List<SStmt> { data.body.Clone() }) }
+
+    fn SetBody(self, value cells.List<SStmt>) void { self.cell.Edit(fn(&data sForData) void capture(value) { data.body = value.Clone() }) }
+}
+
+fn NoSFor() SFor { SFor { base = NoSStmt() cell = cells.NullCell<sForData>() } }
+
+fn sForFields() sForData {
+
+    sForData {
+        variable = NoSExpr()
+        from = NoSExpr()
+        to = NoSExpr()
+        step = NoSExpr()
+        body = cells.Handles<SStmt>()
+    }
+}
+
+fn freshSFor() SFor {
+    const cell0 = cells.NewCell(sForFields())
+    SFor { base = SStmt { cell = cells.NewCell(sStmtFields()) sort = .SFor(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewSFor() SFor {
+    const made = freshSFor()
+    made
+}
+
+struct sForEachData {
+    variable SExpr
+    collection SExpr
+    body cells.List<SStmt>
+}
+
+struct SForEach implements cells.Handle<SForEach> {
+    base SStmt
+    cell cells.Cell<sForEachData>
+
+    fn Clone(self) SForEach { SForEach { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other SForEach) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Variable(self) SExpr { cells.Read(self.cell, fn(data sForEachData) SExpr { data.variable.Clone() }) }
+
+    fn SetVariable(self, value SExpr) void { self.cell.Edit(fn(&data sForEachData) void capture(value) { data.variable = value.Clone() }) }
+
+    fn Collection(self) SExpr { cells.Read(self.cell, fn(data sForEachData) SExpr { data.collection.Clone() }) }
+
+    fn SetCollection(self, value SExpr) void { self.cell.Edit(fn(&data sForEachData) void capture(value) { data.collection = value.Clone() }) }
+
+    fn Body(self) cells.List<SStmt> { cells.Read(self.cell, fn(data sForEachData) cells.List<SStmt> { data.body.Clone() }) }
+
+    fn SetBody(self, value cells.List<SStmt>) void { self.cell.Edit(fn(&data sForEachData) void capture(value) { data.body = value.Clone() }) }
+}
+
+fn NoSForEach() SForEach { SForEach { base = NoSStmt() cell = cells.NullCell<sForEachData>() } }
+
+fn sForEachFields() sForEachData {
+
+    sForEachData {
+        variable = NoSExpr()
+        collection = NoSExpr()
+        body = cells.Handles<SStmt>()
+    }
+}
+
+fn freshSForEach() SForEach {
+    const cell0 = cells.NewCell(sForEachFields())
+    SForEach { base = SStmt { cell = cells.NewCell(sStmtFields()) sort = .SForEach(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewSForEach() SForEach {
+    const made = freshSForEach()
+    made
+}
+
+struct sDoData {
+    pre SExpr
+    preUntil bool
+    post SExpr
+    postUntil bool
+    body cells.List<SStmt>
+}
+
+struct SDo implements cells.Handle<SDo> {
+    base SStmt
+    cell cells.Cell<sDoData>
+
+    fn Clone(self) SDo { SDo { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other SDo) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Pre(self) SExpr { cells.Read(self.cell, fn(data sDoData) SExpr { data.pre.Clone() }) }
+
+    fn SetPre(self, value SExpr) void { self.cell.Edit(fn(&data sDoData) void capture(value) { data.pre = value.Clone() }) }
+
+    fn PreUntil(self) bool { cells.Read(self.cell, fn(data sDoData) bool { data.preUntil }) }
+
+    fn SetPreUntil(self, value bool) void { self.cell.Edit(fn(&data sDoData) void capture(value) { data.preUntil = value }) }
+
+    fn Post(self) SExpr { cells.Read(self.cell, fn(data sDoData) SExpr { data.post.Clone() }) }
+
+    fn SetPost(self, value SExpr) void { self.cell.Edit(fn(&data sDoData) void capture(value) { data.post = value.Clone() }) }
+
+    fn PostUntil(self) bool { cells.Read(self.cell, fn(data sDoData) bool { data.postUntil }) }
+
+    fn SetPostUntil(self, value bool) void { self.cell.Edit(fn(&data sDoData) void capture(value) { data.postUntil = value }) }
+
+    fn Body(self) cells.List<SStmt> { cells.Read(self.cell, fn(data sDoData) cells.List<SStmt> { data.body.Clone() }) }
+
+    fn SetBody(self, value cells.List<SStmt>) void { self.cell.Edit(fn(&data sDoData) void capture(value) { data.body = value.Clone() }) }
+}
+
+fn NoSDo() SDo { SDo { base = NoSStmt() cell = cells.NullCell<sDoData>() } }
+
+fn sDoFields() sDoData {
+
+    sDoData {
+        pre = NoSExpr()
+        preUntil = false
+        post = NoSExpr()
+        postUntil = false
+        body = cells.Handles<SStmt>()
+    }
+}
+
+fn freshSDo() SDo {
+    const cell0 = cells.NewCell(sDoFields())
+    SDo { base = SStmt { cell = cells.NewCell(sStmtFields()) sort = .SDo(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewSDo() SDo {
+    const made = freshSDo()
+    made
+}
+
+struct sExitData {
+    what String
+}
+
+struct SExit implements cells.Handle<SExit> {
+    base SStmt
+    cell cells.Cell<sExitData>
+
+    fn Clone(self) SExit { SExit { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other SExit) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn What(self) String { cells.Read(self.cell, fn(data sExitData) String { strings.Copy(data.what) }) }
+
+    fn SetWhat(self, value String) void { self.cell.Edit(fn(&data sExitData) void capture(value) { data.what = strings.Copy(value) }) }
+}
+
+fn NoSExit() SExit { SExit { base = NoSStmt() cell = cells.NullCell<sExitData>() } }
+
+fn sExitFields() sExitData {
+
+    sExitData {
+        what = ""
+    }
+}
+
+fn freshSExit() SExit {
+    const cell0 = cells.NewCell(sExitFields())
+    SExit { base = SStmt { cell = cells.NewCell(sStmtFields()) sort = .SExit(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewSExit() SExit {
+    const made = freshSExit()
+    made
+}
+
+struct sDimVarData {
+    name String
+    bounds cells.List<SExpr>
+    lower cells.List<SExpr>
+    isArray bool
+    isNew bool
+    typeName String
+}
+
+struct SDimVar implements cells.Handle<SDimVar> {
+    cell cells.Cell<sDimVarData>
+
+    fn Clone(self) SDimVar { SDimVar { cell = self.cell.Clone() } }
+
+    fn Same(self, other SDimVar) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data sDimVarData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data sDimVarData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Bounds(self) cells.List<SExpr> { cells.Read(self.cell, fn(data sDimVarData) cells.List<SExpr> { data.bounds.Clone() }) }
+
+    fn SetBounds(self, value cells.List<SExpr>) void { self.cell.Edit(fn(&data sDimVarData) void capture(value) { data.bounds = value.Clone() }) }
+
+    fn Lower(self) cells.List<SExpr> { cells.Read(self.cell, fn(data sDimVarData) cells.List<SExpr> { data.lower.Clone() }) }
+
+    fn SetLower(self, value cells.List<SExpr>) void { self.cell.Edit(fn(&data sDimVarData) void capture(value) { data.lower = value.Clone() }) }
+
+    fn IsArray(self) bool { cells.Read(self.cell, fn(data sDimVarData) bool { data.isArray }) }
+
+    fn SetIsArray(self, value bool) void { self.cell.Edit(fn(&data sDimVarData) void capture(value) { data.isArray = value }) }
+
+    fn IsNew(self) bool { cells.Read(self.cell, fn(data sDimVarData) bool { data.isNew }) }
+
+    fn SetIsNew(self, value bool) void { self.cell.Edit(fn(&data sDimVarData) void capture(value) { data.isNew = value }) }
+
+    fn TypeName(self) String { cells.Read(self.cell, fn(data sDimVarData) String { strings.Copy(data.typeName) }) }
+
+    fn SetTypeName(self, value String) void { self.cell.Edit(fn(&data sDimVarData) void capture(value) { data.typeName = strings.Copy(value) }) }
+}
+
+fn NoSDimVar() SDimVar { SDimVar { cell = cells.NullCell<sDimVarData>() } }
+
+fn sDimVarFields() sDimVarData {
+
+    sDimVarData {
+        name = ""
+        bounds = cells.Handles<SExpr>()
+        lower = cells.Handles<SExpr>()
+        isArray = false
+        isNew = false
+        typeName = ""
+    }
+}
+
+fn freshSDimVar() SDimVar {
+
+    SDimVar { cell = cells.NewCell(sDimVarFields()) }
+}
+
+fn NewSDimVar() SDimVar {
+    const made = freshSDimVar()
+    made
+}
+
+struct sDimData {
+    vars cells.List<SDimVar>
+    redim bool
+    preserve bool
+    isConst bool
+    isStatic bool
+    values cells.List<SExpr>
+}
+
+struct SDim implements cells.Handle<SDim> {
+    base SStmt
+    cell cells.Cell<sDimData>
+
+    fn Clone(self) SDim { SDim { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other SDim) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Vars(self) cells.List<SDimVar> { cells.Read(self.cell, fn(data sDimData) cells.List<SDimVar> { data.vars.Clone() }) }
+
+    fn SetVars(self, value cells.List<SDimVar>) void { self.cell.Edit(fn(&data sDimData) void capture(value) { data.vars = value.Clone() }) }
+
+    fn Redim(self) bool { cells.Read(self.cell, fn(data sDimData) bool { data.redim }) }
+
+    fn SetRedim(self, value bool) void { self.cell.Edit(fn(&data sDimData) void capture(value) { data.redim = value }) }
+
+    fn Preserve(self) bool { cells.Read(self.cell, fn(data sDimData) bool { data.preserve }) }
+
+    fn SetPreserve(self, value bool) void { self.cell.Edit(fn(&data sDimData) void capture(value) { data.preserve = value }) }
+
+    fn IsConst(self) bool { cells.Read(self.cell, fn(data sDimData) bool { data.isConst }) }
+
+    fn SetIsConst(self, value bool) void { self.cell.Edit(fn(&data sDimData) void capture(value) { data.isConst = value }) }
+
+    fn IsStatic(self) bool { cells.Read(self.cell, fn(data sDimData) bool { data.isStatic }) }
+
+    fn SetIsStatic(self, value bool) void { self.cell.Edit(fn(&data sDimData) void capture(value) { data.isStatic = value }) }
+
+    fn Values(self) cells.List<SExpr> { cells.Read(self.cell, fn(data sDimData) cells.List<SExpr> { data.values.Clone() }) }
+
+    fn SetValues(self, value cells.List<SExpr>) void { self.cell.Edit(fn(&data sDimData) void capture(value) { data.values = value.Clone() }) }
+}
+
+fn NoSDim() SDim { SDim { base = NoSStmt() cell = cells.NullCell<sDimData>() } }
+
+fn sDimFields() sDimData {
+
+    sDimData {
+        vars = cells.Handles<SDimVar>()
+        redim = false
+        preserve = false
+        isConst = false
+        isStatic = false
+        values = cells.Handles<SExpr>()
+    }
+}
+
+fn freshSDim() SDim {
+    const cell0 = cells.NewCell(sDimFields())
+    SDim { base = SStmt { cell = cells.NewCell(sStmtFields()) sort = .SDim(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewSDim() SDim {
+    const made = freshSDim()
+    made
+}
+
+struct sWithData {
+    target SExpr
+    body cells.List<SStmt>
+}
+
+struct SWith implements cells.Handle<SWith> {
+    base SStmt
+    cell cells.Cell<sWithData>
+
+    fn Clone(self) SWith { SWith { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other SWith) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Target(self) SExpr { cells.Read(self.cell, fn(data sWithData) SExpr { data.target.Clone() }) }
+
+    fn SetTarget(self, value SExpr) void { self.cell.Edit(fn(&data sWithData) void capture(value) { data.target = value.Clone() }) }
+
+    fn Body(self) cells.List<SStmt> { cells.Read(self.cell, fn(data sWithData) cells.List<SStmt> { data.body.Clone() }) }
+
+    fn SetBody(self, value cells.List<SStmt>) void { self.cell.Edit(fn(&data sWithData) void capture(value) { data.body = value.Clone() }) }
+}
+
+fn NoSWith() SWith { SWith { base = NoSStmt() cell = cells.NullCell<sWithData>() } }
+
+fn sWithFields() sWithData {
+
+    sWithData {
+        target = NoSExpr()
+        body = cells.Handles<SStmt>()
+    }
+}
+
+fn freshSWith() SWith {
+    const cell0 = cells.NewCell(sWithFields())
+    SWith { base = SStmt { cell = cells.NewCell(sStmtFields()) sort = .SWith(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewSWith() SWith {
+    const made = freshSWith()
+    made
+}
+
+struct sOnErrorData {
+    mode String
+    label String
+}
+
+struct SOnError implements cells.Handle<SOnError> {
+    base SStmt
+    cell cells.Cell<sOnErrorData>
+
+    fn Clone(self) SOnError { SOnError { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other SOnError) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Mode(self) String { cells.Read(self.cell, fn(data sOnErrorData) String { strings.Copy(data.mode) }) }
+
+    fn SetMode(self, value String) void { self.cell.Edit(fn(&data sOnErrorData) void capture(value) { data.mode = strings.Copy(value) }) }
+
+    fn Label(self) String { cells.Read(self.cell, fn(data sOnErrorData) String { strings.Copy(data.label) }) }
+
+    fn SetLabel(self, value String) void { self.cell.Edit(fn(&data sOnErrorData) void capture(value) { data.label = strings.Copy(value) }) }
+}
+
+fn NoSOnError() SOnError { SOnError { base = NoSStmt() cell = cells.NullCell<sOnErrorData>() } }
+
+fn sOnErrorFields() sOnErrorData {
+
+    sOnErrorData {
+        mode = ""
+        label = ""
+    }
+}
+
+fn freshSOnError() SOnError {
+    const cell0 = cells.NewCell(sOnErrorFields())
+    SOnError { base = SStmt { cell = cells.NewCell(sStmtFields()) sort = .SOnError(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewSOnError() SOnError {
+    const made = freshSOnError()
+    made
+}
+
+struct sResumeData {
+    mode String
+    label String
+}
+
+struct SResume implements cells.Handle<SResume> {
+    base SStmt
+    cell cells.Cell<sResumeData>
+
+    fn Clone(self) SResume { SResume { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other SResume) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Mode(self) String { cells.Read(self.cell, fn(data sResumeData) String { strings.Copy(data.mode) }) }
+
+    fn SetMode(self, value String) void { self.cell.Edit(fn(&data sResumeData) void capture(value) { data.mode = strings.Copy(value) }) }
+
+    fn Label(self) String { cells.Read(self.cell, fn(data sResumeData) String { strings.Copy(data.label) }) }
+
+    fn SetLabel(self, value String) void { self.cell.Edit(fn(&data sResumeData) void capture(value) { data.label = strings.Copy(value) }) }
+}
+
+fn NoSResume() SResume { SResume { base = NoSStmt() cell = cells.NullCell<sResumeData>() } }
+
+fn sResumeFields() sResumeData {
+
+    sResumeData {
+        mode = ""
+        label = ""
+    }
+}
+
+fn freshSResume() SResume {
+    const cell0 = cells.NewCell(sResumeFields())
+    SResume { base = SStmt { cell = cells.NewCell(sStmtFields()) sort = .SResume(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewSResume() SResume {
+    const made = freshSResume()
+    made
+}
+
+struct sGoToData {
+    label String
+}
+
+struct SGoTo implements cells.Handle<SGoTo> {
+    base SStmt
+    cell cells.Cell<sGoToData>
+
+    fn Clone(self) SGoTo { SGoTo { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other SGoTo) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Label(self) String { cells.Read(self.cell, fn(data sGoToData) String { strings.Copy(data.label) }) }
+
+    fn SetLabel(self, value String) void { self.cell.Edit(fn(&data sGoToData) void capture(value) { data.label = strings.Copy(value) }) }
+}
+
+fn NoSGoTo() SGoTo { SGoTo { base = NoSStmt() cell = cells.NullCell<sGoToData>() } }
+
+fn sGoToFields() sGoToData {
+
+    sGoToData {
+        label = ""
+    }
+}
+
+fn freshSGoTo() SGoTo {
+    const cell0 = cells.NewCell(sGoToFields())
+    SGoTo { base = SStmt { cell = cells.NewCell(sStmtFields()) sort = .SGoTo(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewSGoTo() SGoTo {
+    const made = freshSGoTo()
+    made
+}
+
+struct sLabelData {
+    name String
+}
+
+struct SLabel implements cells.Handle<SLabel> {
+    base SStmt
+    cell cells.Cell<sLabelData>
+
+    fn Clone(self) SLabel { SLabel { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other SLabel) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data sLabelData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data sLabelData) void capture(value) { data.name = strings.Copy(value) }) }
+}
+
+fn NoSLabel() SLabel { SLabel { base = NoSStmt() cell = cells.NullCell<sLabelData>() } }
+
+fn sLabelFields() sLabelData {
+
+    sLabelData {
+        name = ""
+    }
+}
+
+fn freshSLabel() SLabel {
+    const cell0 = cells.NewCell(sLabelFields())
+    SLabel { base = SStmt { cell = cells.NewCell(sStmtFields()) sort = .SLabel(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewSLabel() SLabel {
+    const made = freshSLabel()
+    made
+}
+
+struct sParamData {
+    name String
+    byVal bool
+    optional bool
+    paramArray bool
+    defaultValue SExpr
+    isArray bool
+}
+
+struct SParam implements cells.Handle<SParam> {
+    cell cells.Cell<sParamData>
+
+    fn Clone(self) SParam { SParam { cell = self.cell.Clone() } }
+
+    fn Same(self, other SParam) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data sParamData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data sParamData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn ByVal(self) bool { cells.Read(self.cell, fn(data sParamData) bool { data.byVal }) }
+
+    fn SetByVal(self, value bool) void { self.cell.Edit(fn(&data sParamData) void capture(value) { data.byVal = value }) }
+
+    fn Optional(self) bool { cells.Read(self.cell, fn(data sParamData) bool { data.optional }) }
+
+    fn SetOptional(self, value bool) void { self.cell.Edit(fn(&data sParamData) void capture(value) { data.optional = value }) }
+
+    fn ParamArray(self) bool { cells.Read(self.cell, fn(data sParamData) bool { data.paramArray }) }
+
+    fn SetParamArray(self, value bool) void { self.cell.Edit(fn(&data sParamData) void capture(value) { data.paramArray = value }) }
+
+    fn DefaultValue(self) SExpr { cells.Read(self.cell, fn(data sParamData) SExpr { data.defaultValue.Clone() }) }
+
+    fn SetDefaultValue(self, value SExpr) void { self.cell.Edit(fn(&data sParamData) void capture(value) { data.defaultValue = value.Clone() }) }
+
+    fn IsArray(self) bool { cells.Read(self.cell, fn(data sParamData) bool { data.isArray }) }
+
+    fn SetIsArray(self, value bool) void { self.cell.Edit(fn(&data sParamData) void capture(value) { data.isArray = value }) }
+}
+
+fn NoSParam() SParam { SParam { cell = cells.NullCell<sParamData>() } }
+
+fn sParamFields() sParamData {
+
+    sParamData {
+        name = ""
+        byVal = false
+        optional = false
+        paramArray = false
+        defaultValue = NoSExpr()
+        isArray = false
+    }
+}
+
+fn freshSParam() SParam {
+
+    SParam { cell = cells.NewCell(sParamFields()) }
+}
+
+fn NewSParam() SParam {
+    const made = freshSParam()
+    made
+}
+
+struct sProcedureData {
+    name String
+    kind String
+    isPublic bool
+    params cells.List<SParam>
+    body cells.List<SStmt>
+    moduleValue weakSModule
+    line i32
+}
+
+struct SProcedure implements cells.Handle<SProcedure> {
+    cell cells.Cell<sProcedureData>
+
+    fn Clone(self) SProcedure { SProcedure { cell = self.cell.Clone() } }
+
+    fn Same(self, other SProcedure) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data sProcedureData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data sProcedureData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Kind(self) String { cells.Read(self.cell, fn(data sProcedureData) String { strings.Copy(data.kind) }) }
+
+    fn SetKind(self, value String) void { self.cell.Edit(fn(&data sProcedureData) void capture(value) { data.kind = strings.Copy(value) }) }
+
+    fn IsPublic(self) bool { cells.Read(self.cell, fn(data sProcedureData) bool { data.isPublic }) }
+
+    fn SetIsPublic(self, value bool) void { self.cell.Edit(fn(&data sProcedureData) void capture(value) { data.isPublic = value }) }
+
+    fn Params(self) cells.List<SParam> { cells.Read(self.cell, fn(data sProcedureData) cells.List<SParam> { data.params.Clone() }) }
+
+    fn SetParams(self, value cells.List<SParam>) void { self.cell.Edit(fn(&data sProcedureData) void capture(value) { data.params = value.Clone() }) }
+
+    fn Body(self) cells.List<SStmt> { cells.Read(self.cell, fn(data sProcedureData) cells.List<SStmt> { data.body.Clone() }) }
+
+    fn SetBody(self, value cells.List<SStmt>) void { self.cell.Edit(fn(&data sProcedureData) void capture(value) { data.body = value.Clone() }) }
+
+    fn Module(self) SModule { cells.Read(self.cell, fn(data sProcedureData) SModule { data.moduleValue.Get() }) }
+
+    fn SetModule(self, value SModule) void { self.cell.Edit(fn(&data sProcedureData) void capture(value) { data.moduleValue = value.Weak() }) }
+
+    fn Line(self) i32 { cells.Read(self.cell, fn(data sProcedureData) i32 { data.line }) }
+
+    fn SetLine(self, value i32) void { self.cell.Edit(fn(&data sProcedureData) void capture(value) { data.line = value }) }
+}
+
+fn NoSProcedure() SProcedure { SProcedure { cell = cells.NullCell<sProcedureData>() } }
+
+fn sProcedureFields() sProcedureData {
+
+    sProcedureData {
+        name = ""
+        kind = "sub"
+        isPublic = true
+        params = cells.Handles<SParam>()
+        body = cells.Handles<SStmt>()
+        moduleValue = NoSModule().Weak()
+        line = 0
+    }
+}
+
+fn freshSProcedure() SProcedure {
+
+    SProcedure { cell = cells.NewCell(sProcedureFields()) }
+}
+
+fn NewSProcedure() SProcedure {
+    const made = freshSProcedure()
+    made
+}
+
+struct weakSModule {
+    cell cells.Weak<sModuleData>
+
+    fn Clone(self) weakSModule { weakSModule { cell = self.cell.Clone() } }
+
+    fn Get(self) SModule { SModule { cell = self.cell.Get() } }
+}
+
+struct sModuleData {
+    name String
+    procedures cells.List<SProcedure>
+    declarations cells.List<SStmt>
+    privateNames cells.Set<String>
+}
+
+struct SModule implements cells.Handle<SModule> {
+    cell cells.Cell<sModuleData>
+
+    fn Clone(self) SModule { SModule { cell = self.cell.Clone() } }
+
+    fn Same(self, other SModule) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Weak(self) weakSModule { weakSModule { cell = self.cell.Weak() } }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data sModuleData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data sModuleData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Procedures(self) cells.List<SProcedure> { cells.Read(self.cell, fn(data sModuleData) cells.List<SProcedure> { data.procedures.Clone() }) }
+
+    fn SetProcedures(self, value cells.List<SProcedure>) void { self.cell.Edit(fn(&data sModuleData) void capture(value) { data.procedures = value.Clone() }) }
+
+    fn Declarations(self) cells.List<SStmt> { cells.Read(self.cell, fn(data sModuleData) cells.List<SStmt> { data.declarations.Clone() }) }
+
+    fn SetDeclarations(self, value cells.List<SStmt>) void { self.cell.Edit(fn(&data sModuleData) void capture(value) { data.declarations = value.Clone() }) }
+
+    fn PrivateNames(self) cells.Set<String> { cells.Read(self.cell, fn(data sModuleData) cells.Set<String> { data.privateNames.Clone() }) }
+
+    fn SetPrivateNames(self, value cells.Set<String>) void { self.cell.Edit(fn(&data sModuleData) void capture(value) { data.privateNames = value.Clone() }) }
+
+    fn Find(self, name String, kind Option<String>) SProcedure {
+        for p in self.Procedures().Items() {
+            if strings.Compare(values.AsciiDown(p.Name()), values.AsciiDown(name)) == 0 && (kind.IsNone() || cells.IsText(kind, p.Kind()) || cells.IsText(kind, "get") && (p.Kind() == "function" || p.Kind() == "get")) return p
+        }
+        return NoSProcedure()
+    }
+}
+
+fn NoSModule() SModule { SModule { cell = cells.NullCell<sModuleData>() } }
+
+fn sModuleFields() sModuleData {
+
+    sModuleData {
+        name = ""
+        procedures = cells.Handles<SProcedure>()
+        declarations = cells.Handles<SStmt>()
+        privateNames = cells.TextSet()
+    }
+}
+
+fn freshSModule() SModule {
+
+    SModule { cell = cells.NewCell(sModuleFields()) }
+}
+
+fn NewSModule() SModule {
+    const made = freshSModule()
+    made
+}

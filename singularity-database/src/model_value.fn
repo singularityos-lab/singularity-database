@@ -1,0 +1,680 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+enum ValueKind {
+    Null
+    Integer
+    Real
+    Text
+    Blob
+}
+
+methods ValueKind {
+    fn Value(self) i32 {
+        match self {
+            Null: 0
+            Integer: 1
+            Real: 2
+            Text: 3
+            Blob: 4
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn ValueKindOf(value i32) ValueKind {
+    if value == 1 return ValueKind.Integer
+    if value == 2 return ValueKind.Real
+    if value == 3 return ValueKind.Text
+    if value == 4 return ValueKind.Blob
+    ValueKind.Null
+}
+
+struct dbValueData {
+    kind ValueKind
+    intValue i64
+    realValue f64
+    textValue Option<String>
+    blobValue values.Octets
+}
+
+struct DbValue implements cells.Handle<DbValue> {
+    cell cells.Cell<dbValueData>
+
+    fn Clone(self) DbValue { DbValue { cell = self.cell.Clone() } }
+
+    fn Same(self, other DbValue) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) ValueKind { cells.Read(self.cell, fn(data dbValueData) ValueKind { data.kind }) }
+
+    fn SetKind(self, value ValueKind) void { self.cell.Edit(fn(&data dbValueData) void capture(value) { data.kind = value }) }
+
+    fn IntValue(self) i64 { cells.Read(self.cell, fn(data dbValueData) i64 { data.intValue }) }
+
+    fn SetIntValue(self, value i64) void { self.cell.Edit(fn(&data dbValueData) void capture(value) { data.intValue = value }) }
+
+    fn RealValue(self) f64 { cells.Read(self.cell, fn(data dbValueData) f64 { data.realValue }) }
+
+    fn SetRealValue(self, value f64) void { self.cell.Edit(fn(&data dbValueData) void capture(value) { data.realValue = value }) }
+
+    fn TextValue(self) Option<String> { cells.Read(self.cell, fn(data dbValueData) Option<String> { cells.CopyOption(data.textValue) }) }
+
+    fn SetTextValue(self, value Option<String>) void { self.cell.Edit(fn(&data dbValueData) void capture(value) { data.textValue = cells.CopyOption(value) }) }
+
+    fn BlobValue(self) values.Octets { cells.Read(self.cell, fn(data dbValueData) values.Octets { data.blobValue.Clone() }) }
+
+    fn SetBlobValue(self, value values.Octets) void { self.cell.Edit(fn(&data dbValueData) void capture(value) { data.blobValue = value.Clone() }) }
+
+    fn IsNullValue(self) bool {
+        return self.Kind() == ValueKind.Null
+    }
+
+    fn IsNumber(self) bool {
+        return self.Kind() == ValueKind.Integer || self.Kind() == ValueKind.Real
+    }
+
+    fn AsDouble(self) f64 {
+        const subject = self.Kind()
+        match subject {
+            Integer: {
+                return values.RealOfI64(self.IntValue())
+            }
+            Real: {
+                return self.RealValue()
+            }
+            Text: {
+                return values.ParseReal(cells.OrEmpty(self.TextValue()))
+            }
+            _: {
+                return 0.0
+            }
+        }
+    }
+
+    fn AsInt(self) i64 {
+        const subject = self.Kind()
+        match subject {
+            Integer: {
+                return self.IntValue()
+            }
+            Real: {
+                return values.LongOfF64(self.RealValue())
+            }
+            Text: {
+                return numeric.ParseInt64(cells.OrEmpty(self.TextValue()))
+            }
+            _: {
+                return 0
+            }
+        }
+    }
+
+    fn AsBool(self) bool {
+        const subject = self.Kind()
+        match subject {
+            Integer: {
+                return self.IntValue() != 0
+            }
+            Real: {
+                return self.RealValue() != 0.0
+            }
+            Text: {
+                const t = values.Down(cells.Strip(cells.OrEmpty(self.TextValue())))
+                return t == "1" || t == "true" || t == "yes" || t == "y" || t == "-1" || t == "on" || t == "x"
+            }
+            _: {
+                return false
+            }
+        }
+    }
+
+    fn ToString(self) String {
+        const subject = self.Kind()
+        match subject {
+            Null: {
+                return ""
+            }
+            Integer: {
+                return format.I64(self.IntValue())
+            }
+            Real: {
+                return DbValueFormatReal(self.RealValue())
+            }
+            Text: {
+                return cells.OrEmpty(self.TextValue())
+            }
+            Blob: {
+                return i18n.Fill1(i18n.TrN("%d byte", "%d bytes", values.IntOfU64(values.UlongOfI32(self.BlobValue().Size()))), format.I32(self.BlobValue().Size()))
+            }
+        }
+        return ""
+    }
+
+    fn Copy(self) DbValue {
+        const v = NewDbValueNull()
+        v.SetKind(self.Kind())
+        v.SetIntValue(self.IntValue())
+        v.SetRealValue(self.RealValue())
+        v.SetTextValue(self.TextValue())
+        v.SetBlobValue(self.BlobValue())
+        return v
+    }
+
+    fn Equals(self, other DbValue) bool {
+        if self.Kind() == ValueKind.Null || other.Kind() == ValueKind.Null return self.Kind() == other.Kind()
+        if self.IsNumber() && other.IsNumber() return self.AsDouble() == other.AsDouble()
+        if self.Kind() == ValueKind.Blob || other.Kind() == ValueKind.Blob return self.Kind() == other.Kind() && self.BlobValue().Compare(other.BlobValue()) == 0
+        return self.ToString() == other.ToString()
+    }
+
+    fn Compare(self, other DbValue) i32 {
+        if self.Kind() == ValueKind.Null {
+            return 0 if other.Kind() == ValueKind.Null else -1
+        }
+        if other.Kind() == ValueKind.Null return 1
+        if self.IsNumber() && other.IsNumber() {
+            const a = self.AsDouble()
+            const b = other.AsDouble()
+            return -1 if a < b else (1 if a > b else 0)
+        }
+        if self.IsNumber() return -1
+        if other.IsNumber() return 1
+        return values.Collate(self.ToString(), other.ToString())
+    }
+
+    fn SqlLiteral(self) String {
+        const subject = self.Kind()
+        match subject {
+            Null: {
+                return "NULL"
+            }
+            Integer: {
+                return format.I64(self.IntValue())
+            }
+            Real: {
+                if numeric.IsNaN(self.RealValue()) || values.InfinitySign(self.RealValue()) != 0 return "NULL"
+                var s = DbValueFormatReal(self.RealValue())
+                if !strings.Contains(s, ".") && !strings.Contains(s, "e") {
+                    s += ".0"
+                }
+                return s
+            }
+            Text: {
+                return SqlQuoteString(cells.OrEmpty(self.TextValue()))
+            }
+            Blob: {
+                const sb = cells.NewWriterWith("X'")
+                const data = self.BlobValue()
+                for b in data.Items() {
+                    sb.Append(values.HexUpper(u64.From(b), 2))
+                }
+                sb.Append("'")
+                return sb.Text()
+            }
+        }
+        return "NULL"
+    }
+}
+
+fn NoDbValue() DbValue { DbValue { cell = cells.NullCell<dbValueData>() } }
+
+fn dbValueFields() dbValueData {
+
+    dbValueData {
+        kind = ValueKind.Null
+        intValue = 0
+        realValue = 0.0
+        textValue = .None
+        blobValue = values.NoOctets()
+    }
+}
+
+fn freshDbValue() DbValue {
+
+    DbValue { cell = cells.NewCell(dbValueFields()) }
+}
+
+fn NewDbValueNull() DbValue {
+    const made = freshDbValue()
+    made.SetKind(ValueKind.Null)
+    made
+}
+
+fn NewDbValueInt(v i64) DbValue {
+    const made = freshDbValue()
+    made.SetKind(ValueKind.Integer)
+    made.SetIntValue(v)
+    made
+}
+
+fn NewDbValueReal(v f64) DbValue {
+    const made = freshDbValue()
+    made.SetKind(ValueKind.Real)
+    made.SetRealValue(v)
+    made
+}
+
+fn NewDbValueText(v String) DbValue {
+    const made = freshDbValue()
+    made.SetKind(ValueKind.Text)
+    made.SetTextValue(.Some(strings.Copy(v)))
+    made
+}
+
+fn NewDbValueBlob(v values.Octets) DbValue {
+    const made = freshDbValue()
+    made.SetKind(ValueKind.Blob)
+    made.SetBlobValue(v.Clone())
+    made
+}
+
+fn NewDbValueBool(v bool) DbValue {
+    const made = freshDbValue()
+    made.SetKind(ValueKind.Integer)
+    made.SetIntValue(1 if v else 0)
+    made
+}
+
+fn NewDbValue() DbValue {
+    const made = freshDbValue()
+    made
+}
+
+fn DbValueFormatReal(v f64) String {
+    if v == numeric.Floor(v) && numeric.Abs(v) < 1e15 return values.Fixed(v, 0)
+    const s = values.General(v, 15)
+    if strings.Contains(s, "e") return s
+    const r = values.General(v, 17)
+    return strings.Copy(s) if values.ParseReal(s) == v else strings.Copy(r)
+}
+
+struct rowData {
+    rowid i64
+    values cells.List<DbValue>
+    keys cells.List<i64>
+}
+
+struct Row implements cells.Handle<Row> {
+    cell cells.Cell<rowData>
+
+    fn Clone(self) Row { Row { cell = self.cell.Clone() } }
+
+    fn Same(self, other Row) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Rowid(self) i64 { cells.Read(self.cell, fn(data rowData) i64 { data.rowid }) }
+
+    fn SetRowid(self, value i64) void { self.cell.Edit(fn(&data rowData) void capture(value) { data.rowid = value }) }
+
+    fn Values(self) cells.List<DbValue> { cells.Read(self.cell, fn(data rowData) cells.List<DbValue> { data.values.Clone() }) }
+
+    fn SetValues(self, value cells.List<DbValue>) void { self.cell.Edit(fn(&data rowData) void capture(value) { data.values = value.Clone() }) }
+
+    fn Keys(self) cells.List<i64> { cells.Read(self.cell, fn(data rowData) cells.List<i64> { data.keys.Clone() }) }
+
+    fn SetKeys(self, value cells.List<i64>) void { self.cell.Edit(fn(&data rowData) void capture(value) { data.keys = value.Clone() }) }
+
+    fn Get(self, i i32) DbValue {
+        if i < 0 || i >= self.Values().Size() return NewDbValueNull()
+        return self.Values().At(i)
+    }
+}
+
+fn NoRow() Row { Row { cell = cells.NullCell<rowData>() } }
+
+fn rowFields() rowData {
+
+    rowData {
+        rowid = 0
+        values = cells.NullList<DbValue>()
+        keys = cells.NullList<i64>()
+    }
+}
+
+fn freshRow() Row {
+
+    Row { cell = cells.NewCell(rowFields()) }
+}
+
+fn NewRow(rowid i64, valuesValue cells.List<DbValue>) Row {
+    const made = freshRow()
+    made.SetRowid(rowid)
+    made.SetValues(valuesValue.Clone())
+    made
+}
+
+struct resultSetData {
+    columns cells.List<String>
+    rows cells.List<Row>
+    changes i32
+}
+
+struct ResultSet implements cells.Handle<ResultSet> {
+    cell cells.Cell<resultSetData>
+
+    fn Clone(self) ResultSet { ResultSet { cell = self.cell.Clone() } }
+
+    fn Same(self, other ResultSet) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Columns(self) cells.List<String> { cells.Read(self.cell, fn(data resultSetData) cells.List<String> { data.columns.Clone() }) }
+
+    fn SetColumns(self, value cells.List<String>) void { self.cell.Edit(fn(&data resultSetData) void capture(value) { data.columns = value.Clone() }) }
+
+    fn Rows(self) cells.List<Row> { cells.Read(self.cell, fn(data resultSetData) cells.List<Row> { data.rows.Clone() }) }
+
+    fn SetRows(self, value cells.List<Row>) void { self.cell.Edit(fn(&data resultSetData) void capture(value) { data.rows = value.Clone() }) }
+
+    fn Changes(self) i32 { cells.Read(self.cell, fn(data resultSetData) i32 { data.changes }) }
+
+    fn SetChanges(self, value i32) void { self.cell.Edit(fn(&data resultSetData) void capture(value) { data.changes = value }) }
+
+    fn IndexOf(self, column String) i32 {
+        for i in range(0, self.Columns().Size(), 1) {
+            if platform.CaseFold(self.Columns().At(i)) == platform.CaseFold(column) return i
+        }
+        return -1
+    }
+}
+
+fn NoResultSet() ResultSet { ResultSet { cell = cells.NullCell<resultSetData>() } }
+
+fn resultSetFields() resultSetData {
+
+    resultSetData {
+        columns = cells.Texts()
+        rows = cells.Handles<Row>()
+        changes = 0
+    }
+}
+
+fn freshResultSet() ResultSet {
+
+    ResultSet { cell = cells.NewCell(resultSetFields()) }
+}
+
+fn NewResultSet() ResultSet {
+    const made = freshResultSet()
+    made
+}
+
+struct orderedEntrySValueData {
+    key String
+    value SValue
+}
+
+struct OrderedEntrySValue implements cells.Handle<OrderedEntrySValue> {
+    cell cells.Cell<orderedEntrySValueData>
+
+    fn Clone(self) OrderedEntrySValue { OrderedEntrySValue { cell = self.cell.Clone() } }
+
+    fn Same(self, other OrderedEntrySValue) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Key(self) String { cells.Read(self.cell, fn(data orderedEntrySValueData) String { strings.Copy(data.key) }) }
+
+    fn SetKey(self, value String) void { self.cell.Edit(fn(&data orderedEntrySValueData) void capture(value) { data.key = strings.Copy(value) }) }
+
+    fn Value(self) SValue { cells.Read(self.cell, fn(data orderedEntrySValueData) SValue { data.value.Clone() }) }
+
+    fn SetValue(self, value SValue) void { self.cell.Edit(fn(&data orderedEntrySValueData) void capture(value) { data.value = value.Clone() }) }
+}
+
+fn NoOrderedEntrySValue() OrderedEntrySValue { OrderedEntrySValue { cell = cells.NullCell<orderedEntrySValueData>() } }
+
+fn orderedEntrySValueFields() orderedEntrySValueData {
+
+    orderedEntrySValueData {
+        key = ""
+        value = NoSValue()
+    }
+}
+
+fn freshOrderedEntrySValue() OrderedEntrySValue {
+
+    OrderedEntrySValue { cell = cells.NewCell(orderedEntrySValueFields()) }
+}
+
+fn NewOrderedEntrySValue(key String, valueValue SValue) OrderedEntrySValue {
+    const made = freshOrderedEntrySValue()
+    made.SetKey(strings.Copy(key))
+    made.SetValue(valueValue.Clone())
+    made
+}
+
+struct orderedEntryData {
+    key String
+    value String
+}
+
+struct OrderedEntry implements cells.Handle<OrderedEntry> {
+    cell cells.Cell<orderedEntryData>
+
+    fn Clone(self) OrderedEntry { OrderedEntry { cell = self.cell.Clone() } }
+
+    fn Same(self, other OrderedEntry) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Key(self) String { cells.Read(self.cell, fn(data orderedEntryData) String { strings.Copy(data.key) }) }
+
+    fn SetKey(self, value String) void { self.cell.Edit(fn(&data orderedEntryData) void capture(value) { data.key = strings.Copy(value) }) }
+
+    fn Value(self) String { cells.Read(self.cell, fn(data orderedEntryData) String { strings.Copy(data.value) }) }
+
+    fn SetValue(self, value String) void { self.cell.Edit(fn(&data orderedEntryData) void capture(value) { data.value = strings.Copy(value) }) }
+}
+
+fn NoOrderedEntry() OrderedEntry { OrderedEntry { cell = cells.NullCell<orderedEntryData>() } }
+
+fn orderedEntryFields() orderedEntryData {
+
+    orderedEntryData {
+        key = ""
+        value = ""
+    }
+}
+
+fn freshOrderedEntry() OrderedEntry {
+
+    OrderedEntry { cell = cells.NewCell(orderedEntryFields()) }
+}
+
+fn NewOrderedEntry(key String, valueValue String) OrderedEntry {
+    const made = freshOrderedEntry()
+    made.SetKey(strings.Copy(key))
+    made.SetValue(strings.Copy(valueValue))
+    made
+}
+
+struct orderedMapSValueData {
+    list cells.List<OrderedEntrySValue>
+    index cells.Map<String, OrderedEntrySValue>
+}
+
+struct OrderedMapSValue implements cells.Handle<OrderedMapSValue> {
+    cell cells.Cell<orderedMapSValueData>
+
+    fn Clone(self) OrderedMapSValue { OrderedMapSValue { cell = self.cell.Clone() } }
+
+    fn Same(self, other OrderedMapSValue) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn List(self) cells.List<OrderedEntrySValue> { cells.Read(self.cell, fn(data orderedMapSValueData) cells.List<OrderedEntrySValue> { data.list.Clone() }) }
+
+    fn SetList(self, value cells.List<OrderedEntrySValue>) void { self.cell.Edit(fn(&data orderedMapSValueData) void capture(value) { data.list = value.Clone() }) }
+
+    fn Index(self) cells.Map<String, OrderedEntrySValue> { cells.Read(self.cell, fn(data orderedMapSValueData) cells.Map<String, OrderedEntrySValue> { data.index.Clone() }) }
+
+    fn SetIndex(self, value cells.Map<String, OrderedEntrySValue>) void { self.cell.Edit(fn(&data orderedMapSValueData) void capture(value) { data.index = value.Clone() }) }
+
+    fn Size(self) i32 {
+        return self.List().Size()
+    }
+
+    fn Entries(self) cells.List<OrderedEntrySValue> {
+        return self.List()
+    }
+
+    fn Get(self, key String) SValue {
+        const e = values.ValueOr<OrderedEntrySValue>(self.Index().Get(key), NoOrderedEntrySValue())
+        return e.Value() if !e.IsNull() else NoSValue()
+    }
+
+    fn Set(self, key String, valueValue SValue) void {
+        var e = values.ValueOr<OrderedEntrySValue>(self.Index().Get(key), NoOrderedEntrySValue())
+        if !e.IsNull() {
+            e.SetValue(valueValue.Clone())
+            return
+        }
+        e = NewOrderedEntrySValue(key, valueValue)
+        self.List().Add(e.Clone())
+        self.Index().Set(strings.Copy(key), e.Clone())
+    }
+
+    fn HasKey(self, key String) bool {
+        return self.Index().Has(key)
+    }
+
+    fn Unset(self, key String) void {
+        const e = values.ValueOr<OrderedEntrySValue>(self.Index().Get(key), NoOrderedEntrySValue())
+        if e.IsNull() return
+        discard self.Index().Unset(key)
+        discard self.List().Remove(e)
+    }
+
+    fn Clear(self) void {
+        self.List().Clear()
+        self.Index().Clear()
+    }
+}
+
+fn NoOrderedMapSValue() OrderedMapSValue { OrderedMapSValue { cell = cells.NullCell<orderedMapSValueData>() } }
+
+fn orderedMapSValueFields() orderedMapSValueData {
+
+    orderedMapSValueData {
+        list = cells.Handles<OrderedEntrySValue>()
+        index = cells.TextMap<OrderedEntrySValue>(fn(value OrderedEntrySValue) OrderedEntrySValue { value.Clone() })
+    }
+}
+
+fn freshOrderedMapSValue() OrderedMapSValue {
+
+    OrderedMapSValue { cell = cells.NewCell(orderedMapSValueFields()) }
+}
+
+fn NewOrderedMapSValue() OrderedMapSValue {
+    const made = freshOrderedMapSValue()
+    made
+}
+
+struct orderedMapData {
+    list cells.List<OrderedEntry>
+    index cells.Map<String, OrderedEntry>
+}
+
+struct OrderedMap implements cells.Handle<OrderedMap> {
+    cell cells.Cell<orderedMapData>
+
+    fn Clone(self) OrderedMap { OrderedMap { cell = self.cell.Clone() } }
+
+    fn Same(self, other OrderedMap) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn List(self) cells.List<OrderedEntry> { cells.Read(self.cell, fn(data orderedMapData) cells.List<OrderedEntry> { data.list.Clone() }) }
+
+    fn SetList(self, value cells.List<OrderedEntry>) void { self.cell.Edit(fn(&data orderedMapData) void capture(value) { data.list = value.Clone() }) }
+
+    fn Index(self) cells.Map<String, OrderedEntry> { cells.Read(self.cell, fn(data orderedMapData) cells.Map<String, OrderedEntry> { data.index.Clone() }) }
+
+    fn SetIndex(self, value cells.Map<String, OrderedEntry>) void { self.cell.Edit(fn(&data orderedMapData) void capture(value) { data.index = value.Clone() }) }
+
+    fn Size(self) i32 {
+        return self.List().Size()
+    }
+
+    fn Entries(self) cells.List<OrderedEntry> {
+        return self.List()
+    }
+
+    fn Get(self, key String) String {
+        const e = values.ValueOr<OrderedEntry>(self.Index().Get(key), NoOrderedEntry())
+        return cells.OrEmpty(.Some(e.Value()) if !e.IsNull() else .None)
+    }
+
+    fn Set(self, key String, valueValue String) void {
+        var e = values.ValueOr<OrderedEntry>(self.Index().Get(key), NoOrderedEntry())
+        if !e.IsNull() {
+            e.SetValue(strings.Copy(valueValue))
+            return
+        }
+        e = NewOrderedEntry(key, valueValue)
+        self.List().Add(e.Clone())
+        self.Index().Set(strings.Copy(key), e.Clone())
+    }
+
+    fn HasKey(self, key String) bool {
+        return self.Index().Has(key)
+    }
+
+    fn Unset(self, key String) void {
+        const e = values.ValueOr<OrderedEntry>(self.Index().Get(key), NoOrderedEntry())
+        if e.IsNull() return
+        discard self.Index().Unset(key)
+        discard self.List().Remove(e)
+    }
+
+    fn Clear(self) void {
+        self.List().Clear()
+        self.Index().Clear()
+    }
+}
+
+fn NoOrderedMap() OrderedMap { OrderedMap { cell = cells.NullCell<orderedMapData>() } }
+
+fn orderedMapFields() orderedMapData {
+
+    orderedMapData {
+        list = cells.Handles<OrderedEntry>()
+        index = cells.TextMap<OrderedEntry>(fn(value OrderedEntry) OrderedEntry { value.Clone() })
+    }
+}
+
+fn freshOrderedMap() OrderedMap {
+
+    OrderedMap { cell = cells.NewCell(orderedMapFields()) }
+}
+
+fn NewOrderedMap() OrderedMap {
+    const made = freshOrderedMap()
+    made
+}

@@ -1,0 +1,1653 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.platform
+import sinty.streams
+import sinty.values
+import std.format
+import std.text as strings
+
+enum EngineKind {
+    Sqlite
+    Postgresql
+    Mysql
+}
+
+methods EngineKind {
+    fn Value(self) i32 {
+        match self {
+            Sqlite: 0
+            Postgresql: 1
+            Mysql: 2
+        }
+    }
+
+    fn IdValue(self) String {
+        match self {
+            Postgresql: {
+                return "postgresql"
+            }
+            Mysql: {
+                return "mysql"
+            }
+            _: {
+                return "sqlite"
+            }
+        }
+    }
+
+    fn Label(self) String {
+        match self {
+            Postgresql: {
+                return "PostgreSQL"
+            }
+            Mysql: {
+                return "MySQL / MariaDB"
+            }
+            _: {
+                return "SQLite"
+            }
+        }
+    }
+
+    fn DefaultPort(self) i32 {
+        match self {
+            Postgresql: {
+                return 5432
+            }
+            Mysql: {
+                return 3306
+            }
+            _: {
+                return 0
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn EngineKindOf(value i32) EngineKind {
+    if value == 1 return EngineKind.Postgresql
+    if value == 2 return EngineKind.Mysql
+    EngineKind.Sqlite
+}
+
+fn EngineKindFromId(s String) EngineKind {
+    if s == "postgresql" return EngineKind.Postgresql
+    if s == "mysql" return EngineKind.Mysql
+    return EngineKind.Sqlite
+}
+
+enum SslMode {
+    Disable
+    Prefer
+    Require
+    VerifyFull
+}
+
+methods SslMode {
+    fn Value(self) i32 {
+        match self {
+            Disable: 0
+            Prefer: 1
+            Require: 2
+            VerifyFull: 3
+        }
+    }
+
+    fn IdValue(self) String {
+        match self {
+            Disable: {
+                return "disable"
+            }
+            Require: {
+                return "require"
+            }
+            VerifyFull: {
+                return "verify-full"
+            }
+            _: {
+                return "prefer"
+            }
+        }
+    }
+
+    fn Label(self) String {
+        match self {
+            Disable: {
+                return i18n.Tr("Disabled")
+            }
+            Require: {
+                return i18n.Tr("Required")
+            }
+            VerifyFull: {
+                return i18n.Tr("Required and Verified")
+            }
+            _: {
+                return i18n.Tr("When Available")
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn SslModeOf(value i32) SslMode {
+    if value == 1 return SslMode.Prefer
+    if value == 2 return SslMode.Require
+    if value == 3 return SslMode.VerifyFull
+    SslMode.Disable
+}
+
+fn SslModeFromId(s String) SslMode {
+    if s == "disable" return SslMode.Disable
+    if s == "require" return SslMode.Require
+    if s == "verify-full" return SslMode.VerifyFull
+    return SslMode.Prefer
+}
+
+enum ObjectKind {
+    Database
+    Schema
+    Table
+    View
+    MaterializedView
+    Index
+    Function
+    Procedure
+    Trigger
+    Sequence
+    Event
+}
+
+methods ObjectKind {
+    fn Value(self) i32 {
+        match self {
+            Database: 0
+            Schema: 1
+            Table: 2
+            View: 3
+            MaterializedView: 4
+            Index: 5
+            Function: 6
+            Procedure: 7
+            Trigger: 8
+            Sequence: 9
+            Event: 10
+        }
+    }
+
+    fn Label(self) String {
+        match self {
+            Database: {
+                return i18n.Tr("Database")
+            }
+            Schema: {
+                return i18n.Tr("Schema")
+            }
+            Table: {
+                return i18n.Tr("Table")
+            }
+            View: {
+                return i18n.Tr("View")
+            }
+            MaterializedView: {
+                return i18n.Tr("Materialized View")
+            }
+            Index: {
+                return i18n.Tr("Index")
+            }
+            Function: {
+                return i18n.Tr("Function")
+            }
+            Procedure: {
+                return i18n.Tr("Procedure")
+            }
+            Trigger: {
+                return i18n.Tr("Trigger")
+            }
+            Sequence: {
+                return i18n.Tr("Sequence")
+            }
+            _: {
+                return i18n.Tr("Event")
+            }
+        }
+    }
+
+    fn Plural(self) String {
+        match self {
+            Database: {
+                return i18n.Tr("Databases")
+            }
+            Schema: {
+                return i18n.Tr("Schemas")
+            }
+            Table: {
+                return i18n.Tr("Tables")
+            }
+            View: {
+                return i18n.Tr("Views")
+            }
+            MaterializedView: {
+                return i18n.Tr("Materialized Views")
+            }
+            Index: {
+                return i18n.Tr("Indexes")
+            }
+            Function: {
+                return i18n.Tr("Functions")
+            }
+            Procedure: {
+                return i18n.Tr("Procedures")
+            }
+            Trigger: {
+                return i18n.Tr("Triggers")
+            }
+            Sequence: {
+                return i18n.Tr("Sequences")
+            }
+            _: {
+                return i18n.Tr("Events")
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn ObjectKindOf(value i32) ObjectKind {
+    if value == 1 return ObjectKind.Schema
+    if value == 2 return ObjectKind.Table
+    if value == 3 return ObjectKind.View
+    if value == 4 return ObjectKind.MaterializedView
+    if value == 5 return ObjectKind.Index
+    if value == 6 return ObjectKind.Function
+    if value == 7 return ObjectKind.Procedure
+    if value == 8 return ObjectKind.Trigger
+    if value == 9 return ObjectKind.Sequence
+    if value == 10 return ObjectKind.Event
+    ObjectKind.Database
+}
+
+struct connectionConfigData {
+    id String
+    name String
+    kind EngineKind
+    host String
+    port i32
+    user String
+    database String
+    socketPath String
+    filePath String
+    sslMode SslMode
+    sslCaFile String
+    sshEnabled bool
+    sshHost String
+    sshPort i32
+    sshUser String
+    sshKeyFile String
+    sshUsePassword bool
+    color String
+    readOnly bool
+    connectTimeout i32
+    tlsServerName String
+}
+
+struct ConnectionConfig implements cells.Handle<ConnectionConfig> {
+    cell cells.Cell<connectionConfigData>
+
+    fn Clone(self) ConnectionConfig { ConnectionConfig { cell = self.cell.Clone() } }
+
+    fn Same(self, other ConnectionConfig) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data connectionConfigData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data connectionConfigData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data connectionConfigData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data connectionConfigData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Kind(self) EngineKind { cells.Read(self.cell, fn(data connectionConfigData) EngineKind { data.kind }) }
+
+    fn SetKind(self, value EngineKind) void { self.cell.Edit(fn(&data connectionConfigData) void capture(value) { data.kind = value }) }
+
+    fn Host(self) String { cells.Read(self.cell, fn(data connectionConfigData) String { strings.Copy(data.host) }) }
+
+    fn SetHost(self, value String) void { self.cell.Edit(fn(&data connectionConfigData) void capture(value) { data.host = strings.Copy(value) }) }
+
+    fn Port(self) i32 { cells.Read(self.cell, fn(data connectionConfigData) i32 { data.port }) }
+
+    fn SetPort(self, value i32) void { self.cell.Edit(fn(&data connectionConfigData) void capture(value) { data.port = value }) }
+
+    fn User(self) String { cells.Read(self.cell, fn(data connectionConfigData) String { strings.Copy(data.user) }) }
+
+    fn SetUser(self, value String) void { self.cell.Edit(fn(&data connectionConfigData) void capture(value) { data.user = strings.Copy(value) }) }
+
+    fn Database(self) String { cells.Read(self.cell, fn(data connectionConfigData) String { strings.Copy(data.database) }) }
+
+    fn SetDatabase(self, value String) void { self.cell.Edit(fn(&data connectionConfigData) void capture(value) { data.database = strings.Copy(value) }) }
+
+    fn SocketPath(self) String { cells.Read(self.cell, fn(data connectionConfigData) String { strings.Copy(data.socketPath) }) }
+
+    fn SetSocketPath(self, value String) void { self.cell.Edit(fn(&data connectionConfigData) void capture(value) { data.socketPath = strings.Copy(value) }) }
+
+    fn FilePath(self) String { cells.Read(self.cell, fn(data connectionConfigData) String { strings.Copy(data.filePath) }) }
+
+    fn SetFilePath(self, value String) void { self.cell.Edit(fn(&data connectionConfigData) void capture(value) { data.filePath = strings.Copy(value) }) }
+
+    fn SslMode(self) SslMode { cells.Read(self.cell, fn(data connectionConfigData) SslMode { data.sslMode }) }
+
+    fn SetSslMode(self, value SslMode) void { self.cell.Edit(fn(&data connectionConfigData) void capture(value) { data.sslMode = value }) }
+
+    fn SslCaFile(self) String { cells.Read(self.cell, fn(data connectionConfigData) String { strings.Copy(data.sslCaFile) }) }
+
+    fn SetSslCaFile(self, value String) void { self.cell.Edit(fn(&data connectionConfigData) void capture(value) { data.sslCaFile = strings.Copy(value) }) }
+
+    fn SshEnabled(self) bool { cells.Read(self.cell, fn(data connectionConfigData) bool { data.sshEnabled }) }
+
+    fn SetSshEnabled(self, value bool) void { self.cell.Edit(fn(&data connectionConfigData) void capture(value) { data.sshEnabled = value }) }
+
+    fn SshHost(self) String { cells.Read(self.cell, fn(data connectionConfigData) String { strings.Copy(data.sshHost) }) }
+
+    fn SetSshHost(self, value String) void { self.cell.Edit(fn(&data connectionConfigData) void capture(value) { data.sshHost = strings.Copy(value) }) }
+
+    fn SshPort(self) i32 { cells.Read(self.cell, fn(data connectionConfigData) i32 { data.sshPort }) }
+
+    fn SetSshPort(self, value i32) void { self.cell.Edit(fn(&data connectionConfigData) void capture(value) { data.sshPort = value }) }
+
+    fn SshUser(self) String { cells.Read(self.cell, fn(data connectionConfigData) String { strings.Copy(data.sshUser) }) }
+
+    fn SetSshUser(self, value String) void { self.cell.Edit(fn(&data connectionConfigData) void capture(value) { data.sshUser = strings.Copy(value) }) }
+
+    fn SshKeyFile(self) String { cells.Read(self.cell, fn(data connectionConfigData) String { strings.Copy(data.sshKeyFile) }) }
+
+    fn SetSshKeyFile(self, value String) void { self.cell.Edit(fn(&data connectionConfigData) void capture(value) { data.sshKeyFile = strings.Copy(value) }) }
+
+    fn SshUsePassword(self) bool { cells.Read(self.cell, fn(data connectionConfigData) bool { data.sshUsePassword }) }
+
+    fn SetSshUsePassword(self, value bool) void { self.cell.Edit(fn(&data connectionConfigData) void capture(value) { data.sshUsePassword = value }) }
+
+    fn Color(self) String { cells.Read(self.cell, fn(data connectionConfigData) String { strings.Copy(data.color) }) }
+
+    fn SetColor(self, value String) void { self.cell.Edit(fn(&data connectionConfigData) void capture(value) { data.color = strings.Copy(value) }) }
+
+    fn ReadOnly(self) bool { cells.Read(self.cell, fn(data connectionConfigData) bool { data.readOnly }) }
+
+    fn SetReadOnly(self, value bool) void { self.cell.Edit(fn(&data connectionConfigData) void capture(value) { data.readOnly = value }) }
+
+    fn ConnectTimeout(self) i32 { cells.Read(self.cell, fn(data connectionConfigData) i32 { data.connectTimeout }) }
+
+    fn SetConnectTimeout(self, value i32) void { self.cell.Edit(fn(&data connectionConfigData) void capture(value) { data.connectTimeout = value }) }
+
+    fn TlsServerName(self) String { cells.Read(self.cell, fn(data connectionConfigData) String { strings.Copy(data.tlsServerName) }) }
+
+    fn SetTlsServerName(self, value String) void { self.cell.Edit(fn(&data connectionConfigData) void capture(value) { data.tlsServerName = strings.Copy(value) }) }
+
+    fn Copy(self) ConnectionConfig {
+        const c = NewConnectionConfig()
+        c.SetIdValue(self.IdValue())
+        c.SetName(self.Name())
+        c.SetKind(self.Kind())
+        c.SetHost(self.Host())
+        c.SetPort(self.Port())
+        c.SetUser(self.User())
+        c.SetDatabase(self.Database())
+        c.SetSocketPath(self.SocketPath())
+        c.SetFilePath(self.FilePath())
+        c.SetSslMode(self.SslMode())
+        c.SetSslCaFile(self.SslCaFile())
+        c.SetSshEnabled(self.SshEnabled())
+        c.SetSshHost(self.SshHost())
+        c.SetSshPort(self.SshPort())
+        c.SetSshUser(self.SshUser())
+        c.SetSshKeyFile(self.SshKeyFile())
+        c.SetSshUsePassword(self.SshUsePassword())
+        c.SetColor(self.Color())
+        c.SetReadOnly(self.ReadOnly())
+        c.SetConnectTimeout(self.ConnectTimeout())
+        c.SetTlsServerName(self.TlsServerName())
+        return c
+    }
+
+    fn TlsHost(self) String {
+        if self.TlsServerName() != "" return self.TlsServerName()
+        return self.Host() if self.Host() != "" else "localhost"
+    }
+
+    fn EffectivePort(self) i32 {
+        return self.Port() if self.Port() > 0 else self.Kind().DefaultPort()
+    }
+
+    fn Summary(self) String {
+        if self.Kind() == EngineKind.Sqlite return self.FilePath()
+        const where = self.SocketPath() if self.SocketPath() != "" else self.Host() + ":" + format.I32(self.EffectivePort())
+        const who = self.User() + "@" if self.User() != "" else ""
+        const db = "/" + self.Database() if self.Database() != "" else ""
+        return who + where + db
+    }
+}
+
+fn NoConnectionConfig() ConnectionConfig { ConnectionConfig { cell = cells.NullCell<connectionConfigData>() } }
+
+fn connectionConfigFields() connectionConfigData {
+
+    connectionConfigData {
+        id = ""
+        name = ""
+        kind = EngineKind.Postgresql
+        host = "127.0.0.1"
+        port = 0
+        user = ""
+        database = ""
+        socketPath = ""
+        filePath = ""
+        sslMode = SslMode.Prefer
+        sslCaFile = ""
+        sshEnabled = false
+        sshHost = ""
+        sshPort = 22
+        sshUser = ""
+        sshKeyFile = ""
+        sshUsePassword = false
+        color = ""
+        readOnly = false
+        connectTimeout = 10
+        tlsServerName = ""
+    }
+}
+
+fn freshConnectionConfig() ConnectionConfig {
+
+    ConnectionConfig { cell = cells.NewCell(connectionConfigFields()) }
+}
+
+fn NewConnectionConfig() ConnectionConfig {
+    const made = freshConnectionConfig()
+    made
+}
+
+struct columnMetaData {
+    name String
+    typeName String
+    typeOid u32
+    table String
+    origin String
+}
+
+struct ColumnMeta implements cells.Handle<ColumnMeta> {
+    cell cells.Cell<columnMetaData>
+
+    fn Clone(self) ColumnMeta { ColumnMeta { cell = self.cell.Clone() } }
+
+    fn Same(self, other ColumnMeta) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data columnMetaData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data columnMetaData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn TypeName(self) String { cells.Read(self.cell, fn(data columnMetaData) String { strings.Copy(data.typeName) }) }
+
+    fn SetTypeName(self, value String) void { self.cell.Edit(fn(&data columnMetaData) void capture(value) { data.typeName = strings.Copy(value) }) }
+
+    fn TypeOid(self) u32 { cells.Read(self.cell, fn(data columnMetaData) u32 { data.typeOid }) }
+
+    fn SetTypeOid(self, value u32) void { self.cell.Edit(fn(&data columnMetaData) void capture(value) { data.typeOid = value }) }
+
+    fn Table(self) String { cells.Read(self.cell, fn(data columnMetaData) String { strings.Copy(data.table) }) }
+
+    fn SetTable(self, value String) void { self.cell.Edit(fn(&data columnMetaData) void capture(value) { data.table = strings.Copy(value) }) }
+
+    fn Origin(self) String { cells.Read(self.cell, fn(data columnMetaData) String { strings.Copy(data.origin) }) }
+
+    fn SetOrigin(self, value String) void { self.cell.Edit(fn(&data columnMetaData) void capture(value) { data.origin = strings.Copy(value) }) }
+}
+
+fn NoColumnMeta() ColumnMeta { ColumnMeta { cell = cells.NullCell<columnMetaData>() } }
+
+fn columnMetaFields() columnMetaData {
+
+    columnMetaData {
+        name = ""
+        typeName = ""
+        typeOid = 0
+        table = ""
+        origin = ""
+    }
+}
+
+fn freshColumnMeta() ColumnMeta {
+
+    ColumnMeta { cell = cells.NewCell(columnMetaFields()) }
+}
+
+fn NewColumnMeta(name String) ColumnMeta {
+    const made = freshColumnMeta()
+    made.SetName(strings.Copy(name))
+    made
+}
+
+struct queryResultData {
+    columns cells.List<ColumnMeta>
+    rows cells.List<Row>
+    affected i64
+    command String
+    truncated bool
+    elapsedMs f64
+    notices cells.List<String>
+}
+
+struct QueryResult implements cells.Handle<QueryResult> {
+    cell cells.Cell<queryResultData>
+
+    fn Clone(self) QueryResult { QueryResult { cell = self.cell.Clone() } }
+
+    fn Same(self, other QueryResult) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Columns(self) cells.List<ColumnMeta> { cells.Read(self.cell, fn(data queryResultData) cells.List<ColumnMeta> { data.columns.Clone() }) }
+
+    fn SetColumns(self, value cells.List<ColumnMeta>) void { self.cell.Edit(fn(&data queryResultData) void capture(value) { data.columns = value.Clone() }) }
+
+    fn Rows(self) cells.List<Row> { cells.Read(self.cell, fn(data queryResultData) cells.List<Row> { data.rows.Clone() }) }
+
+    fn SetRows(self, value cells.List<Row>) void { self.cell.Edit(fn(&data queryResultData) void capture(value) { data.rows = value.Clone() }) }
+
+    fn Affected(self) i64 { cells.Read(self.cell, fn(data queryResultData) i64 { data.affected }) }
+
+    fn SetAffected(self, value i64) void { self.cell.Edit(fn(&data queryResultData) void capture(value) { data.affected = value }) }
+
+    fn Command(self) String { cells.Read(self.cell, fn(data queryResultData) String { strings.Copy(data.command) }) }
+
+    fn SetCommand(self, value String) void { self.cell.Edit(fn(&data queryResultData) void capture(value) { data.command = strings.Copy(value) }) }
+
+    fn Truncated(self) bool { cells.Read(self.cell, fn(data queryResultData) bool { data.truncated }) }
+
+    fn SetTruncated(self, value bool) void { self.cell.Edit(fn(&data queryResultData) void capture(value) { data.truncated = value }) }
+
+    fn ElapsedMs(self) f64 { cells.Read(self.cell, fn(data queryResultData) f64 { data.elapsedMs }) }
+
+    fn SetElapsedMs(self, value f64) void { self.cell.Edit(fn(&data queryResultData) void capture(value) { data.elapsedMs = value }) }
+
+    fn Notices(self) cells.List<String> { cells.Read(self.cell, fn(data queryResultData) cells.List<String> { data.notices.Clone() }) }
+
+    fn SetNotices(self, value cells.List<String>) void { self.cell.Edit(fn(&data queryResultData) void capture(value) { data.notices = value.Clone() }) }
+
+    fn HasRows(self) bool {
+        return self.Columns().Size() > 0
+    }
+
+    fn IndexOf(self, column String) i32 {
+        for i in range(0, self.Columns().Size(), 1) {
+            if platform.CaseFold(self.Columns().At(i).Name()) == platform.CaseFold(column) return i
+        }
+        return -1
+    }
+
+    fn Text(self, row i32, column String) String {
+        const i = self.IndexOf(column)
+        if i < 0 || row >= self.Rows().Size() return ""
+        return self.Rows().At(row).Get(i).ToString()
+    }
+}
+
+fn NoQueryResult() QueryResult { QueryResult { cell = cells.NullCell<queryResultData>() } }
+
+fn queryResultFields() queryResultData {
+
+    queryResultData {
+        columns = cells.Handles<ColumnMeta>()
+        rows = cells.Handles<Row>()
+        affected = -1
+        command = ""
+        truncated = false
+        elapsedMs = 0.0
+        notices = cells.Texts()
+    }
+}
+
+fn freshQueryResult() QueryResult {
+
+    QueryResult { cell = cells.NewCell(queryResultFields()) }
+}
+
+fn NewQueryResult() QueryResult {
+    const made = freshQueryResult()
+    made
+}
+
+struct cursorData {
+    columns cells.List<ColumnMeta>
+    done bool
+}
+
+enum cursorSort {
+    Plain
+    MysqlCursor(cells.Cell<mysqlCursorData>)
+    PgCursor(cells.Cell<pgCursorData>)
+    SqliteCursor(cells.Cell<sqliteCursorData>)
+}
+
+methods cursorSort {
+    fn Clone(self) cursorSort {
+        match self {
+            Plain: .Plain
+            MysqlCursor(held): .MysqlCursor(held.Clone())
+            PgCursor(held): .PgCursor(held.Clone())
+            SqliteCursor(held): .SqliteCursor(held.Clone())
+        }
+    }
+
+    fn asMysqlCursor(self, node Cursor) MysqlCursor {
+        match self {
+            MysqlCursor(held): MysqlCursor { base = node.Clone() cell = held.Clone() }
+            _: NoMysqlCursor()
+        }
+    }
+
+    fn isMysqlCursor(self) bool {
+        match self {
+            MysqlCursor(_held): true
+            _: false
+        }
+    }
+
+    fn asPgCursor(self, node Cursor) PgCursor {
+        match self {
+            PgCursor(held): PgCursor { base = node.Clone() cell = held.Clone() }
+            _: NoPgCursor()
+        }
+    }
+
+    fn isPgCursor(self) bool {
+        match self {
+            PgCursor(_held): true
+            _: false
+        }
+    }
+
+    fn asSqliteCursor(self, node Cursor) SqliteCursor {
+        match self {
+            SqliteCursor(held): SqliteCursor { base = node.Clone() cell = held.Clone() }
+            _: NoSqliteCursor()
+        }
+    }
+
+    fn isSqliteCursor(self) bool {
+        match self {
+            SqliteCursor(_held): true
+            _: false
+        }
+    }
+}
+
+struct Cursor implements cells.Handle<Cursor> {
+    cell cells.Cell<cursorData>
+    sort cursorSort
+
+    fn Clone(self) Cursor { Cursor { cell = self.cell.Clone() sort = self.sort.Clone() } }
+
+    fn Same(self, other Cursor) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Columns(self) cells.List<ColumnMeta> { cells.Read(self.cell, fn(data cursorData) cells.List<ColumnMeta> { data.columns.Clone() }) }
+
+    fn SetColumns(self, value cells.List<ColumnMeta>) void { self.cell.Edit(fn(&data cursorData) void capture(value) { data.columns = value.Clone() }) }
+
+    fn Done(self) bool { cells.Read(self.cell, fn(data cursorData) bool { data.done }) }
+
+    fn SetDone(self, value bool) void { self.cell.Edit(fn(&data cursorData) void capture(value) { data.done = value }) }
+
+    fn Fetch(self, maxRows i32, cancellable streams.Cancellable) Result<cells.List<Row>, values.Fault> {
+        if self.IsSqliteCursor() return self.AsSqliteCursor().Fetch(maxRows, cancellable)
+        if self.IsPgCursor() return self.AsPgCursor().Fetch(maxRows, cancellable)
+        if self.IsMysqlCursor() return self.AsMysqlCursor().Fetch(maxRows, cancellable)
+        panic("abstract")
+    }
+
+    fn CloseAsync(self) Result<bool, values.Fault> {
+        if self.IsSqliteCursor() return self.AsSqliteCursor().CloseAsync()
+        if self.IsPgCursor() return self.AsPgCursor().CloseAsync()
+        if self.IsMysqlCursor() return self.AsMysqlCursor().CloseAsync()
+        panic("abstract")
+    }
+
+    fn AsMysqlCursor(self) MysqlCursor { self.sort.asMysqlCursor(self) }
+
+    fn IsMysqlCursor(self) bool { self.sort.isMysqlCursor() }
+
+    fn AsPgCursor(self) PgCursor { self.sort.asPgCursor(self) }
+
+    fn IsPgCursor(self) bool { self.sort.isPgCursor() }
+
+    fn AsSqliteCursor(self) SqliteCursor { self.sort.asSqliteCursor(self) }
+
+    fn IsSqliteCursor(self) bool { self.sort.isSqliteCursor() }
+}
+
+fn NoCursor() Cursor { Cursor { cell = cells.NullCell<cursorData>() sort = .Plain } }
+
+fn cursorFields() cursorData {
+
+    cursorData {
+        columns = cells.Handles<ColumnMeta>()
+        done = false
+    }
+}
+
+struct catalogObjectData {
+    kind ObjectKind
+    schema String
+    name String
+    parent String
+    comment String
+    detail String
+    rowEstimate i64
+}
+
+struct CatalogObject implements cells.Handle<CatalogObject> {
+    cell cells.Cell<catalogObjectData>
+
+    fn Clone(self) CatalogObject { CatalogObject { cell = self.cell.Clone() } }
+
+    fn Same(self, other CatalogObject) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) ObjectKind { cells.Read(self.cell, fn(data catalogObjectData) ObjectKind { data.kind }) }
+
+    fn SetKind(self, value ObjectKind) void { self.cell.Edit(fn(&data catalogObjectData) void capture(value) { data.kind = value }) }
+
+    fn Schema(self) String { cells.Read(self.cell, fn(data catalogObjectData) String { strings.Copy(data.schema) }) }
+
+    fn SetSchema(self, value String) void { self.cell.Edit(fn(&data catalogObjectData) void capture(value) { data.schema = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data catalogObjectData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data catalogObjectData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Parent(self) String { cells.Read(self.cell, fn(data catalogObjectData) String { strings.Copy(data.parent) }) }
+
+    fn SetParent(self, value String) void { self.cell.Edit(fn(&data catalogObjectData) void capture(value) { data.parent = strings.Copy(value) }) }
+
+    fn Comment(self) String { cells.Read(self.cell, fn(data catalogObjectData) String { strings.Copy(data.comment) }) }
+
+    fn SetComment(self, value String) void { self.cell.Edit(fn(&data catalogObjectData) void capture(value) { data.comment = strings.Copy(value) }) }
+
+    fn Detail(self) String { cells.Read(self.cell, fn(data catalogObjectData) String { strings.Copy(data.detail) }) }
+
+    fn SetDetail(self, value String) void { self.cell.Edit(fn(&data catalogObjectData) void capture(value) { data.detail = strings.Copy(value) }) }
+
+    fn RowEstimate(self) i64 { cells.Read(self.cell, fn(data catalogObjectData) i64 { data.rowEstimate }) }
+
+    fn SetRowEstimate(self, value i64) void { self.cell.Edit(fn(&data catalogObjectData) void capture(value) { data.rowEstimate = value }) }
+}
+
+fn NoCatalogObject() CatalogObject { CatalogObject { cell = cells.NullCell<catalogObjectData>() } }
+
+fn catalogObjectFields() catalogObjectData {
+
+    catalogObjectData {
+        kind = ObjectKind.Database
+        schema = ""
+        name = ""
+        parent = ""
+        comment = ""
+        detail = ""
+        rowEstimate = -1
+    }
+}
+
+fn freshCatalogObject() CatalogObject {
+
+    CatalogObject { cell = cells.NewCell(catalogObjectFields()) }
+}
+
+fn NewCatalogObject(kind ObjectKind, schema String, name String) CatalogObject {
+    const made = freshCatalogObject()
+    made.SetKind(kind)
+    made.SetSchema(strings.Copy(schema))
+    made.SetName(strings.Copy(name))
+    made
+}
+
+struct columnInfoData {
+    name String
+    dataType String
+    nullable bool
+    defaultExpr String
+    comment String
+    primaryKey bool
+    autoIncrement bool
+    position i32
+}
+
+struct ColumnInfo implements cells.Handle<ColumnInfo> {
+    cell cells.Cell<columnInfoData>
+
+    fn Clone(self) ColumnInfo { ColumnInfo { cell = self.cell.Clone() } }
+
+    fn Same(self, other ColumnInfo) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data columnInfoData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data columnInfoData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn DataType(self) String { cells.Read(self.cell, fn(data columnInfoData) String { strings.Copy(data.dataType) }) }
+
+    fn SetDataType(self, value String) void { self.cell.Edit(fn(&data columnInfoData) void capture(value) { data.dataType = strings.Copy(value) }) }
+
+    fn Nullable(self) bool { cells.Read(self.cell, fn(data columnInfoData) bool { data.nullable }) }
+
+    fn SetNullable(self, value bool) void { self.cell.Edit(fn(&data columnInfoData) void capture(value) { data.nullable = value }) }
+
+    fn DefaultExpr(self) String { cells.Read(self.cell, fn(data columnInfoData) String { strings.Copy(data.defaultExpr) }) }
+
+    fn SetDefaultExpr(self, value String) void { self.cell.Edit(fn(&data columnInfoData) void capture(value) { data.defaultExpr = strings.Copy(value) }) }
+
+    fn Comment(self) String { cells.Read(self.cell, fn(data columnInfoData) String { strings.Copy(data.comment) }) }
+
+    fn SetComment(self, value String) void { self.cell.Edit(fn(&data columnInfoData) void capture(value) { data.comment = strings.Copy(value) }) }
+
+    fn PrimaryKey(self) bool { cells.Read(self.cell, fn(data columnInfoData) bool { data.primaryKey }) }
+
+    fn SetPrimaryKey(self, value bool) void { self.cell.Edit(fn(&data columnInfoData) void capture(value) { data.primaryKey = value }) }
+
+    fn AutoIncrement(self) bool { cells.Read(self.cell, fn(data columnInfoData) bool { data.autoIncrement }) }
+
+    fn SetAutoIncrement(self, value bool) void { self.cell.Edit(fn(&data columnInfoData) void capture(value) { data.autoIncrement = value }) }
+
+    fn Position(self) i32 { cells.Read(self.cell, fn(data columnInfoData) i32 { data.position }) }
+
+    fn SetPosition(self, value i32) void { self.cell.Edit(fn(&data columnInfoData) void capture(value) { data.position = value }) }
+
+    fn Copy(self) ColumnInfo {
+        const c = NewColumnInfo()
+        c.SetName(self.Name())
+        c.SetDataType(self.DataType())
+        c.SetNullable(self.Nullable())
+        c.SetDefaultExpr(self.DefaultExpr())
+        c.SetComment(self.Comment())
+        c.SetPrimaryKey(self.PrimaryKey())
+        c.SetAutoIncrement(self.AutoIncrement())
+        c.SetPosition(self.Position())
+        return c
+    }
+
+    fn SameDefinition(self, o ColumnInfo) bool {
+        return self.DataType() == o.DataType() && self.Nullable() == o.Nullable() && self.DefaultExpr() == o.DefaultExpr() && self.Comment() == o.Comment()
+    }
+}
+
+fn NoColumnInfo() ColumnInfo { ColumnInfo { cell = cells.NullCell<columnInfoData>() } }
+
+fn columnInfoFields() columnInfoData {
+
+    columnInfoData {
+        name = ""
+        dataType = ""
+        nullable = true
+        defaultExpr = ""
+        comment = ""
+        primaryKey = false
+        autoIncrement = false
+        position = 0
+    }
+}
+
+fn freshColumnInfo() ColumnInfo {
+
+    ColumnInfo { cell = cells.NewCell(columnInfoFields()) }
+}
+
+fn NewColumnInfo() ColumnInfo {
+    const made = freshColumnInfo()
+    made
+}
+
+struct indexInfoData {
+    name String
+    columns cells.List<String>
+    unique bool
+    primary bool
+    method String
+}
+
+struct IndexInfo implements cells.Handle<IndexInfo> {
+    cell cells.Cell<indexInfoData>
+
+    fn Clone(self) IndexInfo { IndexInfo { cell = self.cell.Clone() } }
+
+    fn Same(self, other IndexInfo) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data indexInfoData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data indexInfoData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Columns(self) cells.List<String> { cells.Read(self.cell, fn(data indexInfoData) cells.List<String> { data.columns.Clone() }) }
+
+    fn SetColumns(self, value cells.List<String>) void { self.cell.Edit(fn(&data indexInfoData) void capture(value) { data.columns = value.Clone() }) }
+
+    fn Unique(self) bool { cells.Read(self.cell, fn(data indexInfoData) bool { data.unique }) }
+
+    fn SetUnique(self, value bool) void { self.cell.Edit(fn(&data indexInfoData) void capture(value) { data.unique = value }) }
+
+    fn Primary(self) bool { cells.Read(self.cell, fn(data indexInfoData) bool { data.primary }) }
+
+    fn SetPrimary(self, value bool) void { self.cell.Edit(fn(&data indexInfoData) void capture(value) { data.primary = value }) }
+
+    fn Method(self) String { cells.Read(self.cell, fn(data indexInfoData) String { strings.Copy(data.method) }) }
+
+    fn SetMethod(self, value String) void { self.cell.Edit(fn(&data indexInfoData) void capture(value) { data.method = strings.Copy(value) }) }
+
+    fn Copy(self) IndexInfo {
+        const i = NewIndexInfo()
+        i.SetName(self.Name())
+        i.SetColumns(self.Columns().Copy())
+        i.SetUnique(self.Unique())
+        i.SetPrimary(self.Primary())
+        i.SetMethod(self.Method())
+        return i
+    }
+}
+
+fn NoIndexInfo() IndexInfo { IndexInfo { cell = cells.NullCell<indexInfoData>() } }
+
+fn indexInfoFields() indexInfoData {
+
+    indexInfoData {
+        name = ""
+        columns = cells.Texts()
+        unique = false
+        primary = false
+        method = ""
+    }
+}
+
+fn freshIndexInfo() IndexInfo {
+
+    IndexInfo { cell = cells.NewCell(indexInfoFields()) }
+}
+
+fn NewIndexInfo() IndexInfo {
+    const made = freshIndexInfo()
+    made
+}
+
+struct foreignKeyInfoData {
+    name String
+    columns cells.List<String>
+    refSchema String
+    refTable String
+    refColumns cells.List<String>
+    onUpdate String
+    onDelete String
+}
+
+struct ForeignKeyInfo implements cells.Handle<ForeignKeyInfo> {
+    cell cells.Cell<foreignKeyInfoData>
+
+    fn Clone(self) ForeignKeyInfo { ForeignKeyInfo { cell = self.cell.Clone() } }
+
+    fn Same(self, other ForeignKeyInfo) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data foreignKeyInfoData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data foreignKeyInfoData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Columns(self) cells.List<String> { cells.Read(self.cell, fn(data foreignKeyInfoData) cells.List<String> { data.columns.Clone() }) }
+
+    fn SetColumns(self, value cells.List<String>) void { self.cell.Edit(fn(&data foreignKeyInfoData) void capture(value) { data.columns = value.Clone() }) }
+
+    fn RefSchema(self) String { cells.Read(self.cell, fn(data foreignKeyInfoData) String { strings.Copy(data.refSchema) }) }
+
+    fn SetRefSchema(self, value String) void { self.cell.Edit(fn(&data foreignKeyInfoData) void capture(value) { data.refSchema = strings.Copy(value) }) }
+
+    fn RefTable(self) String { cells.Read(self.cell, fn(data foreignKeyInfoData) String { strings.Copy(data.refTable) }) }
+
+    fn SetRefTable(self, value String) void { self.cell.Edit(fn(&data foreignKeyInfoData) void capture(value) { data.refTable = strings.Copy(value) }) }
+
+    fn RefColumns(self) cells.List<String> { cells.Read(self.cell, fn(data foreignKeyInfoData) cells.List<String> { data.refColumns.Clone() }) }
+
+    fn SetRefColumns(self, value cells.List<String>) void { self.cell.Edit(fn(&data foreignKeyInfoData) void capture(value) { data.refColumns = value.Clone() }) }
+
+    fn OnUpdate(self) String { cells.Read(self.cell, fn(data foreignKeyInfoData) String { strings.Copy(data.onUpdate) }) }
+
+    fn SetOnUpdate(self, value String) void { self.cell.Edit(fn(&data foreignKeyInfoData) void capture(value) { data.onUpdate = strings.Copy(value) }) }
+
+    fn OnDelete(self) String { cells.Read(self.cell, fn(data foreignKeyInfoData) String { strings.Copy(data.onDelete) }) }
+
+    fn SetOnDelete(self, value String) void { self.cell.Edit(fn(&data foreignKeyInfoData) void capture(value) { data.onDelete = strings.Copy(value) }) }
+
+    fn Copy(self) ForeignKeyInfo {
+        const f = NewForeignKeyInfo()
+        f.SetName(self.Name())
+        f.SetColumns(self.Columns().Copy())
+        f.SetRefSchema(self.RefSchema())
+        f.SetRefTable(self.RefTable())
+        f.SetRefColumns(self.RefColumns().Copy())
+        f.SetOnUpdate(self.OnUpdate())
+        f.SetOnDelete(self.OnDelete())
+        return f
+    }
+}
+
+fn NoForeignKeyInfo() ForeignKeyInfo { ForeignKeyInfo { cell = cells.NullCell<foreignKeyInfoData>() } }
+
+fn foreignKeyInfoFields() foreignKeyInfoData {
+
+    foreignKeyInfoData {
+        name = ""
+        columns = cells.Texts()
+        refSchema = ""
+        refTable = ""
+        refColumns = cells.Texts()
+        onUpdate = ""
+        onDelete = ""
+    }
+}
+
+fn freshForeignKeyInfo() ForeignKeyInfo {
+
+    ForeignKeyInfo { cell = cells.NewCell(foreignKeyInfoFields()) }
+}
+
+fn NewForeignKeyInfo() ForeignKeyInfo {
+    const made = freshForeignKeyInfo()
+    made
+}
+
+struct tableInfoData {
+    schema String
+    name String
+    comment String
+    columns cells.List<ColumnInfo>
+    indexes cells.List<IndexInfo>
+    foreignKeys cells.List<ForeignKeyInfo>
+    checks cells.List<String>
+}
+
+struct TableInfo implements cells.Handle<TableInfo> {
+    cell cells.Cell<tableInfoData>
+
+    fn Clone(self) TableInfo { TableInfo { cell = self.cell.Clone() } }
+
+    fn Same(self, other TableInfo) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Schema(self) String { cells.Read(self.cell, fn(data tableInfoData) String { strings.Copy(data.schema) }) }
+
+    fn SetSchema(self, value String) void { self.cell.Edit(fn(&data tableInfoData) void capture(value) { data.schema = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data tableInfoData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data tableInfoData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Comment(self) String { cells.Read(self.cell, fn(data tableInfoData) String { strings.Copy(data.comment) }) }
+
+    fn SetComment(self, value String) void { self.cell.Edit(fn(&data tableInfoData) void capture(value) { data.comment = strings.Copy(value) }) }
+
+    fn Columns(self) cells.List<ColumnInfo> { cells.Read(self.cell, fn(data tableInfoData) cells.List<ColumnInfo> { data.columns.Clone() }) }
+
+    fn SetColumns(self, value cells.List<ColumnInfo>) void { self.cell.Edit(fn(&data tableInfoData) void capture(value) { data.columns = value.Clone() }) }
+
+    fn Indexes(self) cells.List<IndexInfo> { cells.Read(self.cell, fn(data tableInfoData) cells.List<IndexInfo> { data.indexes.Clone() }) }
+
+    fn SetIndexes(self, value cells.List<IndexInfo>) void { self.cell.Edit(fn(&data tableInfoData) void capture(value) { data.indexes = value.Clone() }) }
+
+    fn ForeignKeys(self) cells.List<ForeignKeyInfo> { cells.Read(self.cell, fn(data tableInfoData) cells.List<ForeignKeyInfo> { data.foreignKeys.Clone() }) }
+
+    fn SetForeignKeys(self, value cells.List<ForeignKeyInfo>) void { self.cell.Edit(fn(&data tableInfoData) void capture(value) { data.foreignKeys = value.Clone() }) }
+
+    fn Checks(self) cells.List<String> { cells.Read(self.cell, fn(data tableInfoData) cells.List<String> { data.checks.Clone() }) }
+
+    fn SetChecks(self, value cells.List<String>) void { self.cell.Edit(fn(&data tableInfoData) void capture(value) { data.checks = value.Clone() }) }
+
+    fn Copy(self) TableInfo {
+        const t = NewTableInfo()
+        t.SetSchema(self.Schema())
+        t.SetName(self.Name())
+        t.SetComment(self.Comment())
+        for c in self.Columns().Items() {
+            t.Columns().Add(c.Copy())
+        }
+        for i in self.Indexes().Items() {
+            t.Indexes().Add(i.Copy())
+        }
+        for f in self.ForeignKeys().Items() {
+            t.ForeignKeys().Add(f.Copy())
+        }
+        t.SetChecks(self.Checks().Copy())
+        return t
+    }
+
+    fn PrimaryKey(self) cells.List<String> {
+        var pk = cells.Texts()
+        for c in self.Columns().Items() {
+            if c.PrimaryKey() {
+                pk.Add(c.Name())
+            }
+        }
+        return pk.Copy()
+    }
+
+    fn Find(self, column String) ColumnInfo {
+        for c in self.Columns().Items() {
+            if c.Name() == column return c
+        }
+        return NoColumnInfo()
+    }
+}
+
+fn NoTableInfo() TableInfo { TableInfo { cell = cells.NullCell<tableInfoData>() } }
+
+fn tableInfoFields() tableInfoData {
+
+    tableInfoData {
+        schema = ""
+        name = ""
+        comment = ""
+        columns = cells.Handles<ColumnInfo>()
+        indexes = cells.Handles<IndexInfo>()
+        foreignKeys = cells.Handles<ForeignKeyInfo>()
+        checks = cells.Texts()
+    }
+}
+
+fn freshTableInfo() TableInfo {
+
+    TableInfo { cell = cells.NewCell(tableInfoFields()) }
+}
+
+fn NewTableInfo() TableInfo {
+    const made = freshTableInfo()
+    made
+}
+
+struct columnChangeData {
+    oldName Option<String>
+    column ColumnInfo
+}
+
+struct ColumnChange implements cells.Handle<ColumnChange> {
+    cell cells.Cell<columnChangeData>
+
+    fn Clone(self) ColumnChange { ColumnChange { cell = self.cell.Clone() } }
+
+    fn Same(self, other ColumnChange) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn OldName(self) Option<String> { cells.Read(self.cell, fn(data columnChangeData) Option<String> { cells.CopyOption(data.oldName) }) }
+
+    fn SetOldName(self, value Option<String>) void { self.cell.Edit(fn(&data columnChangeData) void capture(value) { data.oldName = cells.CopyOption(value) }) }
+
+    fn Column(self) ColumnInfo { cells.Read(self.cell, fn(data columnChangeData) ColumnInfo { data.column.Clone() }) }
+
+    fn SetColumn(self, value ColumnInfo) void { self.cell.Edit(fn(&data columnChangeData) void capture(value) { data.column = value.Clone() }) }
+}
+
+fn NoColumnChange() ColumnChange { ColumnChange { cell = cells.NullCell<columnChangeData>() } }
+
+fn columnChangeFields() columnChangeData {
+
+    columnChangeData {
+        oldName = .None
+        column = NoColumnInfo()
+    }
+}
+
+fn freshColumnChange() ColumnChange {
+
+    ColumnChange { cell = cells.NewCell(columnChangeFields()) }
+}
+
+fn NewColumnChange(oldName Option<String>, column ColumnInfo) ColumnChange {
+    const made = freshColumnChange()
+    made.SetOldName(cells.CopyOption(oldName))
+    made.SetColumn(column.Clone())
+    made
+}
+
+struct weakEngine {
+    cell cells.Weak<engineData>
+    sort weakEngineSort
+
+    fn Clone(self) weakEngine { weakEngine { cell = self.cell.Clone() sort = self.sort.Clone() } }
+
+    fn Get(self) Engine { Engine { cell = self.cell.Get() sort = self.sort.Get() } }
+}
+
+enum weakEngineSort {
+    Plain
+    MysqlEngine(cells.Weak<mysqlEngineData>)
+    PgEngine(cells.Weak<pgEngineData>)
+    SqliteEngine(cells.Weak<sqliteEngineData>)
+}
+
+methods weakEngineSort {
+    fn Clone(self) weakEngineSort {
+        match self {
+            Plain: .Plain
+            MysqlEngine(held): .MysqlEngine(held.Clone())
+            PgEngine(held): .PgEngine(held.Clone())
+            SqliteEngine(held): .SqliteEngine(held.Clone())
+        }
+    }
+
+    fn Get(self) engineSort {
+        match self {
+            Plain: .Plain
+            MysqlEngine(held): .MysqlEngine(held.Get())
+            PgEngine(held): .PgEngine(held.Get())
+            SqliteEngine(held): .SqliteEngine(held.Get())
+        }
+    }
+}
+
+fn weakenEngineSort(sort engineSort) weakEngineSort {
+    match sort {
+        Plain: .Plain
+        MysqlEngine(held): .MysqlEngine(held.Weak())
+        PgEngine(held): .PgEngine(held.Weak())
+        SqliteEngine(held): .SqliteEngine(held.Weak())
+    }
+}
+
+struct engineData {
+    config ConnectionConfig
+    serverVersion String
+    currentDatabase String
+    connected bool
+    noticeEvent cells.Signal<String>
+}
+
+enum engineSort {
+    Plain
+    MysqlEngine(cells.Cell<mysqlEngineData>)
+    PgEngine(cells.Cell<pgEngineData>)
+    SqliteEngine(cells.Cell<sqliteEngineData>)
+}
+
+methods engineSort {
+    fn Clone(self) engineSort {
+        match self {
+            Plain: .Plain
+            MysqlEngine(held): .MysqlEngine(held.Clone())
+            PgEngine(held): .PgEngine(held.Clone())
+            SqliteEngine(held): .SqliteEngine(held.Clone())
+        }
+    }
+
+    fn asMysqlEngine(self, node Engine) MysqlEngine {
+        match self {
+            MysqlEngine(held): MysqlEngine { base = node.Clone() cell = held.Clone() }
+            _: NoMysqlEngine()
+        }
+    }
+
+    fn isMysqlEngine(self) bool {
+        match self {
+            MysqlEngine(_held): true
+            _: false
+        }
+    }
+
+    fn asPgEngine(self, node Engine) PgEngine {
+        match self {
+            PgEngine(held): PgEngine { base = node.Clone() cell = held.Clone() }
+            _: NoPgEngine()
+        }
+    }
+
+    fn isPgEngine(self) bool {
+        match self {
+            PgEngine(_held): true
+            _: false
+        }
+    }
+
+    fn asSqliteEngine(self, node Engine) SqliteEngine {
+        match self {
+            SqliteEngine(held): SqliteEngine { base = node.Clone() cell = held.Clone() }
+            _: NoSqliteEngine()
+        }
+    }
+
+    fn isSqliteEngine(self) bool {
+        match self {
+            SqliteEngine(_held): true
+            _: false
+        }
+    }
+}
+
+struct Engine implements cells.Handle<Engine> {
+    cell cells.Cell<engineData>
+    sort engineSort
+
+    fn Clone(self) Engine { Engine { cell = self.cell.Clone() sort = self.sort.Clone() } }
+
+    fn Same(self, other Engine) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Weak(self) weakEngine { weakEngine { cell = self.cell.Weak() sort = weakenEngineSort(self.sort) } }
+
+    fn Config(self) ConnectionConfig { cells.Read(self.cell, fn(data engineData) ConnectionConfig { data.config.Clone() }) }
+
+    fn SetConfig(self, value ConnectionConfig) void { self.cell.Edit(fn(&data engineData) void capture(value) { data.config = value.Clone() }) }
+
+    fn ServerVersion(self) String { cells.Read(self.cell, fn(data engineData) String { strings.Copy(data.serverVersion) }) }
+
+    fn SetServerVersion(self, value String) void { self.cell.Edit(fn(&data engineData) void capture(value) { data.serverVersion = strings.Copy(value) }) }
+
+    fn CurrentDatabase(self) String { cells.Read(self.cell, fn(data engineData) String { strings.Copy(data.currentDatabase) }) }
+
+    fn SetCurrentDatabase(self, value String) void { self.cell.Edit(fn(&data engineData) void capture(value) { data.currentDatabase = strings.Copy(value) }) }
+
+    fn Connected(self) bool { cells.Read(self.cell, fn(data engineData) bool { data.connected }) }
+
+    fn SetConnected(self, value bool) void { self.cell.Edit(fn(&data engineData) void capture(value) { data.connected = value }) }
+
+    fn OnNotice(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data engineData) cells.Signal<String> { data.noticeEvent.Clone() }).Connect($handler) }
+
+    fn EmitNotice(self, message String) void { cells.Read(self.cell, fn(data engineData) cells.Signal<String> { data.noticeEvent.Clone() }).Emit(message) }
+
+    fn ForgetNotice(self, id u64) void { cells.Read(self.cell, fn(data engineData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data engineData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Kind(self) EngineKind {
+        return self.Config().Kind()
+    }
+
+    fn Open(self, password Option<String>, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        if self.IsSqliteEngine() return self.AsSqliteEngine().Open(password, cancellable)
+        if self.IsPgEngine() return self.AsPgEngine().Open(password, cancellable)
+        if self.IsMysqlEngine() return self.AsMysqlEngine().Open(password, cancellable)
+        panic("abstract")
+    }
+
+    fn CloseAsync(self) void {
+        if self.IsSqliteEngine() {
+            self.AsSqliteEngine().CloseAsync()
+            return
+        }
+        if self.IsPgEngine() {
+            self.AsPgEngine().CloseAsync()
+            return
+        }
+        if self.IsMysqlEngine() {
+            self.AsMysqlEngine().CloseAsync()
+            return
+        }
+        panic("abstract")
+    }
+
+    fn CancelRunning(self) void {
+        if self.IsSqliteEngine() {
+            self.AsSqliteEngine().CancelRunning()
+            return
+        }
+        if self.IsPgEngine() {
+            self.AsPgEngine().CancelRunning()
+            return
+        }
+        if self.IsMysqlEngine() {
+            self.AsMysqlEngine().CancelRunning()
+            return
+        }
+        panic("abstract")
+    }
+
+    fn Execute(self, sql String, params cells.List<DbValue>, cancellable streams.Cancellable, maxRows i32) Result<QueryResult, values.Fault> {
+        if self.IsSqliteEngine() return self.AsSqliteEngine().Execute(sql, params, cancellable, maxRows)
+        if self.IsPgEngine() return self.AsPgEngine().Execute(sql, params, cancellable, maxRows)
+        if self.IsMysqlEngine() return self.AsMysqlEngine().Execute(sql, params, cancellable, maxRows)
+        panic("abstract")
+    }
+
+    fn OpenCursor(self, sql String, params cells.List<DbValue>, cancellable streams.Cancellable) Result<Cursor, values.Fault> {
+        if self.IsSqliteEngine() return self.AsSqliteEngine().OpenCursor(sql, params, cancellable)
+        if self.IsPgEngine() return self.AsPgEngine().OpenCursor(sql, params, cancellable)
+        if self.IsMysqlEngine() return self.AsMysqlEngine().OpenCursor(sql, params, cancellable)
+        panic("abstract")
+    }
+
+    fn UseDatabase(self, database String, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        if self.IsSqliteEngine() return self.AsSqliteEngine().UseDatabase(database, cancellable)
+        if self.IsPgEngine() return self.AsPgEngine().UseDatabase(database, cancellable)
+        if self.IsMysqlEngine() return self.AsMysqlEngine().UseDatabase(database, cancellable)
+        panic("abstract")
+    }
+
+    fn QuoteIdent(self, name String) String {
+        if self.IsSqliteEngine() return self.AsSqliteEngine().QuoteIdent(name)
+        if self.IsPgEngine() return self.AsPgEngine().QuoteIdent(name)
+        if self.IsMysqlEngine() return self.AsMysqlEngine().QuoteIdent(name)
+        panic("abstract")
+    }
+
+    fn Placeholder(self, index i32) String {
+        if self.IsSqliteEngine() return self.AsSqliteEngine().Placeholder(index)
+        if self.IsPgEngine() return self.AsPgEngine().Placeholder(index)
+        if self.IsMysqlEngine() return self.AsMysqlEngine().Placeholder(index)
+        panic("abstract")
+    }
+
+    fn Qualified(self, schema String, name String) String {
+        if self.IsSqliteEngine() return self.AsSqliteEngine().Qualified(schema, name)
+        self.ownQualified(schema, name)
+    }
+
+    fn ownQualified(self, schema String, name String) String {
+        if schema == "" return self.QuoteIdent(name)
+        return self.QuoteIdent(schema) + "." + self.QuoteIdent(name)
+    }
+
+    fn Literal(self, v DbValue) String {
+        if self.IsPgEngine() return self.AsPgEngine().Literal(v)
+        if self.IsMysqlEngine() return self.AsMysqlEngine().Literal(v)
+        self.ownLiteral(v)
+    }
+
+    fn ownLiteral(self, v DbValue) String {
+        return v.SqlLiteral()
+    }
+
+    fn Keywords(self) cells.List<String> {
+        if self.IsSqliteEngine() return self.AsSqliteEngine().Keywords()
+        if self.IsPgEngine() return self.AsPgEngine().Keywords()
+        if self.IsMysqlEngine() return self.AsMysqlEngine().Keywords()
+        panic("abstract")
+    }
+
+    fn TypeNames(self) cells.List<String> {
+        if self.IsSqliteEngine() return self.AsSqliteEngine().TypeNames()
+        if self.IsPgEngine() return self.AsPgEngine().TypeNames()
+        if self.IsMysqlEngine() return self.AsMysqlEngine().TypeNames()
+        panic("abstract")
+    }
+
+    fn ListDatabases(self, cancellable streams.Cancellable) Result<cells.List<String>, values.Fault> {
+        if self.IsSqliteEngine() return self.AsSqliteEngine().ListDatabases(cancellable)
+        if self.IsPgEngine() return self.AsPgEngine().ListDatabases(cancellable)
+        if self.IsMysqlEngine() return self.AsMysqlEngine().ListDatabases(cancellable)
+        panic("abstract")
+    }
+
+    fn ListSchemas(self, cancellable streams.Cancellable) Result<cells.List<String>, values.Fault> {
+        if self.IsSqliteEngine() return self.AsSqliteEngine().ListSchemas(cancellable)
+        if self.IsPgEngine() return self.AsPgEngine().ListSchemas(cancellable)
+        if self.IsMysqlEngine() return self.AsMysqlEngine().ListSchemas(cancellable)
+        panic("abstract")
+    }
+
+    fn ListObjects(self, schema String, cancellable streams.Cancellable) Result<cells.List<CatalogObject>, values.Fault> {
+        if self.IsSqliteEngine() return self.AsSqliteEngine().ListObjects(schema, cancellable)
+        if self.IsPgEngine() return self.AsPgEngine().ListObjects(schema, cancellable)
+        if self.IsMysqlEngine() return self.AsMysqlEngine().ListObjects(schema, cancellable)
+        panic("abstract")
+    }
+
+    fn DescribeTable(self, schema String, table String, cancellable streams.Cancellable) Result<TableInfo, values.Fault> {
+        if self.IsSqliteEngine() return self.AsSqliteEngine().DescribeTable(schema, table, cancellable)
+        if self.IsPgEngine() return self.AsPgEngine().DescribeTable(schema, table, cancellable)
+        if self.IsMysqlEngine() return self.AsMysqlEngine().DescribeTable(schema, table, cancellable)
+        panic("abstract")
+    }
+
+    fn ObjectDefinition(self, obj CatalogObject, cancellable streams.Cancellable) Result<String, values.Fault> {
+        if self.IsSqliteEngine() return self.AsSqliteEngine().ObjectDefinition(obj, cancellable)
+        if self.IsPgEngine() return self.AsPgEngine().ObjectDefinition(obj, cancellable)
+        if self.IsMysqlEngine() return self.AsMysqlEngine().ObjectDefinition(obj, cancellable)
+        panic("abstract")
+    }
+
+    fn AlterTableSql(self, before TableInfo, after TableInfo, changes cells.List<ColumnChange>) cells.List<String> {
+        if self.IsSqliteEngine() return self.AsSqliteEngine().AlterTableSql(before, after, changes)
+        if self.IsPgEngine() return self.AsPgEngine().AlterTableSql(before, after, changes)
+        if self.IsMysqlEngine() return self.AsMysqlEngine().AlterTableSql(before, after, changes)
+        panic("abstract")
+    }
+
+    fn CreateTableSql(self, table TableInfo) String {
+        if self.IsSqliteEngine() return self.AsSqliteEngine().CreateTableSql(table)
+        if self.IsPgEngine() return self.AsPgEngine().CreateTableSql(table)
+        if self.IsMysqlEngine() return self.AsMysqlEngine().CreateTableSql(table)
+        panic("abstract")
+    }
+
+    fn ExplainSql(self, sql String, analyze bool) String {
+        if self.IsSqliteEngine() return self.AsSqliteEngine().ExplainSql(sql, analyze)
+        if self.IsPgEngine() return self.AsPgEngine().ExplainSql(sql, analyze)
+        if self.IsMysqlEngine() return self.AsMysqlEngine().ExplainSql(sql, analyze)
+        panic("abstract")
+    }
+
+    fn ListUsers(self, cancellable streams.Cancellable) Result<QueryResult, values.Fault> {
+        if self.IsSqliteEngine() return self.AsSqliteEngine().ListUsers(cancellable)
+        if self.IsPgEngine() return self.AsPgEngine().ListUsers(cancellable)
+        if self.IsMysqlEngine() return self.AsMysqlEngine().ListUsers(cancellable)
+        panic("abstract")
+    }
+
+    fn ListPrivileges(self, user String, cancellable streams.Cancellable) Result<QueryResult, values.Fault> {
+        if self.IsSqliteEngine() return self.AsSqliteEngine().ListPrivileges(user, cancellable)
+        if self.IsPgEngine() return self.AsPgEngine().ListPrivileges(user, cancellable)
+        if self.IsMysqlEngine() return self.AsMysqlEngine().ListPrivileges(user, cancellable)
+        panic("abstract")
+    }
+
+    fn ListActivity(self, cancellable streams.Cancellable) Result<QueryResult, values.Fault> {
+        if self.IsSqliteEngine() return self.AsSqliteEngine().ListActivity(cancellable)
+        if self.IsPgEngine() return self.AsPgEngine().ListActivity(cancellable)
+        if self.IsMysqlEngine() return self.AsMysqlEngine().ListActivity(cancellable)
+        panic("abstract")
+    }
+
+    fn KillActivity(self, id String, wholeConnection bool, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        if self.IsSqliteEngine() return self.AsSqliteEngine().KillActivity(id, wholeConnection, cancellable)
+        if self.IsPgEngine() return self.AsPgEngine().KillActivity(id, wholeConnection, cancellable)
+        if self.IsMysqlEngine() return self.AsMysqlEngine().KillActivity(id, wholeConnection, cancellable)
+        panic("abstract")
+    }
+
+    fn LimitClause(self, limit i32, offset i64) String {
+        if self.IsMysqlEngine() return self.AsMysqlEngine().LimitClause(limit, offset)
+        self.ownLimitClause(limit, offset)
+    }
+
+    fn ownLimitClause(self, limit i32, offset i64) String {
+        return " LIMIT " + format.I32(limit) + " OFFSET " + format.I64(offset) if offset > 0 else " LIMIT " + format.I32(limit)
+    }
+
+    fn TextCast(self, expr String) String {
+        if self.IsSqliteEngine() return self.AsSqliteEngine().TextCast(expr)
+        if self.IsPgEngine() return self.AsPgEngine().TextCast(expr)
+        if self.IsMysqlEngine() return self.AsMysqlEngine().TextCast(expr)
+        self.ownTextCast(expr)
+    }
+
+    fn ownTextCast(self, expr String) String {
+        return "CAST(" + expr + " AS CHAR)"
+    }
+
+    fn BeginTransaction(self, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        const got = self.Execute("BEGIN", cells.NullList<DbValue>(), cancellable, -1) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn Commit(self, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        const got = self.Execute("COMMIT", cells.NullList<DbValue>(), cancellable, -1) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn Rollback(self, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        const got = self.Execute("ROLLBACK", cells.NullList<DbValue>(), cancellable, -1) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn AsMysqlEngine(self) MysqlEngine { self.sort.asMysqlEngine(self) }
+
+    fn IsMysqlEngine(self) bool { self.sort.isMysqlEngine() }
+
+    fn AsPgEngine(self) PgEngine { self.sort.asPgEngine(self) }
+
+    fn IsPgEngine(self) bool { self.sort.isPgEngine() }
+
+    fn AsSqliteEngine(self) SqliteEngine { self.sort.asSqliteEngine(self) }
+
+    fn IsSqliteEngine(self) bool { self.sort.isSqliteEngine() }
+}
+
+fn NoEngine() Engine { Engine { cell = cells.NullCell<engineData>() sort = .Plain } }
+
+fn engineFields() engineData {
+
+    engineData {
+        config = NoConnectionConfig()
+        serverVersion = ""
+        currentDatabase = ""
+        connected = false
+        noticeEvent = cells.NewSignal<String>()
+    }
+}

@@ -1,0 +1,931 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+struct linkDefData {
+    name String
+    path String
+    table String
+    kind String
+    schema String
+    remoteSchema String
+    available bool
+    error String
+}
+
+struct LinkDef implements cells.Handle<LinkDef> {
+    cell cells.Cell<linkDefData>
+
+    fn Clone(self) LinkDef { LinkDef { cell = self.cell.Clone() } }
+
+    fn Same(self, other LinkDef) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data linkDefData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data linkDefData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Path(self) String { cells.Read(self.cell, fn(data linkDefData) String { strings.Copy(data.path) }) }
+
+    fn SetPath(self, value String) void { self.cell.Edit(fn(&data linkDefData) void capture(value) { data.path = strings.Copy(value) }) }
+
+    fn Table(self) String { cells.Read(self.cell, fn(data linkDefData) String { strings.Copy(data.table) }) }
+
+    fn SetTable(self, value String) void { self.cell.Edit(fn(&data linkDefData) void capture(value) { data.table = strings.Copy(value) }) }
+
+    fn Kind(self) String { cells.Read(self.cell, fn(data linkDefData) String { strings.Copy(data.kind) }) }
+
+    fn SetKind(self, value String) void { self.cell.Edit(fn(&data linkDefData) void capture(value) { data.kind = strings.Copy(value) }) }
+
+    fn Schema(self) String { cells.Read(self.cell, fn(data linkDefData) String { strings.Copy(data.schema) }) }
+
+    fn SetSchema(self, value String) void { self.cell.Edit(fn(&data linkDefData) void capture(value) { data.schema = strings.Copy(value) }) }
+
+    fn RemoteSchema(self) String { cells.Read(self.cell, fn(data linkDefData) String { strings.Copy(data.remoteSchema) }) }
+
+    fn SetRemoteSchema(self, value String) void { self.cell.Edit(fn(&data linkDefData) void capture(value) { data.remoteSchema = strings.Copy(value) }) }
+
+    fn Available(self) bool { cells.Read(self.cell, fn(data linkDefData) bool { data.available }) }
+
+    fn SetAvailable(self, value bool) void { self.cell.Edit(fn(&data linkDefData) void capture(value) { data.available = value }) }
+
+    fn Error(self) String { cells.Read(self.cell, fn(data linkDefData) String { strings.Copy(data.error) }) }
+
+    fn SetError(self, value String) void { self.cell.Edit(fn(&data linkDefData) void capture(value) { data.error = strings.Copy(value) }) }
+
+    fn StoredName(self) String {
+        return self.Name() if self.Schema() == "temp" else self.Table()
+    }
+}
+
+fn NoLinkDef() LinkDef { LinkDef { cell = cells.NullCell<linkDefData>() } }
+
+fn linkDefFields() linkDefData {
+
+    linkDefData {
+        name = ""
+        path = ""
+        table = ""
+        kind = "database"
+        schema = ""
+        remoteSchema = ""
+        available = false
+        error = ""
+    }
+}
+
+fn freshLinkDef() LinkDef {
+
+    LinkDef { cell = cells.NewCell(linkDefFields()) }
+}
+
+fn NewLinkDef(name String, path String, table String, kind String) LinkDef {
+    const made = freshLinkDef()
+    made.SetName(strings.Copy(name))
+    made.SetPath(strings.Copy(path))
+    made.SetTable(strings.Copy(table))
+    made.SetKind(strings.Copy(kind))
+    made
+}
+
+struct serverSnapshotData {
+    columns cells.List<String>
+    types cells.List<String>
+    key cells.List<String>
+    serial cells.List<String>
+    rows cells.List<Row>
+    error String
+}
+
+struct ServerSnapshot implements cells.Handle<ServerSnapshot> {
+    cell cells.Cell<serverSnapshotData>
+
+    fn Clone(self) ServerSnapshot { ServerSnapshot { cell = self.cell.Clone() } }
+
+    fn Same(self, other ServerSnapshot) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Columns(self) cells.List<String> { cells.Read(self.cell, fn(data serverSnapshotData) cells.List<String> { data.columns.Clone() }) }
+
+    fn SetColumns(self, value cells.List<String>) void { self.cell.Edit(fn(&data serverSnapshotData) void capture(value) { data.columns = value.Clone() }) }
+
+    fn Types(self) cells.List<String> { cells.Read(self.cell, fn(data serverSnapshotData) cells.List<String> { data.types.Clone() }) }
+
+    fn SetTypes(self, value cells.List<String>) void { self.cell.Edit(fn(&data serverSnapshotData) void capture(value) { data.types = value.Clone() }) }
+
+    fn Key(self) cells.List<String> { cells.Read(self.cell, fn(data serverSnapshotData) cells.List<String> { data.key.Clone() }) }
+
+    fn SetKey(self, value cells.List<String>) void { self.cell.Edit(fn(&data serverSnapshotData) void capture(value) { data.key = value.Clone() }) }
+
+    fn Serial(self) cells.List<String> { cells.Read(self.cell, fn(data serverSnapshotData) cells.List<String> { data.serial.Clone() }) }
+
+    fn SetSerial(self, value cells.List<String>) void { self.cell.Edit(fn(&data serverSnapshotData) void capture(value) { data.serial = value.Clone() }) }
+
+    fn Rows(self) cells.List<Row> { cells.Read(self.cell, fn(data serverSnapshotData) cells.List<Row> { data.rows.Clone() }) }
+
+    fn SetRows(self, value cells.List<Row>) void { self.cell.Edit(fn(&data serverSnapshotData) void capture(value) { data.rows = value.Clone() }) }
+
+    fn Error(self) String { cells.Read(self.cell, fn(data serverSnapshotData) String { strings.Copy(data.error) }) }
+
+    fn SetError(self, value String) void { self.cell.Edit(fn(&data serverSnapshotData) void capture(value) { data.error = strings.Copy(value) }) }
+}
+
+fn NoServerSnapshot() ServerSnapshot { ServerSnapshot { cell = cells.NullCell<serverSnapshotData>() } }
+
+fn serverSnapshotFields() serverSnapshotData {
+
+    serverSnapshotData {
+        columns = cells.Texts()
+        types = cells.Texts()
+        key = cells.Texts()
+        serial = cells.Texts()
+        rows = cells.Handles<Row>()
+        error = ""
+    }
+}
+
+fn freshServerSnapshot() ServerSnapshot {
+
+    ServerSnapshot { cell = cells.NewCell(serverSnapshotFields()) }
+}
+
+fn NewServerSnapshot() ServerSnapshot {
+    const made = freshServerSnapshot()
+    made
+}
+
+struct linkChangeData {
+    link String
+    op String
+    key jsondoc.Object
+    values jsondoc.Object
+}
+
+struct LinkChange implements cells.Handle<LinkChange> {
+    cell cells.Cell<linkChangeData>
+
+    fn Clone(self) LinkChange { LinkChange { cell = self.cell.Clone() } }
+
+    fn Same(self, other LinkChange) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Link(self) String { cells.Read(self.cell, fn(data linkChangeData) String { strings.Copy(data.link) }) }
+
+    fn SetLink(self, value String) void { self.cell.Edit(fn(&data linkChangeData) void capture(value) { data.link = strings.Copy(value) }) }
+
+    fn Op(self) String { cells.Read(self.cell, fn(data linkChangeData) String { strings.Copy(data.op) }) }
+
+    fn SetOp(self, value String) void { self.cell.Edit(fn(&data linkChangeData) void capture(value) { data.op = strings.Copy(value) }) }
+
+    fn Key(self) jsondoc.Object { cells.Read(self.cell, fn(data linkChangeData) jsondoc.Object { data.key.Clone() }) }
+
+    fn SetKey(self, value jsondoc.Object) void { self.cell.Edit(fn(&data linkChangeData) void capture(value) { data.key = value.Clone() }) }
+
+    fn Values(self) jsondoc.Object { cells.Read(self.cell, fn(data linkChangeData) jsondoc.Object { data.values.Clone() }) }
+
+    fn SetValues(self, value jsondoc.Object) void { self.cell.Edit(fn(&data linkChangeData) void capture(value) { data.values = value.Clone() }) }
+}
+
+fn NoLinkChange() LinkChange { LinkChange { cell = cells.NullCell<linkChangeData>() } }
+
+fn linkChangeFields() linkChangeData {
+
+    linkChangeData {
+        link = ""
+        op = ""
+        key = jsondoc.NoObject()
+        values = jsondoc.NoObject()
+    }
+}
+
+fn freshLinkChange() LinkChange {
+
+    LinkChange { cell = cells.NewCell(linkChangeFields()) }
+}
+
+fn NewLinkChange() LinkChange {
+    const made = freshLinkChange()
+    made
+}
+
+struct linksData {
+    made bool
+}
+
+struct Links implements cells.Handle<Links> {
+    cell cells.Cell<linksData>
+
+    fn Clone(self) Links { Links { cell = self.cell.Clone() } }
+
+    fn Same(self, other Links) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoLinks() Links { Links { cell = cells.NullCell<linksData>() } }
+
+fn linksFields() linksData {
+
+    linksData {
+        made = true
+    }
+}
+
+fn freshLinks() Links {
+
+    Links { cell = cells.NewCell(linksFields()) }
+}
+
+fn NewLinks() Links {
+    const made = freshLinks()
+    made
+}
+
+fn LinksMetaKey() String { "links" }
+
+fn LinksList(db Database) cells.List<LinkDef> {
+    const result = cells.Handles<LinkDef>()
+    const o = MetaParseObject(.Some("{\"l\":" + cells.Or(db.GetMeta(LinksMetaKey()), "[]") + "}"))
+    if o.IsNull() || !o.HasMember("l") return result
+    const result2 = result.Clone()
+    o.GetArrayMember("l").ForeachElement(fn(a jsondoc.Array, i u32, n jsondoc.Node) void capture($result2) {
+        const x = n.GetObject()
+        const l = NewLinkDef(x.GetStringMemberWithDefault("name", ""), x.GetStringMemberWithDefault("path", ""), x.GetStringMemberWithDefault("table", ""), x.GetStringMemberWithDefault("kind", "database"))
+        l.SetRemoteSchema(x.GetStringMemberWithDefault("remote_schema", ""))
+        if l.Name() != "" {
+            result2.Add(l.Clone())
+        }
+    })
+    return result
+}
+
+fn LinksToJson(links cells.List<LinkDef>) String {
+    const b = jsondoc.NewBuilder()
+    b.BeginArray()
+    for l in links.Items() {
+        b.BeginObject()
+        b.SetMemberName("name")
+        b.AddStringValue(l.Name())
+        b.SetMemberName("path")
+        b.AddStringValue(l.Path())
+        b.SetMemberName("table")
+        b.AddStringValue(l.Table())
+        b.SetMemberName("kind")
+        b.AddStringValue(l.Kind())
+        if l.RemoteSchema() != "" {
+            b.SetMemberName("remote_schema")
+            b.AddStringValue(l.RemoteSchema())
+        }
+        b.EndObject()
+    }
+    b.EndArray()
+    return jsondoc.ToString(b.GetRoot(), false)
+}
+
+fn LinksResolve(db Database, path String) String {
+    if strings.StartsWith(path, "/") || db.Path() == ":memory:" return strings.Copy(path)
+    return values.JoinPath([values.DirectoryName(db.Path()), strings.Copy(path)])
+}
+
+fn LinksRelative(db Database, path String) String {
+    if db.Path() == ":memory:" return strings.Copy(path)
+    const dir = values.DirectoryName(db.Path())
+    if strings.StartsWith(path, dir + "/") return cells.Substring(path, cells.Length(dir) + 1, -1)
+    return strings.Copy(path)
+}
+
+fn LinksAttachAll(db Database) void {
+    db.Linked().Clear()
+    const schemas = cells.TextTable()
+    var counter = 0
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = db.Query("PRAGMA database_list", cells.NullList<DbValue>(), -1) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const rs = got.Clone()
+        for r in rs.Rows().Items() {
+            const n = r.Get(1).ToString()
+            if strings.StartsWith(n, "sdblink") {
+                const done = db.Exec("DETACH DATABASE " + SqlQuoteIdent(n)) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+            }
+        }
+        if !failure.IsNone() break
+        break
+    }
+    for l in LinksList(db).Items() {
+        if l.Kind() == "server" {
+            const snap = values.ValueOr<ServerSnapshot>(db.ServerData().Get(platform.CaseFold(l.Name())), NoServerSnapshot())
+            if snap.IsNull() {
+                l.SetError(i18n.Tr("Connecting to the server"))
+            } else {
+                if snap.Error() != "" {
+                    l.SetError(snap.Error())
+                } else {
+                    var failure2 Option<values.Fault> = .None
+                    while true {
+                        const done = LinksLoadServerLink(db, l, snap) else fault {
+                            failure2 = .Some(fault)
+                            break
+                        }
+                        discard done
+                        l.SetAvailable(true)
+                        l.SetSchema("temp")
+                        break
+                    }
+                    match failure2 {
+                        Some(e): {
+                            l.SetError(strings.Copy(e.Message))
+                        }
+                        None: {}
+                    }
+                }
+            }
+            db.Linked().Set(platform.CaseFold(l.Name()), l.Clone())
+            continue
+        }
+        const full = LinksResolve(db, l.Path())
+        if l.Kind() != "database" {
+            var failure2 Option<values.Fault> = .None
+            while true {
+                const done = LinksLoadFileLink(db, l, full) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                discard done
+                l.SetAvailable(true)
+                l.SetSchema("temp")
+                break
+            }
+            match failure2 {
+                Some(e): {
+                    l.SetError(strings.Copy(e.Message))
+                }
+                None: {}
+            }
+            db.Linked().Set(platform.CaseFold(l.Name()), l.Clone())
+            continue
+        }
+        if !schemas.Has(full) {
+            counter += 1
+            const schema = "sdblink" + format.I32(counter)
+            var failure2 Option<values.Fault> = .None
+            while true {
+                if !values.FileExists(full) {
+                    failure2 = .Some(values.NewFault("GLib.FileError.NOENT", i18n.Fill1(i18n.Tr("The file \"%s\" was not found."), full)))
+                    break
+                }
+                const items = cells.Handles<DbValue>()
+                items.Add(NewDbValueText(full))
+                const got = db.Run("ATTACH DATABASE ? AS " + SqlQuoteIdent(schema), items) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                schemas.Set(strings.Copy(full), strings.Copy(schema))
+                break
+            }
+            match failure2 {
+                Some(e): {
+                    l.SetError(strings.Copy(e.Message))
+                    db.Linked().Set(platform.CaseFold(l.Name()), l.Clone())
+                    continue
+                }
+                None: {}
+            }
+        }
+        l.SetSchema(cells.OrEmpty(schemas.Get(full)))
+        var failure2 Option<values.Fault> = .None
+        while true {
+            const items = cells.Handles<DbValue>()
+            items.Add(NewDbValueText(l.Table()))
+            const got = db.QueryInt("SELECT count(*) FROM " + SqlQuoteIdent(l.Schema()) + ".sqlite_master WHERE type = 'table' AND name = ? COLLATE NOCASE", items) else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            l.SetAvailable(got > 0)
+            if !l.Available() {
+                l.SetError(i18n.Fill1(i18n.Tr("The table \"%s\" is not in the linked file."), l.Table()))
+            }
+            break
+        }
+        match failure2 {
+            Some(e): {
+                l.SetError(strings.Copy(e.Message))
+            }
+            None: {}
+        }
+        db.Linked().Set(platform.CaseFold(l.Name()), l.Clone())
+    }
+    LinksShadowViews(db)
+}
+
+fn LinksUnshadow(db Database) void {
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = db.Query("SELECT name FROM temp.sqlite_master WHERE type = 'view'", cells.NullList<DbValue>(), -1) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const rs = got.Clone()
+        for r in rs.Rows().Items() {
+            const done = db.Exec("DROP VIEW temp." + SqlQuoteIdent(r.Get(0).ToString())) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+        }
+        if !failure.IsNone() break
+        break
+    }
+}
+
+fn LinksShadowViews(db Database) void {
+    LinksUnshadow(db)
+    if db.Linked().Size() == 0 return
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = db.Query("SELECT name, sql FROM main.sqlite_master WHERE type = 'view'", cells.NullList<DbValue>(), -1) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const rs = got.Clone()
+        for r in rs.Rows().Items() {
+            const name = r.Get(0).ToString()
+            const sql = r.Get(1).ToString()
+            const toks = SqlTokenize(sql, false)
+            var words = 0
+            var asEnd = -1
+            for t in toks.Items() {
+                if t.Kind() == TokenKind.Comment continue
+                words += 1
+                if t.Kind() == TokenKind.Keyword && values.Up(t.Text()) == "AS" && words >= 3 {
+                    asEnd = t.End()
+                    break
+                }
+            }
+            if asEnd < 0 continue
+            var failure2 Option<values.Fault> = .None
+            while true {
+                const done = db.Exec("CREATE TEMP VIEW " + SqlQuoteIdent(name) + " AS " + cells.Substring(sql, asEnd, -1)) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                discard done
+                break
+            }
+        }
+        break
+    }
+}
+
+fn LinksLoadFileLink(db Database, l LinkDef, full String) Result<bool, values.Fault> {
+    var dt = NoDataTable()
+    const ext = values.Down(full)
+    if strings.EndsWith(ext, ".xlsx") {
+        const got = XlsxLoad(full, true) else fault { return .Err(fault) }
+        const sheets = got.Clone()
+        dt = sheets.At(0)
+        for s in sheets.Items() {
+            if platform.CaseFold(s.Name()) == platform.CaseFold(l.Table()) {
+                dt = s.Clone()
+            }
+        }
+    } else {
+        const got = CsvLoad(full, 0, true) else fault { return .Err(fault) }
+        dt = got.Clone()
+    }
+    const def = TransferTableFor(db, dt, l.Name(), false, cells.NullList<FieldType>())
+    const done = db.Exec("DROP TABLE IF EXISTS temp." + SqlQuoteIdent(l.Name())) else fault { return .Err(fault) }
+    discard done
+    const create = values.Replaced(def.CreateSql(.None), "CREATE TABLE ", "CREATE TEMP TABLE ")
+    const done2 = db.Exec(create) else fault { return .Err(fault) }
+    discard done2
+    var cols = cells.Texts()
+    var ph = cells.Texts()
+    for f in def.Fields().Items() {
+        cols.Add(SqlQuoteIdent(f.Name()))
+        ph.Add("?")
+    }
+    const got = db.Prepare("INSERT INTO temp." + SqlQuoteIdent(l.Name()) + " (" + cells.Join(", ", cols) + ") VALUES (" + cells.Join(", ", ph) + ")") else fault { return .Err(fault) }
+    const stmt = got.Clone()
+    for r in dt.Rows().Items() {
+        discard stmt.Reset()
+        discard stmt.ClearBindings()
+        var i = 0
+        while i < def.Fields().Size() {
+            var v = r.Get(i)
+            var failure Option<values.Fault> = .None
+            while true {
+                if !v.IsNullValue() && v.Kind() == ValueKind.Text && !def.Fields().At(i).FieldType().IsText() {
+                    const got2 = CodecParse(def.Fields().At(i), cells.OrEmpty(v.TextValue())) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    v = got2.Clone()
+                }
+                break
+            }
+            DatabaseBind(stmt, i + 1, v)
+            i += 1
+        }
+        discard stmt.Step()
+    }
+    .Ok(true)
+}
+
+fn LinksServerFieldType(declared String) FieldType {
+    const d = values.Down(cells.Strip(declared))
+    if strings.StartsWith(d, "timestamp") || strings.StartsWith(d, "datetime") return FieldType.Datetime
+    if strings.StartsWith(d, "time") return FieldType.Time
+    if d == "date" return FieldType.Date
+    if d == "boolean" || d == "bool" || d == "tinyint(1)" || d == "bit" || d == "bit(1)" return FieldType.Boolean
+    if d == "bytea" || strings.Contains(d, "blob") || strings.Contains(d, "binary") return FieldType.Attachment
+    if d == "money" return FieldType.Currency
+    if strings.StartsWith(d, "json") || d != "text" && strings.EndsWith(d, "text") return FieldType.LongText
+    if strings.Contains(d, "char") || d == "text" || d == "uuid" || strings.StartsWith(d, "enum") || strings.StartsWith(d, "set(") || strings.StartsWith(d, "inet") return FieldType.Text
+    if strings.Contains(d, "int") || strings.EndsWith(d, "serial") return FieldType.Integer
+    if strings.StartsWith(d, "numeric") || strings.StartsWith(d, "decimal") || strings.Contains(d, "double") || strings.Contains(d, "real") || strings.Contains(d, "float") return FieldType.Number
+    return FieldTypeFromDeclared(declared)
+}
+
+fn LinksServerValue(f Field, v DbValue) DbValue {
+    if v.IsNullValue() return v.Clone()
+    if f.FieldType() == FieldType.Boolean && v.Kind() == ValueKind.Text {
+        const t = values.Down(cells.OrEmpty(v.TextValue()))
+        return NewDbValueBool(t == "t" || t == "true" || t == "1" || t == "y" || t == "yes")
+    }
+    if v.Kind() == ValueKind.Text && !f.FieldType().IsText() && f.FieldType() != FieldType.Attachment {
+        var t = v.TextValue()
+        if f.FieldType() == FieldType.Datetime && cells.Length(cells.OrEmpty(t)) > 19 {
+            t = .Some(cells.Substring(cells.OrEmpty(t), 0, 19))
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = CodecParse(f, values.Replaced(cells.OrEmpty(t), "T", " ")) else fault {
+                failure = .Some(fault)
+                break
+            }
+            return got.Clone()
+        }
+    }
+    return v.Clone()
+}
+
+fn LinksLoadServerLink(db Database, l LinkDef, snap ServerSnapshot) Result<bool, values.Fault> {
+    const def = NewTableDef(l.Name())
+    const keys = cells.TextSet()
+    for k in snap.Key().Items() {
+        discard keys.Add(strings.Copy(k))
+    }
+    var i = 0
+    while i < snap.Columns().Size() {
+        const f = NewField(snap.Columns().At(i), LinksServerFieldType(snap.Types().At(i)))
+        f.SetPrimaryKey(keys.Has(snap.Columns().At(i)))
+        def.Fields().Add(f.Clone())
+        i += 1
+    }
+    const done = db.Exec("DROP TABLE IF EXISTS temp." + SqlQuoteIdent(l.Name())) else fault { return .Err(fault) }
+    discard done
+    const done2 = db.Exec(values.Replaced(def.CreateSql(.None), "CREATE TABLE ", "CREATE TEMP TABLE ")) else fault { return .Err(fault) }
+    discard done2
+    var cols = cells.Texts()
+    var ph = cells.Texts()
+    for f in def.Fields().Items() {
+        cols.Add(SqlQuoteIdent(f.Name()))
+        ph.Add("?")
+    }
+    const got = db.Prepare("INSERT INTO temp." + SqlQuoteIdent(l.Name()) + " (" + cells.Join(", ", cols) + ") VALUES (" + cells.Join(", ", ph) + ")") else fault { return .Err(fault) }
+    const stmt = got.Clone()
+    for r in snap.Rows().Items() {
+        discard stmt.Reset()
+        discard stmt.ClearBindings()
+        var i2 = 0
+        while i2 < def.Fields().Size() {
+            DatabaseBind(stmt, i2 + 1, LinksServerValue(def.Fields().At(i2), r.Get(i2)))
+            i2 += 1
+        }
+        discard stmt.Step()
+    }
+    if snap.Key().Size() == 0 return .Ok(true)
+    db.RegisterLinkHook()
+    var keyNew = cells.Texts()
+    var keyOld = cells.Texts()
+    var allNew = cells.Texts()
+    for f2 in def.Fields().Items() {
+        if f2.FieldType() == FieldType.Attachment continue
+        const lit = SqlQuoteString(f2.Name())
+        allNew.Add(lit + ", new." + SqlQuoteIdent(f2.Name()))
+        if keys.Has(f2.Name()) {
+            keyNew.Add(lit + ", new." + SqlQuoteIdent(f2.Name()))
+            keyOld.Add(lit + ", old." + SqlQuoteIdent(f2.Name()))
+        }
+    }
+    const n = SqlQuoteString(l.Name())
+    const t = SqlQuoteIdent(l.Name())
+    const done3 = db.Exec("CREATE TEMP TRIGGER " + SqlQuoteIdent("sdbsrv_i_" + l.Name()) + " AFTER INSERT ON " + t + " BEGIN SELECT sdb_link_change (" + n + ", 'insert', json_object (" + cells.Join(", ", keyNew) + "), json_object (" + cells.Join(", ", allNew) + ")); END") else fault { return .Err(fault) }
+    discard done3
+    const done4 = db.Exec("CREATE TEMP TRIGGER " + SqlQuoteIdent("sdbsrv_u_" + l.Name()) + " AFTER UPDATE ON " + t + " BEGIN SELECT sdb_link_change (" + n + ", 'update', json_object (" + cells.Join(", ", keyOld) + "), json_object (" + cells.Join(", ", allNew) + ")); END") else fault { return .Err(fault) }
+    discard done4
+    const done5 = db.Exec("CREATE TEMP TRIGGER " + SqlQuoteIdent("sdbsrv_d_" + l.Name()) + " AFTER DELETE ON " + t + " BEGIN SELECT sdb_link_change (" + n + ", 'delete', json_object (" + cells.Join(", ", keyOld) + "), NULL); END") else fault { return .Err(fault) }
+    discard done5
+    .Ok(true)
+}
+
+fn LinksAddServer(db Database, connection String, remoteSchema String, table String, localName String, snap ServerSnapshot) Result<bool, values.Fault> {
+    if db.ObjectExists(localName, .None) || !db.GetMeta("action:" + localName).IsNone() {
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("An object named \"%s\" already exists."), localName)))
+    }
+    db.ServerData().Set(platform.CaseFold(localName), snap.Clone())
+    const links = LinksList(db)
+    const nl = NewLinkDef(localName, connection, table, "server")
+    nl.SetRemoteSchema(strings.Copy(remoteSchema))
+    links.Add(nl.Clone())
+    const done = LinksSave(db, links) else fault { return .Err(fault) }
+    discard done
+    const l = values.ValueOr<LinkDef>(db.Linked().Get(platform.CaseFold(localName)), NoLinkDef())
+    if l.IsNull() || !l.Available() {
+        discard links.RemoveAt(links.Size() - 1)
+        const done2 = LinksSave(db, links) else fault { return .Err(fault) }
+        discard done2
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", l.Error() if !l.IsNull() && l.Error() != "" else i18n.Tr("The table could not be linked.")))
+    }
+    .Ok(true)
+}
+
+fn LinksSave(db Database, links cells.List<LinkDef>) Result<bool, values.Fault> {
+    const done = db.SaveObjectMeta(i18n.Tr("Change Linked Tables"), "", LinksMetaKey(), .Some(LinksToJson(links)) if links.Size() > 0 else .None, .None) else fault { return .Err(fault) }
+    discard done
+    LinksAttachAll(db)
+    db.Invalidate()
+    db.EmitSchemaChanged()
+    .Ok(true)
+}
+
+fn LinksAdd(db Database, path String, table String, localName Option<String>, kind String) Result<bool, values.Fault> {
+    const name = cells.Or(localName, table)
+    if db.ObjectExists(name, .None) || !db.GetMeta("action:" + name).IsNone() {
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("An object named \"%s\" already exists."), name)))
+    }
+    if kind == "database" && platform.CaseFold(name) != platform.CaseFold(table) {
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("A linked table keeps the name it has in its database.")))
+    }
+    const links = LinksList(db)
+    links.Add(NewLinkDef(name, LinksRelative(db, path), table, kind))
+    const done = LinksSave(db, links) else fault { return .Err(fault) }
+    discard done
+    const l = values.ValueOr<LinkDef>(db.Linked().Get(platform.CaseFold(name)), NoLinkDef())
+    if l.IsNull() || !l.Available() {
+        discard links.RemoveAt(links.Size() - 1)
+        const done2 = LinksSave(db, links) else fault { return .Err(fault) }
+        discard done2
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", l.Error() if !l.IsNull() && l.Error() != "" else i18n.Tr("The table could not be linked.")))
+    }
+    .Ok(true)
+}
+
+fn LinksRemove(db Database, name String) Result<bool, values.Fault> {
+    const links = LinksList(db)
+    const keep = cells.Handles<LinkDef>()
+    for l in links.Items() {
+        if platform.CaseFold(l.Name()) != platform.CaseFold(name) {
+            keep.Add(l.Clone())
+        }
+    }
+    discard db.Linked().Unset(platform.CaseFold(name))
+    const done = LinksSave(db, keep) else fault { return .Err(fault) }
+    discard done
+    .Ok(true)
+}
+
+fn LinksRelink(db Database, oldPath String, newPath String) Result<bool, values.Fault> {
+    const links = LinksList(db)
+    for l in links.Items() {
+        if LinksResolve(db, l.Path()) == LinksResolve(db, oldPath) || l.Path() == oldPath {
+            l.SetPath(LinksRelative(db, newPath))
+        }
+    }
+    const done = LinksSave(db, links) else fault { return .Err(fault) }
+    discard done
+    .Ok(true)
+}
+
+fn LinksTablesIn(path String) Result<cells.List<String>, values.Fault> {
+    const got = DatabaseOpen(path, false) else fault { return .Err(fault) }
+    const other = got.Clone()
+    const names = other.TableNames()
+    other.Close()
+    return .Ok(names)
+}
+
+fn LinksSplit(db Database, backendPath String) Result<String, values.Fault> {
+    if db.Path() == ":memory:" {
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Save the database before splitting it.")))
+    }
+    if values.FileExists(backendPath) {
+        discard values.RemoveFile(backendPath)
+    }
+    const tables = cells.Texts()
+    for t in db.TableNames().Items() {
+        if !db.IsLinked(t) {
+            tables.Add(strings.Copy(t))
+        }
+    }
+    if tables.Size() == 0 {
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("There are no local tables to move.")))
+    }
+    const got = DatabaseCreate(backendPath) else fault { return .Err(fault) }
+    const be = got.Clone()
+    var failure Option<values.Fault> = .None
+    while true {
+        const done = be.Exec("PRAGMA foreign_keys = OFF") else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        for t2 in tables.Items() {
+            const items = cells.Handles<DbValue>()
+            items.Add(NewDbValueText(t2))
+            const got2 = db.Query("SELECT sql FROM main.sqlite_master WHERE type = 'table' AND name = ?", items, -1) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const sql = got2.Clone()
+            const done2 = be.Exec(sql.Rows().At(0).Get(0).ToString()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done2
+            const meta = db.GetMeta("table:" + t2)
+            if !meta.IsNone() {
+                const done3 = be.SetMeta("table:" + t2, meta) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done3
+            }
+            const views = db.GetMeta("views:" + t2)
+            if !views.IsNone() {
+                const done3 = be.SetMeta("views:" + t2, views) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done3
+            }
+        }
+        if !failure.IsNone() break
+        be.Close()
+        const items = cells.Handles<DbValue>()
+        items.Add(NewDbValueText(backendPath))
+        const got2 = db.Run("ATTACH DATABASE ? AS sdbsplit", items) else fault {
+            failure = .Some(fault)
+            break
+        }
+        var left Option<values.Fault> = .None
+        while true {
+            var failure2 Option<values.Fault> = .None
+            while true {
+                const done2 = db.Exec("PRAGMA foreign_keys = OFF") else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                discard done2
+                const done3 = db.Begin() else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                discard done3
+                for t3 in tables.Items() {
+                    const cols = db.StoredColumns(t3)
+                    var q = cells.Texts()
+                    for c in cols.Items() {
+                        q.Add(SqlQuoteIdent(c))
+                    }
+                    const listSql = cells.Join(", ", q)
+                    const done4 = db.Exec("INSERT INTO sdbsplit." + SqlQuoteIdent(t3) + " (rowid, " + listSql + ") SELECT rowid, " + listSql + " FROM main." + SqlQuoteIdent(t3)) else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    discard done4
+                    const items2 = cells.Handles<DbValue>()
+                    items2.Add(NewDbValueText(t3))
+                    const got3 = db.Query("SELECT sql FROM main.sqlite_master WHERE type IN ('index', 'trigger') AND tbl_name = ? AND sql IS NOT NULL", items2, -1) else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    const extra = got3.Clone()
+                    for r in extra.Rows().Items() {
+                        const s = r.Get(0).ToString()
+                        const target = values.Replaced(values.Replaced(values.Replaced(s, "CREATE INDEX ", "CREATE INDEX sdbsplit."), "CREATE UNIQUE INDEX ", "CREATE UNIQUE INDEX sdbsplit."), "CREATE TRIGGER ", "CREATE TRIGGER sdbsplit.")
+                        if target != s {
+                            const done5 = db.Exec(target) else fault {
+                                failure2 = .Some(fault)
+                                break
+                            }
+                            discard done5
+                        }
+                    }
+                    if !failure2.IsNone() break
+                }
+                if !failure2.IsNone() break
+                for t4 in tables.Items() {
+                    const done4 = db.Exec("DROP TABLE main." + SqlQuoteIdent(t4)) else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    discard done4
+                    const done5 = db.SetMeta("table:" + t4, .None) else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    discard done5
+                    const done6 = db.SetMeta("views:" + t4, .None) else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    discard done6
+                }
+                if !failure2.IsNone() break
+                const links = LinksList(db)
+                for t5 in tables.Items() {
+                    links.Add(NewLinkDef(t5, LinksRelative(db, backendPath), t5, "database"))
+                }
+                const done4 = db.SetMeta(LinksMetaKey(), .Some(LinksToJson(links))) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                discard done4
+                const done5 = db.Commit() else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                discard done5
+                break
+            }
+            match failure2 {
+                Some(e): {
+                    db.Rollback()
+                    left = .Some(e.Clone())
+                    break
+                }
+                None: {}
+            }
+            break
+        }
+        var failure3 Option<values.Fault> = .None
+        while true {
+            const done2 = db.Exec("PRAGMA foreign_keys = ON") else fault {
+                failure3 = .Some(fault)
+                break
+            }
+            discard done2
+            const done3 = db.Exec("DETACH DATABASE sdbsplit") else fault {
+                failure3 = .Some(fault)
+                break
+            }
+            discard done3
+            break
+        }
+        match left {
+            Some(raised): {
+                failure = .Some(raised)
+                break
+            }
+            None: {}
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            discard values.RemoveFile(backendPath)
+            return .Err(e.Clone())
+        }
+        None: {}
+    }
+    db.ClearHistory()
+    LinksAttachAll(db)
+    db.Invalidate()
+    db.EmitSchemaChanged()
+    return .Ok(strings.Copy(backendPath))
+}

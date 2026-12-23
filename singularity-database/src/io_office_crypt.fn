@@ -1,0 +1,499 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+
+enum Kind {
+    Rc4Cryptoapi
+    StandardAes
+    Agile
+}
+
+methods Kind {
+    fn Value(self) i32 {
+        match self {
+            Rc4Cryptoapi: 0
+            StandardAes: 1
+            Agile: 2
+        }
+    }
+
+    fn Label(self) String {
+        match self {
+            Rc4Cryptoapi: {
+                return "RC4 CryptoAPI"
+            }
+            StandardAes: {
+                return "AES"
+            }
+            _: {
+                return "Agile AES"
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn KindOf(value i32) Kind {
+    if value == 1 return Kind.StandardAes
+    if value == 2 return Kind.Agile
+    Kind.Rc4Cryptoapi
+}
+
+struct officeCryptData {
+    kind Kind
+    encodingKey values.Octets
+    baseHash values.Octets
+    keyBytes i32
+    keyValue values.Octets
+    dataSalt values.Octets
+    dataHash platform.ChecksumType
+    blockSize i32
+}
+
+struct OfficeCrypt implements cells.Handle<OfficeCrypt> {
+    cell cells.Cell<officeCryptData>
+
+    fn Clone(self) OfficeCrypt { OfficeCrypt { cell = self.cell.Clone() } }
+
+    fn Same(self, other OfficeCrypt) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) Kind { cells.Read(self.cell, fn(data officeCryptData) Kind { data.kind }) }
+
+    fn SetKind(self, value Kind) void { self.cell.Edit(fn(&data officeCryptData) void capture(value) { data.kind = value }) }
+
+    fn EncodingKey(self) values.Octets { cells.Read(self.cell, fn(data officeCryptData) values.Octets { data.encodingKey.Clone() }) }
+
+    fn SetEncodingKey(self, value values.Octets) void { self.cell.Edit(fn(&data officeCryptData) void capture(value) { data.encodingKey = value.Clone() }) }
+
+    fn BaseHash(self) values.Octets { cells.Read(self.cell, fn(data officeCryptData) values.Octets { data.baseHash.Clone() }) }
+
+    fn SetBaseHash(self, value values.Octets) void { self.cell.Edit(fn(&data officeCryptData) void capture(value) { data.baseHash = value.Clone() }) }
+
+    fn KeyBytes(self) i32 { cells.Read(self.cell, fn(data officeCryptData) i32 { data.keyBytes }) }
+
+    fn SetKeyBytes(self, value i32) void { self.cell.Edit(fn(&data officeCryptData) void capture(value) { data.keyBytes = value }) }
+
+    fn KeyValue(self) values.Octets { cells.Read(self.cell, fn(data officeCryptData) values.Octets { data.keyValue.Clone() }) }
+
+    fn SetKeyValue(self, value values.Octets) void { self.cell.Edit(fn(&data officeCryptData) void capture(value) { data.keyValue = value.Clone() }) }
+
+    fn DataSalt(self) values.Octets { cells.Read(self.cell, fn(data officeCryptData) values.Octets { data.dataSalt.Clone() }) }
+
+    fn SetDataSalt(self, value values.Octets) void { self.cell.Edit(fn(&data officeCryptData) void capture(value) { data.dataSalt = value.Clone() }) }
+
+    fn DataHash(self) platform.ChecksumType { cells.Read(self.cell, fn(data officeCryptData) platform.ChecksumType { data.dataHash }) }
+
+    fn SetDataHash(self, value platform.ChecksumType) void { self.cell.Edit(fn(&data officeCryptData) void capture(value) { data.dataHash = value }) }
+
+    fn BlockSize(self) i32 { cells.Read(self.cell, fn(data officeCryptData) i32 { data.blockSize }) }
+
+    fn SetBlockSize(self, value i32) void { self.cell.Edit(fn(&data officeCryptData) void capture(value) { data.blockSize = value }) }
+
+    fn BlockKey(self, page i32) values.Octets {
+        const b = OfficeCryptLe32(values.UintOfI32(page))
+        for i in range(0, 4, 1) {
+            b.Set(i, values.ByteOfI32(i32.From(b.At(i)) ^ i32.From(self.EncodingKey().At(i))))
+        }
+        return b.Copy()
+    }
+
+    fn StandardKey(self, block values.Octets) values.Octets {
+        if self.Kind() == Kind.Rc4Cryptoapi {
+            var k = OfficeCryptFix(OfficeCryptHash(platform.ChecksumType.Sha1, self.BaseHash(), block), self.KeyBytes(), 0)
+            if self.KeyBytes() == 5 {
+                k = OfficeCryptFix(k, 16, 0)
+            }
+            return k.Copy()
+        }
+        const finalH = OfficeCryptHash(platform.ChecksumType.Sha1, self.BaseHash(), block)
+        const x1 = values.NewOctets(64)
+        const x2 = values.NewOctets(64)
+        for i in range(0, 64, 1) {
+            x1.Set(i, 0x36)
+            x2.Set(i, 0x5C)
+        }
+        for i in range(0, finalH.Size(), 1) {
+            x1.Set(i, values.ByteOfI32(i32.From(x1.At(i)) ^ i32.From(finalH.At(i))))
+            x2.Set(i, values.ByteOfI32(i32.From(x2.At(i)) ^ i32.From(finalH.At(i))))
+        }
+        const both = values.NewOctets(0)
+        both.AddAll(OfficeCryptHash(platform.ChecksumType.Sha1, x1, values.NoOctets()))
+        both.AddAll(OfficeCryptHash(platform.ChecksumType.Sha1, x2, values.NoOctets()))
+        return OfficeCryptFix(both, self.KeyBytes(), 0)
+    }
+
+    fn SetupStandard(self, info values.Octets, pwd values.Octets) Result<bool, values.Fault> {
+        const flags = OfficeCryptU32(info, 4)
+        if (flags & 0x04) == 0 {
+            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.UNSUPPORTED", i18n.Tr("This Access database uses an encryption method that is not supported.")))
+        }
+        const headerLen = values.IntOfU32(OfficeCryptU32(info, 8))
+        const h = 12
+        if h + headerLen + 4 > info.Size() {
+            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.Tr("The encryption information of this Access database is damaged.")))
+        }
+        const alg = OfficeCryptU32(info, h + 8)
+        var keySize = OfficeCryptU32(info, h + 16)
+        const isAes = (flags & 0x20) != 0 || alg == 0x660E || alg == 0x660F || alg == 0x6610
+        self.SetKind(Kind.StandardAes if isAes else Kind.Rc4Cryptoapi)
+        if keySize == 0 {
+            if isAes {
+                keySize = 256 if alg == 0x6610 else values.UintOfI32(192 if alg == 0x660F else 128)
+            } else {
+                keySize = 40
+            }
+        }
+        self.SetKeyBytes(values.IntOfU32(keySize) / 8)
+        const v = h + headerLen
+        const saltSize = values.IntOfU32(OfficeCryptU32(info, v))
+        if saltSize != 16 || v + 4 + 32 + 4 > info.Size() {
+            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.Tr("The encryption information of this Access database is damaged.")))
+        }
+        const salt = info.Slice(v + 4, v + 20)
+        const encVerifier = info.Slice(v + 20, v + 36)
+        const hashSize = values.IntOfU32(OfficeCryptU32(info, v + 36))
+        const encHashLen = 32 if isAes else 20
+        if hashSize < 16 || hashSize > encHashLen || v + 40 + encHashLen > info.Size() {
+            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.Tr("The encryption information of this Access database is damaged.")))
+        }
+        const encHash = info.Slice(v + 40, v + 40 + encHashLen)
+        self.SetBaseHash(OfficeCryptHash(platform.ChecksumType.Sha1, salt, pwd))
+        if isAes && (flags & 0x20) != 0 {
+            self.SetBaseHash(OfficeCryptIterate(platform.ChecksumType.Sha1, self.BaseHash(), 50000))
+        }
+        const got = self.CheckStandard(OfficeCryptLe32(0), isAes, encVerifier, encHash, hashSize) else fault { return .Err(fault) }
+        if got return .Ok(true)
+        var holds = isAes
+        if holds {
+            const got2 = self.CheckStandard(OfficeCryptLe32(49999), isAes, encVerifier, encHash, hashSize) else fault { return .Err(fault) }
+            holds = got2
+        }
+        return .Ok(holds)
+    }
+
+    fn CheckStandard(self, block values.Octets, isAes bool, encVerifier values.Octets, encHash values.Octets, hashSize i32) Result<bool, values.Fault> {
+        const k0 = self.StandardKey(block)
+        var verifier = values.NoOctets()
+        var verifierHash = values.NoOctets()
+        if isAes {
+            const got = OfficeCryptAes(k0, values.NoOctets(), encVerifier) else fault { return .Err(fault) }
+            verifier = got.Clone()
+            const got2 = OfficeCryptAes(k0, values.NoOctets(), encHash) else fault { return .Err(fault) }
+            verifierHash = got2.Clone()
+        } else {
+            const both = values.NewOctets(0)
+            both.AddAll(encVerifier)
+            both.AddAll(encHash)
+            const plain = MdbCodecRc4(k0, both)
+            verifier = plain.Slice(0, 16)
+            verifierHash = plain.Slice(16, plain.Size())
+        }
+        const testValue = OfficeCryptFix(OfficeCryptHash(platform.ChecksumType.Sha1, verifier, values.NoOctets()), hashSize, 0)
+        return .Ok(values.CompareBytes(OfficeCryptFix(verifierHash, hashSize, 0), 0, testValue, 0, hashSize) == 0)
+    }
+
+    fn SetupAgile(self, info values.Octets, pwd values.Octets) Result<bool, values.Fault> {
+        if info.Size() < 8 || OfficeCryptU32(info, 4) != 0x40 {
+            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.Tr("The encryption information of this Access database is damaged.")))
+        }
+        const sb = cells.NewWriter()
+        sb.Append(cells.Substring(values.TextFrom(info, 8), 0, info.Size() - 8))
+        const xml = values.ValidText(sb.Text())
+        const kd = OfficeCryptElement(xml, "keyData")
+        const ke = OfficeCryptElement(xml, "encryptedKey")
+        if kd == "" || ke == "" {
+            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.Tr("The encryption information of this Access database is damaged.")))
+        }
+        if values.Up(OfficeCryptAttr(kd, "cipherAlgorithm")) != "AES" || values.Up(OfficeCryptAttr(ke, "cipherAlgorithm")) != "AES" {
+            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.UNSUPPORTED", i18n.Fill1(i18n.Tr("This Access database uses the cipher %s, which is not supported."), OfficeCryptAttr(kd, "cipherAlgorithm"))))
+        }
+        if OfficeCryptAttr(kd, "cipherChaining") != "ChainingModeCBC" || OfficeCryptAttr(ke, "cipherChaining") != "ChainingModeCBC" {
+            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.UNSUPPORTED", i18n.Tr("This Access database uses a cipher mode that is not supported.")))
+        }
+        const got = OfficeCryptChecksumFor(OfficeCryptAttr(kd, "hashAlgorithm")) else fault { return .Err(fault) }
+        self.SetDataHash(got)
+        self.SetDataSalt(values.DecodeBase64(OfficeCryptAttr(kd, "saltValue")))
+        self.SetBlockSize(numeric.ParseInt(OfficeCryptAttr(kd, "blockSize")))
+        if self.BlockSize() != 16 {
+            self.SetBlockSize(16)
+        }
+        const got2 = OfficeCryptChecksumFor(OfficeCryptAttr(ke, "hashAlgorithm")) else fault { return .Err(fault) }
+        const pwdHash = got2
+        const salt = values.DecodeBase64(OfficeCryptAttr(ke, "saltValue"))
+        const spin = numeric.ParseInt(OfficeCryptAttr(ke, "spinCount"))
+        const kbytes = numeric.ParseInt(OfficeCryptAttr(ke, "keyBits")) / 8
+        const dataKbytes = numeric.ParseInt(OfficeCryptAttr(kd, "keyBits")) / 8
+        if spin < 0 || spin > 10000000 || kbytes <= 0 || dataKbytes <= 0 {
+            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.Tr("The encryption information of this Access database is damaged.")))
+        }
+        const iterH = OfficeCryptIterate(pwdHash, OfficeCryptHash(pwdHash, salt, pwd), spin)
+        const kIn = OfficeCryptFix(OfficeCryptHash(pwdHash, iterH, OfficeCryptVerifierInputBlock()), kbytes, 0x36)
+        const kVal = OfficeCryptFix(OfficeCryptHash(pwdHash, iterH, OfficeCryptVerifierValueBlock()), kbytes, 0x36)
+        const kKey = OfficeCryptFix(OfficeCryptHash(pwdHash, iterH, OfficeCryptKeyValueBlock()), kbytes, 0x36)
+        const got3 = OfficeCryptAes(kIn, salt, values.DecodeBase64(OfficeCryptAttr(ke, "encryptedVerifierHashInput"))) else fault { return .Err(fault) }
+        const verifier = got3.Clone()
+        const got4 = OfficeCryptAes(kVal, salt, values.DecodeBase64(OfficeCryptAttr(ke, "encryptedVerifierHashValue"))) else fault { return .Err(fault) }
+        const verifierHash = got4.Clone()
+        var testValue = OfficeCryptHash(pwdHash, verifier, values.NoOctets())
+        if testValue.Size() % 16 != 0 {
+            testValue = OfficeCryptFix(testValue, (testValue.Size() + 15) / 16 * 16, 0)
+        }
+        if verifierHash.Size() != testValue.Size() || values.CompareBytes(verifierHash, 0, testValue, 0, testValue.Size()) != 0 return .Ok(false)
+        const got5 = OfficeCryptAes(kKey, salt, values.DecodeBase64(OfficeCryptAttr(ke, "encryptedKeyValue"))) else fault { return .Err(fault) }
+        const kv = got5.Clone()
+        if kv.Size() < dataKbytes {
+            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.Tr("The encryption information of this Access database is damaged.")))
+        }
+        self.SetKeyValue(kv.Slice(0, dataKbytes))
+        self.SetKind(Kind.Agile)
+        return .Ok(true)
+    }
+
+    fn DecryptPage(self, data values.Octets, offset i32, size i32, page i32) Result<bool, values.Fault> {
+        const block = self.BlockKey(page)
+        const chunk = data.Slice(offset, offset + size)
+        var plain = values.NoOctets()
+        const subject = self.Kind()
+        match subject {
+            Rc4Cryptoapi: {
+                plain = MdbCodecRc4(self.StandardKey(block), chunk)
+            }
+            StandardAes: {
+                const got = OfficeCryptAes(self.StandardKey(block), values.NoOctets(), chunk) else fault { return .Err(fault) }
+                plain = got.Clone()
+            }
+            _: {
+                const got = OfficeCryptAes(self.KeyValue(), OfficeCryptFix(OfficeCryptHash(self.DataHash(), self.DataSalt(), block), self.BlockSize(), 0x36), chunk) else fault { return .Err(fault) }
+                plain = got.Clone()
+            }
+        }
+        data.Write(offset, plain, 0, size)
+        .Ok(true)
+    }
+}
+
+fn NoOfficeCrypt() OfficeCrypt { OfficeCrypt { cell = cells.NullCell<officeCryptData>() } }
+
+fn officeCryptFields() officeCryptData {
+
+    officeCryptData {
+        kind = Kind.Rc4Cryptoapi
+        encodingKey = values.NoOctets()
+        baseHash = values.NoOctets()
+        keyBytes = 0
+        keyValue = values.NoOctets()
+        dataSalt = values.NoOctets()
+        dataHash = platform.ChecksumType.Sha1
+        blockSize = 16
+    }
+}
+
+fn freshOfficeCrypt() OfficeCrypt {
+
+    OfficeCrypt { cell = cells.NewCell(officeCryptFields()) }
+}
+
+fn NewOfficeCrypt() OfficeCrypt {
+    const made = freshOfficeCrypt()
+    made
+}
+
+fn OfficeCryptStructureOffset() i32 { 0x299 }
+
+@threadlocal
+var officeCryptVerifierInputBlockKept values.Octets = values.OctetsOfInts([0xfe, 0xa7, 0xd2, 0x76, 0x3b, 0x4b, 0x9e, 0x79])
+
+fn OfficeCryptVerifierInputBlock() values.Octets { officeCryptVerifierInputBlockKept.With(fn(value values.Octets) values.Octets { value.Clone() }) }
+
+@threadlocal
+var officeCryptVerifierValueBlockKept values.Octets = values.OctetsOfInts([0xd7, 0xaa, 0x0f, 0x6d, 0x30, 0x61, 0x34, 0x4e])
+
+fn OfficeCryptVerifierValueBlock() values.Octets { officeCryptVerifierValueBlockKept.With(fn(value values.Octets) values.Octets { value.Clone() }) }
+
+@threadlocal
+var officeCryptKeyValueBlockKept values.Octets = values.OctetsOfInts([0x14, 0x6e, 0x0b, 0xe7, 0xab, 0xac, 0xd0, 0xd6])
+
+fn OfficeCryptKeyValueBlock() values.Octets { officeCryptKeyValueBlockKept.With(fn(value values.Octets) values.Octets { value.Clone() }) }
+
+fn OfficeCryptIsEncrypted(data values.Octets, headerPlain values.Octets) bool {
+    if data.Size() < 4096 || i32.From(data.At(0x14)) < 2 return false
+    const at = 0x3E - 0x18
+    if headerPlain.Size() < at + 4 return false
+    for i in range(0, 4, 1) {
+        if i32.From(headerPlain.At(at + i)) != 0 return true
+    }
+    return false
+}
+
+fn OfficeCryptU32(b values.Octets, at i32) u32 {
+    return ((u32.From(b.At(at)) | (u32.From(b.At(at + 1)) << 8)) | (u32.From(b.At(at + 2)) << 16)) | (u32.From(b.At(at + 3)) << 24)
+}
+
+fn OfficeCryptU16(b values.Octets, at i32) u16 {
+    return values.UshortOfI32(i32.From(b.At(at)) | (i32.From(b.At(at + 1)) << 8))
+}
+
+fn OfficeCryptPasswordBytes(password String) values.Octets {
+    const outB = values.NewOctets(0)
+    var i = 0
+    var n = 0
+    var ch u32 = 0
+    while cells.NextChar(password, &i, &ch) && n < 255 {
+        if ch > 0xFFFF {
+            const v = values.SubU32(ch, 0x10000)
+            const hi = values.UshortOfU32(values.AddU32(u32.From(0xD800), v >> 10))
+            const lo = values.UshortOfU32(values.AddU32(u32.From(0xDC00), v & 0x3FF))
+            outB.AddAll(values.OctetsOfInts([i32.From(values.ByteOfI32(i32.From(hi) & 0xff)), i32.From(values.ByteOfU16(hi >> 8)), i32.From(values.ByteOfI32(i32.From(lo) & 0xff)), i32.From(values.ByteOfU16(lo >> 8))]))
+        } else {
+            outB.AddAll(values.OctetsOfInts([i32.From(values.ByteOfU32(ch & 0xff)), i32.From(values.ByteOfU32((ch >> 8) & 0xff))]))
+        }
+        n += 1
+    }
+    return outB.Copy()
+}
+
+fn OfficeCryptHash(t platform.ChecksumType, a values.Octets, b values.Octets) values.Octets {
+    const c = platform.NewChecksum(t)
+    c.Update(a, a.Size())
+    if !b.IsNull() {
+        c.Update(b, b.Size())
+    }
+    var len u64 = 64
+    const buf = values.NewOctets(64)
+    const digest = c.GetDigest()
+    buf.Write(0, digest, 0, digest.Size())
+    len = values.UlongOfI32(digest.Size())
+    return buf.Slice(0, values.IntOfU64(len))
+}
+
+fn OfficeCryptFix(b values.Octets, len i32, pad u8) values.Octets {
+    const r = values.NewOctets(len)
+    for i in range(0, len, 1) {
+        r.Set(i, b.At(i) if i < b.Size() else pad)
+    }
+    return r.Copy()
+}
+
+fn OfficeCryptLe32(v u32) values.Octets {
+    return values.OctetsOfInts([i32.From(values.ByteOfU32(v & 0xff)), i32.From(values.ByteOfU32((v >> 8) & 0xff)), i32.From(values.ByteOfU32((v >> 16) & 0xff)), i32.From(values.ByteOfU32((v >> 24) & 0xff))])
+}
+
+fn OfficeCryptIterate(t platform.ChecksumType, baseH values.Octets, iterations i32) values.Octets {
+    var h = baseH.Copy()
+    for i in range(0, iterations, 1) {
+        h = OfficeCryptHash(t, OfficeCryptLe32(values.UintOfI32(i)), h)
+    }
+    return h.Copy()
+}
+
+fn OfficeCryptAes(key values.Octets, iv values.Octets, input values.Octets) Result<values.Octets, values.Fault> {
+    const outB = input.Copy()
+    const len = outB.Size() - outB.Size() % 16
+    if len == 0 return .Ok(outB.Copy())
+    const chain = OfficeCryptFix(iv, 16, 0x36) if !iv.IsNull() else values.NoOctets()
+    if OfficeCryptCAes(key, key.Size(), chain.Clone() if !chain.IsNull() else 0, outB, len) != 0 {
+        return .Err(values.NewFault("Singularity.Apps.Database.MdbError.UNSUPPORTED", i18n.Tr("This Access database uses an encryption key size that is not supported.")))
+    }
+    return .Ok(outB.Copy())
+}
+
+fn OfficeCryptChecksumFor(name String) Result<platform.ChecksumType, values.Fault> {
+    const subject = values.Replaced(values.Up(name), "-", "")
+    if subject == "SHA1" return .Ok(platform.ChecksumType.Sha1)
+    if subject == "SHA256" return .Ok(platform.ChecksumType.Sha256)
+    if subject == "SHA384" return .Ok(platform.ChecksumType.Sha384)
+    if subject == "SHA512" return .Ok(platform.ChecksumType.Sha512)
+    if subject == "MD5" return .Ok(platform.ChecksumType.Md5)
+    return .Err(values.NewFault("Singularity.Apps.Database.MdbError.UNSUPPORTED", i18n.Fill1(i18n.Tr("This Access database uses the hash algorithm %s, which is not supported."), name)))
+}
+
+fn OfficeCryptAttr(element String, name String) String {
+    var failure Option<values.Fault> = .None
+    while true {
+        var mi = platform.NoMatchInfo()
+        const got = platform.NewRegex("[\\s:]" + name + "=\"([^\"]*)\"", 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const found = got.Match(element)
+        mi = found.Clone()
+        if found.Matches() return cells.OrEmpty(mi.Fetch(1))
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.RegexError") {
+            } else {
+            }
+        }
+        None: {}
+    }
+    return ""
+}
+
+fn OfficeCryptElement(xml String, tag String) String {
+    var failure Option<values.Fault> = .None
+    while true {
+        var mi = platform.NoMatchInfo()
+        const got = platform.NewRegex("<(?:\\w+:)?" + tag + "\\s[^>]*>", 0) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const found = got.Match(xml)
+        mi = found.Clone()
+        if found.Matches() return cells.OrEmpty(mi.Fetch(0))
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.RegexError") {
+            } else {
+            }
+        }
+        None: {}
+    }
+    return ""
+}
+
+fn OfficeCryptOpen(data values.Octets, headerPlain values.Octets, password Option<String>) Result<OfficeCrypt, values.Fault> {
+    const oc = NewOfficeCrypt()
+    const at = 0x3E - 0x18
+    oc.SetEncodingKey(headerPlain.Slice(at, at + 4))
+    const infoLen = i32.From(OfficeCryptU16(data, OfficeCryptStructureOffset()))
+    const start = OfficeCryptStructureOffset() + 2
+    if infoLen < 8 || start + infoLen > 4096 {
+        return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.Tr("The encryption information of this Access database is damaged.")))
+    }
+    const info = data.Slice(start, start + infoLen)
+    const major = i32.From(OfficeCryptU16(info, 0))
+    const minor = i32.From(OfficeCryptU16(info, 2))
+    if password.IsNone() {
+        return .Err(values.NewFault("Singularity.Apps.Database.MdbError.PASSWORD", i18n.Tr("This Access database is protected with a password.")))
+    }
+    const pwd = OfficeCryptPasswordBytes(cells.OrEmpty(password))
+    var ok = false
+    if major == 4 && minor == 4 {
+        const got = oc.SetupAgile(info, pwd) else fault { return .Err(fault) }
+        ok = got
+    } else {
+        if (major == 2 || major == 3 || major == 4) && minor == 2 {
+            const got = oc.SetupStandard(info, pwd) else fault { return .Err(fault) }
+            ok = got
+        } else {
+            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.UNSUPPORTED", i18n.Fill2(i18n.Tr("This Access database uses encryption version %d.%d, which is not supported."), format.I32(major), format.I32(minor))))
+        }
+    }
+    if !ok {
+        return .Err(values.NewFault("Singularity.Apps.Database.MdbError.PASSWORD", i18n.Tr("Wrong password.")))
+    }
+    return .Ok(oc)
+}

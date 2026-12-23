@@ -1,0 +1,1793 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+struct rowScopeData {
+    def TableDef
+    row Row
+}
+
+struct RowScope implements cells.Handle<RowScope> {
+    base ScriptObject
+    cell cells.Cell<rowScopeData>
+
+    fn Clone(self) RowScope { RowScope { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other RowScope) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Def(self) TableDef { cells.Read(self.cell, fn(data rowScopeData) TableDef { data.def.Clone() }) }
+
+    fn SetDef(self, value TableDef) void { self.cell.Edit(fn(&data rowScopeData) void capture(value) { data.def = value.Clone() }) }
+
+    fn Row(self) Row { cells.Read(self.cell, fn(data rowScopeData) Row { data.row.Clone() }) }
+
+    fn SetRow(self, value Row) void { self.cell.Edit(fn(&data rowScopeData) void capture(value) { data.row = value.Clone() }) }
+
+    fn HasMember(self, name String) bool {
+        return !self.Def().Find(name).IsNull()
+    }
+
+    fn GetMember(self, name String, args cells.List<SValue>) Result<SValue, values.Fault> {
+        const i = self.Def().IndexOf(name)
+        if i < 0 {
+            const got = self.base.ownGetMember(name, args) else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        return .Ok(SValueFromDb(self.Row().Get(i), .Some(self.Def().Fields().At(i).FieldType())))
+    }
+
+    fn Bang(self, name String) Result<SValue, values.Fault> {
+        const got = self.GetMember(name, cells.Handles<SValue>()) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+}
+
+fn NoRowScope() RowScope { RowScope { base = NoScriptObject() cell = cells.NullCell<rowScopeData>() } }
+
+fn rowScopeFields() rowScopeData {
+
+    rowScopeData {
+        def = NoTableDef()
+        row = NoRow()
+    }
+}
+
+fn freshRowScope() RowScope {
+    const cell0 = cells.NewCell(rowScopeFields())
+    RowScope { base = ScriptObject { cell = cells.NewCell(scriptObjectFields()) sort = .RowScope(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewRowScope(src RecordSource, row Row) RowScope {
+    const made = freshRowScope()
+    made.SetDef(src.Def())
+    made.SetRow(row.Clone())
+    made
+}
+
+fn NewRowScopeWithDef(def TableDef, row Row) RowScope {
+    const made = freshRowScope()
+    made.SetDef(def.Clone())
+    made.SetRow(row.Clone())
+    made
+}
+
+struct spanAggregatesData {
+    def TableDef
+    rows cells.List<Row>
+    start i32
+    end i32
+}
+
+struct SpanAggregates implements cells.Handle<SpanAggregates> {
+    base AggregateProvider
+    cell cells.Cell<spanAggregatesData>
+
+    fn Clone(self) SpanAggregates { SpanAggregates { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other SpanAggregates) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Def(self) TableDef { cells.Read(self.cell, fn(data spanAggregatesData) TableDef { data.def.Clone() }) }
+
+    fn SetDef(self, value TableDef) void { self.cell.Edit(fn(&data spanAggregatesData) void capture(value) { data.def = value.Clone() }) }
+
+    fn Rows(self) cells.List<Row> { cells.Read(self.cell, fn(data spanAggregatesData) cells.List<Row> { data.rows.Clone() }) }
+
+    fn SetRows(self, value cells.List<Row>) void { self.cell.Edit(fn(&data spanAggregatesData) void capture(value) { data.rows = value.Clone() }) }
+
+    fn Start(self) i32 { cells.Read(self.cell, fn(data spanAggregatesData) i32 { data.start }) }
+
+    fn SetStart(self, value i32) void { self.cell.Edit(fn(&data spanAggregatesData) void capture(value) { data.start = value }) }
+
+    fn End(self) i32 { cells.Read(self.cell, fn(data spanAggregatesData) i32 { data.end }) }
+
+    fn SetEnd(self, value i32) void { self.cell.Edit(fn(&data spanAggregatesData) void capture(value) { data.end = value }) }
+
+    fn Aggregate(self, function String, argument SExpr, rt ScriptRuntime, frame SFrame, &result SValue) Result<bool, values.Fault> {
+        result = NewSValueNull()
+        const fnValue = values.Down(function)
+        if fnValue != "sum" && fnValue != "avg" && fnValue != "count" && fnValue != "min" && fnValue != "max" && fnValue != "stdev" && fnValue != "var" && fnValue != "first" && fnValue != "last" return .Ok(false)
+        if argument.IsNull() {
+            if fnValue != "count" return .Ok(false)
+            result = NewSValueInt(i64.From(self.End() - self.Start()))
+            return .Ok(true)
+        }
+        const star = argument.IsSName() && argument.AsSName().Name() == "*"
+        var sum = 0.0
+        var mn = numeric.Infinity()
+        var mx = -numeric.Infinity()
+        var mean = 0.0
+        var m2 = 0.0
+        var n = 0
+        var first = NoSValue()
+        var last = NoSValue()
+        var i = self.Start()
+        while i < self.End() && i < self.Rows().Size() {
+            if star {
+                n += 1
+                i += 1
+                continue
+            }
+            const got = rt.EvalWith(argument, NewRowScopeWithDef(self.Def(), self.Rows().At(i)).base, NoScriptObject(), NoAggregateProvider()) else fault { return .Err(fault) }
+            const v = got.Clone()
+            if first.IsNull() {
+                first = v.Clone()
+            }
+            last = v.Clone()
+            if v.IsNullValue() || v.IsEmpty() {
+                i += 1
+                continue
+            }
+            if fnValue == "count" {
+                n += 1
+                i += 1
+                continue
+            }
+            if fnValue == "min" || fnValue == "max" {
+                if !v.LooksNumeric() && v.Kind() != SKind.Date {
+                    var holds = result.IsNullValue()
+                    if !holds {
+                        var chosen bool = false
+                        if fnValue == "min" {
+                            const got2 = ScriptRuntimeCompare(v, result) else fault { return .Err(fault) }
+                            chosen = got2 < 0
+                        } else {
+                            const got3 = ScriptRuntimeCompare(v, result) else fault { return .Err(fault) }
+                            chosen = got3 > 0
+                        }
+                        holds = chosen
+                    }
+                    if holds {
+                        result = v.Clone()
+                    }
+                    n += 1
+                    i += 1
+                    continue
+                }
+            }
+            const got2 = v.ToDouble() else fault { return .Err(fault) }
+            const d = got2
+            n += 1
+            sum += d
+            mn = numeric.Min(mn, d)
+            mx = numeric.Max(mx, d)
+            const delta = d - mean
+            mean += delta / f64.From(n)
+            m2 += delta * (d - mean)
+            i += 1
+        }
+        if fnValue == "sum" {
+            result = NewSValueDbl(sum)
+        }
+        if fnValue == "avg" {
+            result = NewSValueDbl(sum / f64.From(n)) if n > 0 else NewSValueNull()
+        }
+        if fnValue == "count" {
+            result = NewSValueInt(i64.From(n))
+        }
+        if fnValue == "min" {
+            if result.IsNullValue() {
+                result = NewSValueDbl(mn) if n > 0 else NewSValueNull()
+            }
+        }
+        if fnValue == "max" {
+            if result.IsNullValue() {
+                result = NewSValueDbl(mx) if n > 0 else NewSValueNull()
+            }
+        }
+        if fnValue == "stdev" {
+            result = NewSValueDbl(numeric.Sqrt(m2 / f64.From(n - 1))) if n > 1 else NewSValueNull()
+        }
+        if fnValue == "var" {
+            result = NewSValueDbl(m2 / f64.From(n - 1)) if n > 1 else NewSValueNull()
+        }
+        if fnValue == "first" {
+            const found = first.Clone()
+            result = found.Clone() if !found.IsNull() else NewSValueNull()
+        }
+        if fnValue != "sum" && fnValue != "avg" && fnValue != "count" && fnValue != "min" && fnValue != "max" && fnValue != "stdev" && fnValue != "var" && fnValue != "first" {
+            const found = last.Clone()
+            result = found.Clone() if !found.IsNull() else NewSValueNull()
+        }
+        return .Ok(true)
+    }
+}
+
+fn NoSpanAggregates() SpanAggregates { SpanAggregates { base = NoAggregateProvider() cell = cells.NullCell<spanAggregatesData>() } }
+
+fn spanAggregatesFields() spanAggregatesData {
+
+    spanAggregatesData {
+        def = NoTableDef()
+        rows = cells.NullList<Row>()
+        start = 0
+        end = 0
+    }
+}
+
+fn freshSpanAggregates() SpanAggregates {
+    const cell0 = cells.NewCell(spanAggregatesFields())
+    SpanAggregates { base = AggregateProvider { cell = cells.NewCell(aggregateProviderFields()) sort = .SpanAggregates(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewSpanAggregates(def TableDef, rows cells.List<Row>, start i32, end i32) SpanAggregates {
+    const made = freshSpanAggregates()
+    made.SetDef(def.Clone())
+    made.SetRows(rows.Clone())
+    made.SetStart(start)
+    made.SetEnd(end)
+    made
+}
+
+struct reportScopeData {
+    engine BandedEngine
+    row Row
+    values cells.Map<String, SValue>
+}
+
+struct ReportScope implements cells.Handle<ReportScope> {
+    base ScriptObject
+    cell cells.Cell<reportScopeData>
+
+    fn Clone(self) ReportScope { ReportScope { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other ReportScope) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Engine(self) BandedEngine { cells.Read(self.cell, fn(data reportScopeData) BandedEngine { data.engine.Clone() }) }
+
+    fn SetEngine(self, value BandedEngine) void { self.cell.Edit(fn(&data reportScopeData) void capture(value) { data.engine = value.Clone() }) }
+
+    fn Row(self) Row { cells.Read(self.cell, fn(data reportScopeData) Row { data.row.Clone() }) }
+
+    fn SetRow(self, value Row) void { self.cell.Edit(fn(&data reportScopeData) void capture(value) { data.row = value.Clone() }) }
+
+    fn Values(self) cells.Map<String, SValue> { cells.Read(self.cell, fn(data reportScopeData) cells.Map<String, SValue> { data.values.Clone() }) }
+
+    fn SetValues(self, value cells.Map<String, SValue>) void { self.cell.Edit(fn(&data reportScopeData) void capture(value) { data.values = value.Clone() }) }
+
+    fn TypeName(self) String {
+        return "Report_" + self.Engine().Def().Name()
+    }
+
+    fn HasMember(self, name String) bool {
+        const k = values.Down(name)
+        if k == "page" || k == "pages" || self.Values().Has(k) return true
+        return !self.Engine().DataDef().Find(name).IsNull()
+    }
+
+    fn GetMember(self, name String, args cells.List<SValue>) Result<SValue, values.Fault> {
+        const k = values.Down(name)
+        if k == "page" return .Ok(NewSValueInt(i64.From(self.Engine().PageNumber())))
+        if k == "pages" return .Ok(NewSValueInt(i64.From(self.Engine().TotalPages())))
+        if k == "name" return .Ok(NewSValueStr(self.Engine().Def().Name()))
+        if k == "caption" return .Ok(NewSValueStr(self.Engine().Def().Title()))
+        if self.Values().Has(k) return .Ok(values.ValueOr<SValue>(self.Values().Get(k), NoSValue()))
+        if !self.Row().IsNull() {
+            const i = self.Engine().DataDef().IndexOf(name)
+            if i >= 0 return .Ok(SValueFromDb(self.Row().Get(i), .Some(self.Engine().DataDef().Fields().At(i).FieldType())))
+        }
+        return .Ok(NewSValueNull())
+    }
+
+    fn Bang(self, name String) Result<SValue, values.Fault> {
+        const got = self.GetMember(name, cells.Handles<SValue>()) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+}
+
+fn NoReportScope() ReportScope { ReportScope { base = NoScriptObject() cell = cells.NullCell<reportScopeData>() } }
+
+fn reportScopeFields() reportScopeData {
+
+    reportScopeData {
+        engine = NoBandedEngine()
+        row = NoRow()
+        values = cells.TextMap<SValue>(fn(value SValue) SValue { value.Clone() })
+    }
+}
+
+fn freshReportScope() ReportScope {
+    const cell0 = cells.NewCell(reportScopeFields())
+    ReportScope { base = ScriptObject { cell = cells.NewCell(scriptObjectFields()) sort = .ReportScope(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewReportScope(engine BandedEngine) ReportScope {
+    const made = freshReportScope()
+    made.SetEngine(engine.Clone())
+    made
+}
+
+struct placedData {
+    c ReportControl
+    text String
+    markup String
+    height f64
+    value DbValue
+    rule CondRule
+    hidden bool
+}
+
+struct Placed implements cells.Handle<Placed> {
+    cell cells.Cell<placedData>
+
+    fn Clone(self) Placed { Placed { cell = self.cell.Clone() } }
+
+    fn Same(self, other Placed) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn C(self) ReportControl { cells.Read(self.cell, fn(data placedData) ReportControl { data.c.Clone() }) }
+
+    fn SetC(self, value ReportControl) void { self.cell.Edit(fn(&data placedData) void capture(value) { data.c = value.Clone() }) }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data placedData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data placedData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn Markup(self) String { cells.Read(self.cell, fn(data placedData) String { strings.Copy(data.markup) }) }
+
+    fn SetMarkup(self, value String) void { self.cell.Edit(fn(&data placedData) void capture(value) { data.markup = strings.Copy(value) }) }
+
+    fn Height(self) f64 { cells.Read(self.cell, fn(data placedData) f64 { data.height }) }
+
+    fn SetHeight(self, value f64) void { self.cell.Edit(fn(&data placedData) void capture(value) { data.height = value }) }
+
+    fn Value(self) DbValue { cells.Read(self.cell, fn(data placedData) DbValue { data.value.Clone() }) }
+
+    fn SetValue(self, value DbValue) void { self.cell.Edit(fn(&data placedData) void capture(value) { data.value = value.Clone() }) }
+
+    fn Rule(self) CondRule { cells.Read(self.cell, fn(data placedData) CondRule { data.rule.Clone() }) }
+
+    fn SetRule(self, value CondRule) void { self.cell.Edit(fn(&data placedData) void capture(value) { data.rule = value.Clone() }) }
+
+    fn Hidden(self) bool { cells.Read(self.cell, fn(data placedData) bool { data.hidden }) }
+
+    fn SetHidden(self, value bool) void { self.cell.Edit(fn(&data placedData) void capture(value) { data.hidden = value }) }
+}
+
+fn NoPlaced() Placed { Placed { cell = cells.NullCell<placedData>() } }
+
+fn placedFields() placedData {
+
+    placedData {
+        c = NoReportControl()
+        text = ""
+        markup = ""
+        height = 0.0
+        value = NoDbValue()
+        rule = NoCondRule()
+        hidden = false
+    }
+}
+
+fn freshPlaced() Placed {
+
+    Placed { cell = cells.NewCell(placedFields()) }
+}
+
+fn NewPlaced() Placed {
+    const made = freshPlaced()
+    made
+}
+
+struct bandedEngineData {
+    def ReportDef
+    db Database
+    rt ScriptRuntime
+    renderer ReportRenderer
+    dataDef TableDef
+    pageNumber i32
+    totalPages i32
+    rows cells.List<Row>
+    pages cells.List<LayoutPage>
+    page LayoutPage
+    pw f64
+    ph f64
+    left f64
+    top f64
+    bottom f64
+    y f64
+    footerH f64
+    scope ReportScope
+    running cells.Map<String, f64>
+    lastShown cells.Map<String, String>
+    spans values.Grid<i32>
+    groupCount i32
+    pageHasContent bool
+    xOffset f64
+    depth i32
+    dateText String
+    skipPageHeader bool
+    currentRow i32
+}
+
+struct BandedEngine implements cells.Handle<BandedEngine> {
+    cell cells.Cell<bandedEngineData>
+
+    fn Clone(self) BandedEngine { BandedEngine { cell = self.cell.Clone() } }
+
+    fn Same(self, other BandedEngine) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Def(self) ReportDef { cells.Read(self.cell, fn(data bandedEngineData) ReportDef { data.def.Clone() }) }
+
+    fn SetDef(self, value ReportDef) void { self.cell.Edit(fn(&data bandedEngineData) void capture(value) { data.def = value.Clone() }) }
+
+    fn Db(self) Database { cells.Read(self.cell, fn(data bandedEngineData) Database { data.db.Clone() }) }
+
+    fn SetDb(self, value Database) void { self.cell.Edit(fn(&data bandedEngineData) void capture(value) { data.db = value.Clone() }) }
+
+    fn Rt(self) ScriptRuntime { cells.Read(self.cell, fn(data bandedEngineData) ScriptRuntime { data.rt.Clone() }) }
+
+    fn SetRt(self, value ScriptRuntime) void { self.cell.Edit(fn(&data bandedEngineData) void capture(value) { data.rt = value.Clone() }) }
+
+    fn Renderer(self) ReportRenderer { cells.Read(self.cell, fn(data bandedEngineData) ReportRenderer { data.renderer.Clone() }) }
+
+    fn SetRenderer(self, value ReportRenderer) void { self.cell.Edit(fn(&data bandedEngineData) void capture(value) { data.renderer = value.Clone() }) }
+
+    fn DataDef(self) TableDef { cells.Read(self.cell, fn(data bandedEngineData) TableDef { data.dataDef.Clone() }) }
+
+    fn SetDataDef(self, value TableDef) void { self.cell.Edit(fn(&data bandedEngineData) void capture(value) { data.dataDef = value.Clone() }) }
+
+    fn PageNumber(self) i32 { cells.Read(self.cell, fn(data bandedEngineData) i32 { data.pageNumber }) }
+
+    fn SetPageNumber(self, value i32) void { self.cell.Edit(fn(&data bandedEngineData) void capture(value) { data.pageNumber = value }) }
+
+    fn TotalPages(self) i32 { cells.Read(self.cell, fn(data bandedEngineData) i32 { data.totalPages }) }
+
+    fn SetTotalPages(self, value i32) void { self.cell.Edit(fn(&data bandedEngineData) void capture(value) { data.totalPages = value }) }
+
+    fn Rows(self) cells.List<Row> { cells.Read(self.cell, fn(data bandedEngineData) cells.List<Row> { data.rows.Clone() }) }
+
+    fn SetRows(self, value cells.List<Row>) void { self.cell.Edit(fn(&data bandedEngineData) void capture(value) { data.rows = value.Clone() }) }
+
+    fn Pages(self) cells.List<LayoutPage> { cells.Read(self.cell, fn(data bandedEngineData) cells.List<LayoutPage> { data.pages.Clone() }) }
+
+    fn SetPages(self, value cells.List<LayoutPage>) void { self.cell.Edit(fn(&data bandedEngineData) void capture(value) { data.pages = value.Clone() }) }
+
+    fn Page(self) LayoutPage { cells.Read(self.cell, fn(data bandedEngineData) LayoutPage { data.page.Clone() }) }
+
+    fn SetPage(self, value LayoutPage) void { self.cell.Edit(fn(&data bandedEngineData) void capture(value) { data.page = value.Clone() }) }
+
+    fn Pw(self) f64 { cells.Read(self.cell, fn(data bandedEngineData) f64 { data.pw }) }
+
+    fn SetPw(self, value f64) void { self.cell.Edit(fn(&data bandedEngineData) void capture(value) { data.pw = value }) }
+
+    fn Ph(self) f64 { cells.Read(self.cell, fn(data bandedEngineData) f64 { data.ph }) }
+
+    fn SetPh(self, value f64) void { self.cell.Edit(fn(&data bandedEngineData) void capture(value) { data.ph = value }) }
+
+    fn Left(self) f64 { cells.Read(self.cell, fn(data bandedEngineData) f64 { data.left }) }
+
+    fn SetLeft(self, value f64) void { self.cell.Edit(fn(&data bandedEngineData) void capture(value) { data.left = value }) }
+
+    fn Top(self) f64 { cells.Read(self.cell, fn(data bandedEngineData) f64 { data.top }) }
+
+    fn SetTop(self, value f64) void { self.cell.Edit(fn(&data bandedEngineData) void capture(value) { data.top = value }) }
+
+    fn Bottom(self) f64 { cells.Read(self.cell, fn(data bandedEngineData) f64 { data.bottom }) }
+
+    fn SetBottom(self, value f64) void { self.cell.Edit(fn(&data bandedEngineData) void capture(value) { data.bottom = value }) }
+
+    fn Y(self) f64 { cells.Read(self.cell, fn(data bandedEngineData) f64 { data.y }) }
+
+    fn SetY(self, value f64) void { self.cell.Edit(fn(&data bandedEngineData) void capture(value) { data.y = value }) }
+
+    fn FooterH(self) f64 { cells.Read(self.cell, fn(data bandedEngineData) f64 { data.footerH }) }
+
+    fn SetFooterH(self, value f64) void { self.cell.Edit(fn(&data bandedEngineData) void capture(value) { data.footerH = value }) }
+
+    fn Scope(self) ReportScope { cells.Read(self.cell, fn(data bandedEngineData) ReportScope { data.scope.Clone() }) }
+
+    fn SetScope(self, value ReportScope) void { self.cell.Edit(fn(&data bandedEngineData) void capture(value) { data.scope = value.Clone() }) }
+
+    fn Running(self) cells.Map<String, f64> { cells.Read(self.cell, fn(data bandedEngineData) cells.Map<String, f64> { data.running.Clone() }) }
+
+    fn SetRunning(self, value cells.Map<String, f64>) void { self.cell.Edit(fn(&data bandedEngineData) void capture(value) { data.running = value.Clone() }) }
+
+    fn LastShown(self) cells.Map<String, String> { cells.Read(self.cell, fn(data bandedEngineData) cells.Map<String, String> { data.lastShown.Clone() }) }
+
+    fn SetLastShown(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data bandedEngineData) void capture(value) { data.lastShown = value.Clone() }) }
+
+    fn Spans(self) values.Grid<i32> { cells.Read(self.cell, fn(data bandedEngineData) values.Grid<i32> { data.spans.Clone() }) }
+
+    fn SetSpans(self, value values.Grid<i32>) void { self.cell.Edit(fn(&data bandedEngineData) void capture(value) { data.spans = value.Clone() }) }
+
+    fn GroupCount(self) i32 { cells.Read(self.cell, fn(data bandedEngineData) i32 { data.groupCount }) }
+
+    fn SetGroupCount(self, value i32) void { self.cell.Edit(fn(&data bandedEngineData) void capture(value) { data.groupCount = value }) }
+
+    fn PageHasContent(self) bool { cells.Read(self.cell, fn(data bandedEngineData) bool { data.pageHasContent }) }
+
+    fn SetPageHasContent(self, value bool) void { self.cell.Edit(fn(&data bandedEngineData) void capture(value) { data.pageHasContent = value }) }
+
+    fn XOffset(self) f64 { cells.Read(self.cell, fn(data bandedEngineData) f64 { data.xOffset }) }
+
+    fn SetXOffset(self, value f64) void { self.cell.Edit(fn(&data bandedEngineData) void capture(value) { data.xOffset = value }) }
+
+    fn Depth(self) i32 { cells.Read(self.cell, fn(data bandedEngineData) i32 { data.depth }) }
+
+    fn SetDepth(self, value i32) void { self.cell.Edit(fn(&data bandedEngineData) void capture(value) { data.depth = value }) }
+
+    fn DateText(self) String { cells.Read(self.cell, fn(data bandedEngineData) String { strings.Copy(data.dateText) }) }
+
+    fn SetDateText(self, value String) void { self.cell.Edit(fn(&data bandedEngineData) void capture(value) { data.dateText = strings.Copy(value) }) }
+
+    fn SkipPageHeader(self) bool { cells.Read(self.cell, fn(data bandedEngineData) bool { data.skipPageHeader }) }
+
+    fn SetSkipPageHeader(self, value bool) void { self.cell.Edit(fn(&data bandedEngineData) void capture(value) { data.skipPageHeader = value }) }
+
+    fn CurrentRow(self) i32 { cells.Read(self.cell, fn(data bandedEngineData) i32 { data.currentRow }) }
+
+    fn SetCurrentRow(self, value i32) void { self.cell.Edit(fn(&data bandedEngineData) void capture(value) { data.currentRow = value }) }
+
+    fn ApplyDateText(self, text String) void {
+        self.SetDateText(strings.Copy(text))
+    }
+
+    fn Run(self, data RecordSource) cells.List<LayoutPage> {
+        self.SetDataDef(data.Def())
+        self.Rows().Clear()
+        const n = data.Count()
+        var i i64 = 0
+        while i < n {
+            const r = data.Row(i)
+            if r.IsNull() break
+            self.Rows().Add(r.Clone())
+            i = i + 1
+        }
+        self.SetScope(NewReportScope(self))
+        var holds = self.Rows().Size() == 0
+        if holds {
+            const found = self.Def().Events().Get("NoData")
+            holds = (strings.Copy(found) if !false else "") != ""
+        }
+        if holds {
+            var cancel = false
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = EventHandlerFire(self.Rt(), self.Scope().base, "Report_" + self.Def().Name(), "Report", "NoData", self.Def().Events().Get("NoData"), cells.Handles<SValue>(), &cancel) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                if cancel return cells.Handles<LayoutPage>()
+                break
+            }
+        }
+        self.LayoutAll()
+        const firstPass = self.Pages().Size()
+        if firstPass != self.TotalPages() {
+            self.SetTotalPages(firstPass)
+            self.LayoutAll()
+        }
+        return self.Pages()
+    }
+
+    fn ComputeSpans(self) void {
+        self.SetGroupCount(self.Def().Groups().Size())
+        self.SetSpans(values.NewGrid<i32>(cells.Ints(), numeric.MaxInt(1, self.Rows().Size()), numeric.MaxInt(1, self.GroupCount()) * 2, 0))
+        var g = 0
+        while g < self.GroupCount() {
+            var start = 0
+            var i = 0
+            while i <= self.Rows().Size() {
+                const boundary = i == self.Rows().Size() || i > 0 && self.GroupChanged(i, g)
+                if boundary {
+                    for k in range(start, i, 1) {
+                        self.Spans().Set(k, g * 2, start)
+                        self.Spans().Set(k, g * 2 + 1, i)
+                    }
+                    start = i
+                }
+                i += 1
+            }
+            g += 1
+        }
+    }
+
+    fn GroupKey(self, row i32, g i32) DbValue {
+        const grp = self.Def().Groups().At(g)
+        var raw = NoDbValue()
+        if strings.StartsWith(grp.Field(), "=") {
+            var failure Option<values.Fault> = .None
+            while true {
+                self.Scope().SetRow(self.Rows().At(row))
+                const got = self.Rt().Evaluate(cells.Substring(grp.Field(), 1, -1), self.Scope().base, NoScriptObject(), NoAggregateProvider()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                raw = got.ToDb()
+                break
+            }
+            match failure {
+                Some(e): {
+                    raw = NewDbValueNull()
+                }
+                None: {}
+            }
+        } else {
+            const idx = self.DataDef().IndexOf(grp.Field())
+            raw = self.Rows().At(row).Get(idx) if idx >= 0 else NewDbValueNull()
+        }
+        return grp.KeyOf(raw)
+    }
+
+    fn GroupChanged(self, row i32, level i32) bool {
+        for g in range(0, level + 1, 1) {
+            const a = self.GroupKey(row - 1, g)
+            const b = self.GroupKey(row, g)
+            if a.IsNullValue() != b.IsNullValue() return true
+            if !a.IsNullValue() && platform.CaseFold(a.ToString()) != platform.CaseFold(b.ToString()) return true
+        }
+        return false
+    }
+
+    fn LayoutAll(self) void {
+        self.SetPages(cells.Handles<LayoutPage>())
+        self.Running().Clear()
+        self.LastShown().Clear()
+        var result f64 = 0.0
+        var result2 f64 = 0.0
+        self.Def().PaperSize(&result, &result2)
+        self.SetPw(result)
+        self.SetPh(result2)
+        const margin = self.Def().MarginMm() / 25.4 * 72.0
+        self.SetLeft(margin)
+        self.SetTop(margin)
+        const pf = self.Def().Section("page-footer")
+        self.SetFooterH(f64.From(pf.Height()) if !pf.IsNull() && pf.Visible() else 0.0)
+        self.SetBottom(self.Ph() - margin - self.FooterH())
+        self.SetPageNumber(0)
+        self.ComputeSpans()
+        const rh = self.Def().Section("report-header")
+        const hasRh = !rh.IsNull() && rh.Visible()
+        self.SetSkipPageHeader(hasRh)
+        self.StartPage()
+        self.SetSkipPageHeader(false)
+        if hasRh {
+            self.EmitSection(rh, -1, 0, self.Rows().Size())
+            if !rh.NewPageAfter() {
+                self.PlacePageHeader()
+            }
+        }
+        var i = 0
+        while i < self.Rows().Size() {
+            var changed = self.GroupCount()
+            if i == 0 {
+                changed = 0
+            } else {
+                var g = 0
+                while g < self.GroupCount() {
+                    if self.Spans().At(i, g * 2) == i {
+                        changed = g
+                        break
+                    }
+                    g += 1
+                }
+            }
+            if i > 0 && changed < self.GroupCount() {
+                for g in range(self.GroupCount() - 1, changed - 1, -1) {
+                    self.CloseGroup(g, i - 1)
+                }
+            }
+            if changed < self.GroupCount() {
+                var g = changed
+                while g < self.GroupCount() {
+                    self.OpenGroup(g, i)
+                    g += 1
+                }
+            }
+            const det = self.Def().Section("detail")
+            if !det.IsNull() && det.Visible() {
+                self.EmitSection(det, i, i, i + 1)
+            }
+            i += 1
+        }
+        if self.Rows().Size() > 0 {
+            for g in range(self.GroupCount() - 1, 0 - 1, -1) {
+                self.CloseGroup(g, self.Rows().Size() - 1)
+            }
+        }
+        const rf = self.Def().Section("report-footer")
+        if !rf.IsNull() && rf.Visible() {
+            self.EmitSection(rf, self.Rows().Size() - 1 if self.Rows().Size() > 0 else -1, 0, self.Rows().Size())
+        }
+        self.FinishPage()
+    }
+
+    fn ScopeLevel(self, section String) i32 {
+        if section == "detail" return self.GroupCount() - 1
+        if strings.StartsWith(section, "group-header:") || strings.StartsWith(section, "group-footer:") return numeric.ParseInt(cells.Substring(section, 13, -1)) - 1
+        return -1
+    }
+
+    fn OpenGroup(self, g i32, row i32) void {
+        for c in self.Def().Controls().Items() {
+            if c.RunningSum() == "group" && g <= self.ScopeLevel(c.Section()) {
+                discard self.Running().Unset(values.Down(c.Name()))
+            }
+            if c.HideDuplicates() {
+                discard self.LastShown().Unset(values.Down(c.Name()))
+            }
+        }
+        const sec = self.Def().Section("group-header:" + format.I32(g))
+        const grp = self.Def().Groups().At(g)
+        if grp.PageBreak() && row > 0 && self.PageHasContent() {
+            self.NewPage()
+        }
+        if sec.IsNull() || !sec.Visible() || !grp.Header() return
+        if grp.KeepTogether() && row >= 0 {
+            var need = f64.From(sec.Height())
+            const det = self.Def().Section("detail")
+            if !det.IsNull() {
+                need = need + f64.From(det.Height())
+            }
+            if self.Y() + need > self.Bottom() && self.PageHasContent() {
+                self.NewPage()
+            }
+        }
+        self.EmitSection(sec, row, self.Spans().At(row, g * 2), self.Spans().At(row, g * 2 + 1))
+    }
+
+    fn CloseGroup(self, g i32, row i32) void {
+        const sec = self.Def().Section("group-footer:" + format.I32(g))
+        if sec.IsNull() || !sec.Visible() || !self.Def().Groups().At(g).Footer() return
+        self.EmitSection(sec, row, self.Spans().At(row, g * 2), self.Spans().At(row, g * 2 + 1))
+    }
+
+    fn StartPage(self) void {
+        self.SetPage(NewLayoutPage())
+        self.Page().SetWidth(self.Pw())
+        self.Page().SetHeight(self.Ph())
+        self.Page().SetFontScale(self.Def().FontScale())
+        self.Pages().Add(self.Page())
+        self.SetPageNumber(self.Pages().Size())
+        self.SetY(self.Top())
+        self.SetPageHasContent(false)
+        if !self.SkipPageHeader() {
+            self.PlacePageHeader()
+        }
+    }
+
+    fn PlacePageHeader(self) void {
+        const phSec = self.Def().Section("page-header")
+        if !phSec.IsNull() && phSec.Visible() && self.Depth() == 0 {
+            const saved = self.Depth()
+            self.SetDepth(1)
+            self.PlaceSection(phSec, self.CurrentRow(), 0, self.Rows().Size(), false)
+            self.SetDepth(saved)
+        }
+    }
+
+    fn FinishPage(self) void {
+        const pf = self.Def().Section("page-footer")
+        if pf.IsNull() || !pf.Visible() return
+        const saved = self.Y()
+        self.SetY(self.Ph() - self.Def().MarginMm() / 25.4 * 72.0 - self.FooterH())
+        const savedDepth = self.Depth()
+        self.SetDepth(1)
+        self.PlaceSection(pf, self.CurrentRow(), 0, self.Rows().Size(), false)
+        self.SetDepth(savedDepth)
+        self.SetY(saved)
+    }
+
+    fn NewPage(self) void {
+        self.FinishPage()
+        self.StartPage()
+    }
+
+    fn EmitSection(self, sec ReportSection, row i32, spanStart i32, spanEnd i32) void {
+        self.SetCurrentRow(row)
+        if sec.NewPageBefore() && self.PageHasContent() {
+            self.NewPage()
+        }
+        if sec.OnFormat() != "" {
+            self.Scope().SetRow(self.Rows().At(row) if row >= 0 && row < self.Rows().Size() else NoRow())
+            var failure Option<values.Fault> = .None
+            while true {
+                var cancel = false
+                const got = EventHandlerFire(self.Rt(), self.Scope().base, "Report_" + self.Def().Name(), BandedEngineSectionProc(sec.Kind()), "Format", sec.OnFormat(), cells.Handles<SValue>(), &cancel) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                if cancel return
+                break
+            }
+        }
+        self.PlaceSection(sec, row, spanStart, spanEnd, true)
+        if sec.NewPageAfter() {
+            self.NewPage()
+        }
+    }
+
+    fn FormatValue(self, c ReportControl, v SValue, f Field) String {
+        if v.IsNullValue() || v.IsEmpty() return ""
+        if c.Format() != "" {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = AccessFormatFormat(v, c.Format()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                return strings.Copy(got)
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("Singularity.Apps.Database.ScriptError") {
+                    } else {
+                    }
+                }
+                None: {}
+            }
+        }
+        if !f.IsNull() return CodecDisplay(f, v.ToDb())
+        if v.Kind() == SKind.Double {
+            return CodecFormatNumber(v.D(), 0 if v.D() == numeric.Floor(v.D()) else 2, true)
+        }
+        return v.ToText()
+    }
+
+    fn PlaceSection(self, sec ReportSection, row i32, spanStart i32, spanEnd i32, flow bool) void {
+        const aggs = NewSpanAggregates(self.DataDef(), self.Rows(), spanStart, spanEnd)
+        self.Scope().SetRow(self.Rows().At(row) if row >= 0 && row < self.Rows().Size() else NoRow())
+        const placed = cells.Handles<Placed>()
+        var height = f64.From(sec.Height())
+        const evalr = NewCondEval()
+        for c in self.Def().Controls().Items() {
+            if c.Section() != sec.Kind() || !c.Visible() continue
+            const p = NewPlaced()
+            p.SetC(c.Clone())
+            p.SetHeight(c.H())
+            var f = NoField()
+            var v = NewSValueNull()
+            const src = cells.Strip(c.Source())
+            var failure Option<values.Fault> = .None
+            while true {
+                if c.Kind() == "label" {
+                    v = NewSValueStr(c.Caption())
+                } else {
+                    if strings.StartsWith(src, "=") {
+                        const got = ScriptParserParseExpression(cells.Substring(src, 1, -1)) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        const got2 = self.Rt().EvalWith(got, self.Scope().base, self.Scope().base, aggs.base) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        v = got2.Clone()
+                    } else {
+                        if src != "" {
+                            f = self.DataDef().Find(src)
+                            if !f.IsNull() && !self.Scope().Row().IsNull() {
+                                v = SValueFromDb(self.Scope().Row().Get(self.DataDef().IndexOf(src)), .Some(f.FieldType()))
+                            }
+                        }
+                    }
+                }
+                break
+            }
+            match failure {
+                Some(e): {
+                    v = NewSValueStr("#" + i18n.Tr("Error"))
+                }
+                None: {}
+            }
+            if c.RunningSum() != "no" && c.Kind() == "text" && !v.IsNullValue() {
+                const key = values.Down(c.Name())
+                var cur = values.ValueOr<f64>(self.Running().Get(key), values.Gap()) if self.Running().Has(key) else 0.0
+                var failure2 Option<values.Fault> = .None
+                while true {
+                    const got = v.ToDouble() else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    cur += got
+                    break
+                }
+                match failure2 {
+                    Some(raised): {
+                        if raised.Matches("Singularity.Apps.Database.ScriptError") {
+                        } else {
+                        }
+                    }
+                    None: {}
+                }
+                self.Running().Set(strings.Copy(key), cur)
+                v = NewSValueDbl(cur)
+                f = NoField()
+            }
+            p.SetValue(v.ToDb())
+            if c.Name() != "" {
+                self.Scope().Values().Set(values.Down(c.Name()), v.Clone())
+            }
+            if c.Kind() == "label" {
+                p.SetText(c.Caption())
+            } else {
+                p.SetText(self.FormatValue(c, v, f))
+            }
+            if c.Kind() == "text" && c.Format() == "" && !f.IsNull() && f.RichText() && !v.IsNullValue() {
+                p.SetMarkup(RichTextToMarkup(v.ToText()))
+            }
+            if c.HideDuplicates() {
+                const key = values.Down(c.Name())
+                if self.LastShown().Has(key) && cells.IsText(self.LastShown().Get(key), p.Text()) {
+                    p.SetHidden(true)
+                }
+                self.LastShown().Set(strings.Copy(key), p.Text())
+            }
+            if c.Conditions().Size() > 0 {
+                p.SetRule(evalr.FirstMatch(c.Conditions(), c.Name(), f, p.Value(), self.Rt(), self.Scope().base))
+            }
+            if (c.Kind() == "text" || c.Kind() == "label") && c.CanGrow() && sec.CanGrow() && !p.Hidden() {
+                const probe = NewPageItemLabel(0.0, 0.0, c.W(), c.H(), p.Text(), TextRole.Body, ReportAlign.Left)
+                probe.SetMarkup(p.Markup())
+                probe.SetCustom(true)
+                probe.SetFontSize(c.FontSize())
+                probe.SetBold(c.Bold())
+                probe.SetItalic(c.Italic())
+                p.SetHeight(numeric.Max(c.H(), self.Renderer().MeasureCustom(probe, c.W())))
+            }
+            height = numeric.Max(height, c.Y() + p.Height())
+            placed.Add(p.Clone())
+        }
+        if flow && self.Y() + height > self.Bottom() && self.PageHasContent() {
+            self.NewPage()
+        }
+        const baseY = self.Y()
+        if sec.BackColor() != "" {
+            const fill = NewPageItemFill(self.Left() + self.XOffset(), baseY, self.Pw() - 2.0 * self.Left() - self.XOffset(), height, 0.0)
+            fill.SetKind(ItemKind.Rect)
+            fill.SetFillColor(sec.BackColor())
+            self.Page().Items().Add(fill.Clone())
+        }
+        const subreports = cells.Handles<ReportControl>()
+        for p in placed.Items() {
+            const c2 = p.C()
+            if p.Hidden() continue
+            const x = self.Left() + self.XOffset() + c2.X()
+            const iy = baseY + c2.Y()
+            const subject = c2.Kind()
+            if subject == "line" {
+                const ln = NewPageItemLine(x, iy, c2.W(), 0.6)
+                self.Page().Items().Add(ln.Clone())
+            }
+            if subject == "rectangle" {
+                const rc = NewPageItemFill(x, iy, c2.W(), c2.H(), 1.0)
+                rc.SetKind(ItemKind.Rect)
+                rc.SetFillColor(c2.Back())
+                rc.SetColor(c2.Fore())
+                self.Page().Items().Add(rc.Clone())
+            }
+            if subject == "image" {
+                const im = NewPageItemFill(x, iy, c2.W(), c2.H(), 0.0)
+                im.SetKind(ItemKind.Image)
+                if c2.Image() != "" {
+                    im.SetImage(values.DecodeBase64(c2.Image()))
+                } else {
+                    if p.Value().Kind() == ValueKind.Blob {
+                        const files = AttachmentUnpackAll(p.Value().BlobValue())
+                        for fl in files.Items() {
+                            if strings.StartsWith(fl.Mime(), "image/") || strings.EndsWith(values.Down(fl.Name()), ".png") || strings.EndsWith(values.Down(fl.Name()), ".jpg") {
+                                im.SetImage(fl.Content())
+                                break
+                            }
+                        }
+                    }
+                }
+                if !im.Image().IsNull() {
+                    self.Page().Items().Add(im.Clone())
+                }
+            }
+            if subject == "checkbox" {
+                const ck = NewPageItemFill(x, iy, c2.W(), c2.H(), 0.0)
+                ck.SetKind(ItemKind.Check)
+                ck.SetCheckedState(p.Value().AsBool())
+                self.Page().Items().Add(ck.Clone())
+            }
+            if subject == "chart" {
+                const chi = NewPageItemFill(x, iy, c2.W(), c2.H(), 0.0)
+                chi.SetKind(ItemKind.Chart)
+                chi.SetChartType(c2.ChartType())
+                var where = ""
+                if c2.LinkMaster() != "" && c2.LinkChild() != "" && !self.Scope().Row().IsNull() {
+                    const mi = self.DataDef().IndexOf(c2.LinkMaster())
+                    if mi >= 0 {
+                        where = SqlQuoteIdent(c2.LinkChild()) + " = " + self.Scope().Row().Get(mi).SqlLiteral()
+                    }
+                }
+                chi.SetChart(ChartDataLoad(self.Db(), c2.ChartSource(), c2.ChartCategory(), c2.ChartValue(), c2.ChartAggregate(), c2.ChartSeries(), where))
+                self.Page().Items().Add(chi.Clone())
+            }
+            if subject == "pagebreak" {
+            }
+            if subject == "subreport" {
+                subreports.Add(c2.Clone())
+            }
+            if subject != "line" && subject != "rectangle" && subject != "image" && subject != "checkbox" && subject != "chart" && subject != "pagebreak" && subject != "subreport" {
+                const pad = 3.0 if c2.Border() else 0.0
+                const t = NewPageItemLabel(x + pad, iy + pad * 0.4, c2.W() - 2.0 * pad, p.Height(), p.Text(), TextRole.Body, ReportAlign.Right if c2.Align() == "right" else (ReportAlign.Center if c2.Align() == "center" else ReportAlign.Left))
+                t.SetCustom(true)
+                t.SetMarkup(p.Markup())
+                t.SetFontSize(c2.FontSize())
+                t.SetBold(p.Rule().Bold() || c2.Bold() if !p.Rule().IsNull() else c2.Bold())
+                t.SetItalic(p.Rule().Italic() || c2.Italic() if !p.Rule().IsNull() else c2.Italic())
+                t.SetColor(p.Rule().Fore() if !p.Rule().IsNull() && p.Rule().Fore() != "" else c2.Fore())
+                t.SetFillColor(p.Rule().Back() if !p.Rule().IsNull() && p.Rule().Back() != "" else c2.Back())
+                if p.Text() != "" || t.FillColor() != "" {
+                    self.Page().Items().Add(t.Clone())
+                }
+                if c2.Border() {
+                    const bx = NewPageItemFill(x, iy, c2.W(), p.Height(), 1.0)
+                    bx.SetKind(ItemKind.Rect)
+                    bx.SetColor("#a0a4ab")
+                    self.Page().Items().Add(bx.Clone())
+                }
+            }
+        }
+        self.SetY(baseY + height)
+        if flow {
+            self.SetPageHasContent(true)
+        }
+        for p2 in placed.Items() {
+            if p2.C().Kind() == "pagebreak" && flow {
+                self.NewPage()
+                break
+            }
+        }
+        for c2 in subreports.Items() {
+            self.RunSubreport(c2, row)
+        }
+    }
+
+    fn RunSubreport(self, c ReportControl, row i32) void {
+        if self.Depth() > 3 return
+        var sub = ReportDefFromJson(c.Subreport(), self.Db().GetMeta("report:" + c.Subreport()))
+        if sub.IsNull() return
+        var failure Option<values.Fault> = .None
+        while true {
+            const st = sub.State().Copy()
+            if c.LinkMaster() != "" && c.LinkChild() != "" && row >= 0 && row < self.Rows().Size() {
+                const ms = cells.Split(c.LinkMaster(), ";", 0)
+                const cs = cells.Split(c.LinkChild(), ";", 0)
+                var parts = cells.Texts()
+                var k = 0
+                while k < ms.Size() && k < cs.Size() {
+                    const mi = self.DataDef().IndexOf(cells.Strip(ms.At(k)))
+                    if mi < 0 {
+                        k += 1
+                        continue
+                    }
+                    const v = self.Rows().At(row).Get(mi)
+                    parts.Add("1 = 0" if v.IsNullValue() else "[" + cells.Strip(cs.At(k)) + "] = " + ("'" + values.Replaced(cells.OrEmpty(v.TextValue()), "'", "''") + "'" if v.Kind() == ValueKind.Text else v.ToString()))
+                    k += 1
+                }
+                sub.SetOpenWhere(cells.Join(" And ", parts))
+            }
+            sub.SetState(st.Clone())
+            const got = ReportEngineOpenSource(self.Db(), sub) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const src = got.Clone()
+            const engine = NewBandedEngine(sub, self.Db(), self.Rt(), self.Renderer())
+            engine.SetDepth(self.Depth() + 1)
+            if !sub.Designed() {
+                sub = ReportDesignConvert(sub, src.Def())
+            }
+            engine.SetDef(sub.Clone())
+            engine.EmbedInto(self, src, c.X())
+            break
+        }
+    }
+
+    fn EmbedInto(self, parent BandedEngine, data RecordSource, x f64) void {
+        self.SetDataDef(data.Def())
+        self.Rows().Clear()
+        const n = data.Count()
+        var i i64 = 0
+        while i < n {
+            const r = data.Row(i)
+            if r.IsNull() break
+            self.Rows().Add(r.Clone())
+            i = i + 1
+        }
+        self.SetScope(NewReportScope(self))
+        self.SetPages(parent.Pages())
+        self.SetPage(parent.Page())
+        self.SetPw(parent.Pw())
+        self.SetPh(parent.Ph())
+        self.SetLeft(parent.Left())
+        self.SetTop(parent.Top())
+        self.SetBottom(parent.Bottom())
+        self.SetFooterH(parent.FooterH())
+        self.SetY(parent.Y())
+        self.SetXOffset(parent.XOffset() + x)
+        self.SetPageNumber(parent.PageNumber())
+        self.SetTotalPages(parent.TotalPages())
+        self.SetPageHasContent(true)
+        self.ComputeSpans()
+        const rh = self.Def().Section("report-header")
+        if !rh.IsNull() && rh.Visible() {
+            self.EmitSectionEmbedded(parent, rh, -1, 0, self.Rows().Size())
+        }
+        var i2 = 0
+        while i2 < self.Rows().Size() {
+            var changed = self.GroupCount()
+            if i2 == 0 {
+                changed = 0
+            } else {
+                var g = 0
+                while g < self.GroupCount() {
+                    if self.Spans().At(i2, g * 2) == i2 {
+                        changed = g
+                        break
+                    }
+                    g += 1
+                }
+            }
+            if i2 > 0 && changed < self.GroupCount() {
+                for g in range(self.GroupCount() - 1, changed - 1, -1) {
+                    const fs = self.Def().Section("group-footer:" + format.I32(g))
+                    if !fs.IsNull() && fs.Visible() {
+                        self.EmitSectionEmbedded(parent, fs, i2 - 1, self.Spans().At(i2 - 1, g * 2), self.Spans().At(i2 - 1, g * 2 + 1))
+                    }
+                }
+            }
+            if changed < self.GroupCount() {
+                var g = changed
+                while g < self.GroupCount() {
+                    const hs = self.Def().Section("group-header:" + format.I32(g))
+                    if !hs.IsNull() && hs.Visible() {
+                        self.EmitSectionEmbedded(parent, hs, i2, self.Spans().At(i2, g * 2), self.Spans().At(i2, g * 2 + 1))
+                    }
+                    g += 1
+                }
+            }
+            const det = self.Def().Section("detail")
+            if !det.IsNull() && det.Visible() {
+                self.EmitSectionEmbedded(parent, det, i2, i2, i2 + 1)
+            }
+            i2 += 1
+        }
+        if self.Rows().Size() > 0 {
+            for g in range(self.GroupCount() - 1, 0 - 1, -1) {
+                const fs = self.Def().Section("group-footer:" + format.I32(g))
+                if !fs.IsNull() && fs.Visible() {
+                    self.EmitSectionEmbedded(parent, fs, self.Rows().Size() - 1, self.Spans().At(self.Rows().Size() - 1, g * 2), self.Spans().At(self.Rows().Size() - 1, g * 2 + 1))
+                }
+            }
+        }
+        const rf = self.Def().Section("report-footer")
+        if !rf.IsNull() && rf.Visible() {
+            self.EmitSectionEmbedded(parent, rf, self.Rows().Size() - 1 if self.Rows().Size() > 0 else -1, 0, self.Rows().Size())
+        }
+    }
+
+    fn EmitSectionEmbedded(self, parent BandedEngine, sec ReportSection, row i32, a i32, b i32) void {
+        self.SetPage(parent.Page())
+        self.SetY(parent.Y())
+        if self.Y() + f64.From(sec.Height()) > self.Bottom() {
+            parent.NewPage()
+            self.SetPage(parent.Page())
+            self.SetY(parent.Y())
+        }
+        self.SetPageNumber(parent.PageNumber())
+        self.PlaceSection(sec, row, a, b, false)
+        parent.SetY(self.Y())
+        parent.SetPageHasContent(true)
+    }
+}
+
+fn NoBandedEngine() BandedEngine { BandedEngine { cell = cells.NullCell<bandedEngineData>() } }
+
+fn bandedEngineFields() bandedEngineData {
+
+    bandedEngineData {
+        def = NoReportDef()
+        db = NoDatabase()
+        rt = NoScriptRuntime()
+        renderer = NoReportRenderer()
+        dataDef = NoTableDef()
+        pageNumber = 0
+        totalPages = 1
+        rows = cells.Handles<Row>()
+        pages = cells.Handles<LayoutPage>()
+        page = NoLayoutPage()
+        pw = 0.0
+        ph = 0.0
+        left = 0.0
+        top = 0.0
+        bottom = 0.0
+        y = 0.0
+        footerH = 0.0
+        scope = NoReportScope()
+        running = cells.TextMap<f64>(fn(value f64) f64 { value })
+        lastShown = cells.TextTable()
+        spans = values.NoGrid<i32>()
+        groupCount = 0
+        pageHasContent = false
+        xOffset = 0.0
+        depth = 0
+        dateText = ""
+        skipPageHeader = false
+        currentRow = -1
+    }
+}
+
+fn freshBandedEngine() BandedEngine {
+
+    BandedEngine { cell = cells.NewCell(bandedEngineFields()) }
+}
+
+fn NewBandedEngine(def ReportDef, db Database, runtime ScriptRuntime, renderer ReportRenderer) BandedEngine {
+    const made = freshBandedEngine()
+    made.SetDef(def.Clone())
+    made.SetDb(db.Clone())
+    const found = runtime.Clone()
+    made.SetRt(found.Clone() if !found.IsNull() else NewScriptRuntime(db, NoScriptHost()))
+    made.SetRenderer(renderer.Clone())
+    made.SetDateText(CodecDisplayDate(platform.DateTimeNowLocal().Format("%Y-%m-%d")))
+    made
+}
+
+fn BandedEngineSectionProc(kind String) String {
+    if kind == "detail" return "Detail"
+    if kind == "report-header" return "ReportHeader"
+    if kind == "report-footer" return "ReportFooter"
+    if kind == "page-header" return "PageHeaderSection"
+    if kind == "page-footer" return "PageFooterSection"
+    if strings.StartsWith(kind, "group-header:") return "GroupHeader" + cells.Substring(kind, 13, -1)
+    if strings.StartsWith(kind, "group-footer:") return "GroupFooter" + cells.Substring(kind, 13, -1)
+    return strings.Copy(kind)
+}
+
+struct reportDesignData {
+    made bool
+}
+
+struct ReportDesign implements cells.Handle<ReportDesign> {
+    cell cells.Cell<reportDesignData>
+
+    fn Clone(self) ReportDesign { ReportDesign { cell = self.cell.Clone() } }
+
+    fn Same(self, other ReportDesign) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoReportDesign() ReportDesign { ReportDesign { cell = cells.NullCell<reportDesignData>() } }
+
+fn reportDesignFields() reportDesignData {
+
+    reportDesignData {
+        made = true
+    }
+}
+
+fn freshReportDesign() ReportDesign {
+
+    ReportDesign { cell = cells.NewCell(reportDesignFields()) }
+}
+
+fn NewReportDesign() ReportDesign {
+    const made = freshReportDesign()
+    made
+}
+
+fn ReportDesignFromForm(form FormDef, data TableDef) ReportDef {
+    const r = NewReportDef()
+    r.SetName(form.Name())
+    r.SetSource(form.Source())
+    r.SetTitle(form.Title() if form.Title() != "" else form.Name())
+    r.SetDesigned(true)
+    var pw = 0.0
+    var ph = 0.0
+    r.PaperSize(&pw, &ph)
+    const width = pw - 2.0 * r.MarginMm() / 25.4 * 72.0
+    const rh = r.EnsureSection("page-header", 30)
+    const title = NewReportControl()
+    title.SetKind("label")
+    title.SetSection(rh.Kind())
+    title.SetName("Title")
+    title.SetCaption(r.Title())
+    title.SetW(width)
+    title.SetH(22.0)
+    title.SetFontSize(16.0)
+    title.SetBold(true)
+    title.SetFore("#1a3869")
+    r.Controls().Add(title.Clone())
+    const tabs = cells.TextSet()
+    for c in form.Controls().Items() {
+        if c.Kind() == ControlKind.Tab {
+            discard tabs.Add(c.DisplayName())
+        }
+    }
+    var right = 1.0
+    for c2 in form.Controls().Items() {
+        if c2.Section() != "detail" || !c2.Visible() continue
+        right = numeric.Max(right, f64.From(c2.X() + c2.Width()))
+    }
+    const sc = numeric.Min(1.0, width / right) * 0.75
+    var ci = 0
+    var bottom = 0.0
+    for c3 in form.Controls().Items() {
+        if c3.Section() != "detail" || !c3.Visible() continue
+        if c3.Kind() == ControlKind.Button || c3.Kind() == ControlKind.Tab || c3.Kind() == ControlKind.Subform continue
+        if c3.Parent() != "" {
+            const colon = values.LastIndexOf(c3.Parent(), ":", 0)
+            if colon <= 0 || cells.Substring(c3.Parent(), colon + 1, -1) != "0" continue
+            if !tabs.Has(cells.Substring(c3.Parent(), 0, colon)) continue
+        }
+        const x = f64.From(c3.X()) * sc
+        const y = f64.From(c3.Y()) * sc
+        const w = numeric.Max(24.0, f64.From(c3.Width()) * sc)
+        const h = f64.From(c3.Height()) * sc if c3.Height() > 0 else 0.0
+        const f = data.Find(c3.Field()) if c3.IsBound() else NoField()
+        var kind = c3.Kind()
+        if kind == ControlKind.Auto && !f.IsNull() {
+            if f.FieldType() == FieldType.Boolean {
+                kind = ControlKind.Check
+            } else {
+                if f.FieldType() == FieldType.Attachment {
+                    kind = ControlKind.Attachment
+                } else {
+                    if f.FieldType() == FieldType.LongText {
+                        kind = ControlKind.Multiline
+                    }
+                }
+            }
+        }
+        const rc = NewReportControl()
+        rc.SetSection("detail")
+        ci += 1
+        rc.SetName("C" + format.I32(ci))
+        rc.SetX(x)
+        rc.SetW(w)
+        rc.SetFontSize(c3.FontSize() * 0.75 if c3.FontSize() > 0.0 else 9.0)
+        rc.SetBold(c3.Bold())
+        rc.SetItalic(c3.Italic())
+        rc.SetFore(c3.ForeColor())
+        rc.Conditions().AddAll(c3.Conditions())
+        const subject = kind
+        match subject {
+            Label: {
+                rc.SetKind("label")
+                rc.SetCaption(c3.Caption() if c3.Caption() != "" else c3.Label())
+                rc.SetY(y)
+                rc.SetH(h if h > 0.0 else 14.0)
+                r.Controls().Add(rc.Clone())
+                bottom = numeric.Max(bottom, rc.Y() + rc.H())
+                continue
+            }
+            Line: {
+                rc.SetKind("line")
+                rc.SetY(y)
+                rc.SetH(1.0)
+                r.Controls().Add(rc.Clone())
+                continue
+            }
+            Rectangle: {
+                rc.SetKind("rectangle")
+                rc.SetY(y)
+                rc.SetH(h if h > 0.0 else 30.0)
+                rc.SetBack(c3.BackColor())
+                r.Controls().Add(rc.Clone())
+                bottom = numeric.Max(bottom, rc.Y() + rc.H())
+                continue
+            }
+            Image: {
+                rc.SetKind("image")
+                rc.SetImage(c3.Image())
+                rc.SetSource(c3.Field())
+                rc.SetY(y)
+                rc.SetH(h if h > 0.0 else 60.0)
+                r.Controls().Add(rc.Clone())
+                bottom = numeric.Max(bottom, rc.Y() + rc.H())
+                continue
+            }
+            Chart: {
+                rc.SetKind("chart")
+                rc.SetY(y)
+                rc.SetH(h if h > 0.0 else 120.0)
+                rc.SetChartType(c3.ChartType())
+                rc.SetChartSource(c3.ChartSource())
+                rc.SetChartCategory(c3.ChartCategory())
+                rc.SetChartValue(c3.ChartValue())
+                rc.SetChartAggregate(c3.ChartAggregate())
+                rc.SetChartSeries(c3.ChartSeries())
+                rc.SetLinkMaster(c3.LinkMaster())
+                rc.SetLinkChild(c3.LinkChild())
+                r.Controls().Add(rc.Clone())
+                bottom = numeric.Max(bottom, rc.Y() + rc.H())
+                continue
+            }
+            _: {
+            }
+        }
+        var vy = y
+        if !c3.HideLabel() && kind != ControlKind.Check && kind != ControlKind.Toggle {
+            const lab = NewReportControl()
+            lab.SetKind("label")
+            lab.SetSection("detail")
+            lab.SetName("L" + format.I32(ci))
+            if c3.Label() != "" {
+                lab.SetCaption(c3.Label())
+            } else {
+                lab.SetCaption(f.Label() if !f.IsNull() else c3.DisplayName())
+            }
+            lab.SetX(x)
+            lab.SetY(y)
+            lab.SetW(w)
+            lab.SetH(11.0)
+            lab.SetFontSize(7.0)
+            lab.SetFore("#61666f")
+            lab.SetCanGrow(false)
+            r.Controls().Add(lab.Clone())
+            vy = y + 12.0
+        }
+        rc.SetY(vy)
+        if kind == ControlKind.Check || kind == ControlKind.Toggle {
+            rc.SetKind("checkbox")
+            rc.SetSource(c3.Field())
+            rc.SetW(10.0)
+            rc.SetH(10.0)
+            r.Controls().Add(rc.Clone())
+            const cl = NewReportControl()
+            cl.SetKind("label")
+            cl.SetSection("detail")
+            cl.SetName("L" + format.I32(ci))
+            if c3.Label() != "" {
+                cl.SetCaption(c3.Label())
+            } else {
+                cl.SetCaption(f.Label() if !f.IsNull() else c3.DisplayName())
+            }
+            cl.SetX(x + 14.0)
+            cl.SetY(vy - 1.0)
+            cl.SetW(w - 14.0)
+            cl.SetH(12.0)
+            r.Controls().Add(cl.Clone())
+            bottom = numeric.Max(bottom, vy + 12.0)
+            continue
+        }
+        if kind == ControlKind.Attachment {
+            rc.SetKind("image")
+            rc.SetSource(c3.Field())
+            rc.SetH(numeric.Max(20.0, h - 12.0) if h > 0.0 else 60.0)
+            r.Controls().Add(rc.Clone())
+            bottom = numeric.Max(bottom, rc.Y() + rc.H())
+            continue
+        }
+        rc.SetKind("text")
+        rc.SetSource(c3.Field())
+        rc.SetFormat(c3.Format())
+        rc.SetBorder(true)
+        rc.SetCanGrow(kind == ControlKind.Multiline || kind == ControlKind.RichText)
+        rc.SetH(numeric.Max(14.0, h - 12.0) if kind == ControlKind.Multiline || kind == ControlKind.RichText else 14.0)
+        if c3.TextAlign() != "" {
+            rc.SetAlign(c3.TextAlign())
+        } else {
+            if !f.IsNull() && (f.FieldType().IsNumeric() || f.FieldType() == FieldType.Currency) {
+                rc.SetAlign("right")
+            }
+        }
+        r.Controls().Add(rc.Clone())
+        bottom = numeric.Max(bottom, rc.Y() + rc.H())
+    }
+    const det = r.EnsureSection("detail", values.IntOfF64(numeric.Ceil(bottom + 14.0)))
+    det.SetKeepTogether(true)
+    const line = NewReportControl()
+    line.SetKind("line")
+    line.SetSection("detail")
+    line.SetName("Separator")
+    line.SetY(bottom + 7.0)
+    line.SetW(width)
+    line.SetH(1.0)
+    r.Controls().Add(line.Clone())
+    const pf = r.EnsureSection("page-footer", 18)
+    const pg = NewReportControl()
+    pg.SetKind("text")
+    pg.SetSection(pf.Kind())
+    pg.SetName("PageNumber")
+    pg.SetSource("=\"" + i18n.Tr("Page") + " \" & [Page] & \" " + i18n.Tr("of") + " \" & [Pages]")
+    pg.SetY(4.0)
+    pg.SetW(width)
+    pg.SetH(12.0)
+    pg.SetAlign("right")
+    pg.SetFore("#61666f")
+    pg.SetFontSize(8.0)
+    r.Controls().Add(pg.Clone())
+    return r
+}
+
+fn ReportDesignConvert(src ReportDef, data TableDef) ReportDef {
+    const r = ReportDefFromJson(src.Name(), .Some(src.ToJson()))
+    r.SetState(src.State().Copy())
+    r.SetOpenWhere(src.OpenWhere())
+    if r.Designed() return r
+    r.SetDesigned(true)
+    r.Sections().Clear()
+    r.Controls().Clear()
+    var pw = 0.0
+    var ph = 0.0
+    r.PaperSize(&pw, &ph)
+    const width = pw - 2.0 * r.MarginMm() / 25.4 * 72.0
+    const rh = r.EnsureSection("report-header", 44)
+    const phSec = r.EnsureSection("page-header", 22 if r.Layout() == ReportLayoutKind.Tabular else 0)
+    const title = NewReportControl()
+    title.SetKind("label")
+    title.SetSection(rh.Kind())
+    title.SetName("Title")
+    title.SetCaption(r.Title())
+    title.SetW(width)
+    title.SetH(26.0)
+    title.SetFontSize(20.0)
+    title.SetBold(true)
+    title.SetFore("#1a3869")
+    r.Controls().Add(title.Clone())
+    if r.Subtitle() != "" {
+        const sub = NewReportControl()
+        sub.SetKind("label")
+        sub.SetSection(rh.Kind())
+        sub.SetName("Subtitle")
+        sub.SetCaption(r.Subtitle())
+        sub.SetY(26.0)
+        sub.SetW(width)
+        sub.SetH(14.0)
+        sub.SetFore("#61666f")
+        r.Controls().Add(sub.Clone())
+    }
+    var totalW = 0.0
+    for c in r.Columns().Items() {
+        totalW += numeric.Max(0.1, c.Width())
+    }
+    var g = 0
+    while g < r.Groups().Size() {
+        const gh = r.EnsureSection("group-header:" + format.I32(g), 22)
+        const gl = NewReportControl()
+        gl.SetKind("text")
+        gl.SetSection(gh.Kind())
+        gl.SetName("Group" + format.I32(g + 1))
+        gl.SetSource("=\"" + values.Replaced(r.Groups().At(g).Field(), "\"", "\"\"") + ": \" & [" + r.Groups().At(g).Field() + "]")
+        gl.SetX(f64.From(g * 12))
+        gl.SetY(4.0)
+        gl.SetW(width - f64.From(g * 12))
+        gl.SetH(16.0)
+        gl.SetFontSize(11.0)
+        gl.SetBold(true)
+        gl.SetFore("#1a3869")
+        r.Controls().Add(gl.Clone())
+        g += 1
+    }
+    const det = r.EnsureSection("detail", 18)
+    var x = 0.0
+    var ci = 0
+    for colValue in r.Columns().Items() {
+        const w = width * numeric.Max(0.1, colValue.Width()) / totalW
+        const f = data.Find(colValue.Field())
+        const right = !f.IsNull() && f.FieldType().IsNumeric() && f.FieldType() != FieldType.Autonumber
+        if r.Layout() == ReportLayoutKind.Tabular {
+            const head = NewReportControl()
+            head.SetKind("label")
+            head.SetSection(phSec.Kind())
+            ci += 1
+            head.SetName("Head" + format.I32(ci))
+            head.SetCaption(colValue.Label())
+            head.SetX(x)
+            head.SetY(3.0)
+            head.SetW(w - 4.0)
+            head.SetH(14.0)
+            head.SetBold(true)
+            head.SetFontSize(8.5)
+            head.SetAlign("right" if right else "left")
+            r.Controls().Add(head.Clone())
+            const t = NewReportControl()
+            t.SetKind("text")
+            t.SetSection(det.Kind())
+            t.SetName(values.Replaced(colValue.Field(), " ", ""))
+            t.SetSource(colValue.Field())
+            t.SetX(x)
+            t.SetY(2.0)
+            t.SetW(w - 4.0)
+            t.SetH(14.0)
+            t.SetAlign("right" if right else "left")
+            r.Controls().Add(t.Clone())
+        } else {
+            const lab = NewReportControl()
+            lab.SetKind("label")
+            lab.SetSection(det.Kind())
+            ci += 1
+            lab.SetName("Label" + format.I32(ci))
+            lab.SetCaption(colValue.Label())
+            lab.SetY(f64.From(det.Height() - 18))
+            lab.SetW(140.0)
+            lab.SetH(14.0)
+            lab.SetFore("#61666f")
+            r.Controls().Add(lab.Clone())
+            const t = NewReportControl()
+            t.SetKind("text")
+            t.SetSection(det.Kind())
+            t.SetName(values.Replaced(colValue.Field(), " ", ""))
+            t.SetSource(colValue.Field())
+            t.SetX(152.0)
+            t.SetY(f64.From(det.Height() - 18))
+            t.SetW(width - 152.0)
+            t.SetH(14.0)
+            r.Controls().Add(t.Clone())
+            det.SetHeight(det.Height() + 18)
+        }
+        if colValue.Total() != ReportTotal.None {
+            var fnValue Option<String> = .None
+            const subject = colValue.Total()
+            match subject {
+                Avg: {
+                    fnValue = .Some("Avg")
+                }
+                Count: {
+                    fnValue = .Some("Count")
+                }
+                Min: {
+                    fnValue = .Some("Min")
+                }
+                Max: {
+                    fnValue = .Some("Max")
+                }
+                _: {
+                    fnValue = .Some("Sum")
+                }
+            }
+            var g2 = 0
+            while g2 <= r.Groups().Size() {
+                const sk = "group-footer:" + format.I32(g2) if g2 < r.Groups().Size() else "report-footer"
+                const fs = r.EnsureSection(sk, 22)
+                const tt = NewReportControl()
+                tt.SetKind("text")
+                tt.SetSection(fs.Kind())
+                tt.SetName(cells.OrEmpty(fnValue) + values.Replaced(colValue.Field(), " ", "") + format.I32(g2))
+                tt.SetSource("=" + cells.OrEmpty(fnValue) + "([" + colValue.Field() + "])")
+                tt.SetX(x if r.Layout() == ReportLayoutKind.Tabular else 152.0)
+                tt.SetY(4.0)
+                tt.SetW(w - 4.0 if r.Layout() == ReportLayoutKind.Tabular else width - 152.0)
+                tt.SetH(14.0)
+                tt.SetBold(true)
+                tt.SetAlign("right" if right else "left")
+                if !f.IsNull() && f.FieldType() == FieldType.Currency {
+                    tt.SetFormat("Currency")
+                }
+                r.Controls().Add(tt.Clone())
+                g2 += 1
+            }
+        }
+        x += w
+    }
+    if r.ShowCount() {
+        var g2 = 0
+        while g2 <= r.Groups().Size() {
+            const sk = "group-footer:" + format.I32(g2) if g2 < r.Groups().Size() else "report-footer"
+            const fs = r.EnsureSection(sk, 22)
+            const cnt = NewReportControl()
+            cnt.SetKind("text")
+            cnt.SetSection(fs.Kind())
+            cnt.SetName("Count" + format.I32(g2))
+            cnt.SetSource("=\"" + i18n.Tr("Records: ") + "\" & Count(*)" if g2 < r.Groups().Size() else "=\"" + i18n.Tr("Total records: ") + "\" & Count(*)")
+            cnt.SetY(4.0)
+            cnt.SetW(200.0)
+            cnt.SetH(14.0)
+            cnt.SetFore("#61666f")
+            r.Controls().Add(cnt.Clone())
+            g2 += 1
+        }
+    }
+    const pf = r.EnsureSection("page-footer", 20)
+    if r.ShowDate() {
+        const d = NewReportControl()
+        d.SetKind("text")
+        d.SetSection(pf.Kind())
+        d.SetName("PrintDate")
+        d.SetSource("=Date()")
+        d.SetFormat("Long Date")
+        d.SetY(4.0)
+        d.SetW(width / 2.0)
+        d.SetH(12.0)
+        d.SetFontSize(8.0)
+        d.SetFore("#61666f")
+        r.Controls().Add(d.Clone())
+    }
+    if r.PageNumbers() {
+        const pn = NewReportControl()
+        pn.SetKind("text")
+        pn.SetSection(pf.Kind())
+        pn.SetName("PageNumber")
+        pn.SetSource("=\"" + i18n.Tr("Page") + " \" & [Page] & \" " + i18n.Tr("of") + " \" & [Pages]")
+        pn.SetX(width / 2.0)
+        pn.SetY(4.0)
+        pn.SetW(width / 2.0)
+        pn.SetH(12.0)
+        pn.SetFontSize(8.0)
+        pn.SetAlign("right")
+        pn.SetFore("#61666f")
+        r.Controls().Add(pn.Clone())
+    }
+    ReportDesignOrderSections(r)
+    return r
+}
+
+fn ReportDesignOrderSections(r ReportDef) void {
+    const ordered = cells.Handles<ReportSection>()
+    const kinds = cells.TextsOf(["report-header", "page-header"])
+    for k in kinds.Items() {
+        const s = r.Section(k)
+        if !s.IsNull() {
+            ordered.Add(s.Clone())
+        }
+    }
+    var g = 0
+    while g < r.Groups().Size() {
+        const s = r.Section("group-header:" + format.I32(g))
+        if !s.IsNull() {
+            ordered.Add(s.Clone())
+        }
+        g += 1
+    }
+    const d = r.Section("detail")
+    if !d.IsNull() {
+        ordered.Add(d.Clone())
+    }
+    for g2 in range(r.Groups().Size() - 1, 0 - 1, -1) {
+        const s = r.Section("group-footer:" + format.I32(g2))
+        if !s.IsNull() {
+            ordered.Add(s.Clone())
+        }
+    }
+    for k2 in cells.TextsOf(["page-footer", "report-footer"]).Items() {
+        const s = r.Section(k2)
+        if !s.IsNull() {
+            ordered.Add(s.Clone())
+        }
+    }
+    r.SetSections(ordered.Clone())
+}

@@ -1,0 +1,335 @@
+package database
+
+import sinty.cells
+import sinty.sqlite
+import sinty.values
+import std.format
+import std.text as strings
+
+enum SqlDialect {
+    Sqlite
+    Postgresql
+    Mysql
+}
+
+methods SqlDialect {
+    fn Value(self) i32 {
+        match self {
+            Sqlite: 0
+            Postgresql: 1
+            Mysql: 2
+        }
+    }
+
+    fn Label(self) String {
+        match self {
+            Postgresql: {
+                return "PostgreSQL"
+            }
+            Mysql: {
+                return "MySQL / MariaDB"
+            }
+            _: {
+                return "SQLite"
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn SqlDialectOf(value i32) SqlDialect {
+    if value == 1 return SqlDialect.Postgresql
+    if value == 2 return SqlDialect.Mysql
+    SqlDialect.Sqlite
+}
+
+struct sqlDumpData {
+    made bool
+}
+
+struct SqlDump implements cells.Handle<SqlDump> {
+    cell cells.Cell<sqlDumpData>
+
+    fn Clone(self) SqlDump { SqlDump { cell = self.cell.Clone() } }
+
+    fn Same(self, other SqlDump) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoSqlDump() SqlDump { SqlDump { cell = cells.NullCell<sqlDumpData>() } }
+
+fn sqlDumpFields() sqlDumpData {
+
+    sqlDumpData {
+        made = true
+    }
+}
+
+fn freshSqlDump() SqlDump {
+
+    SqlDump { cell = cells.NewCell(sqlDumpFields()) }
+}
+
+fn NewSqlDump() SqlDump {
+    const made = freshSqlDump()
+    made
+}
+
+fn SqlDumpDump(db Database, dialect SqlDialect) Result<String, values.Fault> {
+    if dialect != SqlDialect.Sqlite {
+        const got = SqlDumpPortable(db, dialect) else fault { return .Err(fault) }
+        return .Ok(strings.Copy(got))
+    }
+    const sb = cells.NewWriter()
+    sb.Append("PRAGMA foreign_keys=OFF;\nBEGIN TRANSACTION;\n")
+    const got = db.Query("SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'index' THEN 1 WHEN 'view' THEN 2 ELSE 3 END, rowid", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    const objects = got.Clone()
+    for r in objects.Rows().Items() {
+        const typeValue = r.Get(0).ToString()
+        const name = r.Get(1).ToString()
+        const sql = r.Get(2).ToString()
+        if typeValue != "table" continue
+        if name == MetaTable() {
+            sb.Append("CREATE TABLE IF NOT EXISTS " + MetaTable() + " (key TEXT PRIMARY KEY, value TEXT);\n")
+            const got2 = db.Query("SELECT key, value FROM " + MetaTable() + " ORDER BY key", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+            const meta = got2.Clone()
+            for m in meta.Rows().Items() {
+                sb.Append("INSERT OR REPLACE INTO " + MetaTable() + " VALUES(" + m.Get(0).SqlLiteral() + "," + m.Get(1).SqlLiteral() + ");\n")
+            }
+            continue
+        }
+        sb.Append(sql)
+        sb.Append(";\n")
+        const done = SqlDumpAppendRows(db, sb, name, SqlQuoteIdent(name), .None) else fault { return .Err(fault) }
+        discard done
+    }
+    const got2 = db.Query("SELECT count(*) FROM sqlite_master WHERE name = 'sqlite_sequence'", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+    const seq = got2.Clone()
+    if seq.Rows().At(0).Get(0).AsInt() > 0 {
+        const got3 = db.Query("SELECT name, seq FROM sqlite_sequence", cells.NullList<DbValue>(), -1) else fault { return .Err(fault) }
+        const rs = got3.Clone()
+        if rs.Rows().Size() > 0 {
+            sb.Append("DELETE FROM sqlite_sequence;\n")
+        }
+        for r2 in rs.Rows().Items() {
+            sb.Append("INSERT INTO sqlite_sequence VALUES(" + r2.Get(0).SqlLiteral() + "," + r2.Get(1).SqlLiteral() + ");\n")
+        }
+    }
+    for r2 in objects.Rows().Items() {
+        if r2.Get(0).ToString() == "table" continue
+        sb.Append(r2.Get(2).ToString())
+        sb.Append(";\n")
+    }
+    sb.Append("COMMIT;\n")
+    return .Ok(sb.Text())
+}
+
+fn SqlDumpAppendRows(db Database, sb cells.Writer, table String, target String, dialect Option<SqlDialect>) Result<bool, values.Fault> {
+    const got = db.Prepare("SELECT * FROM " + SqlQuoteIdent(table)) else fault { return .Err(fault) }
+    const stmt = got.Clone()
+    const n = stmt.ColumnCount()
+    var cols = cells.Texts()
+    for i in range(0, n, 1) {
+        cols.Add(SqlDumpQuoteFor(stmt.ColumnName(i), dialect))
+    }
+    const head = "INSERT INTO " + target + " VALUES(" if dialect.IsNone() else "INSERT INTO " + target + " (" + cells.Join(", ", cols) + ") VALUES ("
+    while stmt.Step() == sqlite.Row() {
+        sb.Append(head)
+        for i in range(0, n, 1) {
+            if i > 0 {
+                sb.Append(",")
+            }
+            const v = DatabaseColumn(stmt, i)
+            sb.Append(SqlDumpLiteralFor(v, dialect))
+        }
+        sb.Append(");\n")
+    }
+    .Ok(true)
+}
+
+fn SqlDumpQuoteFor(name String, dialect Option<SqlDialect>) String {
+    if (dialect.IsSome() && values.Must(dialect) == SqlDialect.Mysql) return "`" + values.Replaced(name, "`", "``") + "`"
+    return SqlQuoteIdent(name)
+}
+
+fn SqlDumpLiteralFor(v DbValue, dialect Option<SqlDialect>) String {
+    if dialect.IsNone() || v.Kind() != ValueKind.Blob {
+        if (dialect.IsSome() && values.Must(dialect) == SqlDialect.Mysql) && v.Kind() == ValueKind.Text return "'" + values.Replaced(values.Replaced(cells.OrEmpty(v.TextValue()), "\\", "\\\\"), "'", "''") + "'"
+        return v.SqlLiteral()
+    }
+    const sb = cells.NewWriter()
+    const data = v.BlobValue()
+    for b in data.Items() {
+        sb.Append(values.Hex(u64.From(b), 2))
+    }
+    if (dialect.IsSome() && values.Must(dialect) == SqlDialect.Postgresql) return "'\\x" + sb.Text() + "'::bytea"
+    return "X'" + sb.Text() + "'"
+}
+
+fn SqlDumpTypeFor(f Field, d SqlDialect) String {
+    const pg = d == SqlDialect.Postgresql
+    const subject = f.FieldType()
+    if subject == FieldType.Autonumber {
+        return "BIGSERIAL" if pg else "BIGINT AUTO_INCREMENT"
+    }
+    if subject == FieldType.Integer || subject == FieldType.Lookup return "BIGINT"
+    if subject == FieldType.Number {
+        return "DOUBLE PRECISION" if pg else "DOUBLE"
+    }
+    if subject == FieldType.Currency return "DECIMAL(19,4)"
+    if subject == FieldType.Percent {
+        return "DOUBLE PRECISION" if pg else "DOUBLE"
+    }
+    if subject == FieldType.Date return "DATE"
+    if subject == FieldType.Datetime {
+        return "TIMESTAMP" if pg else "DATETIME"
+    }
+    if subject == FieldType.Time return "TIME"
+    if subject == FieldType.Boolean {
+        return "BOOLEAN" if pg else "TINYINT(1)"
+    }
+    if subject == FieldType.LongText {
+        return "TEXT" if pg else "LONGTEXT"
+    }
+    if subject == FieldType.Attachment {
+        return "BYTEA" if pg else "LONGBLOB"
+    }
+    if f.MaxLength() > 0 return "VARCHAR(" + format.I32(f.MaxLength()) + ")"
+    return "TEXT" if pg else "VARCHAR(255)"
+}
+
+fn SqlDumpPortable(db Database, d SqlDialect) Result<String, values.Fault> {
+    const sb = cells.NewWriter()
+    if d == SqlDialect.Mysql {
+        sb.Append("SET FOREIGN_KEY_CHECKS=0;\n")
+    }
+    sb.Append("BEGIN;\n")
+    const defs = cells.Handles<TableDef>()
+    for t in db.TableNames().Items() {
+        const got = db.LoadTable(t) else fault { return .Err(fault) }
+        defs.Add(got.Clone())
+    }
+    for def in defs.Items() {
+        sb.Append("CREATE TABLE " + SqlDumpQuoteFor(def.Name(), .Some(d)) + " (\n")
+        var parts = cells.Texts()
+        const pk = def.PrimaryKey()
+        for f in def.Fields().Items() {
+            const p = cells.NewWriterWith("    " + SqlDumpQuoteFor(f.Name(), .Some(d)) + " " + SqlDumpTypeFor(f, d))
+            if f.Required() || f.PrimaryKey() {
+                p.Append(" NOT NULL")
+            }
+            if f.Unique() && !f.PrimaryKey() {
+                p.Append(" UNIQUE")
+            }
+            var dv = f.DefaultSql()
+            if dv != "" && !strings.StartsWith(dv, "(") {
+                if f.FieldType() == FieldType.Boolean && d == SqlDialect.Postgresql {
+                    dv = "TRUE" if dv == "1" else "FALSE"
+                }
+                p.Append(" DEFAULT ")
+                p.Append(dv)
+            }
+            if f.FieldType() == FieldType.Choice && f.Choices().Size() > 0 {
+                var q = cells.Texts()
+                for c in f.Choices().Items() {
+                    q.Add(SqlQuoteString(c))
+                }
+                p.Append(" CHECK (" + SqlDumpQuoteFor(f.Name(), .Some(d)) + " IN (" + cells.Join(", ", q) + "))")
+            }
+            parts.Add(p.Text())
+        }
+        if pk.Size() > 0 {
+            var cols = cells.Texts()
+            for f2 in pk.Items() {
+                cols.Add(SqlDumpQuoteFor(f2.Name(), .Some(d)))
+            }
+            parts.Add("    PRIMARY KEY (" + cells.Join(", ", cols) + ")")
+        }
+        sb.Append(cells.Join(",\n", parts))
+        sb.Append("\n);\n")
+    }
+    for def2 in defs.Items() {
+        const pk = def2.PrimaryKey()
+        const pgBoolFix = d == SqlDialect.Postgresql
+        if pgBoolFix {
+            var hasBool = false
+            for f in def2.Fields().Items() {
+                if f.FieldType() == FieldType.Boolean {
+                    hasBool = true
+                }
+            }
+            if hasBool {
+                const done = SqlDumpAppendRowsBool(db, sb, def2) else fault { return .Err(fault) }
+                discard done
+                continue
+            }
+        }
+        const done = SqlDumpAppendRows(db, sb, def2.Name(), SqlDumpQuoteFor(def2.Name(), .Some(d)), .Some(d)) else fault { return .Err(fault) }
+        discard done
+        if d == SqlDialect.Postgresql && pk.Size() == 1 && pk.At(0).FieldType() == FieldType.Autonumber {
+            sb.Append("SELECT setval(pg_get_serial_sequence('" + values.Replaced(def2.Name(), "'", "''") + "', '" + values.Replaced(pk.At(0).Name(), "'", "''") + "'), COALESCE(MAX(" + SqlDumpQuoteFor(pk.At(0).Name(), .Some(d)) + "), 1)) FROM " + SqlDumpQuoteFor(def2.Name(), .Some(d)) + ";\n")
+        }
+    }
+    for def3 in defs.Items() {
+        for r in def3.EffectiveRelationships().Items() {
+            if !r.Enforce() continue
+            var a = cells.Texts()
+            var b = cells.Texts()
+            for c in r.Columns().Items() {
+                a.Add(SqlDumpQuoteFor(c, .Some(d)))
+            }
+            for c2 in r.RefColumns().Items() {
+                b.Add(SqlDumpQuoteFor(c2, .Some(d)))
+            }
+            sb.Append("ALTER TABLE " + SqlDumpQuoteFor(def3.Name(), .Some(d)) + " ADD FOREIGN KEY (" + cells.Join(", ", a) + ") REFERENCES " + SqlDumpQuoteFor(r.RefTable(), .Some(d)) + " (" + cells.Join(", ", b) + ")" + (" ON UPDATE " + r.OnUpdate().Sql() if r.OnUpdate() != RefAction.NoAction else "") + (" ON DELETE " + r.OnDelete().Sql() if r.OnDelete() != RefAction.NoAction else "") + ";\n")
+        }
+        for i in def3.Indexes().Items() {
+            var cols = cells.Texts()
+            for c in i.Columns().Items() {
+                cols.Add(SqlDumpQuoteFor(c, .Some(d)))
+            }
+            sb.Append("CREATE " + ("UNIQUE " if i.Unique() else "") + "INDEX " + SqlDumpQuoteFor(i.Name(), .Some(d)) + " ON " + SqlDumpQuoteFor(def3.Name(), .Some(d)) + " (" + cells.Join(", ", cols) + ");\n")
+        }
+    }
+    sb.Append("COMMIT;\n")
+    if d == SqlDialect.Mysql {
+        sb.Append("SET FOREIGN_KEY_CHECKS=1;\n")
+    }
+    return .Ok(sb.Text())
+}
+
+fn SqlDumpAppendRowsBool(db Database, sb cells.Writer, def TableDef) Result<bool, values.Fault> {
+    const got = db.Prepare("SELECT * FROM " + SqlQuoteIdent(def.Name())) else fault { return .Err(fault) }
+    const stmt = got.Clone()
+    const n = stmt.ColumnCount()
+    var cols = cells.Texts()
+    for i in range(0, n, 1) {
+        cols.Add(SqlQuoteIdent(stmt.ColumnName(i)))
+    }
+    while stmt.Step() == sqlite.Row() {
+        sb.Append("INSERT INTO " + SqlQuoteIdent(def.Name()) + " (" + cells.Join(", ", cols) + ") VALUES (")
+        for i in range(0, n, 1) {
+            if i > 0 {
+                sb.Append(",")
+            }
+            const v = DatabaseColumn(stmt, i)
+            const f = def.Find(stmt.ColumnName(i))
+            if !f.IsNull() && f.FieldType() == FieldType.Boolean && !v.IsNullValue() {
+                sb.Append("TRUE" if v.AsBool() else "FALSE")
+            } else {
+                sb.Append(SqlDumpLiteralFor(v, .Some(SqlDialect.Postgresql)))
+            }
+        }
+        sb.Append(");\n")
+    }
+    .Ok(true)
+}
+
+fn SqlDumpImportScript(db Database, script String) Result<bool, values.Fault> {
+    var last = NoResultSet()
+    const got = db.ExecuteScript(script, &last) else fault { return .Err(fault) }
+    .Ok(true)
+}

@@ -1,0 +1,76 @@
+package database
+
+import sinty.cells
+import sinty.values
+import std.text as strings
+import sit.gio as gio
+
+extern c fn nativeHostName(&result String) void as sinty_database_host_name
+extern c fn nativeReadLink(path String, &result String) void as sinty_database_read_link
+extern c fn nativeSetMode(path String, mode i32) i32 as sinty_database_set_mode
+extern c fn nativeReadHead(path String, target *void, count u64) i64 as sinty_database_read_head
+extern c fn nativeDecrypt(key *void, keySize i32, chain *void, data *void, size i32) i32 as sinty_database_decrypt_aes
+extern c fn stopProgram(code i32) void as exit
+extern c fn processNumber() i32 as getpid
+extern c fn cryptRegister() i32 as sdb_crypt_register
+extern c fn cryptSetKey(path String, password String) i32 as sinty_database_crypt_set_key
+extern c fn cryptClearKey(path String) void as sinty_database_crypt_clear_key
+extern c fn cryptIsEncrypted(path String) i32 as sinty_database_crypt_is_encrypted
+extern c fn cryptSetReserve(connection u64, count i32) i32 as sinty_database_crypt_set_reserve
+
+/// Returns the name of this computer.
+fn hostName() String {
+    var name = ""
+    nativeHostName(&name)
+    name
+}
+
+/// Returns where a symbolic link points, or nothing.
+fn readLink(path String) String {
+    var target = ""
+    nativeReadLink(path, &target)
+    target
+}
+
+fn setFileMode(path String, mode i32) i32 { nativeSetMode(path, mode) }
+
+/// Reads the first bytes of a file into a buffer.
+struct ByteFile {
+    path Option<String>
+
+    fn Clone(self) ByteFile { ByteFile { path = cells.CopyOption(self.path) } }
+
+    fn IsNull(self) bool { self.path.IsNone() }
+
+    /// Fills the buffer from the start of the file and returns how many bytes there were.
+    fn Read(self, target values.Octets) u64 {
+        const path = cells.CopyOption(self.path) else { return 0 }
+        const room = u64.From(target.Size()) else { return 0 }
+        // SAFETY: the buffer has room for the counted bytes and lives until the call returns.
+        unsafe { return values.UlongOfI64(nativeReadHead(path, target.Data(), room)) }
+    }
+}
+
+fn NoByteFile() ByteFile { ByteFile { path = .None } }
+
+fn openByteFile(path String) ByteFile {
+    if !values.FileExists(path) return NoByteFile()
+    ByteFile { path = .Some(strings.Copy(path)) }
+}
+
+/// Decrypts whole blocks in place with AES in CBC mode; without a chain each block stands alone.
+fn decryptAes(key values.Octets, chain values.Octets, data values.Octets, size i32) i32 {
+    // SAFETY: the buffers live until the call returns and hold the counted bytes.
+    unsafe { return nativeDecrypt(key.Data(), key.Size(), chain.Data(), data.Data(), size) }
+}
+
+/// Returns the seconds since a reading of the monotonic clock.
+fn secondsSince(start i64) f64 { values.RealOfI64(values.MonotonicMicros() - start) / 1000000.0 }
+
+/// Reads a whole number in a base when the text holds nothing else.
+fn parseWhole(value String, base i32, &result i64) bool {
+    var read i64 = 0
+    const used = values.ReadLong(value, base, &read)
+    result = read
+    used > 0 && used == cells.Length(value)
+}

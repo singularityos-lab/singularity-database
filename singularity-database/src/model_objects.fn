@@ -1,0 +1,2100 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+enum ControlKind {
+    Auto
+    Text
+    Multiline
+    Check
+    Choice
+    Lookup
+    Date
+    Attachment
+    Label
+    Button
+    Tab
+    Image
+    Combo
+    List
+    OptionGroup
+    Toggle
+    Line
+    Rectangle
+    Subform
+    Chart
+    RichText
+    CheckList
+}
+
+methods ControlKind {
+    fn Value(self) i32 {
+        match self {
+            Auto: 0
+            Text: 1
+            Multiline: 2
+            Check: 3
+            Choice: 4
+            Lookup: 5
+            Date: 6
+            Attachment: 7
+            Label: 8
+            Button: 9
+            Tab: 10
+            Image: 11
+            Combo: 12
+            List: 13
+            OptionGroup: 14
+            Toggle: 15
+            Line: 16
+            Rectangle: 17
+            Subform: 18
+            Chart: 19
+            RichText: 20
+            CheckList: 21
+        }
+    }
+
+    fn IsBoundKind(self) bool {
+        return self != ControlKind.Label && self != ControlKind.Button && self != ControlKind.Tab && self != ControlKind.Image && self != ControlKind.Line && self != ControlKind.Rectangle && self != ControlKind.Subform && self != ControlKind.Chart
+    }
+
+    fn IdValue(self) String {
+        match self {
+            Button: {
+                return "button"
+            }
+            Tab: {
+                return "tab"
+            }
+            Image: {
+                return "image"
+            }
+            Combo: {
+                return "combo"
+            }
+            List: {
+                return "list"
+            }
+            OptionGroup: {
+                return "option-group"
+            }
+            Toggle: {
+                return "toggle"
+            }
+            Line: {
+                return "line"
+            }
+            Rectangle: {
+                return "rectangle"
+            }
+            Subform: {
+                return "subform"
+            }
+            Chart: {
+                return "chart"
+            }
+            RichText: {
+                return "rich-text"
+            }
+            CheckList: {
+                return "check-list"
+            }
+            Text: {
+                return "text"
+            }
+            Multiline: {
+                return "multiline"
+            }
+            Check: {
+                return "check"
+            }
+            Choice: {
+                return "choice"
+            }
+            Lookup: {
+                return "lookup"
+            }
+            Date: {
+                return "date"
+            }
+            Attachment: {
+                return "attachment"
+            }
+            Label: {
+                return "label"
+            }
+            _: {
+                return "auto"
+            }
+        }
+    }
+
+    fn Label(self) String {
+        match self {
+            Text: {
+                return i18n.Tr("Text Box")
+            }
+            Multiline: {
+                return i18n.Tr("Text Area")
+            }
+            Check: {
+                return i18n.Tr("Check Box")
+            }
+            Choice: {
+                return i18n.Tr("Choice List")
+            }
+            Lookup: {
+                return i18n.Tr("Lookup List")
+            }
+            Date: {
+                return i18n.Tr("Date Picker")
+            }
+            Attachment: {
+                return i18n.Tr("Attachment")
+            }
+            Label: {
+                return i18n.Tr("Label")
+            }
+            Button: {
+                return i18n.Tr("Button")
+            }
+            Tab: {
+                return i18n.Tr("Tab Control")
+            }
+            Image: {
+                return i18n.Tr("Image")
+            }
+            Combo: {
+                return i18n.Tr("Combo Box")
+            }
+            List: {
+                return i18n.Tr("List Box")
+            }
+            OptionGroup: {
+                return i18n.Tr("Option Group")
+            }
+            Toggle: {
+                return i18n.Tr("Toggle Button")
+            }
+            Line: {
+                return i18n.Tr("Line")
+            }
+            Rectangle: {
+                return i18n.Tr("Rectangle")
+            }
+            Subform: {
+                return i18n.Tr("Subform")
+            }
+            Chart: {
+                return i18n.Tr("Chart")
+            }
+            RichText: {
+                return i18n.Tr("Rich Text Box")
+            }
+            CheckList: {
+                return i18n.Tr("Check List")
+            }
+            _: {
+                return i18n.Tr("Automatic")
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn ControlKindOf(value i32) ControlKind {
+    if value == 1 return ControlKind.Text
+    if value == 2 return ControlKind.Multiline
+    if value == 3 return ControlKind.Check
+    if value == 4 return ControlKind.Choice
+    if value == 5 return ControlKind.Lookup
+    if value == 6 return ControlKind.Date
+    if value == 7 return ControlKind.Attachment
+    if value == 8 return ControlKind.Label
+    if value == 9 return ControlKind.Button
+    if value == 10 return ControlKind.Tab
+    if value == 11 return ControlKind.Image
+    if value == 12 return ControlKind.Combo
+    if value == 13 return ControlKind.List
+    if value == 14 return ControlKind.OptionGroup
+    if value == 15 return ControlKind.Toggle
+    if value == 16 return ControlKind.Line
+    if value == 17 return ControlKind.Rectangle
+    if value == 18 return ControlKind.Subform
+    if value == 19 return ControlKind.Chart
+    if value == 20 return ControlKind.RichText
+    if value == 21 return ControlKind.CheckList
+    ControlKind.Auto
+}
+
+fn ControlKindFromId(s String) ControlKind {
+    if s == "text" return ControlKind.Text
+    if s == "multiline" return ControlKind.Multiline
+    if s == "check" return ControlKind.Check
+    if s == "choice" return ControlKind.Choice
+    if s == "lookup" return ControlKind.Lookup
+    if s == "date" return ControlKind.Date
+    if s == "attachment" return ControlKind.Attachment
+    if s == "label" return ControlKind.Label
+    if s == "button" return ControlKind.Button
+    if s == "tab" return ControlKind.Tab
+    if s == "image" return ControlKind.Image
+    if s == "combo" return ControlKind.Combo
+    if s == "list" return ControlKind.List
+    if s == "option-group" return ControlKind.OptionGroup
+    if s == "toggle" return ControlKind.Toggle
+    if s == "line" return ControlKind.Line
+    if s == "rectangle" return ControlKind.Rectangle
+    if s == "subform" return ControlKind.Subform
+    if s == "chart" return ControlKind.Chart
+    if s == "rich-text" return ControlKind.RichText
+    if s == "check-list" return ControlKind.CheckList
+    return ControlKind.Auto
+}
+
+fn ControlKindForField(f Field) ControlKind {
+    if f.MultiValue() return ControlKind.CheckList
+    if f.RichText() return ControlKind.RichText
+    const subject = f.FieldType()
+    if subject == FieldType.LongText return ControlKind.Multiline
+    if subject == FieldType.Boolean return ControlKind.Check
+    if subject == FieldType.Choice return ControlKind.Choice
+    if subject == FieldType.Lookup return ControlKind.Lookup
+    if subject == FieldType.Date || subject == FieldType.Datetime return ControlKind.Date
+    if subject == FieldType.Attachment return ControlKind.Attachment
+    return ControlKind.Text
+}
+
+fn controlKindAllMade() cells.List<ControlKind> {
+    const items = cells.NewList<ControlKind>(fn(value ControlKind) ControlKind { value }, fn(left ControlKind, right ControlKind) bool { left == right })
+    items.Add(ControlKind.Auto)
+    items.Add(ControlKind.Text)
+    items.Add(ControlKind.Multiline)
+    items.Add(ControlKind.RichText)
+    items.Add(ControlKind.Check)
+    items.Add(ControlKind.Toggle)
+    items.Add(ControlKind.Choice)
+    items.Add(ControlKind.Lookup)
+    items.Add(ControlKind.Combo)
+    items.Add(ControlKind.List)
+    items.Add(ControlKind.CheckList)
+    items.Add(ControlKind.OptionGroup)
+    items.Add(ControlKind.Date)
+    items.Add(ControlKind.Attachment)
+    items.Add(ControlKind.Label)
+    items.Add(ControlKind.Button)
+    items.Add(ControlKind.Tab)
+    items.Add(ControlKind.Image)
+    items.Add(ControlKind.Line)
+    items.Add(ControlKind.Rectangle)
+    items.Add(ControlKind.Subform)
+    items.Add(ControlKind.Chart)
+    items.Clone()
+}
+
+@threadlocal
+var controlKindAllKept cells.List<ControlKind> = controlKindAllMade()
+
+fn ControlKindAll() cells.List<ControlKind> { controlKindAllKept.With(fn(value cells.List<ControlKind>) cells.List<ControlKind> { value.Clone() }) }
+
+enum FormLayout {
+    Columnar
+    TwoColumns
+    Tabular
+}
+
+methods FormLayout {
+    fn Value(self) i32 {
+        match self {
+            Columnar: 0
+            TwoColumns: 1
+            Tabular: 2
+        }
+    }
+
+    fn IdValue(self) String {
+        match self {
+            TwoColumns: {
+                return "two-columns"
+            }
+            Tabular: {
+                return "tabular"
+            }
+            _: {
+                return "columnar"
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn FormLayoutOf(value i32) FormLayout {
+    if value == 1 return FormLayout.TwoColumns
+    if value == 2 return FormLayout.Tabular
+    FormLayout.Columnar
+}
+
+fn FormLayoutFromId(s String) FormLayout {
+    if s == "two-columns" return FormLayout.TwoColumns
+    if s == "tabular" return FormLayout.Tabular
+    return FormLayout.Columnar
+}
+
+enum ViewKind {
+    Grid
+    Gallery
+    Kanban
+    Calendar
+}
+
+methods ViewKind {
+    fn Value(self) i32 {
+        match self {
+            Grid: 0
+            Gallery: 1
+            Kanban: 2
+            Calendar: 3
+        }
+    }
+
+    fn IdValue(self) String {
+        match self {
+            Gallery: {
+                return "gallery"
+            }
+            Kanban: {
+                return "kanban"
+            }
+            Calendar: {
+                return "calendar"
+            }
+            _: {
+                return "grid"
+            }
+        }
+    }
+
+    fn Label(self) String {
+        match self {
+            Gallery: {
+                return i18n.Tr("Gallery")
+            }
+            Kanban: {
+                return i18n.Tr("Kanban")
+            }
+            Calendar: {
+                return i18n.Tr("Calendar")
+            }
+            _: {
+                return i18n.Tr("Grid")
+            }
+        }
+    }
+
+    fn IconName(self) String {
+        match self {
+            Gallery: {
+                return "db-view-gallery-symbolic"
+            }
+            Kanban: {
+                return "db-view-kanban-symbolic"
+            }
+            Calendar: {
+                return "db-view-calendar-symbolic"
+            }
+            _: {
+                return "db-view-grid-symbolic"
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn ViewKindOf(value i32) ViewKind {
+    if value == 1 return ViewKind.Gallery
+    if value == 2 return ViewKind.Kanban
+    if value == 3 return ViewKind.Calendar
+    ViewKind.Grid
+}
+
+fn ViewKindFromId(s String) ViewKind {
+    if s == "gallery" return ViewKind.Gallery
+    if s == "kanban" return ViewKind.Kanban
+    if s == "calendar" return ViewKind.Calendar
+    return ViewKind.Grid
+}
+
+struct condRuleData {
+    kind String
+    op String
+    value1 String
+    value2 String
+    expression String
+    fore String
+    back String
+    bold bool
+    italic bool
+    underline bool
+    enabled bool
+}
+
+struct CondRule implements cells.Handle<CondRule> {
+    cell cells.Cell<condRuleData>
+
+    fn Clone(self) CondRule { CondRule { cell = self.cell.Clone() } }
+
+    fn Same(self, other CondRule) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) String { cells.Read(self.cell, fn(data condRuleData) String { strings.Copy(data.kind) }) }
+
+    fn SetKind(self, value String) void { self.cell.Edit(fn(&data condRuleData) void capture(value) { data.kind = strings.Copy(value) }) }
+
+    fn Op(self) String { cells.Read(self.cell, fn(data condRuleData) String { strings.Copy(data.op) }) }
+
+    fn SetOp(self, value String) void { self.cell.Edit(fn(&data condRuleData) void capture(value) { data.op = strings.Copy(value) }) }
+
+    fn Value1(self) String { cells.Read(self.cell, fn(data condRuleData) String { strings.Copy(data.value1) }) }
+
+    fn SetValue1(self, value String) void { self.cell.Edit(fn(&data condRuleData) void capture(value) { data.value1 = strings.Copy(value) }) }
+
+    fn Value2(self) String { cells.Read(self.cell, fn(data condRuleData) String { strings.Copy(data.value2) }) }
+
+    fn SetValue2(self, value String) void { self.cell.Edit(fn(&data condRuleData) void capture(value) { data.value2 = strings.Copy(value) }) }
+
+    fn Expression(self) String { cells.Read(self.cell, fn(data condRuleData) String { strings.Copy(data.expression) }) }
+
+    fn SetExpression(self, value String) void { self.cell.Edit(fn(&data condRuleData) void capture(value) { data.expression = strings.Copy(value) }) }
+
+    fn Fore(self) String { cells.Read(self.cell, fn(data condRuleData) String { strings.Copy(data.fore) }) }
+
+    fn SetFore(self, value String) void { self.cell.Edit(fn(&data condRuleData) void capture(value) { data.fore = strings.Copy(value) }) }
+
+    fn Back(self) String { cells.Read(self.cell, fn(data condRuleData) String { strings.Copy(data.back) }) }
+
+    fn SetBack(self, value String) void { self.cell.Edit(fn(&data condRuleData) void capture(value) { data.back = strings.Copy(value) }) }
+
+    fn Bold(self) bool { cells.Read(self.cell, fn(data condRuleData) bool { data.bold }) }
+
+    fn SetBold(self, value bool) void { self.cell.Edit(fn(&data condRuleData) void capture(value) { data.bold = value }) }
+
+    fn Italic(self) bool { cells.Read(self.cell, fn(data condRuleData) bool { data.italic }) }
+
+    fn SetItalic(self, value bool) void { self.cell.Edit(fn(&data condRuleData) void capture(value) { data.italic = value }) }
+
+    fn Underline(self) bool { cells.Read(self.cell, fn(data condRuleData) bool { data.underline }) }
+
+    fn SetUnderline(self, value bool) void { self.cell.Edit(fn(&data condRuleData) void capture(value) { data.underline = value }) }
+
+    fn Enabled(self) bool { cells.Read(self.cell, fn(data condRuleData) bool { data.enabled }) }
+
+    fn SetEnabled(self, value bool) void { self.cell.Edit(fn(&data condRuleData) void capture(value) { data.enabled = value }) }
+
+    fn Copy(self) CondRule {
+        const r = NewCondRule()
+        r.SetKind(self.Kind())
+        r.SetOp(self.Op())
+        r.SetValue1(self.Value1())
+        r.SetValue2(self.Value2())
+        r.SetExpression(self.Expression())
+        r.SetFore(self.Fore())
+        r.SetBack(self.Back())
+        r.SetBold(self.Bold())
+        r.SetItalic(self.Italic())
+        r.SetUnderline(self.Underline())
+        r.SetEnabled(self.Enabled())
+        return r
+    }
+
+    fn Build(self, b jsondoc.Builder) void {
+        b.BeginObject()
+        b.SetMemberName("kind")
+        b.AddStringValue(self.Kind())
+        b.SetMemberName("op")
+        b.AddStringValue(self.Op())
+        b.SetMemberName("value1")
+        b.AddStringValue(self.Value1())
+        b.SetMemberName("value2")
+        b.AddStringValue(self.Value2())
+        b.SetMemberName("expression")
+        b.AddStringValue(self.Expression())
+        b.SetMemberName("fore")
+        b.AddStringValue(self.Fore())
+        b.SetMemberName("back")
+        b.AddStringValue(self.Back())
+        b.SetMemberName("bold")
+        b.AddBooleanValue(self.Bold())
+        b.SetMemberName("italic")
+        b.AddBooleanValue(self.Italic())
+        b.SetMemberName("underline")
+        b.AddBooleanValue(self.Underline())
+        b.SetMemberName("enabled")
+        b.AddBooleanValue(self.Enabled())
+        b.EndObject()
+    }
+
+    fn ConditionExpression(self, control String) String {
+        if self.Kind() == "expression" return self.Expression()
+        const c = "[" + control + "]"
+        const a = self.Value1()
+        const b = self.Value2()
+        const subject = self.Op()
+        if subject == "between" return c + " Between " + a + " And " + b
+        if subject == "not-between" return "Not (" + c + " Between " + a + " And " + b + ")"
+        if subject == "equal" return c + " = " + a
+        if subject == "not-equal" return c + " <> " + a
+        if subject == "greater" return c + " > " + a
+        if subject == "less" return c + " < " + a
+        if subject == "greater-equal" return c + " >= " + a
+        if subject == "less-equal" return c + " <= " + a
+        if subject == "empty" return "IsNull(" + c + ") Or " + c + " = \"\""
+        if subject == "contains" return "InStr(" + c + ", " + a + ") > 0"
+        return self.Expression()
+    }
+}
+
+fn NoCondRule() CondRule { CondRule { cell = cells.NullCell<condRuleData>() } }
+
+fn condRuleFields() condRuleData {
+
+    condRuleData {
+        kind = "expression"
+        op = ""
+        value1 = ""
+        value2 = ""
+        expression = ""
+        fore = ""
+        back = ""
+        bold = false
+        italic = false
+        underline = false
+        enabled = true
+    }
+}
+
+fn freshCondRule() CondRule {
+
+    CondRule { cell = cells.NewCell(condRuleFields()) }
+}
+
+fn NewCondRule() CondRule {
+    const made = freshCondRule()
+    made
+}
+
+fn CondRuleRead(o jsondoc.Object) CondRule {
+    const r = NewCondRule()
+    r.SetKind(o.GetStringMemberWithDefault("kind", "expression"))
+    r.SetOp(o.GetStringMemberWithDefault("op", ""))
+    r.SetValue1(o.GetStringMemberWithDefault("value1", ""))
+    r.SetValue2(o.GetStringMemberWithDefault("value2", ""))
+    r.SetExpression(o.GetStringMemberWithDefault("expression", ""))
+    r.SetFore(o.GetStringMemberWithDefault("fore", ""))
+    r.SetBack(o.GetStringMemberWithDefault("back", ""))
+    r.SetBold(o.GetBooleanMemberWithDefault("bold", false))
+    r.SetItalic(o.GetBooleanMemberWithDefault("italic", false))
+    r.SetUnderline(o.GetBooleanMemberWithDefault("underline", false))
+    r.SetEnabled(o.GetBooleanMemberWithDefault("enabled", true))
+    return r
+}
+
+fn CondRuleBuildList(b jsondoc.Builder, member String, rules cells.List<CondRule>) void {
+    if rules.Size() == 0 return
+    b.SetMemberName(member)
+    b.BeginArray()
+    for r in rules.Items() {
+        r.Build(b)
+    }
+    b.EndArray()
+}
+
+fn CondRuleReadList(o jsondoc.Object, member String) cells.List<CondRule> {
+    const list = cells.Handles<CondRule>()
+    if !o.HasMember(member) return list
+    const list2 = list.Clone()
+    o.GetArrayMember(member).ForeachElement(fn(a jsondoc.Array, i u32, n jsondoc.Node) void capture($list2) {
+        list2.Add(CondRuleRead(n.GetObject()))
+    })
+    return list
+}
+
+struct formControlData {
+    field String
+    label String
+    kind ControlKind
+    x i32
+    y i32
+    width i32
+    height i32
+    readOnly bool
+    name String
+    caption String
+    section String
+    parent String
+    pages cells.List<String>
+    image String
+    rowSource String
+    boundColumn i32
+    columnCount i32
+    limitToList bool
+    defaultValue String
+    format String
+    inputMask String
+    validationRule String
+    validationText String
+    visible bool
+    enabled bool
+    tabIndex i32
+    fontSize f64
+    bold bool
+    italic bool
+    foreColor String
+    backColor String
+    textAlign String
+    statusText String
+    hideLabel bool
+    events OrderedMap
+    conditions cells.List<CondRule>
+    subform String
+    linkMaster String
+    linkChild String
+    chartType String
+    chartSource String
+    chartCategory String
+    chartValue String
+    chartAggregate String
+    chartSeries String
+}
+
+struct FormControl implements cells.Handle<FormControl> {
+    cell cells.Cell<formControlData>
+
+    fn Clone(self) FormControl { FormControl { cell = self.cell.Clone() } }
+
+    fn Same(self, other FormControl) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Field(self) String { cells.Read(self.cell, fn(data formControlData) String { strings.Copy(data.field) }) }
+
+    fn SetField(self, value String) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.field = strings.Copy(value) }) }
+
+    fn Label(self) String { cells.Read(self.cell, fn(data formControlData) String { strings.Copy(data.label) }) }
+
+    fn SetLabel(self, value String) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.label = strings.Copy(value) }) }
+
+    fn Kind(self) ControlKind { cells.Read(self.cell, fn(data formControlData) ControlKind { data.kind }) }
+
+    fn SetKind(self, value ControlKind) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.kind = value }) }
+
+    fn X(self) i32 { cells.Read(self.cell, fn(data formControlData) i32 { data.x }) }
+
+    fn SetX(self, value i32) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.x = value }) }
+
+    fn Y(self) i32 { cells.Read(self.cell, fn(data formControlData) i32 { data.y }) }
+
+    fn SetY(self, value i32) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.y = value }) }
+
+    fn Width(self) i32 { cells.Read(self.cell, fn(data formControlData) i32 { data.width }) }
+
+    fn SetWidth(self, value i32) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.width = value }) }
+
+    fn Height(self) i32 { cells.Read(self.cell, fn(data formControlData) i32 { data.height }) }
+
+    fn SetHeight(self, value i32) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.height = value }) }
+
+    fn ReadOnly(self) bool { cells.Read(self.cell, fn(data formControlData) bool { data.readOnly }) }
+
+    fn SetReadOnly(self, value bool) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.readOnly = value }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data formControlData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Caption(self) String { cells.Read(self.cell, fn(data formControlData) String { strings.Copy(data.caption) }) }
+
+    fn SetCaption(self, value String) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.caption = strings.Copy(value) }) }
+
+    fn Section(self) String { cells.Read(self.cell, fn(data formControlData) String { strings.Copy(data.section) }) }
+
+    fn SetSection(self, value String) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.section = strings.Copy(value) }) }
+
+    fn Parent(self) String { cells.Read(self.cell, fn(data formControlData) String { strings.Copy(data.parent) }) }
+
+    fn SetParent(self, value String) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.parent = strings.Copy(value) }) }
+
+    fn Pages(self) cells.List<String> { cells.Read(self.cell, fn(data formControlData) cells.List<String> { data.pages.Clone() }) }
+
+    fn SetPages(self, value cells.List<String>) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.pages = value.Clone() }) }
+
+    fn Image(self) String { cells.Read(self.cell, fn(data formControlData) String { strings.Copy(data.image) }) }
+
+    fn SetImage(self, value String) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.image = strings.Copy(value) }) }
+
+    fn RowSource(self) String { cells.Read(self.cell, fn(data formControlData) String { strings.Copy(data.rowSource) }) }
+
+    fn SetRowSource(self, value String) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.rowSource = strings.Copy(value) }) }
+
+    fn BoundColumn(self) i32 { cells.Read(self.cell, fn(data formControlData) i32 { data.boundColumn }) }
+
+    fn SetBoundColumn(self, value i32) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.boundColumn = value }) }
+
+    fn ColumnCount(self) i32 { cells.Read(self.cell, fn(data formControlData) i32 { data.columnCount }) }
+
+    fn SetColumnCount(self, value i32) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.columnCount = value }) }
+
+    fn LimitToList(self) bool { cells.Read(self.cell, fn(data formControlData) bool { data.limitToList }) }
+
+    fn SetLimitToList(self, value bool) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.limitToList = value }) }
+
+    fn DefaultValue(self) String { cells.Read(self.cell, fn(data formControlData) String { strings.Copy(data.defaultValue) }) }
+
+    fn SetDefaultValue(self, value String) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.defaultValue = strings.Copy(value) }) }
+
+    fn Format(self) String { cells.Read(self.cell, fn(data formControlData) String { strings.Copy(data.format) }) }
+
+    fn SetFormat(self, value String) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.format = strings.Copy(value) }) }
+
+    fn InputMask(self) String { cells.Read(self.cell, fn(data formControlData) String { strings.Copy(data.inputMask) }) }
+
+    fn SetInputMask(self, value String) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.inputMask = strings.Copy(value) }) }
+
+    fn ValidationRule(self) String { cells.Read(self.cell, fn(data formControlData) String { strings.Copy(data.validationRule) }) }
+
+    fn SetValidationRule(self, value String) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.validationRule = strings.Copy(value) }) }
+
+    fn ValidationText(self) String { cells.Read(self.cell, fn(data formControlData) String { strings.Copy(data.validationText) }) }
+
+    fn SetValidationText(self, value String) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.validationText = strings.Copy(value) }) }
+
+    fn Visible(self) bool { cells.Read(self.cell, fn(data formControlData) bool { data.visible }) }
+
+    fn SetVisible(self, value bool) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.visible = value }) }
+
+    fn Enabled(self) bool { cells.Read(self.cell, fn(data formControlData) bool { data.enabled }) }
+
+    fn SetEnabled(self, value bool) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.enabled = value }) }
+
+    fn TabIndex(self) i32 { cells.Read(self.cell, fn(data formControlData) i32 { data.tabIndex }) }
+
+    fn SetTabIndex(self, value i32) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.tabIndex = value }) }
+
+    fn FontSize(self) f64 { cells.Read(self.cell, fn(data formControlData) f64 { data.fontSize }) }
+
+    fn SetFontSize(self, value f64) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.fontSize = value }) }
+
+    fn Bold(self) bool { cells.Read(self.cell, fn(data formControlData) bool { data.bold }) }
+
+    fn SetBold(self, value bool) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.bold = value }) }
+
+    fn Italic(self) bool { cells.Read(self.cell, fn(data formControlData) bool { data.italic }) }
+
+    fn SetItalic(self, value bool) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.italic = value }) }
+
+    fn ForeColor(self) String { cells.Read(self.cell, fn(data formControlData) String { strings.Copy(data.foreColor) }) }
+
+    fn SetForeColor(self, value String) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.foreColor = strings.Copy(value) }) }
+
+    fn BackColor(self) String { cells.Read(self.cell, fn(data formControlData) String { strings.Copy(data.backColor) }) }
+
+    fn SetBackColor(self, value String) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.backColor = strings.Copy(value) }) }
+
+    fn TextAlign(self) String { cells.Read(self.cell, fn(data formControlData) String { strings.Copy(data.textAlign) }) }
+
+    fn SetTextAlign(self, value String) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.textAlign = strings.Copy(value) }) }
+
+    fn StatusText(self) String { cells.Read(self.cell, fn(data formControlData) String { strings.Copy(data.statusText) }) }
+
+    fn SetStatusText(self, value String) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.statusText = strings.Copy(value) }) }
+
+    fn HideLabel(self) bool { cells.Read(self.cell, fn(data formControlData) bool { data.hideLabel }) }
+
+    fn SetHideLabel(self, value bool) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.hideLabel = value }) }
+
+    fn Events(self) OrderedMap { cells.Read(self.cell, fn(data formControlData) OrderedMap { data.events.Clone() }) }
+
+    fn SetEvents(self, value OrderedMap) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.events = value.Clone() }) }
+
+    fn Conditions(self) cells.List<CondRule> { cells.Read(self.cell, fn(data formControlData) cells.List<CondRule> { data.conditions.Clone() }) }
+
+    fn SetConditions(self, value cells.List<CondRule>) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.conditions = value.Clone() }) }
+
+    fn Subform(self) String { cells.Read(self.cell, fn(data formControlData) String { strings.Copy(data.subform) }) }
+
+    fn SetSubform(self, value String) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.subform = strings.Copy(value) }) }
+
+    fn LinkMaster(self) String { cells.Read(self.cell, fn(data formControlData) String { strings.Copy(data.linkMaster) }) }
+
+    fn SetLinkMaster(self, value String) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.linkMaster = strings.Copy(value) }) }
+
+    fn LinkChild(self) String { cells.Read(self.cell, fn(data formControlData) String { strings.Copy(data.linkChild) }) }
+
+    fn SetLinkChild(self, value String) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.linkChild = strings.Copy(value) }) }
+
+    fn ChartType(self) String { cells.Read(self.cell, fn(data formControlData) String { strings.Copy(data.chartType) }) }
+
+    fn SetChartType(self, value String) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.chartType = strings.Copy(value) }) }
+
+    fn ChartSource(self) String { cells.Read(self.cell, fn(data formControlData) String { strings.Copy(data.chartSource) }) }
+
+    fn SetChartSource(self, value String) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.chartSource = strings.Copy(value) }) }
+
+    fn ChartCategory(self) String { cells.Read(self.cell, fn(data formControlData) String { strings.Copy(data.chartCategory) }) }
+
+    fn SetChartCategory(self, value String) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.chartCategory = strings.Copy(value) }) }
+
+    fn ChartValue(self) String { cells.Read(self.cell, fn(data formControlData) String { strings.Copy(data.chartValue) }) }
+
+    fn SetChartValue(self, value String) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.chartValue = strings.Copy(value) }) }
+
+    fn ChartAggregate(self) String { cells.Read(self.cell, fn(data formControlData) String { strings.Copy(data.chartAggregate) }) }
+
+    fn SetChartAggregate(self, value String) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.chartAggregate = strings.Copy(value) }) }
+
+    fn ChartSeries(self) String { cells.Read(self.cell, fn(data formControlData) String { strings.Copy(data.chartSeries) }) }
+
+    fn SetChartSeries(self, value String) void { self.cell.Edit(fn(&data formControlData) void capture(value) { data.chartSeries = strings.Copy(value) }) }
+
+    fn IsCalculated(self) bool {
+        return strings.StartsWith(cells.Strip(self.Field()), "=")
+    }
+
+    fn IsBound(self) bool {
+        return cells.Strip(self.Field()) != "" && !self.IsCalculated() && self.Kind().IsBoundKind()
+    }
+
+    fn DisplayName(self) String {
+        if self.Name() != "" return self.Name()
+        if self.Field() != "" && !self.IsCalculated() return self.Field()
+        return self.Caption() if self.Caption() != "" else self.Kind().Label()
+    }
+
+    fn Copy(self) FormControl {
+        return FormControlRead(self.ToObject())
+    }
+
+    fn ToObject(self) jsondoc.Object {
+        const b = jsondoc.NewBuilder()
+        self.Build(b)
+        return b.GetRoot().GetObject()
+    }
+
+    fn Build(self, b jsondoc.Builder) void {
+        b.BeginObject()
+        b.SetMemberName("field")
+        b.AddStringValue(self.Field())
+        b.SetMemberName("label")
+        b.AddStringValue(self.Label())
+        b.SetMemberName("kind")
+        b.AddStringValue(self.Kind().IdValue())
+        b.SetMemberName("x")
+        b.AddIntValue(i64.From(self.X()))
+        b.SetMemberName("y")
+        b.AddIntValue(i64.From(self.Y()))
+        b.SetMemberName("width")
+        b.AddIntValue(i64.From(self.Width()))
+        b.SetMemberName("height")
+        b.AddIntValue(i64.From(self.Height()))
+        b.SetMemberName("read-only")
+        b.AddBooleanValue(self.ReadOnly())
+        if self.Name() != "" {
+            b.SetMemberName("name")
+            b.AddStringValue(self.Name())
+        }
+        if self.Caption() != "" {
+            b.SetMemberName("caption")
+            b.AddStringValue(self.Caption())
+        }
+        if self.Section() != "detail" {
+            b.SetMemberName("section")
+            b.AddStringValue(self.Section())
+        }
+        if self.Parent() != "" {
+            b.SetMemberName("parent")
+            b.AddStringValue(self.Parent())
+        }
+        if self.Pages().Size() > 0 {
+            b.SetMemberName("pages")
+            b.BeginArray()
+            for p in self.Pages().Items() {
+                b.AddStringValue(p)
+            }
+            b.EndArray()
+        }
+        if self.Image() != "" {
+            b.SetMemberName("image")
+            b.AddStringValue(self.Image())
+        }
+        if self.RowSource() != "" {
+            b.SetMemberName("row-source")
+            b.AddStringValue(self.RowSource())
+        }
+        if self.BoundColumn() != 1 {
+            b.SetMemberName("bound-column")
+            b.AddIntValue(i64.From(self.BoundColumn()))
+        }
+        if self.ColumnCount() != 1 {
+            b.SetMemberName("column-count")
+            b.AddIntValue(i64.From(self.ColumnCount()))
+        }
+        if !self.LimitToList() {
+            b.SetMemberName("limit-to-list")
+            b.AddBooleanValue(false)
+        }
+        if self.DefaultValue() != "" {
+            b.SetMemberName("default")
+            b.AddStringValue(self.DefaultValue())
+        }
+        if self.Format() != "" {
+            b.SetMemberName("format")
+            b.AddStringValue(self.Format())
+        }
+        if self.InputMask() != "" {
+            b.SetMemberName("input-mask")
+            b.AddStringValue(self.InputMask())
+        }
+        if self.ValidationRule() != "" {
+            b.SetMemberName("validation-rule")
+            b.AddStringValue(self.ValidationRule())
+        }
+        if self.ValidationText() != "" {
+            b.SetMemberName("validation-text")
+            b.AddStringValue(self.ValidationText())
+        }
+        if !self.Visible() {
+            b.SetMemberName("visible")
+            b.AddBooleanValue(false)
+        }
+        if !self.Enabled() {
+            b.SetMemberName("enabled")
+            b.AddBooleanValue(false)
+        }
+        if self.TabIndex() >= 0 {
+            b.SetMemberName("tab-index")
+            b.AddIntValue(i64.From(self.TabIndex()))
+        }
+        if self.FontSize() > 0.0 {
+            b.SetMemberName("font-size")
+            b.AddDoubleValue(self.FontSize())
+        }
+        if self.Bold() {
+            b.SetMemberName("bold")
+            b.AddBooleanValue(true)
+        }
+        if self.Italic() {
+            b.SetMemberName("italic")
+            b.AddBooleanValue(true)
+        }
+        if self.ForeColor() != "" {
+            b.SetMemberName("fore-color")
+            b.AddStringValue(self.ForeColor())
+        }
+        if self.BackColor() != "" {
+            b.SetMemberName("back-color")
+            b.AddStringValue(self.BackColor())
+        }
+        if self.TextAlign() != "" {
+            b.SetMemberName("text-align")
+            b.AddStringValue(self.TextAlign())
+        }
+        if self.StatusText() != "" {
+            b.SetMemberName("status-text")
+            b.AddStringValue(self.StatusText())
+        }
+        if self.HideLabel() {
+            b.SetMemberName("hide-label")
+            b.AddBooleanValue(true)
+        }
+        if self.Events().Size() > 0 {
+            b.SetMemberName("events")
+            b.BeginObject()
+            for e in self.Events().Entries().Items() {
+                b.SetMemberName(e.Key())
+                b.AddStringValue(e.Value())
+            }
+            b.EndObject()
+        }
+        CondRuleBuildList(b, "conditions", self.Conditions())
+        if self.Subform() != "" {
+            b.SetMemberName("subform")
+            b.AddStringValue(self.Subform())
+        }
+        if self.LinkMaster() != "" {
+            b.SetMemberName("link-master")
+            b.AddStringValue(self.LinkMaster())
+        }
+        if self.LinkChild() != "" {
+            b.SetMemberName("link-child")
+            b.AddStringValue(self.LinkChild())
+        }
+        if self.Kind() == ControlKind.Chart {
+            b.SetMemberName("chart-type")
+            b.AddStringValue(self.ChartType())
+            b.SetMemberName("chart-source")
+            b.AddStringValue(self.ChartSource())
+            b.SetMemberName("chart-category")
+            b.AddStringValue(self.ChartCategory())
+            b.SetMemberName("chart-value")
+            b.AddStringValue(self.ChartValue())
+            b.SetMemberName("chart-aggregate")
+            b.AddStringValue(self.ChartAggregate())
+            b.SetMemberName("chart-series")
+            b.AddStringValue(self.ChartSeries())
+        }
+        b.EndObject()
+    }
+}
+
+fn NoFormControl() FormControl { FormControl { cell = cells.NullCell<formControlData>() } }
+
+fn formControlFields() formControlData {
+
+    formControlData {
+        field = ""
+        label = ""
+        kind = ControlKind.Auto
+        x = 0
+        y = 0
+        width = 320
+        height = 0
+        readOnly = false
+        name = ""
+        caption = ""
+        section = "detail"
+        parent = ""
+        pages = cells.Texts()
+        image = ""
+        rowSource = ""
+        boundColumn = 1
+        columnCount = 1
+        limitToList = true
+        defaultValue = ""
+        format = ""
+        inputMask = ""
+        validationRule = ""
+        validationText = ""
+        visible = true
+        enabled = true
+        tabIndex = -1
+        fontSize = 0.0
+        bold = false
+        italic = false
+        foreColor = ""
+        backColor = ""
+        textAlign = ""
+        statusText = ""
+        hideLabel = false
+        events = NewOrderedMap()
+        conditions = cells.Handles<CondRule>()
+        subform = ""
+        linkMaster = ""
+        linkChild = ""
+        chartType = "column"
+        chartSource = ""
+        chartCategory = ""
+        chartValue = ""
+        chartAggregate = "sum"
+        chartSeries = ""
+    }
+}
+
+fn freshFormControl() FormControl {
+
+    FormControl { cell = cells.NewCell(formControlFields()) }
+}
+
+fn NewFormControl(field String, label String) FormControl {
+    const made = freshFormControl()
+    made.SetField(strings.Copy(field))
+    made.SetLabel(strings.Copy(label))
+    made
+}
+
+fn FormControlRead(c jsondoc.Object) FormControl {
+    const fc = NewFormControl(c.GetStringMemberWithDefault("field", ""), c.GetStringMemberWithDefault("label", ""))
+    fc.SetKind(ControlKindFromId(c.GetStringMemberWithDefault("kind", "auto")))
+    fc.SetX(values.IntOfI64(c.GetIntMemberWithDefault("x", 0)))
+    fc.SetY(values.IntOfI64(c.GetIntMemberWithDefault("y", 0)))
+    fc.SetWidth(values.IntOfI64(c.GetIntMemberWithDefault("width", 320)))
+    fc.SetHeight(values.IntOfI64(c.GetIntMemberWithDefault("height", 60)))
+    fc.SetReadOnly(c.GetBooleanMemberWithDefault("read-only", false))
+    fc.SetName(c.GetStringMemberWithDefault("name", ""))
+    fc.SetCaption(c.GetStringMemberWithDefault("caption", ""))
+    fc.SetSection(c.GetStringMemberWithDefault("section", "detail"))
+    fc.SetParent(c.GetStringMemberWithDefault("parent", ""))
+    fc.SetPages(MetaStringArray(c, "pages"))
+    fc.SetImage(c.GetStringMemberWithDefault("image", ""))
+    fc.SetRowSource(c.GetStringMemberWithDefault("row-source", ""))
+    fc.SetBoundColumn(values.IntOfI64(c.GetIntMemberWithDefault("bound-column", 1)))
+    fc.SetColumnCount(values.IntOfI64(c.GetIntMemberWithDefault("column-count", 1)))
+    fc.SetLimitToList(c.GetBooleanMemberWithDefault("limit-to-list", true))
+    fc.SetDefaultValue(c.GetStringMemberWithDefault("default", ""))
+    fc.SetFormat(c.GetStringMemberWithDefault("format", ""))
+    fc.SetInputMask(c.GetStringMemberWithDefault("input-mask", ""))
+    fc.SetValidationRule(c.GetStringMemberWithDefault("validation-rule", ""))
+    fc.SetValidationText(c.GetStringMemberWithDefault("validation-text", ""))
+    fc.SetVisible(c.GetBooleanMemberWithDefault("visible", true))
+    fc.SetEnabled(c.GetBooleanMemberWithDefault("enabled", true))
+    fc.SetTabIndex(values.IntOfI64(c.GetIntMemberWithDefault("tab-index", -1)))
+    fc.SetFontSize(c.GetDoubleMemberWithDefault("font-size", 0.0))
+    fc.SetBold(c.GetBooleanMemberWithDefault("bold", false))
+    fc.SetItalic(c.GetBooleanMemberWithDefault("italic", false))
+    fc.SetForeColor(c.GetStringMemberWithDefault("fore-color", ""))
+    fc.SetBackColor(c.GetStringMemberWithDefault("back-color", ""))
+    fc.SetTextAlign(c.GetStringMemberWithDefault("text-align", ""))
+    fc.SetStatusText(c.GetStringMemberWithDefault("status-text", ""))
+    fc.SetHideLabel(c.GetBooleanMemberWithDefault("hide-label", false))
+    if c.HasMember("events") {
+        const ev = c.GetObjectMember("events")
+        for k in ev.GetMembers().Items() {
+            fc.Events().Set(k, ev.GetStringMember(k))
+        }
+    }
+    fc.SetConditions(CondRuleReadList(c, "conditions"))
+    fc.SetSubform(c.GetStringMemberWithDefault("subform", ""))
+    fc.SetLinkMaster(c.GetStringMemberWithDefault("link-master", ""))
+    fc.SetLinkChild(c.GetStringMemberWithDefault("link-child", ""))
+    fc.SetChartType(c.GetStringMemberWithDefault("chart-type", "column"))
+    fc.SetChartSource(c.GetStringMemberWithDefault("chart-source", ""))
+    fc.SetChartCategory(c.GetStringMemberWithDefault("chart-category", ""))
+    fc.SetChartValue(c.GetStringMemberWithDefault("chart-value", ""))
+    fc.SetChartAggregate(c.GetStringMemberWithDefault("chart-aggregate", "sum"))
+    fc.SetChartSeries(c.GetStringMemberWithDefault("chart-series", ""))
+    return fc
+}
+
+struct subformDefData {
+    table String
+    linkField String
+    masterField String
+    title String
+    fields cells.List<String>
+    x i32
+    y i32
+    width i32
+    height i32
+}
+
+struct SubformDef implements cells.Handle<SubformDef> {
+    cell cells.Cell<subformDefData>
+
+    fn Clone(self) SubformDef { SubformDef { cell = self.cell.Clone() } }
+
+    fn Same(self, other SubformDef) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Table(self) String { cells.Read(self.cell, fn(data subformDefData) String { strings.Copy(data.table) }) }
+
+    fn SetTable(self, value String) void { self.cell.Edit(fn(&data subformDefData) void capture(value) { data.table = strings.Copy(value) }) }
+
+    fn LinkField(self) String { cells.Read(self.cell, fn(data subformDefData) String { strings.Copy(data.linkField) }) }
+
+    fn SetLinkField(self, value String) void { self.cell.Edit(fn(&data subformDefData) void capture(value) { data.linkField = strings.Copy(value) }) }
+
+    fn MasterField(self) String { cells.Read(self.cell, fn(data subformDefData) String { strings.Copy(data.masterField) }) }
+
+    fn SetMasterField(self, value String) void { self.cell.Edit(fn(&data subformDefData) void capture(value) { data.masterField = strings.Copy(value) }) }
+
+    fn Title(self) String { cells.Read(self.cell, fn(data subformDefData) String { strings.Copy(data.title) }) }
+
+    fn SetTitle(self, value String) void { self.cell.Edit(fn(&data subformDefData) void capture(value) { data.title = strings.Copy(value) }) }
+
+    fn Fields(self) cells.List<String> { cells.Read(self.cell, fn(data subformDefData) cells.List<String> { data.fields.Clone() }) }
+
+    fn SetFields(self, value cells.List<String>) void { self.cell.Edit(fn(&data subformDefData) void capture(value) { data.fields = value.Clone() }) }
+
+    fn X(self) i32 { cells.Read(self.cell, fn(data subformDefData) i32 { data.x }) }
+
+    fn SetX(self, value i32) void { self.cell.Edit(fn(&data subformDefData) void capture(value) { data.x = value }) }
+
+    fn Y(self) i32 { cells.Read(self.cell, fn(data subformDefData) i32 { data.y }) }
+
+    fn SetY(self, value i32) void { self.cell.Edit(fn(&data subformDefData) void capture(value) { data.y = value }) }
+
+    fn Width(self) i32 { cells.Read(self.cell, fn(data subformDefData) i32 { data.width }) }
+
+    fn SetWidth(self, value i32) void { self.cell.Edit(fn(&data subformDefData) void capture(value) { data.width = value }) }
+
+    fn Height(self) i32 { cells.Read(self.cell, fn(data subformDefData) i32 { data.height }) }
+
+    fn SetHeight(self, value i32) void { self.cell.Edit(fn(&data subformDefData) void capture(value) { data.height = value }) }
+}
+
+fn NoSubformDef() SubformDef { SubformDef { cell = cells.NullCell<subformDefData>() } }
+
+fn subformDefFields() subformDefData {
+
+    subformDefData {
+        table = ""
+        linkField = ""
+        masterField = ""
+        title = ""
+        fields = cells.Texts()
+        x = 0
+        y = 0
+        width = 640
+        height = 220
+    }
+}
+
+fn freshSubformDef() SubformDef {
+
+    SubformDef { cell = cells.NewCell(subformDefFields()) }
+}
+
+fn NewSubformDef() SubformDef {
+    const made = freshSubformDef()
+    made
+}
+
+struct formDefData {
+    name String
+    source String
+    title String
+    layout FormLayout
+    controls cells.List<FormControl>
+    subforms cells.List<SubformDef>
+    allowAdd bool
+    allowDelete bool
+    allowEdit bool
+    sort String
+    defaultView String
+    filter String
+    filterOnLoad bool
+    code String
+    headerHeight i32
+    footerHeight i32
+    events OrderedMap
+    navigation cells.List<String>
+    dataEntry bool
+    navigationButtons bool
+    modal bool
+    splitPosition String
+}
+
+struct FormDef implements cells.Handle<FormDef> {
+    cell cells.Cell<formDefData>
+
+    fn Clone(self) FormDef { FormDef { cell = self.cell.Clone() } }
+
+    fn Same(self, other FormDef) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data formDefData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data formDefData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Source(self) String { cells.Read(self.cell, fn(data formDefData) String { strings.Copy(data.source) }) }
+
+    fn SetSource(self, value String) void { self.cell.Edit(fn(&data formDefData) void capture(value) { data.source = strings.Copy(value) }) }
+
+    fn Title(self) String { cells.Read(self.cell, fn(data formDefData) String { strings.Copy(data.title) }) }
+
+    fn SetTitle(self, value String) void { self.cell.Edit(fn(&data formDefData) void capture(value) { data.title = strings.Copy(value) }) }
+
+    fn Layout(self) FormLayout { cells.Read(self.cell, fn(data formDefData) FormLayout { data.layout }) }
+
+    fn SetLayout(self, value FormLayout) void { self.cell.Edit(fn(&data formDefData) void capture(value) { data.layout = value }) }
+
+    fn Controls(self) cells.List<FormControl> { cells.Read(self.cell, fn(data formDefData) cells.List<FormControl> { data.controls.Clone() }) }
+
+    fn SetControls(self, value cells.List<FormControl>) void { self.cell.Edit(fn(&data formDefData) void capture(value) { data.controls = value.Clone() }) }
+
+    fn Subforms(self) cells.List<SubformDef> { cells.Read(self.cell, fn(data formDefData) cells.List<SubformDef> { data.subforms.Clone() }) }
+
+    fn SetSubforms(self, value cells.List<SubformDef>) void { self.cell.Edit(fn(&data formDefData) void capture(value) { data.subforms = value.Clone() }) }
+
+    fn AllowAdd(self) bool { cells.Read(self.cell, fn(data formDefData) bool { data.allowAdd }) }
+
+    fn SetAllowAdd(self, value bool) void { self.cell.Edit(fn(&data formDefData) void capture(value) { data.allowAdd = value }) }
+
+    fn AllowDelete(self) bool { cells.Read(self.cell, fn(data formDefData) bool { data.allowDelete }) }
+
+    fn SetAllowDelete(self, value bool) void { self.cell.Edit(fn(&data formDefData) void capture(value) { data.allowDelete = value }) }
+
+    fn AllowEdit(self) bool { cells.Read(self.cell, fn(data formDefData) bool { data.allowEdit }) }
+
+    fn SetAllowEdit(self, value bool) void { self.cell.Edit(fn(&data formDefData) void capture(value) { data.allowEdit = value }) }
+
+    fn Sort(self) String { cells.Read(self.cell, fn(data formDefData) String { strings.Copy(data.sort) }) }
+
+    fn SetSort(self, value String) void { self.cell.Edit(fn(&data formDefData) void capture(value) { data.sort = strings.Copy(value) }) }
+
+    fn DefaultView(self) String { cells.Read(self.cell, fn(data formDefData) String { strings.Copy(data.defaultView) }) }
+
+    fn SetDefaultView(self, value String) void { self.cell.Edit(fn(&data formDefData) void capture(value) { data.defaultView = strings.Copy(value) }) }
+
+    fn Filter(self) String { cells.Read(self.cell, fn(data formDefData) String { strings.Copy(data.filter) }) }
+
+    fn SetFilter(self, value String) void { self.cell.Edit(fn(&data formDefData) void capture(value) { data.filter = strings.Copy(value) }) }
+
+    fn FilterOnLoad(self) bool { cells.Read(self.cell, fn(data formDefData) bool { data.filterOnLoad }) }
+
+    fn SetFilterOnLoad(self, value bool) void { self.cell.Edit(fn(&data formDefData) void capture(value) { data.filterOnLoad = value }) }
+
+    fn Code(self) String { cells.Read(self.cell, fn(data formDefData) String { strings.Copy(data.code) }) }
+
+    fn SetCode(self, value String) void { self.cell.Edit(fn(&data formDefData) void capture(value) { data.code = strings.Copy(value) }) }
+
+    fn HeaderHeight(self) i32 { cells.Read(self.cell, fn(data formDefData) i32 { data.headerHeight }) }
+
+    fn SetHeaderHeight(self, value i32) void { self.cell.Edit(fn(&data formDefData) void capture(value) { data.headerHeight = value }) }
+
+    fn FooterHeight(self) i32 { cells.Read(self.cell, fn(data formDefData) i32 { data.footerHeight }) }
+
+    fn SetFooterHeight(self, value i32) void { self.cell.Edit(fn(&data formDefData) void capture(value) { data.footerHeight = value }) }
+
+    fn Events(self) OrderedMap { cells.Read(self.cell, fn(data formDefData) OrderedMap { data.events.Clone() }) }
+
+    fn SetEvents(self, value OrderedMap) void { self.cell.Edit(fn(&data formDefData) void capture(value) { data.events = value.Clone() }) }
+
+    fn Navigation(self) cells.List<String> { cells.Read(self.cell, fn(data formDefData) cells.List<String> { data.navigation.Clone() }) }
+
+    fn SetNavigation(self, value cells.List<String>) void { self.cell.Edit(fn(&data formDefData) void capture(value) { data.navigation = value.Clone() }) }
+
+    fn DataEntry(self) bool { cells.Read(self.cell, fn(data formDefData) bool { data.dataEntry }) }
+
+    fn SetDataEntry(self, value bool) void { self.cell.Edit(fn(&data formDefData) void capture(value) { data.dataEntry = value }) }
+
+    fn NavigationButtons(self) bool { cells.Read(self.cell, fn(data formDefData) bool { data.navigationButtons }) }
+
+    fn SetNavigationButtons(self, value bool) void { self.cell.Edit(fn(&data formDefData) void capture(value) { data.navigationButtons = value }) }
+
+    fn Modal(self) bool { cells.Read(self.cell, fn(data formDefData) bool { data.modal }) }
+
+    fn SetModal(self, value bool) void { self.cell.Edit(fn(&data formDefData) void capture(value) { data.modal = value }) }
+
+    fn SplitPosition(self) String { cells.Read(self.cell, fn(data formDefData) String { strings.Copy(data.splitPosition) }) }
+
+    fn SetSplitPosition(self, value String) void { self.cell.Edit(fn(&data formDefData) void capture(value) { data.splitPosition = strings.Copy(value) }) }
+
+    fn FindControl(self, name String) FormControl {
+        for c in self.Controls().Items() {
+            if platform.CaseFold(c.DisplayName()) == platform.CaseFold(name) return c
+        }
+        return NoFormControl()
+    }
+
+    fn UniqueControlName(self, baseName String) String {
+        const b = values.Replaced(baseName, " ", "")
+        if self.FindControl(b).IsNull() return b
+        var i = 1
+        while true {
+            if self.FindControl(b + format.I32(i)).IsNull() return b + format.I32(i)
+            i += 1
+        }
+        panic("not reached")
+    }
+
+    fn NameControls(self) void {
+        for c in self.Controls().Items() {
+            if c.Name() != "" continue
+            var baseName Option<String> = .None
+            if c.IsBound() {
+                baseName = .Some(c.Field())
+            } else {
+                const subject = c.Kind()
+                match subject {
+                    Button: {
+                        baseName = .Some("Command")
+                    }
+                    Label: {
+                        baseName = .Some("Label")
+                    }
+                    Tab: {
+                        baseName = .Some("TabCtl")
+                    }
+                    Image: {
+                        baseName = .Some("Image")
+                    }
+                    Subform: {
+                        baseName = .Some("Child")
+                    }
+                    Chart: {
+                        baseName = .Some("Chart")
+                    }
+                    Line: {
+                        baseName = .Some("Line")
+                    }
+                    Rectangle: {
+                        baseName = .Some("Box")
+                    }
+                    _: {
+                        baseName = .Some("Text")
+                    }
+                }
+            }
+            c.SetName("")
+            c.SetName(self.UniqueControlName(cells.OrEmpty(baseName)))
+        }
+    }
+
+    fn ToJson(self) String {
+        const b = jsondoc.NewBuilder()
+        b.BeginObject()
+        b.SetMemberName("source")
+        b.AddStringValue(self.Source())
+        b.SetMemberName("title")
+        b.AddStringValue(self.Title())
+        b.SetMemberName("layout")
+        b.AddStringValue(self.Layout().IdValue())
+        b.SetMemberName("allow-add")
+        b.AddBooleanValue(self.AllowAdd())
+        b.SetMemberName("allow-delete")
+        b.AddBooleanValue(self.AllowDelete())
+        b.SetMemberName("allow-edit")
+        b.AddBooleanValue(self.AllowEdit())
+        b.SetMemberName("sort")
+        b.AddStringValue(self.Sort())
+        if self.DefaultView() != "single" {
+            b.SetMemberName("default-view")
+            b.AddStringValue(self.DefaultView())
+        }
+        if self.Filter() != "" {
+            b.SetMemberName("filter")
+            b.AddStringValue(self.Filter())
+        }
+        if self.FilterOnLoad() {
+            b.SetMemberName("filter-on-load")
+            b.AddBooleanValue(true)
+        }
+        if self.Code() != "" {
+            b.SetMemberName("code")
+            b.AddStringValue(self.Code())
+        }
+        if self.HeaderHeight() > 0 {
+            b.SetMemberName("header-height")
+            b.AddIntValue(i64.From(self.HeaderHeight()))
+        }
+        if self.FooterHeight() > 0 {
+            b.SetMemberName("footer-height")
+            b.AddIntValue(i64.From(self.FooterHeight()))
+        }
+        if self.Events().Size() > 0 {
+            b.SetMemberName("events")
+            b.BeginObject()
+            for e in self.Events().Entries().Items() {
+                b.SetMemberName(e.Key())
+                b.AddStringValue(e.Value())
+            }
+            b.EndObject()
+        }
+        if self.Navigation().Size() > 0 {
+            b.SetMemberName("navigation")
+            b.BeginArray()
+            for n in self.Navigation().Items() {
+                b.AddStringValue(n)
+            }
+            b.EndArray()
+        }
+        if self.DataEntry() {
+            b.SetMemberName("data-entry")
+            b.AddBooleanValue(true)
+        }
+        if !self.NavigationButtons() {
+            b.SetMemberName("navigation-buttons")
+            b.AddBooleanValue(false)
+        }
+        if self.Modal() {
+            b.SetMemberName("modal")
+            b.AddBooleanValue(true)
+        }
+        if self.SplitPosition() != "top" {
+            b.SetMemberName("split-position")
+            b.AddStringValue(self.SplitPosition())
+        }
+        b.SetMemberName("controls")
+        b.BeginArray()
+        for c in self.Controls().Items() {
+            c.Build(b)
+        }
+        b.EndArray()
+        b.SetMemberName("subforms")
+        b.BeginArray()
+        for s in self.Subforms().Items() {
+            b.BeginObject()
+            b.SetMemberName("table")
+            b.AddStringValue(s.Table())
+            b.SetMemberName("link")
+            b.AddStringValue(s.LinkField())
+            b.SetMemberName("master")
+            b.AddStringValue(s.MasterField())
+            b.SetMemberName("title")
+            b.AddStringValue(s.Title())
+            b.SetMemberName("x")
+            b.AddIntValue(i64.From(s.X()))
+            b.SetMemberName("y")
+            b.AddIntValue(i64.From(s.Y()))
+            b.SetMemberName("width")
+            b.AddIntValue(i64.From(s.Width()))
+            b.SetMemberName("height")
+            b.AddIntValue(i64.From(s.Height()))
+            b.SetMemberName("fields")
+            b.BeginArray()
+            for f in s.Fields().Items() {
+                b.AddStringValue(f)
+            }
+            b.EndArray()
+            b.EndObject()
+        }
+        b.EndArray()
+        b.EndObject()
+        return jsondoc.ToString(b.GetRoot(), false)
+    }
+
+    fn Snap(self) void {
+        for c in self.Controls().Items() {
+            c.SetX(values.IntOfF64(numeric.Round(f64.From(c.X()) / f64.From(FormDefGrid()))) * FormDefGrid())
+            c.SetY(values.IntOfF64(numeric.Round(f64.From(c.Y()) / f64.From(FormDefGrid()))) * FormDefGrid())
+            c.SetWidth(numeric.MaxInt(FormDefGrid() * 8, values.IntOfF64(numeric.Round(f64.From(c.Width()) / f64.From(FormDefGrid()))) * FormDefGrid()))
+            c.SetX(numeric.MaxInt(0, c.X()))
+            c.SetY(numeric.MaxInt(0, c.Y()))
+        }
+        for s in self.Subforms().Items() {
+            s.SetX(numeric.MaxInt(0, values.IntOfF64(numeric.Round(f64.From(s.X()) / f64.From(FormDefGrid()))) * FormDefGrid()))
+            s.SetY(numeric.MaxInt(0, values.IntOfF64(numeric.Round(f64.From(s.Y()) / f64.From(FormDefGrid()))) * FormDefGrid()))
+        }
+    }
+
+    fn Tidy(self) void {
+        const sorted = cells.Handles<FormControl>()
+        sorted.AddAll(self.Controls())
+        sorted.Sort(fn(a FormControl, b FormControl) i32 {
+            a.Y() - b.Y() if a.Y() != b.Y() else a.X() - b.X()
+        })
+        var y = 0
+        var rowY = -1
+        var rowH = 0
+        for c in sorted.Items() {
+            if rowY < 0 || c.Y() > rowY + 16 {
+                y += rowH + 12 if rowH > 0 else 0
+                rowY = c.Y()
+                rowH = 0
+            }
+            c.SetY(y)
+            rowH = numeric.MaxInt(rowH, c.Height() if c.Height() > 0 else 60)
+        }
+        y += rowH + 24 if rowH > 0 else 0
+        for s in self.Subforms().Items() {
+            s.SetY(y)
+            y += s.Height() + 24
+        }
+    }
+}
+
+fn NoFormDef() FormDef { FormDef { cell = cells.NullCell<formDefData>() } }
+
+fn formDefFields() formDefData {
+
+    formDefData {
+        name = ""
+        source = ""
+        title = ""
+        layout = FormLayout.Columnar
+        controls = cells.Handles<FormControl>()
+        subforms = cells.Handles<SubformDef>()
+        allowAdd = true
+        allowDelete = true
+        allowEdit = true
+        sort = ""
+        defaultView = "single"
+        filter = ""
+        filterOnLoad = false
+        code = ""
+        headerHeight = 0
+        footerHeight = 0
+        events = NewOrderedMap()
+        navigation = cells.Texts()
+        dataEntry = false
+        navigationButtons = true
+        modal = false
+        splitPosition = "top"
+    }
+}
+
+fn freshFormDef() FormDef {
+
+    FormDef { cell = cells.NewCell(formDefFields()) }
+}
+
+fn NewFormDef() FormDef {
+    const made = freshFormDef()
+    made
+}
+
+fn FormDefGrid() i32 { 8 }
+
+fn FormDefRowH() i32 { 64 }
+
+fn FormDefLabelW() i32 { 160 }
+
+fn FormDefGenerate(db Database, source String, layout FormLayout) Result<FormDef, values.Fault> {
+    const f = NewFormDef()
+    f.SetSource(strings.Copy(source))
+    f.SetName(db.UniqueObjectName(source))
+    f.SetTitle(strings.Copy(source))
+    f.SetLayout(layout)
+    var def = NoTableDef()
+    if db.ObjectExists(source, .Some("table")) {
+        const got = db.LoadTable(source) else fault { return .Err(fault) }
+        def = got.Clone()
+    } else {
+        const got = NewRecordSource(db, source, NoViewState()) else fault { return .Err(fault) }
+        def = got.Def()
+        f.SetAllowAdd(false)
+        f.SetAllowDelete(false)
+        f.SetAllowEdit(false)
+    }
+    var colValue = 0
+    var y = 0
+    var rowH = 0
+    for field in def.Fields().Items() {
+        const c = NewFormControl(field.Name(), field.Name())
+        c.SetKind(ControlKind.Auto)
+        const h = 132 if field.FieldType() == FieldType.LongText else (100 if field.FieldType() == FieldType.Attachment else 60)
+        c.SetHeight(h)
+        if field.FieldType() == FieldType.Autonumber {
+            c.SetReadOnly(true)
+        }
+        const wide = field.FieldType() == FieldType.LongText || field.FieldType() == FieldType.Attachment
+        if layout == FormLayout.Tabular {
+            c.SetX(colValue * 176)
+            c.SetY(0)
+            c.SetWidth(240 if wide else 168)
+            c.SetHeight(60)
+            colValue += 1
+            f.Controls().Add(c.Clone())
+            continue
+        }
+        if layout == FormLayout.TwoColumns {
+            if wide && colValue == 1 {
+                y += rowH + 12
+                colValue = 0
+                rowH = 0
+            }
+            c.SetX(0 if colValue == 0 else 392)
+            c.SetY(y)
+            c.SetWidth(752 if wide else 360)
+            rowH = numeric.MaxInt(rowH, h)
+            if colValue == 1 || wide {
+                y += rowH + 12
+                colValue = 0
+                rowH = 0
+            } else {
+                colValue = 1
+            }
+        } else {
+            c.SetX(0)
+            c.SetY(y)
+            c.SetWidth(520 if field.FieldType() == FieldType.LongText else (240 if field.FieldType().IsNumeric() || field.FieldType().IsTemporal() || field.FieldType() == FieldType.Boolean else 400))
+            y += h + 12
+        }
+        f.Controls().Add(c.Clone())
+    }
+    if layout == FormLayout.Tabular {
+        f.SetDefaultView("continuous")
+        y = 72
+    } else {
+        if colValue == 1 {
+            y += rowH + 12
+        }
+    }
+    y += 12
+    if def.Fields().Size() > 0 && db.ObjectExists(source, .Some("table")) {
+        for rel in db.RelationshipsTo(source).Items() {
+            if rel.Columns().Size() != 1 || platform.CaseFold(rel.Table()) == platform.CaseFold(source) continue
+            const sub = NewSubformDef()
+            sub.SetTable(rel.Table())
+            sub.SetLinkField(rel.Columns().At(0))
+            sub.SetMasterField(rel.RefColumns().At(0))
+            sub.SetTitle(rel.Table())
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = db.LoadTable(rel.Table()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const cdef = got.Clone()
+                var names = cells.Texts()
+                for cf in cdef.Fields().Items() {
+                    if platform.CaseFold(cf.Name()) == platform.CaseFold(sub.LinkField()) continue
+                    names.Add(cf.Name())
+                }
+                sub.SetFields(names.Copy())
+                break
+            }
+            sub.SetX(0)
+            sub.SetY(y)
+            sub.SetWidth(752 if layout == FormLayout.TwoColumns else 720)
+            sub.SetHeight(260)
+            y += sub.Height() + 24
+            f.Subforms().Add(sub.Clone())
+        }
+    }
+    f.NameControls()
+    return .Ok(f)
+}
+
+fn FormDefFromJson(name String, jsonValue Option<String>) FormDef {
+    const o = MetaParseObject(jsonValue)
+    if o.IsNull() return NoFormDef()
+    const f = NewFormDef()
+    f.SetName(strings.Copy(name))
+    f.SetSource(o.GetStringMemberWithDefault("source", ""))
+    f.SetTitle(o.GetStringMemberWithDefault("title", name))
+    f.SetLayout(FormLayoutFromId(o.GetStringMemberWithDefault("layout", "columnar")))
+    f.SetAllowAdd(o.GetBooleanMemberWithDefault("allow-add", true))
+    f.SetAllowDelete(o.GetBooleanMemberWithDefault("allow-delete", true))
+    f.SetAllowEdit(o.GetBooleanMemberWithDefault("allow-edit", true))
+    f.SetSort(o.GetStringMemberWithDefault("sort", ""))
+    f.SetDefaultView(o.GetStringMemberWithDefault("default-view", "single"))
+    f.SetFilter(o.GetStringMemberWithDefault("filter", ""))
+    f.SetFilterOnLoad(o.GetBooleanMemberWithDefault("filter-on-load", false))
+    f.SetCode(o.GetStringMemberWithDefault("code", ""))
+    f.SetHeaderHeight(values.IntOfI64(o.GetIntMemberWithDefault("header-height", 0)))
+    f.SetFooterHeight(values.IntOfI64(o.GetIntMemberWithDefault("footer-height", 0)))
+    if o.HasMember("events") {
+        const ev = o.GetObjectMember("events")
+        for k in ev.GetMembers().Items() {
+            f.Events().Set(k, ev.GetStringMember(k))
+        }
+    }
+    f.SetNavigation(MetaStringArray(o, "navigation"))
+    f.SetDataEntry(o.GetBooleanMemberWithDefault("data-entry", false))
+    f.SetNavigationButtons(o.GetBooleanMemberWithDefault("navigation-buttons", true))
+    f.SetModal(o.GetBooleanMemberWithDefault("modal", false))
+    f.SetSplitPosition(o.GetStringMemberWithDefault("split-position", "top"))
+    if o.HasMember("controls") {
+        const f2 = f.Clone()
+        o.GetArrayMember("controls").ForeachElement(fn(a jsondoc.Array, i u32, n jsondoc.Node) void capture($f2) {
+            f2.Controls().Add(FormControlRead(n.GetObject()))
+        })
+    }
+    f.NameControls()
+    if o.HasMember("subforms") {
+        const f2 = f.Clone()
+        o.GetArrayMember("subforms").ForeachElement(fn(a jsondoc.Array, i u32, n jsondoc.Node) void capture($f2) {
+            const c = n.GetObject()
+            const s = NewSubformDef()
+            s.SetTable(c.GetStringMemberWithDefault("table", ""))
+            s.SetLinkField(c.GetStringMemberWithDefault("link", ""))
+            s.SetMasterField(c.GetStringMemberWithDefault("master", ""))
+            s.SetTitle(c.GetStringMemberWithDefault("title", s.Table()))
+            s.SetX(values.IntOfI64(c.GetIntMemberWithDefault("x", 0)))
+            s.SetY(values.IntOfI64(c.GetIntMemberWithDefault("y", 0)))
+            s.SetWidth(values.IntOfI64(c.GetIntMemberWithDefault("width", 640)))
+            s.SetHeight(values.IntOfI64(c.GetIntMemberWithDefault("height", 220)))
+            s.SetFields(MetaStringArray(c, "fields"))
+            f2.Subforms().Add(s.Clone())
+        })
+    }
+    return f
+}
+
+struct viewDefData {
+    name String
+    kind ViewKind
+    stateValue ViewState
+    groupField String
+    dateField String
+    titleField String
+    imageField String
+    cardFields cells.List<String>
+}
+
+struct ViewDef implements cells.Handle<ViewDef> {
+    cell cells.Cell<viewDefData>
+
+    fn Clone(self) ViewDef { ViewDef { cell = self.cell.Clone() } }
+
+    fn Same(self, other ViewDef) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data viewDefData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data viewDefData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Kind(self) ViewKind { cells.Read(self.cell, fn(data viewDefData) ViewKind { data.kind }) }
+
+    fn SetKind(self, value ViewKind) void { self.cell.Edit(fn(&data viewDefData) void capture(value) { data.kind = value }) }
+
+    fn State(self) ViewState { cells.Read(self.cell, fn(data viewDefData) ViewState { data.stateValue.Clone() }) }
+
+    fn SetState(self, value ViewState) void { self.cell.Edit(fn(&data viewDefData) void capture(value) { data.stateValue = value.Clone() }) }
+
+    fn GroupField(self) String { cells.Read(self.cell, fn(data viewDefData) String { strings.Copy(data.groupField) }) }
+
+    fn SetGroupField(self, value String) void { self.cell.Edit(fn(&data viewDefData) void capture(value) { data.groupField = strings.Copy(value) }) }
+
+    fn DateField(self) String { cells.Read(self.cell, fn(data viewDefData) String { strings.Copy(data.dateField) }) }
+
+    fn SetDateField(self, value String) void { self.cell.Edit(fn(&data viewDefData) void capture(value) { data.dateField = strings.Copy(value) }) }
+
+    fn TitleField(self) String { cells.Read(self.cell, fn(data viewDefData) String { strings.Copy(data.titleField) }) }
+
+    fn SetTitleField(self, value String) void { self.cell.Edit(fn(&data viewDefData) void capture(value) { data.titleField = strings.Copy(value) }) }
+
+    fn ImageField(self) String { cells.Read(self.cell, fn(data viewDefData) String { strings.Copy(data.imageField) }) }
+
+    fn SetImageField(self, value String) void { self.cell.Edit(fn(&data viewDefData) void capture(value) { data.imageField = strings.Copy(value) }) }
+
+    fn CardFields(self) cells.List<String> { cells.Read(self.cell, fn(data viewDefData) cells.List<String> { data.cardFields.Clone() }) }
+
+    fn SetCardFields(self, value cells.List<String>) void { self.cell.Edit(fn(&data viewDefData) void capture(value) { data.cardFields = value.Clone() }) }
+
+    fn PickDefaults(self, def TableDef) void {
+        for f in def.Fields().Items() {
+            if self.TitleField() == "" && f.FieldType().IsText() && f.FieldType() != FieldType.LongText {
+                self.SetTitleField(f.Name())
+            }
+            if self.GroupField() == "" && (f.FieldType() == FieldType.Choice || f.FieldType() == FieldType.Boolean) {
+                self.SetGroupField(f.Name())
+            }
+            if self.DateField() == "" && f.FieldType().IsTemporal() && f.FieldType() != FieldType.Time {
+                self.SetDateField(f.Name())
+            }
+            if self.ImageField() == "" && f.FieldType() == FieldType.Attachment {
+                self.SetImageField(f.Name())
+            }
+        }
+        if self.GroupField() == "" {
+            for f2 in def.Fields().Items() {
+                if f2.FieldType() == FieldType.Lookup || f2.FieldType() == FieldType.Text {
+                    self.SetGroupField(f2.Name())
+                    break
+                }
+            }
+        }
+        if self.CardFields().Size() == 0 {
+            var cf = cells.Texts()
+            for f2 in def.Fields().Items() {
+                if f2.Name() == self.TitleField() || f2.FieldType() == FieldType.Autonumber || f2.FieldType() == FieldType.Attachment || f2.Name() == self.GroupField() continue
+                if cf.Size() < 4 {
+                    cf.Add(f2.Name())
+                }
+            }
+            self.SetCardFields(cf.Copy())
+        }
+    }
+}
+
+fn NoViewDef() ViewDef { ViewDef { cell = cells.NullCell<viewDefData>() } }
+
+fn viewDefFields() viewDefData {
+
+    viewDefData {
+        name = ""
+        kind = ViewKind.Grid
+        stateValue = NewViewState()
+        groupField = ""
+        dateField = ""
+        titleField = ""
+        imageField = ""
+        cardFields = cells.Texts()
+    }
+}
+
+fn freshViewDef() ViewDef {
+
+    ViewDef { cell = cells.NewCell(viewDefFields()) }
+}
+
+fn NewViewDef(name String, kind ViewKind) ViewDef {
+    const made = freshViewDef()
+    made.SetName(strings.Copy(name))
+    made.SetKind(kind)
+    made
+}
+
+fn ViewDefLoadAll(db Database, table String) cells.List<ViewDef> {
+    const list = cells.Handles<ViewDef>()
+    const jsonValue = db.GetMeta("views:" + table)
+    if !jsonValue.IsNone() {
+        var failure Option<values.Fault> = .None
+        while true {
+            const p = jsondoc.NewParser()
+            const got = p.LoadFromData(cells.OrEmpty(jsonValue)) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const arr = p.GetRoot().GetArray()
+            const list2 = list.Clone()
+            arr.ForeachElement(fn(a jsondoc.Array, i u32, n jsondoc.Node) void capture($list2) {
+                const o = n.GetObject()
+                const v = NewViewDef(o.GetStringMemberWithDefault("name", i18n.Tr("Grid")), ViewKindFromId(o.GetStringMemberWithDefault("kind", "grid")))
+                if o.HasMember("state") {
+                    v.SetState(ViewStateRead(o.GetObjectMember("state")))
+                }
+                v.SetGroupField(o.GetStringMemberWithDefault("group-field", ""))
+                v.SetDateField(o.GetStringMemberWithDefault("date-field", ""))
+                v.SetTitleField(o.GetStringMemberWithDefault("title-field", ""))
+                v.SetImageField(o.GetStringMemberWithDefault("image-field", ""))
+                v.SetCardFields(MetaStringArray(o, "card-fields"))
+                list2.Add(v.Clone())
+            })
+            break
+        }
+    }
+    if list.Size() == 0 || list.At(0).Kind() != ViewKind.Grid {
+        list.Insert(0, NewViewDef(i18n.Tr("Grid"), ViewKind.Grid))
+    }
+    return list
+}
+
+fn ViewDefToJsonAll(views cells.List<ViewDef>) String {
+    const b = jsondoc.NewBuilder()
+    b.BeginArray()
+    for v in views.Items() {
+        b.BeginObject()
+        b.SetMemberName("name")
+        b.AddStringValue(v.Name())
+        b.SetMemberName("kind")
+        b.AddStringValue(v.Kind().IdValue())
+        b.SetMemberName("state")
+        b.BeginObject()
+        v.State().Build(b)
+        b.EndObject()
+        b.SetMemberName("group-field")
+        b.AddStringValue(v.GroupField())
+        b.SetMemberName("date-field")
+        b.AddStringValue(v.DateField())
+        b.SetMemberName("title-field")
+        b.AddStringValue(v.TitleField())
+        b.SetMemberName("image-field")
+        b.AddStringValue(v.ImageField())
+        b.SetMemberName("card-fields")
+        b.BeginArray()
+        for f in v.CardFields().Items() {
+            b.AddStringValue(f)
+        }
+        b.EndArray()
+        b.EndObject()
+    }
+    b.EndArray()
+    return jsondoc.ToString(b.GetRoot(), false)
+}
+
+struct startupOptionsData {
+    appTitle String
+    startupForm String
+    hideNavigation bool
+    compactOnClose bool
+    refreshSeconds i32
+    recordLocking bool
+}
+
+struct StartupOptions implements cells.Handle<StartupOptions> {
+    cell cells.Cell<startupOptionsData>
+
+    fn Clone(self) StartupOptions { StartupOptions { cell = self.cell.Clone() } }
+
+    fn Same(self, other StartupOptions) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn AppTitle(self) String { cells.Read(self.cell, fn(data startupOptionsData) String { strings.Copy(data.appTitle) }) }
+
+    fn SetAppTitle(self, value String) void { self.cell.Edit(fn(&data startupOptionsData) void capture(value) { data.appTitle = strings.Copy(value) }) }
+
+    fn StartupForm(self) String { cells.Read(self.cell, fn(data startupOptionsData) String { strings.Copy(data.startupForm) }) }
+
+    fn SetStartupForm(self, value String) void { self.cell.Edit(fn(&data startupOptionsData) void capture(value) { data.startupForm = strings.Copy(value) }) }
+
+    fn HideNavigation(self) bool { cells.Read(self.cell, fn(data startupOptionsData) bool { data.hideNavigation }) }
+
+    fn SetHideNavigation(self, value bool) void { self.cell.Edit(fn(&data startupOptionsData) void capture(value) { data.hideNavigation = value }) }
+
+    fn CompactOnClose(self) bool { cells.Read(self.cell, fn(data startupOptionsData) bool { data.compactOnClose }) }
+
+    fn SetCompactOnClose(self, value bool) void { self.cell.Edit(fn(&data startupOptionsData) void capture(value) { data.compactOnClose = value }) }
+
+    fn RefreshSeconds(self) i32 { cells.Read(self.cell, fn(data startupOptionsData) i32 { data.refreshSeconds }) }
+
+    fn SetRefreshSeconds(self, value i32) void { self.cell.Edit(fn(&data startupOptionsData) void capture(value) { data.refreshSeconds = value }) }
+
+    fn RecordLocking(self) bool { cells.Read(self.cell, fn(data startupOptionsData) bool { data.recordLocking }) }
+
+    fn SetRecordLocking(self, value bool) void { self.cell.Edit(fn(&data startupOptionsData) void capture(value) { data.recordLocking = value }) }
+
+    fn Save(self, db Database) Result<bool, values.Fault> {
+        const b = jsondoc.NewBuilder()
+        b.BeginObject()
+        b.SetMemberName("app-title")
+        b.AddStringValue(self.AppTitle())
+        b.SetMemberName("startup-form")
+        b.AddStringValue(self.StartupForm())
+        b.SetMemberName("hide-navigation")
+        b.AddBooleanValue(self.HideNavigation())
+        b.SetMemberName("compact-on-close")
+        b.AddBooleanValue(self.CompactOnClose())
+        b.SetMemberName("refresh-seconds")
+        b.AddIntValue(i64.From(self.RefreshSeconds()))
+        b.SetMemberName("record-locking")
+        b.AddBooleanValue(self.RecordLocking())
+        b.EndObject()
+        const done = db.SaveObjectMeta(i18n.Tr("Change Startup Options"), "options:", "startup", .Some(jsondoc.ToString(b.GetRoot(), false)), .None) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+}
+
+fn NoStartupOptions() StartupOptions { StartupOptions { cell = cells.NullCell<startupOptionsData>() } }
+
+fn startupOptionsFields() startupOptionsData {
+
+    startupOptionsData {
+        appTitle = ""
+        startupForm = ""
+        hideNavigation = false
+        compactOnClose = false
+        refreshSeconds = 5
+        recordLocking = true
+    }
+}
+
+fn freshStartupOptions() StartupOptions {
+
+    StartupOptions { cell = cells.NewCell(startupOptionsFields()) }
+}
+
+fn NewStartupOptions() StartupOptions {
+    const made = freshStartupOptions()
+    made
+}
+
+fn StartupOptionsLoad(db Database) StartupOptions {
+    const o = NewStartupOptions()
+    const j = MetaParseObject(db.GetMeta("options:startup"))
+    if j.IsNull() return o
+    o.SetAppTitle(j.GetStringMemberWithDefault("app-title", ""))
+    o.SetStartupForm(j.GetStringMemberWithDefault("startup-form", ""))
+    o.SetHideNavigation(j.GetBooleanMemberWithDefault("hide-navigation", false))
+    o.SetCompactOnClose(j.GetBooleanMemberWithDefault("compact-on-close", false))
+    o.SetRefreshSeconds(values.IntOfI64(j.GetIntMemberWithDefault("refresh-seconds", 5)))
+    o.SetRecordLocking(j.GetBooleanMemberWithDefault("record-locking", true))
+    return o
+}

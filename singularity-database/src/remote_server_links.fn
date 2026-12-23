@@ -1,0 +1,179 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.streams
+import sinty.values
+import std.text as strings
+
+struct serverLinksData {
+    made bool
+}
+
+struct ServerLinks implements cells.Handle<ServerLinks> {
+    cell cells.Cell<serverLinksData>
+
+    fn Clone(self) ServerLinks { ServerLinks { cell = self.cell.Clone() } }
+
+    fn Same(self, other ServerLinks) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoServerLinks() ServerLinks { ServerLinks { cell = cells.NullCell<serverLinksData>() } }
+
+fn serverLinksFields() serverLinksData {
+
+    serverLinksData {
+        made = true
+    }
+}
+
+fn freshServerLinks() ServerLinks {
+
+    ServerLinks { cell = cells.NewCell(serverLinksFields()) }
+}
+
+fn NewServerLinks() ServerLinks {
+    const made = freshServerLinks()
+    made
+}
+
+@threadlocal
+var serverLinksSystemSchemasKept cells.List<String> = cells.TextsOf(["pg_catalog", "information_schema", "mysql", "performance_schema", "sys", "temp"])
+
+fn ServerLinksSystemSchemas() cells.List<String> { serverLinksSystemSchemasKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn ServerLinksSchemas(e Engine, cancellable streams.Cancellable) Result<cells.List<String>, values.Fault> {
+    const result = cells.Texts()
+    if e.Kind() == EngineKind.Sqlite {
+        result.Add("main")
+        return .Ok(result)
+    }
+    if e.Kind() == EngineKind.Mysql && e.CurrentDatabase() != "" {
+        result.Add(e.CurrentDatabase())
+        return .Ok(result)
+    }
+    const got = e.ListSchemas(cancellable) else fault { return .Err(fault) }
+    for s in got.Items() {
+        if !ServerLinksSystemSchemas().Contains(s) {
+            result.Add(strings.Copy(s))
+        }
+    }
+    return .Ok(result)
+}
+
+fn ServerLinksTables(e Engine, schema String, cancellable streams.Cancellable) Result<cells.List<String>, values.Fault> {
+    const result = cells.Texts()
+    const got = e.ListObjects(schema, cancellable) else fault { return .Err(fault) }
+    for o in got.Items() {
+        if o.Kind() == ObjectKind.Table || o.Kind() == ObjectKind.View {
+            result.Add(o.Name())
+        }
+    }
+    return .Ok(result)
+}
+
+fn ServerLinksFetch(e Engine, schema String, table String, cancellable streams.Cancellable) Result<ServerSnapshot, values.Fault> {
+    const got = e.DescribeTable(schema, table, cancellable) else fault { return .Err(fault) }
+    const info = got.Clone()
+    const snap = NewServerSnapshot()
+    var cols = cells.Texts()
+    var names = cells.Texts()
+    var types = cells.Texts()
+    var serial = cells.Texts()
+    for c in info.Columns().Items() {
+        names.Add(c.Name())
+        types.Add(c.DataType())
+        if c.AutoIncrement() {
+            serial.Add(c.Name())
+        }
+        cols.Add(e.QuoteIdent(c.Name()))
+    }
+    snap.SetColumns(names.Copy())
+    snap.SetTypes(types.Copy())
+    snap.SetSerial(serial.Copy())
+    if cols.Size() == 0 {
+        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill1(i18n.Tr("The table \"%s\" has no columns."), table)))
+    }
+    snap.SetKey(info.PrimaryKey())
+    const got2 = e.Execute("SELECT " + cells.Join(", ", cols) + " FROM " + e.Qualified(schema, table), cells.NullList<DbValue>(), cancellable, 500000) else fault { return .Err(fault) }
+    const r = got2.Clone()
+    snap.SetRows(r.Rows())
+    return .Ok(snap)
+}
+
+fn ServerLinksJsonValue(o jsondoc.Object, member String) DbValue {
+    const n = o.GetMember(member)
+    if n.IsNull() || n.HoldsNull() return NewDbValueNull()
+    const t = n.GetValueKind()
+    if t.Same(jsondoc.ValueKind.Int) return NewDbValueInt(n.GetInt())
+    if t.Same(jsondoc.ValueKind.Real) return NewDbValueReal(n.GetDouble())
+    if t.Same(jsondoc.ValueKind.Bool) return NewDbValueBool(n.GetBoolean())
+    return NewDbValueText(cells.Or(n.GetString(), ""))
+}
+
+fn ServerLinksStatement(e Engine, l LinkDef, snap ServerSnapshot, c LinkChange, &args cells.List<DbValue>) String {
+    var p = cells.Handles<DbValue>()
+    const target = e.Qualified(l.RemoteSchema(), l.Table())
+    var where = cells.Texts()
+    if !c.Key().IsNull() && c.Op() == "delete" {
+        for k in snap.Key().Items() {
+            const v = ServerLinksJsonValue(c.Key(), k)
+            if v.IsNullValue() {
+                where.Add(e.QuoteIdent(k) + " IS NULL")
+            } else {
+                p.Add(v.Clone())
+                where.Add(e.QuoteIdent(k) + " = " + e.Placeholder(p.Size()))
+            }
+        }
+    }
+    var sql Option<String> = .None
+    if c.Op() == "delete" {
+        sql = .Some("DELETE FROM " + target + " WHERE " + cells.Join(" AND ", where))
+    } else {
+        if c.Op() == "insert" {
+            var cols = cells.Texts()
+            var ph = cells.Texts()
+            for colValue in snap.Columns().Items() {
+                if c.Values().IsNull() || !c.Values().HasMember(colValue) || snap.Serial().Contains(colValue) continue
+                p.Add(ServerLinksJsonValue(c.Values(), colValue))
+                cols.Add(e.QuoteIdent(colValue))
+                ph.Add(e.Placeholder(p.Size()))
+            }
+            sql = .Some("INSERT INTO " + target + " DEFAULT VALUES") if cols.Size() == 0 else .Some("INSERT INTO " + target + " (" + cells.Join(", ", cols) + ") VALUES (" + cells.Join(", ", ph) + ")")
+        } else {
+            var sets = cells.Texts()
+            var sp = cells.Handles<DbValue>()
+            for colValue in snap.Columns().Items() {
+                if c.Values().IsNull() || !c.Values().HasMember(colValue) continue
+                sp.Add(ServerLinksJsonValue(c.Values(), colValue))
+                sets.Add(e.QuoteIdent(colValue) + " = " + e.Placeholder(sp.Size()))
+            }
+            var all = cells.Handles<DbValue>()
+            for v in sp.Items() {
+                all.Add(v.Clone())
+            }
+            var w2 = cells.Texts()
+            const n = sp.Size()
+            var wi = 0
+            for k in snap.Key().Items() {
+                const v2 = ServerLinksJsonValue(c.Key(), k)
+                if v2.IsNullValue() {
+                    w2.Add(e.QuoteIdent(k) + " IS NULL")
+                } else {
+                    all.Add(v2.Clone())
+                    wi += 1
+                    w2.Add(e.QuoteIdent(k) + " = " + e.Placeholder(n + wi))
+                }
+            }
+            p = all.Copy()
+            sql = .Some("UPDATE " + target + " SET " + cells.Join(", ", sets) + " WHERE " + cells.Join(" AND ", w2))
+        }
+    }
+    args = p.Copy()
+    return cells.OrEmpty(sql)
+}

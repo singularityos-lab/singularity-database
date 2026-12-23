@@ -1,0 +1,394 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct recordLocksData {
+    db weakDatabase
+    ready bool
+    owner String
+    staleSeconds i32
+}
+
+struct RecordLocks implements cells.Handle<RecordLocks> {
+    cell cells.Cell<recordLocksData>
+
+    fn Clone(self) RecordLocks { RecordLocks { cell = self.cell.Clone() } }
+
+    fn Same(self, other RecordLocks) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Db(self) Database { cells.Read(self.cell, fn(data recordLocksData) Database { data.db.Get() }) }
+
+    fn SetDb(self, value Database) void { self.cell.Edit(fn(&data recordLocksData) void capture(value) { data.db = value.Weak() }) }
+
+    fn Ready(self) bool { cells.Read(self.cell, fn(data recordLocksData) bool { data.ready }) }
+
+    fn SetReady(self, value bool) void { self.cell.Edit(fn(&data recordLocksData) void capture(value) { data.ready = value }) }
+
+    fn Owner(self) String { cells.Read(self.cell, fn(data recordLocksData) String { strings.Copy(data.owner) }) }
+
+    fn SetOwner(self, value String) void { self.cell.Edit(fn(&data recordLocksData) void capture(value) { data.owner = strings.Copy(value) }) }
+
+    fn StaleSeconds(self) i32 { cells.Read(self.cell, fn(data recordLocksData) i32 { data.staleSeconds }) }
+
+    fn SetStaleSeconds(self, value i32) void { self.cell.Edit(fn(&data recordLocksData) void capture(value) { data.staleSeconds = value }) }
+
+    fn Ensure(self) Result<bool, values.Fault> {
+        if self.Ready() return .Ok(true)
+        const done = self.Db().Exec("CREATE TABLE IF NOT EXISTS " + RecordLocksTable() + " (tbl TEXT NOT NULL, rid INTEGER NOT NULL, owner TEXT NOT NULL, usr TEXT, host TEXT, pid INTEGER, since INTEGER, beat INTEGER, PRIMARY KEY (tbl, rid))") else fault { return .Err(fault) }
+        discard done
+        self.SetReady(true)
+        .Ok(true)
+    }
+
+    fn IsStale(self, r Row) bool {
+        const beat = r.Get(5).AsInt()
+        if RecordLocksNow() - beat > i64.From(self.StaleSeconds()) return true
+        const host = r.Get(3).ToString()
+        const pid = r.Get(4).AsInt()
+        if host == hostName() && pid != i64.From(RecordLocksCGetpid()) && !RecordLocksPidAlive(pid) return true
+        return false
+    }
+
+    fn Transaction(self, op DesignOp) Result<bool, values.Fault> {
+        const outer = self.Db().Handle().GetAutocommit() != 0
+        const done = self.Db().Exec("BEGIN IMMEDIATE" if outer else "SAVEPOINT sdb_lock") else fault { return .Err(fault) }
+        discard done
+        var failure Option<values.Fault> = .None
+        while true {
+            const done2 = op.Call() else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done2
+            const done3 = self.Db().Exec("COMMIT" if outer else "RELEASE sdb_lock") else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done3
+            break
+        }
+        match failure {
+            Some(e): {
+                var failure2 Option<values.Fault> = .None
+                while true {
+                    if outer {
+                        const done2 = self.Db().Exec("ROLLBACK") else fault {
+                            failure2 = .Some(fault)
+                            break
+                        }
+                        discard done2
+                    } else {
+                        const done2 = self.Db().Exec("ROLLBACK TO sdb_lock") else fault {
+                            failure2 = .Some(fault)
+                            break
+                        }
+                        discard done2
+                        const done3 = self.Db().Exec("RELEASE sdb_lock") else fault {
+                            failure2 = .Some(fault)
+                            break
+                        }
+                        discard done3
+                    }
+                    break
+                }
+                return .Err(e.Clone())
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+
+    fn Acquire(self, table String, rowid i64) Result<bool, values.Fault> {
+        const done = self.Ensure() else fault { return .Err(fault) }
+        discard done
+        const owner2 = self.Clone()
+        const table2 = strings.Copy(table)
+        const done2 = self.Transaction(NewDesignOp(fn() Result<bool, values.Fault> capture($owner2, $table2, rowid) {
+            const items = cells.Handles<DbValue>()
+            items.Add(NewDbValueText(table2))
+            items.Add(NewDbValueInt(rowid))
+            const got = owner2.Db().Query("SELECT owner, usr, since, host, pid, beat FROM " + RecordLocksTable() + " WHERE tbl = ? AND rid = ?", items, -1) else fault { return .Err(fault) }
+            const rs = got.Clone()
+            if rs.Rows().Size() > 0 {
+                const r = rs.Rows().At(0)
+                if !strings.Equal(r.Get(0).ToString(), owner2.Owner()) && !owner2.IsStale(r) {
+                    const user = r.Get(1).ToString()
+                    const host = r.Get(3).ToString()
+                    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.CONSTRAINT", i18n.Fill2(i18n.Tr("This record is being edited by %s on %s."), (strings.Copy(user) if user != "" else i18n.Tr("another user")), (strings.Copy(host) if host != "" else i18n.Tr("another computer")))))
+                }
+            }
+            const t = RecordLocksNow()
+            const items2 = cells.Handles<DbValue>()
+            items2.Add(NewDbValueText(table2))
+            items2.Add(NewDbValueInt(rowid))
+            items2.Add(NewDbValueText(owner2.Owner()))
+            items2.Add(NewDbValueText(values.UserName()))
+            items2.Add(NewDbValueText(hostName()))
+            items2.Add(NewDbValueInt(i64.From(RecordLocksCGetpid())))
+            items2.Add(NewDbValueInt(t))
+            items2.Add(NewDbValueInt(t))
+            const got2 = owner2.Db().Run("INSERT OR REPLACE INTO " + RecordLocksTable() + " (tbl, rid, owner, usr, host, pid, since, beat) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", items2) else fault { return .Err(fault) }
+            .Ok(true)
+        })) else fault { return .Err(fault) }
+        discard done2
+        .Ok(true)
+    }
+
+    fn Present(self) bool {
+        if self.Ready() return true
+        var failure Option<values.Fault> = .None
+        while true {
+            const items = cells.Handles<DbValue>()
+            items.Add(NewDbValueText(RecordLocksTable()))
+            const got = self.Db().QueryInt("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?", items) else fault {
+                failure = .Some(fault)
+                break
+            }
+            self.SetReady(got > 0)
+            break
+        }
+        match failure {
+            Some(e): {
+                return false
+            }
+            None: {}
+        }
+        return self.Ready()
+    }
+
+    fn Holder(self, table String, rowid i64) Option<String> {
+        var failure Option<values.Fault> = .None
+        while true {
+            if !self.Present() return .None
+            const items = cells.Handles<DbValue>()
+            items.Add(NewDbValueText(table))
+            items.Add(NewDbValueInt(rowid))
+            const got = self.Db().Query("SELECT owner, usr, since, host, pid, beat FROM " + RecordLocksTable() + " WHERE tbl = ? AND rid = ?", items, -1) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const rs = got.Clone()
+            if rs.Rows().Size() == 0 return .None
+            const r = rs.Rows().At(0)
+            if r.Get(0).ToString() == self.Owner() || self.IsStale(r) return .None
+            return .Some(r.Get(1).ToString() + "@" + r.Get(3).ToString())
+        }
+        match failure {
+            Some(e): {
+                return .None
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn Release(self, table String, rowid i64) Result<bool, values.Fault> {
+        if !self.Present() return .Ok(true)
+        const items = cells.Handles<DbValue>()
+        items.Add(NewDbValueText(table))
+        items.Add(NewDbValueInt(rowid))
+        items.Add(NewDbValueText(self.Owner()))
+        const got = self.Db().Run("DELETE FROM " + RecordLocksTable() + " WHERE tbl = ? AND rid = ? AND owner = ?", items) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn ReleaseAll(self) Result<bool, values.Fault> {
+        if !self.Present() return .Ok(true)
+        const items = cells.Handles<DbValue>()
+        items.Add(NewDbValueText(self.Owner()))
+        const got = self.Db().Run("DELETE FROM " + RecordLocksTable() + " WHERE owner = ?", items) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn Heartbeat(self) Result<bool, values.Fault> {
+        if !self.Present() return .Ok(true)
+        const items = cells.Handles<DbValue>()
+        items.Add(NewDbValueInt(RecordLocksNow()))
+        items.Add(NewDbValueText(self.Owner()))
+        const got = self.Db().Run("UPDATE " + RecordLocksTable() + " SET beat = ? WHERE owner = ?", items) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+}
+
+fn NoRecordLocks() RecordLocks { RecordLocks { cell = cells.NullCell<recordLocksData>() } }
+
+fn recordLocksFields() recordLocksData {
+
+    recordLocksData {
+        db = NoDatabase().Weak()
+        ready = false
+        owner = ""
+        staleSeconds = 120
+    }
+}
+
+fn freshRecordLocks() RecordLocks {
+
+    RecordLocks { cell = cells.NewCell(recordLocksFields()) }
+}
+
+fn NewRecordLocks(db Database, owner Option<String>) RecordLocks {
+    const made = freshRecordLocks()
+    made.SetDb(db.Clone())
+    made.SetOwner(cells.Or(owner, RecordLocksSession()))
+    made
+}
+
+fn RecordLocksTable() String { "_sdb_locks" }
+
+@threadlocal
+var recordLocksProcessOwnerKept Option<String> = .None
+
+fn RecordLocksProcessOwner() Option<String> { recordLocksProcessOwnerKept.With(fn(value Option<String>) Option<String> { cells.CopyOption(value) }) }
+
+fn SetRecordLocksProcessOwner(fresh Option<String>) void {
+    recordLocksProcessOwnerKept.Edit(fn(&value Option<String>) void capture(fresh) { value = cells.CopyOption(fresh) })
+}
+
+fn RecordLocksSession() String {
+    if RecordLocksProcessOwner().IsNone() {
+        SetRecordLocksProcessOwner(.Some(values.NewUuid()))
+    }
+    return cells.OrEmpty(RecordLocksProcessOwner())
+}
+
+fn RecordLocksNow() i64 {
+    return values.RealMicros() / 1000000
+}
+
+fn RecordLocksPidAlive(pid i64) bool {
+    if pid <= 0 return true
+    if !values.IsDirectory("/proc/self") return true
+    return values.FileExists("/proc/" + format.I64(pid))
+}
+
+fn RecordLocksCGetpid() i32 {
+    processNumber()
+}
+
+struct changeWatcherData {
+    db weakDatabase
+    last i64
+    timer u32
+    intervalSeconds u32
+    changedEvent cells.Signal<bool>
+}
+
+struct ChangeWatcher implements cells.Handle<ChangeWatcher> {
+    cell cells.Cell<changeWatcherData>
+
+    fn Clone(self) ChangeWatcher { ChangeWatcher { cell = self.cell.Clone() } }
+
+    fn Same(self, other ChangeWatcher) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Db(self) Database { cells.Read(self.cell, fn(data changeWatcherData) Database { data.db.Get() }) }
+
+    fn SetDb(self, value Database) void { self.cell.Edit(fn(&data changeWatcherData) void capture(value) { data.db = value.Weak() }) }
+
+    fn Last(self) i64 { cells.Read(self.cell, fn(data changeWatcherData) i64 { data.last }) }
+
+    fn SetLast(self, value i64) void { self.cell.Edit(fn(&data changeWatcherData) void capture(value) { data.last = value }) }
+
+    fn Timer(self) u32 { cells.Read(self.cell, fn(data changeWatcherData) u32 { data.timer }) }
+
+    fn SetTimer(self, value u32) void { self.cell.Edit(fn(&data changeWatcherData) void capture(value) { data.timer = value }) }
+
+    fn IntervalSeconds(self) u32 { cells.Read(self.cell, fn(data changeWatcherData) u32 { data.intervalSeconds }) }
+
+    fn SetIntervalSeconds(self, value u32) void { self.cell.Edit(fn(&data changeWatcherData) void capture(value) { data.intervalSeconds = value }) }
+
+    fn OnChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data changeWatcherData) cells.Signal<bool> { data.changedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitChanged(self) void { cells.Read(self.cell, fn(data changeWatcherData) cells.Signal<bool> { data.changedEvent.Clone() }).Emit(true) }
+
+    fn ForgetChanged(self, id u64) void { cells.Read(self.cell, fn(data changeWatcherData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data changeWatcherData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Running(self) bool {
+        return self.Timer() != 0
+    }
+
+    fn Version(self) i64 {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Db().QueryInt("PRAGMA data_version", cells.NullList<DbValue>()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            return got
+        }
+        match failure {
+            Some(e): {
+                return self.Last()
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn Poll(self) bool {
+        const v = self.Version()
+        if v == self.Last() return false
+        self.SetLast(v)
+        self.EmitChanged()
+        return true
+    }
+
+    fn Start(self) void {
+        self.Stop()
+        self.SetLast(self.Version())
+        const owner = self.Clone()
+        self.SetTimer(sit.AddTimeoutSeconds(0, values.MaxUint(1, self.IntervalSeconds()), fn() bool capture($owner) {
+            discard owner.Poll()
+            return true
+        }))
+    }
+
+    fn Stop(self) void {
+        if self.Timer() != 0 {
+            discard sit.RemoveSource(self.Timer())
+            self.SetTimer(0)
+        }
+    }
+}
+
+fn NoChangeWatcher() ChangeWatcher { ChangeWatcher { cell = cells.NullCell<changeWatcherData>() } }
+
+fn changeWatcherFields() changeWatcherData {
+
+    changeWatcherData {
+        db = NoDatabase().Weak()
+        last = 0
+        timer = 0
+        intervalSeconds = 5
+        changedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshChangeWatcher() ChangeWatcher {
+
+    ChangeWatcher { cell = cells.NewCell(changeWatcherFields()) }
+}
+
+fn NewChangeWatcher(db Database) ChangeWatcher {
+    const made = freshChangeWatcher()
+    made.SetDb(db.Clone())
+    made.SetLast(made.Version())
+    made
+}

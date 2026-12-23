@@ -1,0 +1,352 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+import std.format
+import std.text as strings
+
+enum STok {
+    Number
+    String
+    Date
+    Ident
+    Op
+    Eol
+    Eof
+}
+
+methods STok {
+    fn Value(self) i32 {
+        match self {
+            Number: 0
+            String: 1
+            Date: 2
+            Ident: 3
+            Op: 4
+            Eol: 5
+            Eof: 6
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn STokOf(value i32) STok {
+    if value == 1 return STok.String
+    if value == 2 return STok.Date
+    if value == 3 return STok.Ident
+    if value == 4 return STok.Op
+    if value == 5 return STok.Eol
+    if value == 6 return STok.Eof
+    STok.Number
+}
+
+struct sTokenData {
+    kind STok
+    text String
+    line i32
+    bracketed bool
+    number f64
+    integer bool
+}
+
+struct SToken implements cells.Handle<SToken> {
+    cell cells.Cell<sTokenData>
+
+    fn Clone(self) SToken { SToken { cell = self.cell.Clone() } }
+
+    fn Same(self, other SToken) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) STok { cells.Read(self.cell, fn(data sTokenData) STok { data.kind }) }
+
+    fn SetKind(self, value STok) void { self.cell.Edit(fn(&data sTokenData) void capture(value) { data.kind = value }) }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data sTokenData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data sTokenData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn Line(self) i32 { cells.Read(self.cell, fn(data sTokenData) i32 { data.line }) }
+
+    fn SetLine(self, value i32) void { self.cell.Edit(fn(&data sTokenData) void capture(value) { data.line = value }) }
+
+    fn Bracketed(self) bool { cells.Read(self.cell, fn(data sTokenData) bool { data.bracketed }) }
+
+    fn SetBracketed(self, value bool) void { self.cell.Edit(fn(&data sTokenData) void capture(value) { data.bracketed = value }) }
+
+    fn Number(self) f64 { cells.Read(self.cell, fn(data sTokenData) f64 { data.number }) }
+
+    fn SetNumber(self, value f64) void { self.cell.Edit(fn(&data sTokenData) void capture(value) { data.number = value }) }
+
+    fn Integer(self) bool { cells.Read(self.cell, fn(data sTokenData) bool { data.integer }) }
+
+    fn SetInteger(self, value bool) void { self.cell.Edit(fn(&data sTokenData) void capture(value) { data.integer = value }) }
+
+    fn Is(self, word String) bool {
+        return (self.Kind() == STok.Ident && !self.Bracketed() || self.Kind() == STok.Op) && strings.Compare(values.AsciiDown(self.Text()), values.AsciiDown(word)) == 0
+    }
+}
+
+fn NoSToken() SToken { SToken { cell = cells.NullCell<sTokenData>() } }
+
+fn sTokenFields() sTokenData {
+
+    sTokenData {
+        kind = STok.Number
+        text = ""
+        line = 0
+        bracketed = false
+        number = 0.0
+        integer = false
+    }
+}
+
+fn freshSToken() SToken {
+
+    SToken { cell = cells.NewCell(sTokenFields()) }
+}
+
+fn NewSToken(kind STok, text String, line i32) SToken {
+    const made = freshSToken()
+    made.SetKind(kind)
+    made.SetText(strings.Copy(text))
+    made.SetLine(line)
+    made
+}
+
+struct scriptLexerData {
+    made bool
+}
+
+struct ScriptLexer implements cells.Handle<ScriptLexer> {
+    cell cells.Cell<scriptLexerData>
+
+    fn Clone(self) ScriptLexer { ScriptLexer { cell = self.cell.Clone() } }
+
+    fn Same(self, other ScriptLexer) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoScriptLexer() ScriptLexer { ScriptLexer { cell = cells.NullCell<scriptLexerData>() } }
+
+fn scriptLexerFields() scriptLexerData {
+
+    scriptLexerData {
+        made = true
+    }
+}
+
+fn freshScriptLexer() ScriptLexer {
+
+    ScriptLexer { cell = cells.NewCell(scriptLexerFields()) }
+}
+
+fn NewScriptLexer() ScriptLexer {
+    const made = freshScriptLexer()
+    made
+}
+
+fn ScriptLexerTokenize(source String) Result<cells.List<SToken>, values.Fault> {
+    const list = cells.Handles<SToken>()
+    var i = 0
+    var line = 1
+    const n = cells.Length(source)
+    while i < n {
+        const c = cells.ByteAt(source, i)
+        if c == 32 || c == 9 || c == 13 {
+            i += 1
+            continue
+        }
+        if c == 95 && i + 1 <= n && (i + 1 == n || cells.ByteAt(source, i + 1) == 10 || cells.ByteAt(source, i + 1) == 13 || cells.ByteAt(source, i + 1) == 32) && (i == 0 || cells.ByteAt(source, i - 1) == 32 || cells.ByteAt(source, i - 1) == 9) {
+            var j = i + 1
+            while j < n && (cells.ByteAt(source, j) == 32 || cells.ByteAt(source, j) == 9 || cells.ByteAt(source, j) == 13) {
+                j += 1
+            }
+            if j >= n || cells.ByteAt(source, j) == 10 {
+                i = j + 1
+                line += 1
+                continue
+            }
+        }
+        if c == 10 {
+            list.Add(NewSToken(STok.Eol, "\n", line))
+            line += 1
+            i += 1
+            continue
+        }
+        if c == 58 && !(i + 1 < n && cells.ByteAt(source, i + 1) == 61) {
+            list.Add(NewSToken(STok.Eol, ":", line))
+            i += 1
+            continue
+        }
+        if c == 39 {
+            while i < n && cells.ByteAt(source, i) != 10 {
+                i += 1
+            }
+            continue
+        }
+        if c == 34 {
+            const sb = cells.NewWriter()
+            i += 1
+            var closed = false
+            while i < n {
+                if cells.ByteAt(source, i) == 34 {
+                    if i + 1 < n && cells.ByteAt(source, i + 1) == 34 {
+                        sb.AppendChar(34)
+                        i += 2
+                        continue
+                    }
+                    closed = true
+                    i += 1
+                    break
+                }
+                if cells.ByteAt(source, i) == 10 break
+                sb.Append(values.ByteText(cells.ByteAt(source, i)))
+                i += 1
+            }
+            if !closed {
+                return .Err(values.NewFault("Singularity.Apps.Database.ScriptError.SYNTAX", i18n.Fill1(i18n.Tr("Line %d: a text value is not closed."), format.I32(line))))
+            }
+            list.Add(NewSToken(STok.String, sb.Text(), line))
+            continue
+        }
+        if c == 35 && ScriptLexerDateAhead(source, i) {
+            const close = cells.IndexOfChar(source, 35, i + 1)
+            list.Add(NewSToken(STok.Date, cells.Substring(source, i + 1, close - i - 1), line))
+            i = close + 1
+            continue
+        }
+        if c == 91 {
+            const close = cells.IndexOfChar(source, 93, i + 1)
+            if close < 0 {
+                return .Err(values.NewFault("Singularity.Apps.Database.ScriptError.SYNTAX", i18n.Fill1(i18n.Tr("Line %d: a bracketed name is not closed."), format.I32(line))))
+            }
+            const t = NewSToken(STok.Ident, cells.Substring(source, i + 1, close - i - 1), line)
+            t.SetBracketed(true)
+            list.Add(t.Clone())
+            i = close + 1
+            continue
+        }
+        if cells.IsDigit(values.UintOfI8(values.SmallOfU8(c))) || c == 46 && i + 1 < n && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(source, i + 1)))) && !ScriptLexerPrevIsValue(list) {
+            var j = i
+            var real = false
+            while j < n && (cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(source, j)))) || cells.ByteAt(source, j) == 46) {
+                if cells.ByteAt(source, j) == 46 {
+                    real = true
+                }
+                j += 1
+            }
+            if j < n && (cells.ByteAt(source, j) == 101 || cells.ByteAt(source, j) == 69) && j + 1 < n && (cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(source, j + 1)))) || (cells.ByteAt(source, j + 1) == 45 || cells.ByteAt(source, j + 1) == 43) && j + 2 < n && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(source, j + 2))))) {
+                real = true
+                j += 2
+                while j < n && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(source, j)))) {
+                    j += 1
+                }
+            }
+            const text = cells.Substring(source, i, j - i)
+            if j < n && (cells.ByteAt(source, j) == 35 || cells.ByteAt(source, j) == 33 || cells.ByteAt(source, j) == 64) {
+                real = true
+                j += 1
+            } else {
+                if j < n && (cells.ByteAt(source, j) == 38 || cells.ByteAt(source, j) == 37) && !(j + 1 < n && cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(source, j + 1))))) {
+                    j += 1
+                }
+            }
+            const t = NewSToken(STok.Number, text, line)
+            t.SetNumber(values.ParseReal(text))
+            t.SetInteger(!real && t.Number() == numeric.Floor(t.Number()) && numeric.Abs(t.Number()) < 9.2e18)
+            list.Add(t.Clone())
+            i = j
+            continue
+        }
+        if c == 38 && i + 1 < n && (cells.ByteAt(source, i + 1) == 72 || cells.ByteAt(source, i + 1) == 104 || cells.ByteAt(source, i + 1) == 79 || cells.ByteAt(source, i + 1) == 111) && i + 2 < n && values.IsHexDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(source, i + 2)))) {
+            const hex = cells.ByteAt(source, i + 1) == 72 || cells.ByteAt(source, i + 1) == 104
+            var j = i + 2
+            while j < n && (values.IsHexDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(source, j)))) if hex else i32.From(values.SmallOfU8(cells.ByteAt(source, j))) >= 48 && i32.From(values.SmallOfU8(cells.ByteAt(source, j))) <= 55) {
+                j += 1
+            }
+            var v i64 = 0
+            discard values.TryLongIn(cells.Substring(source, i + 2, j - i - 2), 16 if hex else 8, &v)
+            if j < n && cells.ByteAt(source, j) == 38 {
+                j += 1
+            }
+            const t = NewSToken(STok.Number, format.I64(v), line)
+            t.SetNumber(values.RealOfI64(v))
+            t.SetInteger(true)
+            list.Add(t.Clone())
+            i = j
+            continue
+        }
+        if cells.IsLetter(values.UintOfI8(values.SmallOfU8(c))) || c == 95 || i32.From(values.SmallOfU8(c)) >= 0x80 {
+            var j = i
+            while j < n && (cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(source, j)))) || cells.ByteAt(source, j) == 95 || i32.From(values.SmallOfU8(cells.ByteAt(source, j))) >= 0x80) {
+                j += 1
+            }
+            const word = cells.Substring(source, i, j - i)
+            if j < n && (cells.ByteAt(source, j) == 36 || cells.ByteAt(source, j) == 37 || cells.ByteAt(source, j) == 38) && !(j + 1 < n && cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(source, j + 1))))) {
+                j += 1
+            }
+            if strings.Compare(values.AsciiDown(word), values.AsciiDown("Rem")) == 0 && (j >= n || cells.ByteAt(source, j) == 32 || cells.ByteAt(source, j) == 9 || cells.ByteAt(source, j) == 10) {
+                while j < n && cells.ByteAt(source, j) != 10 {
+                    j += 1
+                }
+                i = j
+                continue
+            }
+            list.Add(NewSToken(STok.Ident, word, line))
+            i = j
+            continue
+        }
+        const two = cells.TextsOf(["<=", ">=", "<>", ":=", "=<", "=>"])
+        var matched = false
+        for op in two.Items() {
+            if i + 1 < n && cells.ByteAt(source, i) == cells.ByteAt(op, 0) && cells.ByteAt(source, i + 1) == cells.ByteAt(op, 1) {
+                const norm = "<=" if op == "=<" else (">=" if op == "=>" else strings.Copy(op))
+                list.Add(NewSToken(STok.Op, norm, line))
+                i += 2
+                matched = true
+                break
+            }
+        }
+        if matched continue
+        if cells.IndexOfChar("+-*/\\^&=<>().,!;", values.UintOfI8(values.SmallOfU8(c)), 0) >= 0 {
+            list.Add(NewSToken(STok.Op, values.ByteText(c), line))
+            i += 1
+            continue
+        }
+        return .Err(values.NewFault("Singularity.Apps.Database.ScriptError.SYNTAX", i18n.Fill2(i18n.Tr("Line %d: unexpected character \"%c\"."), format.I32(line), values.ByteText(c))))
+    }
+    list.Add(NewSToken(STok.Eol, "\n", line))
+    list.Add(NewSToken(STok.Eof, "", line))
+    return .Ok(list)
+}
+
+fn ScriptLexerPrevIsValue(list cells.List<SToken>) bool {
+    if list.Size() == 0 return false
+    const t = list.At(list.Size() - 1)
+    return t.Kind() == STok.Ident || t.Kind() == STok.Op && t.Text() == ")"
+}
+
+fn ScriptLexerDateAhead(s String, i i32) bool {
+    const close = cells.IndexOfChar(s, 35, i + 1)
+    if close < 0 || close - i > 40 return false
+    const inner = cells.Substring(s, i + 1, close - i - 1)
+    if strings.Contains(inner, "\n") || cells.Strip(inner) == "" return false
+    var digit = false
+    for k in range(0, cells.Length(inner), 1) {
+        const c = cells.ByteAt(inner, k)
+        if cells.IsDigit(values.UintOfI8(values.SmallOfU8(c))) {
+            digit = true
+        } else {
+            if !(c == 47 || c == 45 || c == 58 || c == 32 || c == 46 || cells.IsLetter(values.UintOfI8(values.SmallOfU8(c)))) return false
+        }
+    }
+    return digit
+}

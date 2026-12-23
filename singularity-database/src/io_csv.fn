@@ -1,0 +1,337 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+struct dataTableData {
+    name String
+    columns cells.List<String>
+    types cells.List<FieldType>
+    rows cells.List<Row>
+}
+
+struct DataTable implements cells.Handle<DataTable> {
+    cell cells.Cell<dataTableData>
+
+    fn Clone(self) DataTable { DataTable { cell = self.cell.Clone() } }
+
+    fn Same(self, other DataTable) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data dataTableData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data dataTableData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Columns(self) cells.List<String> { cells.Read(self.cell, fn(data dataTableData) cells.List<String> { data.columns.Clone() }) }
+
+    fn SetColumns(self, value cells.List<String>) void { self.cell.Edit(fn(&data dataTableData) void capture(value) { data.columns = value.Clone() }) }
+
+    fn Types(self) cells.List<FieldType> { cells.Read(self.cell, fn(data dataTableData) cells.List<FieldType> { data.types.Clone() }) }
+
+    fn SetTypes(self, value cells.List<FieldType>) void { self.cell.Edit(fn(&data dataTableData) void capture(value) { data.types = value.Clone() }) }
+
+    fn Rows(self) cells.List<Row> { cells.Read(self.cell, fn(data dataTableData) cells.List<Row> { data.rows.Clone() }) }
+
+    fn SetRows(self, value cells.List<Row>) void { self.cell.Edit(fn(&data dataTableData) void capture(value) { data.rows = value.Clone() }) }
+
+    fn AddRow(self, valuesValue cells.List<DbValue>) void {
+        self.Rows().Add(NewRow(i64.From(self.Rows().Size()), valuesValue))
+    }
+}
+
+fn NoDataTable() DataTable { DataTable { cell = cells.NullCell<dataTableData>() } }
+
+fn dataTableFields() dataTableData {
+
+    dataTableData {
+        name = ""
+        columns = cells.Texts()
+        types = cells.NewList<FieldType>(fn(value FieldType) FieldType { value }, fn(left FieldType, right FieldType) bool { left == right })
+        rows = cells.Handles<Row>()
+    }
+}
+
+fn freshDataTable() DataTable {
+
+    DataTable { cell = cells.NewCell(dataTableFields()) }
+}
+
+fn NewDataTable(name String) DataTable {
+    const made = freshDataTable()
+    made.SetName(strings.Copy(name))
+    made
+}
+
+struct csvData {
+    made bool
+}
+
+struct Csv implements cells.Handle<Csv> {
+    cell cells.Cell<csvData>
+
+    fn Clone(self) Csv { Csv { cell = self.cell.Clone() } }
+
+    fn Same(self, other Csv) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoCsv() Csv { Csv { cell = cells.NullCell<csvData>() } }
+
+fn csvFields() csvData {
+
+    csvData {
+        made = true
+    }
+}
+
+fn freshCsv() Csv {
+
+    Csv { cell = cells.NewCell(csvFields()) }
+}
+
+fn NewCsv() Csv {
+    const made = freshCsv()
+    made
+}
+
+fn CsvDetect(text String) u8 {
+    const candidates = values.OctetsOfInts([44, 59, 9, 124])
+    var best u8 = 44
+    var bestScore = -1
+    const lines = cells.Split(text, "\n", 20)
+    for c in candidates.Items() {
+        var first = -1
+        var score = 0
+        var consistent = true
+        for line in lines.Items() {
+            if cells.Strip(line) == "" continue
+            var n = 0
+            var q = false
+            for i in range(0, cells.Length(line), 1) {
+                if cells.ByteAt(line, i) == 34 {
+                    q = !q
+                } else {
+                    if !q && cells.ByteAt(line, i) == c {
+                        n += 1
+                    }
+                }
+            }
+            if first < 0 {
+                first = n
+            } else {
+                if n != first {
+                    consistent = false
+                }
+            }
+            score += n
+        }
+        if first > 0 && consistent {
+            score = values.MulI32(score, 4)
+        }
+        if score > bestScore {
+            bestScore = score
+            best = c
+        }
+    }
+    return best
+}
+
+fn CsvParse(text String, sep u8) cells.List<cells.List<String>> {
+    const rows = cells.Handles<cells.List<String>>()
+    var row = cells.Texts()
+    const field = cells.NewWriter()
+    var quoted = false
+    var started = false
+    var i = 0
+    const n = cells.Length(text)
+    if strings.StartsWith(text, "﻿") {
+        i = 3
+    }
+    while i < n {
+        const c = cells.ByteAt(text, i)
+        if quoted {
+            if c == 34 {
+                if i + 1 < n && cells.ByteAt(text, i + 1) == 34 {
+                    field.AppendChar(34)
+                    i += 2
+                    continue
+                }
+                quoted = false
+                i += 1
+                continue
+            }
+            field.Append(values.ByteText(c))
+            i += 1
+            continue
+        }
+        if c == 34 && field.Len() == 0 {
+            quoted = true
+            started = true
+            i += 1
+            continue
+        }
+        if c == sep {
+            row.Add(field.Text())
+            field.Truncate(0)
+            started = true
+            i += 1
+            continue
+        }
+        if c == 13 || c == 10 {
+            if started || field.Len() > 0 || row.Size() > 0 {
+                row.Add(field.Text())
+                rows.Add(row.Clone())
+            }
+            row = cells.Texts()
+            field.Truncate(0)
+            started = false
+            if c == 13 && i + 1 < n && cells.ByteAt(text, i + 1) == 10 {
+                i += 1
+            }
+            i += 1
+            continue
+        }
+        field.Append(values.ByteText(c))
+        started = true
+        i += 1
+    }
+    if started || field.Len() > 0 || row.Size() > 0 {
+        row.Add(field.Text())
+        rows.Add(row.Clone())
+    }
+    return rows
+}
+
+fn CsvReadText(path String) Result<String, values.Fault> {
+    const raw = values.ReadFile(path) else fault { return .Err(fault) }
+    if raw.Size() >= 2 && ((raw.At(0) == 255 && raw.At(1) == 254) || (raw.At(0) == 254 && raw.At(1) == 255)) {
+        const wide = platform.Convert(raw, "UTF-8", "UTF-16") else fault { return .Err(fault) }
+        return .Ok(values.TextFrom(wide, 0))
+    }
+    const text = values.TextFrom(raw, 0)
+    if values.IsUtf8(text) return .Ok(text)
+    const converted = platform.Convert(values.OctetsOfText(text), "UTF-8", "WINDOWS-1252") else fault { return .Err(fault) }
+    .Ok(values.TextFrom(converted, 0))
+}
+
+fn CsvLoad(path String, sep u8, header bool) Result<DataTable, values.Fault> {
+    var sep2 = sep
+    const got = CsvReadText(path) else fault { return .Err(fault) }
+    const text = strings.Copy(got)
+    var name = values.BaseName(path)
+    const dot = values.LastIndexOf(name, ".", 0)
+    if dot > 0 {
+        name = cells.Substring(name, 0, dot)
+    }
+    if i32.From(values.SmallOfU8(sep2)) == 0 {
+        sep2 = 9 if strings.EndsWith(values.Down(path), ".tsv") || strings.EndsWith(values.Down(path), ".tab") else CsvDetect(text)
+    }
+    return .Ok(CsvFromText(text, name, sep2, header))
+}
+
+fn CsvFromText(text String, name String, sep u8, header bool) DataTable {
+    const dt = NewDataTable(name)
+    const rows = CsvParse(text, sep)
+    var width = 0
+    for r in rows.Items() {
+        width = numeric.MaxInt(width, r.Size())
+    }
+    var cols = cells.Texts()
+    var start = 0
+    if header && rows.Size() > 0 {
+        const h = rows.At(0)
+        const seen = cells.TextSet()
+        for c in range(0, width, 1) {
+            var n = cells.Strip(h.At(c)) if c < h.Size() else ""
+            if n == "" {
+                n = i18n.Fill1(i18n.Tr("Field %d"), format.I32(c + 1))
+            }
+            const baseN = strings.Copy(n)
+            var k = 2
+            while !seen.Add(platform.CaseFold(n)) {
+                const before = k
+                k += 1
+                n = baseN + " " + format.I32(before)
+            }
+            cols.Add(strings.Copy(n))
+        }
+        start = 1
+    } else {
+        for c in range(0, width, 1) {
+            cols.Add(i18n.Fill1(i18n.Tr("Field %d"), format.I32(c + 1)))
+        }
+    }
+    dt.SetColumns(cols.Copy())
+    const items = cells.NewList<FieldType>(fn(value FieldType) FieldType { value }, fn(left FieldType, right FieldType) bool { left == right })
+    items.Resize(width, FieldType.Autonumber)
+    dt.SetTypes(items.Clone())
+    for r2 in range(start, rows.Size(), 1) {
+        const src = rows.At(r2)
+        var empty = true
+        for s in src.Items() {
+            if s != "" {
+                empty = false
+            }
+        }
+        if empty continue
+        const items2 = cells.Handles<DbValue>()
+        items2.Resize(width, NoDbValue())
+        const vals = items2.Clone()
+        for c in range(0, width, 1) {
+            vals.Set(c, NewDbValueText(src.At(c)) if c < src.Size() && src.At(c) != "" else NewDbValueNull())
+        }
+        dt.AddRow(vals)
+    }
+    return dt
+}
+
+fn CsvQuote(s String, sep u8) String {
+    if cells.IndexOfChar(s, values.UintOfI8(values.SmallOfU8(sep)), 0) >= 0 || strings.Contains(s, "\"") || strings.Contains(s, "\n") || strings.Contains(s, "\r") || s != cells.Strip(s) return "\"" + values.Replaced(s, "\"", "\"\"") + "\""
+    return strings.Copy(s)
+}
+
+fn CsvExport(dt DataTable, sep u8, header bool) String {
+    const sb = cells.NewWriter()
+    if header {
+        var c = 0
+        while c < dt.Columns().Size() {
+            if c > 0 {
+                sb.Append(values.ByteText(sep))
+            }
+            sb.Append(CsvQuote(dt.Columns().At(c), sep))
+            c += 1
+        }
+        sb.Append("\r\n")
+    }
+    for r in dt.Rows().Items() {
+        var c = 0
+        while c < dt.Columns().Size() {
+            if c > 0 {
+                sb.Append(values.ByteText(sep))
+            }
+            const v = r.Get(c)
+            const s = "" if v.Kind() == ValueKind.Blob else v.ToString()
+            sb.Append(CsvQuote(s, sep))
+            c += 1
+        }
+        sb.Append("\r\n")
+    }
+    return sb.Text()
+}
+
+fn CsvSave(dt DataTable, path String, sep u8) Result<bool, values.Fault> {
+    const done = values.WriteFile(path, values.OctetsOfText(CsvExport(dt, sep, true))) else fault { return .Err(fault) }
+    discard done
+    .Ok(true)
+}

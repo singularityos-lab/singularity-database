@@ -1,0 +1,706 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+struct dbObjectRefData {
+    kind String
+    name String
+}
+
+struct DbObjectRef implements cells.Handle<DbObjectRef> {
+    cell cells.Cell<dbObjectRefData>
+
+    fn Clone(self) DbObjectRef { DbObjectRef { cell = self.cell.Clone() } }
+
+    fn Same(self, other DbObjectRef) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) String { cells.Read(self.cell, fn(data dbObjectRefData) String { strings.Copy(data.kind) }) }
+
+    fn SetKind(self, value String) void { self.cell.Edit(fn(&data dbObjectRefData) void capture(value) { data.kind = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data dbObjectRefData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data dbObjectRefData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Key(self) String {
+        return self.Kind() + ":" + self.Name()
+    }
+}
+
+fn NoDbObjectRef() DbObjectRef { DbObjectRef { cell = cells.NullCell<dbObjectRefData>() } }
+
+fn dbObjectRefFields() dbObjectRefData {
+
+    dbObjectRefData {
+        kind = ""
+        name = ""
+    }
+}
+
+fn freshDbObjectRef() DbObjectRef {
+
+    DbObjectRef { cell = cells.NewCell(dbObjectRefFields()) }
+}
+
+fn NewDbObjectRef(kind String, name String) DbObjectRef {
+    const made = freshDbObjectRef()
+    made.SetKind(strings.Copy(kind))
+    made.SetName(strings.Copy(name))
+    made
+}
+
+struct dependenciesData {
+    db Database
+    uses cells.Map<String, cells.List<DbObjectRef>>
+}
+
+struct Dependencies implements cells.Handle<Dependencies> {
+    cell cells.Cell<dependenciesData>
+
+    fn Clone(self) Dependencies { Dependencies { cell = self.cell.Clone() } }
+
+    fn Same(self, other Dependencies) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Db(self) Database { cells.Read(self.cell, fn(data dependenciesData) Database { data.db.Clone() }) }
+
+    fn SetDb(self, value Database) void { self.cell.Edit(fn(&data dependenciesData) void capture(value) { data.db = value.Clone() }) }
+
+    fn Uses(self) cells.Map<String, cells.List<DbObjectRef>> { cells.Read(self.cell, fn(data dependenciesData) cells.Map<String, cells.List<DbObjectRef>> { data.uses.Clone() }) }
+
+    fn SetUses(self, value cells.Map<String, cells.List<DbObjectRef>>) void { self.cell.Edit(fn(&data dependenciesData) void capture(value) { data.uses = value.Clone() }) }
+
+    fn AllObjects(self) cells.List<DbObjectRef> {
+        const list = cells.Handles<DbObjectRef>()
+        for t in self.Db().TableNames().Items() {
+            list.Add(NewDbObjectRef("table", t))
+        }
+        for q in self.Db().ViewNames().Items() {
+            list.Add(NewDbObjectRef("query", q))
+        }
+        for q2 in self.Db().ObjectNames("action:").Items() {
+            list.Add(NewDbObjectRef("query", q2))
+        }
+        for f in self.Db().ObjectNames("form:").Items() {
+            list.Add(NewDbObjectRef("form", f))
+        }
+        for r in self.Db().ObjectNames("report:").Items() {
+            list.Add(NewDbObjectRef("report", r))
+        }
+        for m in self.Db().ObjectNames("macro:").Items() {
+            list.Add(NewDbObjectRef("macro", m))
+        }
+        for m2 in self.Db().ObjectNames("module:").Items() {
+            list.Add(NewDbObjectRef("module", m2))
+        }
+        return list
+    }
+
+    fn TextOf(self, o DbObjectRef) String {
+        const subject = o.Kind()
+        if subject == "query" {
+            const q = SavedQueriesLoad(self.Db(), o.Name())
+            return q.Sql() if !q.IsNull() else ""
+        }
+        if subject == "form" return cells.Or(self.Db().GetMeta("form:" + o.Name()), "")
+        if subject == "report" return cells.Or(self.Db().GetMeta("report:" + o.Name()), "")
+        if subject == "macro" return cells.Or(self.Db().GetMeta("macro:" + o.Name()), "")
+        if subject == "module" return cells.Or(self.Db().GetMeta("module:" + o.Name()), "")
+        if subject == "table" {
+            const sb = cells.NewWriter()
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = self.Db().LoadTable(o.Name()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const def = got.Clone()
+                for r in def.EffectiveRelationships().Items() {
+                    sb.Append("\"" + r.RefTable() + "\" ")
+                }
+                for f in def.Fields().Items() {
+                    if f.FieldType() == FieldType.Lookup {
+                        sb.Append("\"" + f.LookupTable() + "\" ")
+                    }
+                }
+                break
+            }
+            return sb.Text()
+        }
+        return ""
+    }
+
+    fn Build(self) void {
+        const objs = self.AllObjects()
+        for o in objs.Items() {
+            const text = self.TextOf(o)
+            const list = cells.Handles<DbObjectRef>()
+            for other in objs.Items() {
+                if other.Key() == o.Key() continue
+                if other.Kind() == "module" || other.Kind() == "macro" && o.Kind() != "form" && o.Kind() != "report" && o.Kind() != "macro" continue
+                if DependenciesMentions(text, other.Name()) {
+                    list.Add(other.Clone())
+                }
+            }
+            self.Uses().Set(o.Key(), list.Clone())
+        }
+    }
+
+    fn UsedBy(self, kind String, name String) cells.List<DbObjectRef> {
+        const found = values.ValueOr<cells.List<DbObjectRef>>(self.Uses().Get(kind + ":" + name), cells.NullList<DbObjectRef>())
+        return found.Clone() if !found.IsNull() else cells.Handles<DbObjectRef>()
+    }
+
+    fn DependingOn(self, kind String, name String) cells.List<DbObjectRef> {
+        const list = cells.Handles<DbObjectRef>()
+        const table = self.Uses()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            for r in entry.Items() {
+                if r.Kind() == kind && r.Name() == name {
+                    const c = cells.IndexOf(key, ":", 0)
+                    list.Add(NewDbObjectRef(cells.Substring(key, 0, c), cells.Substring(key, c + 1, -1)))
+                }
+            }
+        }
+        return list
+    }
+}
+
+fn NoDependencies() Dependencies { Dependencies { cell = cells.NullCell<dependenciesData>() } }
+
+fn dependenciesFields() dependenciesData {
+
+    dependenciesData {
+        db = NoDatabase()
+        uses = cells.TextMap<cells.List<DbObjectRef>>(fn(value cells.List<DbObjectRef>) cells.List<DbObjectRef> { value.Clone() })
+    }
+}
+
+fn freshDependencies() Dependencies {
+
+    Dependencies { cell = cells.NewCell(dependenciesFields()) }
+}
+
+fn NewDependencies(db Database) Dependencies {
+    const made = freshDependencies()
+    made.SetDb(db.Clone())
+    made.Build()
+    made
+}
+
+fn DependenciesMentions(text String, name String) bool {
+    if text == "" return false
+    const low = platform.CaseFold(text)
+    const n = platform.CaseFold(name)
+    if strings.Contains(low, "\"" + n + "\"") || strings.Contains(low, "[" + n + "]") || strings.Contains(low, "'" + n + "'") || strings.Contains(low, "`" + n + "`") return true
+    if strings.Contains(n, " ") return false
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.NewRegex("(^|[^A-Za-z0-9_])" + platform.RegexEscape(n) + "($|[^A-Za-z0-9_])", 1) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const re = got.Clone()
+        return re.Match(low).Matches()
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.RegexError") {
+                const e = raised.Clone()
+                return false
+            } else {
+            }
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+struct analyzerItemData {
+    severity String
+    objectName String
+    message String
+    fixSql String
+}
+
+struct AnalyzerItem implements cells.Handle<AnalyzerItem> {
+    cell cells.Cell<analyzerItemData>
+
+    fn Clone(self) AnalyzerItem { AnalyzerItem { cell = self.cell.Clone() } }
+
+    fn Same(self, other AnalyzerItem) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Severity(self) String { cells.Read(self.cell, fn(data analyzerItemData) String { strings.Copy(data.severity) }) }
+
+    fn SetSeverity(self, value String) void { self.cell.Edit(fn(&data analyzerItemData) void capture(value) { data.severity = strings.Copy(value) }) }
+
+    fn ObjectName(self) String { cells.Read(self.cell, fn(data analyzerItemData) String { strings.Copy(data.objectName) }) }
+
+    fn SetObjectName(self, value String) void { self.cell.Edit(fn(&data analyzerItemData) void capture(value) { data.objectName = strings.Copy(value) }) }
+
+    fn Message(self) String { cells.Read(self.cell, fn(data analyzerItemData) String { strings.Copy(data.message) }) }
+
+    fn SetMessage(self, value String) void { self.cell.Edit(fn(&data analyzerItemData) void capture(value) { data.message = strings.Copy(value) }) }
+
+    fn FixSql(self) String { cells.Read(self.cell, fn(data analyzerItemData) String { strings.Copy(data.fixSql) }) }
+
+    fn SetFixSql(self, value String) void { self.cell.Edit(fn(&data analyzerItemData) void capture(value) { data.fixSql = strings.Copy(value) }) }
+}
+
+fn NoAnalyzerItem() AnalyzerItem { AnalyzerItem { cell = cells.NullCell<analyzerItemData>() } }
+
+fn analyzerItemFields() analyzerItemData {
+
+    analyzerItemData {
+        severity = ""
+        objectName = ""
+        message = ""
+        fixSql = ""
+    }
+}
+
+fn freshAnalyzerItem() AnalyzerItem {
+
+    AnalyzerItem { cell = cells.NewCell(analyzerItemFields()) }
+}
+
+fn NewAnalyzerItem(severity String, objectName String, message String) AnalyzerItem {
+    const made = freshAnalyzerItem()
+    made.SetSeverity(strings.Copy(severity))
+    made.SetObjectName(strings.Copy(objectName))
+    made.SetMessage(strings.Copy(message))
+    made
+}
+
+struct performanceAnalyzerData {
+    made bool
+}
+
+struct PerformanceAnalyzer implements cells.Handle<PerformanceAnalyzer> {
+    cell cells.Cell<performanceAnalyzerData>
+
+    fn Clone(self) PerformanceAnalyzer { PerformanceAnalyzer { cell = self.cell.Clone() } }
+
+    fn Same(self, other PerformanceAnalyzer) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoPerformanceAnalyzer() PerformanceAnalyzer { PerformanceAnalyzer { cell = cells.NullCell<performanceAnalyzerData>() } }
+
+fn performanceAnalyzerFields() performanceAnalyzerData {
+
+    performanceAnalyzerData {
+        made = true
+    }
+}
+
+fn freshPerformanceAnalyzer() PerformanceAnalyzer {
+
+    PerformanceAnalyzer { cell = cells.NewCell(performanceAnalyzerFields()) }
+}
+
+fn NewPerformanceAnalyzer() PerformanceAnalyzer {
+    const made = freshPerformanceAnalyzer()
+    made
+}
+
+fn PerformanceAnalyzerRun(db Database) cells.List<AnalyzerItem> {
+    const items = cells.Handles<AnalyzerItem>()
+    for t in db.TableNames().Items() {
+        var def = NoTableDef()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = db.LoadTable(t) else fault {
+                failure = .Some(fault)
+                break
+            }
+            def = got.Clone()
+            break
+        }
+        match failure {
+            Some(e): {
+                continue
+            }
+            None: {}
+        }
+        if db.IsLinked(t) continue
+        if def.PrimaryKey().Size() == 0 {
+            items.Add(NewAnalyzerItem("recommendation", t, i18n.Fill1(i18n.Tr("\"%s\" has no primary key. A key makes records easy to find and relate."), t)))
+        }
+        const indexedFirst = cells.TextSet()
+        for ix in def.Indexes().Items() {
+            if ix.Columns().Size() > 0 {
+                discard indexedFirst.Add(platform.CaseFold(ix.Columns().At(0)))
+            }
+        }
+        for f in def.Fields().Items() {
+            if f.PrimaryKey() || f.Unique() || f.Indexed() {
+                discard indexedFirst.Add(platform.CaseFold(f.Name()))
+            }
+        }
+        for r in def.EffectiveRelationships().Items() {
+            if r.Columns().Size() == 0 || indexedFirst.Has(platform.CaseFold(r.Columns().At(0))) continue
+            const it = NewAnalyzerItem("recommendation", t, i18n.Fill3(i18n.Tr("Index \"%s\" in \"%s\": it links to \"%s\" and is used in joins."), r.Columns().At(0), t, r.RefTable()))
+            it.SetFixSql("CREATE INDEX " + SqlQuoteIdent("idx_" + t + "_" + r.Columns().At(0)) + " ON " + SqlQuoteIdent(t) + " (" + SqlQuoteIdent(r.Columns().At(0)) + ")")
+            items.Add(it.Clone())
+            discard indexedFirst.Add(platform.CaseFold(r.Columns().At(0)))
+        }
+        const rows = db.CountRows(t)
+        for f2 in def.Fields().Items() {
+            if f2.FieldType() != FieldType.Text || f2.PrimaryKey() || rows < 20 continue
+            var failure2 Option<values.Fault> = .None
+            while true {
+                const got = db.QueryInt("SELECT count(DISTINCT " + SqlQuoteIdent(f2.Name()) + ") FROM " + SqlQuoteIdent(t), cells.NullList<DbValue>()) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                const distinct = got
+                if distinct > 0 && distinct <= 12 && rows >= i64.From(20) * distinct {
+                    items.Add(NewAnalyzerItem("idea", t, i18n.Fill2(i18n.Tr("\"%s\" repeats only %lld different values: a lookup table or a choice list would keep them consistent."), f2.Name(), format.I64(distinct))))
+                }
+                break
+            }
+        }
+        if def.Fields().Size() > 60 {
+            items.Add(NewAnalyzerItem("idea", t, i18n.Fill2(i18n.Tr("\"%s\" has %d fields. Splitting it into related tables is usually easier to maintain."), t, format.I32(def.Fields().Size()))))
+        }
+    }
+    for q in db.ViewNames().Items() {
+        const sq = SavedQueriesLoad(db, q)
+        if sq.IsNull() continue
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = db.Query("EXPLAIN QUERY PLAN SELECT * FROM " + SqlQuoteIdent(q), cells.NullList<DbValue>(), -1) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const plan = got.Clone()
+            for r in plan.Rows().Items() {
+                const detail = r.Get(r.Values().Size() - 1).ToString()
+                if strings.StartsWith(detail, "SCAN ") && !strings.Contains(detail, "USING") && strings.Contains(detail, " ") && plan.Rows().Size() > 1 {
+                    items.Add(NewAnalyzerItem("idea", q, i18n.Fill2(i18n.Tr("The query \"%s\" reads every row of %s. An index on the joined or filtered fields can speed it up."), q, cells.Substring(detail, 5, -1))))
+                    break
+                }
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                items.Add(NewAnalyzerItem("recommendation", q, i18n.Fill2(i18n.Tr("The query \"%s\" does not run: %s"), q, e.Message)))
+            }
+            None: {}
+        }
+    }
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = db.Query("PRAGMA foreign_key_check", cells.NullList<DbValue>(), -1) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const fk = got.Clone()
+        if fk.Rows().Size() > 0 {
+            items.Add(NewAnalyzerItem("recommendation", "", i18n.Fill1(i18n.TrN("%d record breaks a relationship.", "%d records break relationships.", fk.Rows().Size()), format.I32(fk.Rows().Size()))))
+        }
+        break
+    }
+    return items
+}
+
+struct documenterData {
+    made bool
+}
+
+struct Documenter implements cells.Handle<Documenter> {
+    cell cells.Cell<documenterData>
+
+    fn Clone(self) Documenter { Documenter { cell = self.cell.Clone() } }
+
+    fn Same(self, other Documenter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoDocumenter() Documenter { Documenter { cell = cells.NullCell<documenterData>() } }
+
+fn documenterFields() documenterData {
+
+    documenterData {
+        made = true
+    }
+}
+
+fn freshDocumenter() Documenter {
+
+    Documenter { cell = cells.NewCell(documenterFields()) }
+}
+
+fn NewDocumenter() Documenter {
+    const made = freshDocumenter()
+    made
+}
+
+fn DocumenterWant(kinds cells.List<String>, k String) bool {
+    for x in kinds.Items() {
+        if x == k return true
+    }
+    return false
+}
+
+fn DocumenterPut(d Database, &seq i32, kind String, obj String, section String, item String, detail String) Result<bool, values.Fault> {
+    seq += 1
+    const items = cells.Handles<DbValue>()
+    items.Add(NewDbValueInt(i64.From((seq + 0))))
+    items.Add(NewDbValueText(kind))
+    items.Add(NewDbValueText(obj))
+    items.Add(NewDbValueText(section))
+    items.Add(NewDbValueText(item))
+    items.Add(NewDbValueText(detail))
+    const got = d.Run("INSERT INTO Documentation VALUES (?, ?, ?, ?, ?, ?)", items) else fault { return .Err(fault) }
+    .Ok(true)
+}
+
+fn DocumenterBuild(db Database, kinds cells.List<String>, &docDb Database) Result<ReportDef, values.Fault> {
+    const got = DatabaseMemory() else fault { return .Err(fault) }
+    docDb = got.Clone()
+    const done = docDb.Exec("CREATE TABLE Documentation (Seq INTEGER PRIMARY KEY, Kind TEXT, Object TEXT, Section TEXT, Item TEXT, Detail TEXT)") else fault { return .Err(fault) }
+    discard done
+    var seq = 0
+    if DocumenterWant(kinds, "table") {
+        for t in db.TableNames().Items() {
+            const got2 = db.LoadTable(t) else fault { return .Err(fault) }
+            const def = got2.Clone()
+            const done2 = DocumenterPut(docDb, &seq, i18n.Tr("Table"), t, i18n.Tr("Properties"), i18n.Tr("Records"), format.I64(db.CountRows(t))) else fault { return .Err(fault) }
+            discard done2
+            if def.Description() != "" {
+                const done3 = DocumenterPut(docDb, &seq, i18n.Tr("Table"), t, i18n.Tr("Properties"), i18n.Tr("Description"), def.Description()) else fault { return .Err(fault) }
+                discard done3
+            }
+            if def.LinkPath() != "" {
+                const done3 = DocumenterPut(docDb, &seq, i18n.Tr("Table"), t, i18n.Tr("Properties"), i18n.Tr("Linked To"), def.LinkPath()) else fault { return .Err(fault) }
+                discard done3
+            }
+            if def.ValidationRule() != "" {
+                const done3 = DocumenterPut(docDb, &seq, i18n.Tr("Table"), t, i18n.Tr("Properties"), i18n.Tr("Validation Rule"), def.ValidationRule()) else fault { return .Err(fault) }
+                discard done3
+            }
+            for f in def.Fields().Items() {
+                var props = cells.TextsOf([i18n.Fill1(i18n.Tr("Calculated: %s"), f.Expression()) if f.IsCalculated() else f.FieldType().Label()])
+                if f.PrimaryKey() {
+                    props.Add(i18n.Tr("Primary Key"))
+                }
+                if f.Required() {
+                    props.Add(i18n.Tr("Required"))
+                }
+                if f.Unique() {
+                    props.Add(i18n.Tr("Unique"))
+                }
+                if f.Indexed() {
+                    props.Add(i18n.Tr("Indexed"))
+                }
+                if f.MaxLength() > 0 {
+                    props.Add(i18n.Fill1(i18n.Tr("Size %d"), format.I32(f.MaxLength())))
+                }
+                if f.DefaultValue() != "" {
+                    props.Add(i18n.Fill1(i18n.Tr("Default %s"), f.DefaultValue()))
+                }
+                if f.Format() != "" {
+                    props.Add(i18n.Fill1(i18n.Tr("Format %s"), f.Format()))
+                }
+                if f.InputMask() != "" {
+                    props.Add(i18n.Fill1(i18n.Tr("Input Mask %s"), f.InputMask()))
+                }
+                if f.Caption() != "" {
+                    props.Add(i18n.Fill1(i18n.Tr("Caption %s"), f.Caption()))
+                }
+                if f.ValidationRule() != "" || f.Validation() != "" {
+                    props.Add(i18n.Fill1(i18n.Tr("Validation %s"), (f.ValidationRule() if f.ValidationRule() != "" else f.Validation())))
+                }
+                if f.MultiValue() {
+                    props.Add(i18n.Tr("Multiple Values"))
+                }
+                if f.FieldType() == FieldType.Choice {
+                    props.Add(cells.Join(", ", f.Choices()))
+                }
+                if f.FieldType() == FieldType.Lookup {
+                    props.Add(i18n.Fill2(i18n.Tr("Lookup %s.%s"), f.LookupTable(), f.LookupField()))
+                }
+                if f.Description() != "" {
+                    props.Add(f.Description())
+                }
+                const done3 = DocumenterPut(docDb, &seq, i18n.Tr("Table"), t, i18n.Tr("Fields"), f.Name(), cells.Join("; ", props)) else fault { return .Err(fault) }
+                discard done3
+            }
+            for ix in def.Indexes().Items() {
+                const done3 = DocumenterPut(docDb, &seq, i18n.Tr("Table"), t, i18n.Tr("Indexes"), ix.Name(), (i18n.Tr("Unique: ") if ix.Unique() else "") + cells.Join(", ", ix.Columns())) else fault { return .Err(fault) }
+                discard done3
+            }
+            for r in def.EffectiveRelationships().Items() {
+                const done3 = DocumenterPut(docDb, &seq, i18n.Tr("Table"), t, i18n.Tr("Relationships"), cells.Join(", ", r.Columns()) + " > " + r.RefTable(), cells.Join(", ", r.RefColumns()) + ("; " + i18n.Tr("Enforced") if r.Enforce() else "")) else fault { return .Err(fault) }
+                discard done3
+            }
+            const table = DataMacrosLoad(db, t)
+            for key in table.Keys().Items() {
+                const entry = table.At(key)
+                const done3 = DocumenterPut(docDb, &seq, i18n.Tr("Table"), t, i18n.Tr("Data Macros"), DataMacrosEventLabel(key), i18n.Fill1(i18n.TrN("%d action", "%d actions", entry.Items().Size()), format.I32(entry.Items().Size()))) else fault { return .Err(fault) }
+                discard done3
+            }
+        }
+    }
+    if DocumenterWant(kinds, "query") {
+        const names = db.ViewNames()
+        names.AddAll(db.ObjectNames("action:"))
+        for q in names.Items() {
+            const sq = SavedQueriesLoad(db, q)
+            if sq.IsNull() continue
+            const done2 = DocumenterPut(docDb, &seq, i18n.Tr("Query"), q, i18n.Tr("Properties"), i18n.Tr("Type"), sq.Kind()) else fault { return .Err(fault) }
+            discard done2
+            const done3 = DocumenterPut(docDb, &seq, i18n.Tr("Query"), q, i18n.Tr("SQL"), "", sq.Sql()) else fault { return .Err(fault) }
+            discard done3
+            for p in QueryPrepFindParameters(db, sq.Sql(), cells.NullList<QueryParam>()).Items() {
+                const done4 = DocumenterPut(docDb, &seq, i18n.Tr("Query"), q, i18n.Tr("Parameters"), p.Name(), p.TypeName()) else fault { return .Err(fault) }
+                discard done4
+            }
+        }
+    }
+    if DocumenterWant(kinds, "form") {
+        for f in db.ObjectNames("form:").Items() {
+            const fd = FormDefFromJson(f, db.GetMeta("form:" + f))
+            if fd.IsNull() continue
+            const done2 = DocumenterPut(docDb, &seq, i18n.Tr("Form"), f, i18n.Tr("Properties"), i18n.Tr("Record Source"), fd.Source()) else fault { return .Err(fault) }
+            discard done2
+            const done3 = DocumenterPut(docDb, &seq, i18n.Tr("Form"), f, i18n.Tr("Properties"), i18n.Tr("Default View"), fd.DefaultView()) else fault { return .Err(fault) }
+            discard done3
+            for e in fd.Events().Entries().Items() {
+                const done4 = DocumenterPut(docDb, &seq, i18n.Tr("Form"), f, i18n.Tr("Events"), e.Key(), i18n.Tr("[Embedded Macro]") if strings.StartsWith(e.Value(), "{") else e.Value()) else fault { return .Err(fault) }
+                discard done4
+            }
+            for c in fd.Controls().Items() {
+                var detail = c.Kind().Label() + "; " + (c.Field() if c.Field() != "" else i18n.Tr("Unbound"))
+                for e2 in c.Events().Entries().Items() {
+                    detail += "; " + e2.Key() + ": " + (i18n.Tr("[Embedded Macro]") if strings.StartsWith(e2.Value(), "{") else e2.Value())
+                }
+                const done4 = DocumenterPut(docDb, &seq, i18n.Tr("Form"), f, i18n.Tr("Controls"), c.DisplayName(), detail) else fault { return .Err(fault) }
+                discard done4
+            }
+            if cells.Strip(fd.Code()) != "" {
+                const done4 = DocumenterPut(docDb, &seq, i18n.Tr("Form"), f, i18n.Tr("Code"), "", fd.Code()) else fault { return .Err(fault) }
+                discard done4
+            }
+        }
+    }
+    if DocumenterWant(kinds, "report") {
+        for r in db.ObjectNames("report:").Items() {
+            const rd = ReportDefFromJson(r, db.GetMeta("report:" + r))
+            if rd.IsNull() continue
+            const done2 = DocumenterPut(docDb, &seq, i18n.Tr("Report"), r, i18n.Tr("Properties"), i18n.Tr("Record Source"), rd.Source()) else fault { return .Err(fault) }
+            discard done2
+            for g in rd.Groups().Items() {
+                const done3 = DocumenterPut(docDb, &seq, i18n.Tr("Report"), r, i18n.Tr("Grouping"), g.Field(), g.IntervalLabel()) else fault { return .Err(fault) }
+                discard done3
+            }
+            for c in rd.Controls().Items() {
+                const done3 = DocumenterPut(docDb, &seq, i18n.Tr("Report"), r, i18n.Tr("Controls"), c.Name(), c.Kind() + "; " + (c.Caption() if c.Kind() == "label" else c.Source())) else fault { return .Err(fault) }
+                discard done3
+            }
+            for c2 in rd.Columns().Items() {
+                const done3 = DocumenterPut(docDb, &seq, i18n.Tr("Report"), r, i18n.Tr("Columns"), c2.Label(), c2.Field()) else fault { return .Err(fault) }
+                discard done3
+            }
+        }
+    }
+    if DocumenterWant(kinds, "macro") {
+        for m in db.ObjectNames("macro:").Items() {
+            const md = MacroDefFromJson(m, db.GetMeta("macro:" + m))
+            if md.IsNull() continue
+            var k = 0
+            for it in md.Items().Items() {
+                var args = ""
+                for e in it.Args().Entries().Items() {
+                    if e.Value() != "" {
+                        args += e.Key() + "=" + e.Value() + "; "
+                    }
+                }
+                k += 1
+                const done2 = DocumenterPut(docDb, &seq, i18n.Tr("Macro"), m, i18n.Tr("Actions"), format.I32(k) + ". " + (it.Action() if it.Kind() == "action" else it.Kind()), (i18n.Fill1(i18n.Tr("If %s: "), it.Condition()) if it.Condition() != "" else "") + args) else fault { return .Err(fault) }
+                discard done2
+            }
+        }
+    }
+    if DocumenterWant(kinds, "module") {
+        for m in db.ObjectNames("module:").Items() {
+            const o = MetaParseObject(db.GetMeta("module:" + m))
+            const code = o.GetStringMemberWithDefault("code", "") if !o.IsNull() else ""
+            var failure Option<values.Fault> = .None
+            while true {
+                const got2 = ScriptParserParseModule(code, m) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const mod = got2.Clone()
+                for p in mod.Procedures().Items() {
+                    const done2 = DocumenterPut(docDb, &seq, i18n.Tr("Module"), m, i18n.Tr("Procedures"), p.Name(), ("Function" if p.Kind() == "function" else "Sub") + ("" if p.IsPublic() else " (Private)")) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done2
+                }
+                if !failure.IsNone() break
+                break
+            }
+            match failure {
+                Some(e): {
+                    const done2 = DocumenterPut(docDb, &seq, i18n.Tr("Module"), m, i18n.Tr("Procedures"), i18n.Tr("Error"), e.Message) else fault { return .Err(fault) }
+                    discard done2
+                }
+                None: {}
+            }
+        }
+    }
+    const r = NewReportDef()
+    r.SetName(i18n.Tr("Database Documenter"))
+    r.SetSource("Documentation")
+    r.SetTitle(i18n.Tr("Database Documenter"))
+    r.SetSubtitle(db.DisplayName())
+    const c1 = NewReportColumn("Section", i18n.Tr("Section"))
+    c1.SetWidth(1.0)
+    const c2 = NewReportColumn("Item", i18n.Tr("Item"))
+    c2.SetWidth(1.3)
+    const c3 = NewReportColumn("Detail", i18n.Tr("Detail"))
+    c3.SetWidth(3.0)
+    r.Columns().Add(c1.Clone())
+    r.Columns().Add(c2.Clone())
+    r.Columns().Add(c3.Clone())
+    const g1 = NewReportGroup("Kind")
+    g1.SetFooter(false)
+    const g2 = NewReportGroup("Object")
+    g2.SetFooter(false)
+    r.Groups().Add(g1.Clone())
+    r.Groups().Add(g2.Clone())
+    r.State().Sorts().Add(NewSortSpec("Seq", false))
+    r.SetShowCount(false)
+    r.SetGrandTotal(false)
+    r.SetLandscape(true)
+    return .Ok(r)
+}

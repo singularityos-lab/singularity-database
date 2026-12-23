@@ -1,0 +1,822 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.platform
+import sinty.sqlite
+import sinty.streams
+import sinty.values
+import std.format
+import std.text as strings
+
+struct sqliteCursorData {
+    engine SqliteEngine
+    stmt sqlite.Statement
+}
+
+struct SqliteCursor implements cells.Handle<SqliteCursor> {
+    base Cursor
+    cell cells.Cell<sqliteCursorData>
+
+    fn Clone(self) SqliteCursor { SqliteCursor { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other SqliteCursor) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Engine(self) SqliteEngine { cells.Read(self.cell, fn(data sqliteCursorData) SqliteEngine { data.engine.Clone() }) }
+
+    fn SetEngine(self, value SqliteEngine) void { self.cell.Edit(fn(&data sqliteCursorData) void capture(value) { data.engine = value.Clone() }) }
+
+    fn Stmt(self) sqlite.Statement { cells.Read(self.cell, fn(data sqliteCursorData) sqlite.Statement { data.stmt.Clone() }) }
+
+    fn SetStmt(self, value sqlite.Statement) void { self.cell.Edit(fn(&data sqliteCursorData) void capture(value) { data.stmt = value.Clone() }) }
+
+    fn Fetch(self, maxRows i32, cancellable streams.Cancellable) Result<cells.List<Row>, values.Fault> {
+        const rows = cells.Handles<Row>()
+        if self.base.Done() || self.Stmt().IsNull() return .Ok(rows)
+        const n = self.base.Columns().Size()
+        while rows.Size() < maxRows {
+            if !cancellable.IsNull() && cancellable.IsCancelled() {
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CANCELLED", i18n.Tr("The query was cancelled.")))
+            }
+            const rc = self.Stmt().Step()
+            if rc == sqlite.Row() {
+                const items = cells.Handles<DbValue>()
+                items.Resize(n, NoDbValue())
+                const vals = items.Clone()
+                for i in range(0, n, 1) {
+                    vals.Set(i, DatabaseColumn(self.Stmt(), i))
+                }
+                rows.Add(NewRow(i64.From(rows.Size()), vals))
+            } else {
+                if rc == sqlite.Done() {
+                    self.base.SetDone(true)
+                    self.SetStmt(sqlite.NilStatement())
+                    break
+                } else {
+                    self.base.SetDone(true)
+                    const msg = self.Engine().Errmsg()
+                    self.SetStmt(sqlite.NilStatement())
+                    return .Err(self.Engine().ErrorFor(rc, msg))
+                }
+            }
+        }
+        return .Ok(rows)
+    }
+
+    fn CloseAsync(self) Result<bool, values.Fault> {
+        self.SetStmt(sqlite.NilStatement())
+        self.base.SetDone(true)
+        .Ok(true)
+    }
+}
+
+fn NoSqliteCursor() SqliteCursor { SqliteCursor { base = NoCursor() cell = cells.NullCell<sqliteCursorData>() } }
+
+fn sqliteCursorFields() sqliteCursorData {
+
+    sqliteCursorData {
+        engine = NoSqliteEngine()
+        stmt = sqlite.NilStatement()
+    }
+}
+
+fn freshSqliteCursor() SqliteCursor {
+    const cell0 = cells.NewCell(sqliteCursorFields())
+    SqliteCursor { base = Cursor { cell = cells.NewCell(cursorFields()) sort = .SqliteCursor(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewSqliteCursor(engine SqliteEngine, stmt sqlite.Statement) SqliteCursor {
+    const made = freshSqliteCursor()
+    made.SetEngine(engine.Clone())
+    made.SetStmt(stmt.Clone())
+    var i = 0
+    while i < made.Stmt().ColumnCount() {
+        const found = made.Stmt().ColumnName(i)
+        const m = NewColumnMeta(strings.Copy(found) if !false else "")
+        m.SetTypeName(cells.Or(SqliteDecltype(made.Stmt(), i), ""))
+        m.SetTable(cells.Or(made.Stmt().ColumnTableName(i), ""))
+        m.SetOrigin(cells.Or(made.Stmt().ColumnOriginName(i), ""))
+        made.base.Columns().Add(m.Clone())
+        i += 1
+    }
+    made
+}
+
+struct sqliteEngineData {
+    db sqlite.Database
+}
+
+struct SqliteEngine implements cells.Handle<SqliteEngine> {
+    base Engine
+    cell cells.Cell<sqliteEngineData>
+
+    fn Clone(self) SqliteEngine { SqliteEngine { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other SqliteEngine) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Db(self) sqlite.Database { cells.Read(self.cell, fn(data sqliteEngineData) sqlite.Database { data.db.Clone() }) }
+
+    fn SetDb(self, value sqlite.Database) void { self.cell.Edit(fn(&data sqliteEngineData) void capture(value) { data.db = value.Clone() }) }
+
+    fn Errmsg(self) String {
+        return self.Db().Errmsg() if !self.Db().IsNull() else ""
+    }
+
+    fn ErrorFor(self, rc i32, msg String) values.Fault {
+        if (rc & 0xff) == sqlite.Interrupted() return values.NewFault("Singularity.Apps.Database.RemoteError.CANCELLED", i18n.Tr("The query was cancelled."))
+        return values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", msg)
+    }
+
+    fn Open(self, password Option<String>, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        if self.base.Config().FilePath() == "" {
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Tr("Choose a database file.")))
+        }
+        const flags = sqlite.OpenReadOnly() if self.base.Config().ReadOnly() else sqlite.OpenReadWrite() | sqlite.OpenCreate()
+        if self.base.Config().FilePath() != ":memory:" && !self.base.Config().ReadOnly() && !values.FileExists(self.base.Config().FilePath()) {
+            const parent = platform.FileForPath(self.base.Config().FilePath()).GetParent()
+            if !parent.IsNull() && !parent.QueryExists() {
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill1(i18n.Tr("The folder %s does not exist."), cells.OrEmpty(parent.GetPath()))))
+            }
+        }
+        var made = sqlite.NilDatabase()
+        const code = sqlite.OpenV2(self.base.Config().FilePath(), &made, flags, "")
+        self.SetDb(made.Clone())
+        const rc = code
+        if rc != sqlite.Ok() {
+            const msg = self.Db().Errmsg() if !self.Db().IsNull() else ""
+            self.SetDb(sqlite.NilDatabase())
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill2(i18n.Tr("Can't open %s: %s"), self.base.Config().FilePath(), msg)))
+        }
+        discard self.Db().BusyTimeout(5000)
+        discard self.Db().Exec("PRAGMA foreign_keys = ON")
+        var probe = sqlite.NilStatement()
+        var made2 = sqlite.NilStatement()
+        const code2 = self.Db().PrepareV2("SELECT count(*) FROM sqlite_master", &made2)
+        probe = made2.Clone()
+        if code2 != sqlite.Ok() || probe.Step() != sqlite.Row() {
+            const msg = self.Db().Errmsg()
+            self.SetDb(sqlite.NilDatabase())
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill2(i18n.Tr("%s is not a SQLite database: %s"), self.base.Config().FilePath(), msg)))
+        }
+        self.base.SetServerVersion("SQLite " + sqlite.Libversion())
+        self.base.SetCurrentDatabase("main")
+        self.base.SetConnected(true)
+        .Ok(true)
+    }
+
+    fn CloseAsync(self) void {
+        self.SetDb(sqlite.NilDatabase())
+        self.base.SetConnected(false)
+    }
+
+    fn CancelRunning(self) void {
+        if !self.Db().IsNull() {
+            self.Db().Interrupt()
+        }
+    }
+
+    fn Prepare(self, sql String, params cells.List<DbValue>, &tail String) Result<sqlite.Statement, values.Fault> {
+        if self.Db().IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Tr("Not connected.")))
+        }
+        var stmt = sqlite.NilStatement()
+        var rest Option<String> = .None
+        var made = sqlite.NilStatement()
+        const code = self.Db().PrepareV2(sql, &made)
+        stmt = made.Clone()
+        const rc = code
+        if rc != sqlite.Ok() {
+            return .Err(self.ErrorFor(rc, self.Db().Errmsg()))
+        }
+        tail = cells.OrEmpty(rest)
+        if !params.IsNull() {
+            for i in range(0, params.Size(), 1) {
+                DatabaseBind(stmt, i + 1, params.At(i))
+            }
+        }
+        return .Ok(stmt)
+    }
+
+    fn Execute(self, sql String, params cells.List<DbValue>, cancellable streams.Cancellable, maxRows i32) Result<QueryResult, values.Fault> {
+        const result = NewQueryResult()
+        const timer = values.MonotonicMicros()
+        var handler u64 = 0
+        if !cancellable.IsNull() {
+            const owner = self.Clone()
+            handler = cancellable.OnCancelled(fn() void capture($owner) {
+                owner.CancelRunning()
+            })
+        }
+        var left Option<values.Fault> = .None
+        while true {
+            var remaining Option<String> = .Some(strings.Copy(sql))
+            var first = true
+            while cells.Strip(cells.OrEmpty(remaining)) != "" {
+                var tail Option<String> = .None
+                var result2 String = ""
+                const got = self.Prepare(cells.OrEmpty(remaining), params.Clone() if first else cells.NullList<DbValue>(), &result2) else fault {
+                    left = .Some(fault)
+                    break
+                }
+                tail = .Some(strings.Copy(result2))
+                const stmt = got.Clone()
+                first = false
+                if stmt.IsNull() {
+                    remaining = cells.CopyOption(tail)
+                    continue
+                }
+                const n = stmt.ColumnCount()
+                const rowsStatement = n > 0
+                if rowsStatement {
+                    result.Columns().Clear()
+                    result.Rows().Clear()
+                    result.SetTruncated(false)
+                    for i in range(0, n, 1) {
+                        const found = stmt.ColumnName(i)
+                        const m = NewColumnMeta(strings.Copy(found) if !false else "")
+                        m.SetTypeName(cells.Or(SqliteDecltype(stmt, i), ""))
+                        m.SetTable(cells.Or(stmt.ColumnTableName(i), ""))
+                        m.SetOrigin(cells.Or(stmt.ColumnOriginName(i), ""))
+                        result.Columns().Add(m.Clone())
+                    }
+                }
+                const before = self.Db().TotalChanges()
+                while true {
+                    const rc = stmt.Step()
+                    if rc == sqlite.Row() {
+                        if maxRows >= 0 && result.Rows().Size() >= maxRows {
+                            result.SetTruncated(true)
+                            break
+                        }
+                        const items = cells.Handles<DbValue>()
+                        items.Resize(n, NoDbValue())
+                        const vals = items.Clone()
+                        for i in range(0, n, 1) {
+                            vals.Set(i, DatabaseColumn(stmt, i))
+                        }
+                        result.Rows().Add(NewRow(i64.From(result.Rows().Size()), vals))
+                    } else {
+                        if rc == sqlite.Done() {
+                            break
+                        } else {
+                            left = .Some(self.ErrorFor(rc, self.Db().Errmsg()))
+                            break
+                        }
+                    }
+                }
+                if !left.IsNone() break
+                const head = cells.Strip(cells.OrEmpty(remaining))
+                var sp = 0
+                while sp < cells.Length(head) && !cells.IsSpace(values.UintOfI8(values.SmallOfU8(cells.ByteAt(head, sp)))) && cells.ByteAt(head, sp) != 40 && cells.ByteAt(head, sp) != 59 {
+                    sp += 1
+                }
+                result.SetCommand(values.Up(cells.Substring(head, 0, sp)))
+                if !rowsStatement {
+                    result.SetAffected(i64.From(self.Db().TotalChanges() - before))
+                } else {
+                    result.SetAffected(i64.From(result.Rows().Size()))
+                }
+                remaining = cells.CopyOption(tail)
+            }
+            if !left.IsNone() break
+            break
+        }
+        if handler != 0 {
+            cancellable.Disconnect(handler)
+        }
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        result.SetElapsedMs(secondsSince(timer) * 1000.0)
+        return .Ok(result)
+    }
+
+    fn OpenCursor(self, sql String, params cells.List<DbValue>, cancellable streams.Cancellable) Result<Cursor, values.Fault> {
+        var tail Option<String> = .None
+        var result String = ""
+        const got = self.Prepare(sql, params, &result) else fault { return .Err(fault) }
+        tail = .Some(strings.Copy(result))
+        const stmt = got.Clone()
+        if stmt.IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Tr("The statement is empty.")))
+        }
+        return .Ok(NewSqliteCursor(self, stmt).base.Clone())
+    }
+
+    fn UseDatabase(self, database String, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        if database != "main" && database != "" {
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.Tr("SQLite files contain a single database.")))
+        }
+        .Ok(true)
+    }
+
+    fn QuoteIdent(self, name String) String {
+        return "\"" + values.Replaced(name, "\"", "\"\"") + "\""
+    }
+
+    fn Placeholder(self, index i32) String {
+        return "?"
+    }
+
+    fn Qualified(self, schema String, name String) String {
+        if schema == "" || schema == "main" return self.QuoteIdent(name)
+        return self.QuoteIdent(schema) + "." + self.QuoteIdent(name)
+    }
+
+    fn TextCast(self, expr String) String {
+        return "CAST(" + expr + " AS TEXT)"
+    }
+
+    fn Keywords(self) cells.List<String> {
+        return SqlKeywords().Copy()
+    }
+
+    fn TypeNames(self) cells.List<String> {
+        return cells.TextsOf(["INTEGER", "REAL", "TEXT", "BLOB", "NUMERIC", "BOOLEAN", "DATE", "DATETIME", "VARCHAR(255)", "DECIMAL(10,2)"])
+    }
+
+    fn Query(self, sql String, params cells.List<DbValue>) Result<QueryResult, values.Fault> {
+        const got = self.Execute(sql, params, streams.NoCancellable(), -1) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn ListDatabases(self, cancellable streams.Cancellable) Result<cells.List<String>, values.Fault> {
+        const list = cells.Texts()
+        const got = self.Query("PRAGMA database_list", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+        const r = got.Clone()
+        for row in r.Rows().Items() {
+            const n = row.Get(1).ToString()
+            if n != "temp" {
+                list.Add(strings.Copy(n))
+            }
+        }
+        return .Ok(list)
+    }
+
+    fn ListSchemas(self, cancellable streams.Cancellable) Result<cells.List<String>, values.Fault> {
+        const got = self.ListDatabases(cancellable) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn ListObjects(self, schema String, cancellable streams.Cancellable) Result<cells.List<CatalogObject>, values.Fault> {
+        const list = cells.Handles<CatalogObject>()
+        const s = "main" if schema == "" else strings.Copy(schema)
+        const got = self.Query("SELECT type, name, tbl_name FROM " + self.QuoteIdent(s) + ".sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT LIKE '_sdb_%' ORDER BY type, name COLLATE NOCASE", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+        const r = got.Clone()
+        for row in r.Rows().Items() {
+            const typeValue = row.Get(0).ToString()
+            var kind = ObjectKind.Database
+            if typeValue == "table" {
+                kind = ObjectKind.Table
+            }
+            if typeValue == "view" {
+                kind = ObjectKind.View
+            }
+            if typeValue == "index" {
+                kind = ObjectKind.Index
+            }
+            if typeValue == "trigger" {
+                kind = ObjectKind.Trigger
+            }
+            if typeValue != "table" && typeValue != "view" && typeValue != "index" && typeValue != "trigger" {
+                continue
+            }
+            const o = NewCatalogObject(kind, s, row.Get(1).ToString())
+            if kind == ObjectKind.Index || kind == ObjectKind.Trigger {
+                o.SetParent(row.Get(2).ToString())
+                o.SetDetail(o.Parent())
+            }
+            if kind == ObjectKind.Table {
+                var failure Option<values.Fault> = .None
+                while true {
+                    const got2 = self.Query("SELECT count(*) FROM " + self.Qualified(s, o.Name()), cells.NullList<DbValue>()) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const c = got2.Clone()
+                    o.SetRowEstimate(c.Rows().At(0).Get(0).AsInt() if c.Rows().Size() > 0 else -1)
+                    break
+                }
+            }
+            list.Add(o.Clone())
+        }
+        return .Ok(list)
+    }
+
+    fn DescribeTable(self, schema String, table String, cancellable streams.Cancellable) Result<TableInfo, values.Fault> {
+        const s = "main" if schema == "" else strings.Copy(schema)
+        const info = NewTableInfo()
+        info.SetSchema(strings.Copy(s))
+        info.SetName(strings.Copy(table))
+        const got = self.Query("PRAGMA " + self.QuoteIdent(s) + ".table_xinfo(" + SqlQuoteString(table) + ")", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+        const cols = got.Clone()
+        if cols.Rows().Size() == 0 {
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill1(i18n.Tr("The table %s does not exist."), table)))
+        }
+        const items = cells.Handles<DbValue>()
+        items.Add(NewDbValueText(table))
+        const got2 = self.Query("SELECT sql FROM " + self.QuoteIdent(s) + ".sqlite_master WHERE type = 'table' AND name = ?", items) else fault { return .Err(fault) }
+        const sqlr = got2.Clone()
+        const createSql = sqlr.Rows().At(0).Get(0).ToString() if sqlr.Rows().Size() > 0 else ""
+        var pkCount = 0
+        for row in cols.Rows().Items() {
+            if row.Get(5).AsInt() > 0 {
+                pkCount += 1
+            }
+        }
+        for row2 in cols.Rows().Items() {
+            if row2.Get(6).AsInt() == 1 continue
+            const c = NewColumnInfo()
+            c.SetPosition(values.IntOfI64(row2.Get(0).AsInt()) + 1)
+            c.SetName(row2.Get(1).ToString())
+            c.SetDataType(row2.Get(2).ToString())
+            c.SetNullable(row2.Get(3).AsInt() == 0)
+            c.SetDefaultExpr("" if row2.Get(4).IsNullValue() else row2.Get(4).ToString())
+            c.SetPrimaryKey(row2.Get(5).AsInt() > 0)
+            c.SetAutoIncrement(c.PrimaryKey() && pkCount == 1 && values.Up(c.DataType()) == "INTEGER")
+            if c.PrimaryKey() {
+                c.SetNullable(false)
+            }
+            info.Columns().Add(c.Clone())
+        }
+        const got3 = self.Query("PRAGMA " + self.QuoteIdent(s) + ".index_list(" + SqlQuoteString(table) + ")", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+        const idx = got3.Clone()
+        for row3 in idx.Rows().Items() {
+            const ix = NewIndexInfo()
+            ix.SetName(row3.Get(1).ToString())
+            ix.SetUnique(row3.Get(2).AsInt() == 1)
+            ix.SetPrimary(row3.Get(3).ToString() == "pk")
+            ix.SetMethod(row3.Get(3).ToString())
+            const got4 = self.Query("PRAGMA " + self.QuoteIdent(s) + ".index_info(" + SqlQuoteString(ix.Name()) + ")", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+            const ic = got4.Clone()
+            var names = cells.Texts()
+            for r2 in ic.Rows().Items() {
+                names.Add(r2.Get(2).ToString())
+            }
+            ix.SetColumns(names.Copy())
+            info.Indexes().Add(ix.Clone())
+        }
+        const got4 = self.Query("PRAGMA " + self.QuoteIdent(s) + ".foreign_key_list(" + SqlQuoteString(table) + ")", cells.NullList<DbValue>()) else fault { return .Err(fault) }
+        const fks = got4.Clone()
+        const byId = cells.IntMap<ForeignKeyInfo>(fn(value ForeignKeyInfo) ForeignKeyInfo { value.Clone() }).Ordered(cells.CompareInts)
+        for row4 in fks.Rows().Items() {
+            const id = values.IntOfI64(row4.Get(0).AsInt())
+            var fk = values.ValueOr<ForeignKeyInfo>(byId.Get(id), NoForeignKeyInfo())
+            if fk.IsNull() {
+                fk = NewForeignKeyInfo()
+                fk.SetName("fk_" + table + "_" + format.I32(id))
+                fk.SetRefSchema(strings.Copy(s))
+                fk.SetRefTable(row4.Get(2).ToString())
+                fk.SetOnUpdate(row4.Get(5).ToString())
+                fk.SetOnDelete(row4.Get(6).ToString())
+                byId.Set(id, fk.Clone())
+            }
+            var a = fk.Columns().Copy()
+            a.Add(row4.Get(3).ToString())
+            fk.SetColumns(a.Copy())
+            var b = fk.RefColumns().Copy()
+            b.Add("" if row4.Get(4).IsNullValue() else row4.Get(4).ToString())
+            fk.SetRefColumns(b.Copy())
+        }
+        for fk in byId.Values().Items() {
+            info.ForeignKeys().Add(fk.Clone())
+        }
+        info.SetChecks(SqliteEngineExtractChecks(createSql))
+        return .Ok(info)
+    }
+
+    fn ObjectDefinition(self, obj CatalogObject, cancellable streams.Cancellable) Result<String, values.Fault> {
+        const s = "main" if obj.Schema() == "" else obj.Schema()
+        const items = cells.Handles<DbValue>()
+        items.Add(NewDbValueText(obj.Name()))
+        const got = self.Query("SELECT sql FROM " + self.QuoteIdent(s) + ".sqlite_master WHERE name = ?", items) else fault { return .Err(fault) }
+        const r = got.Clone()
+        if r.Rows().Size() == 0 || r.Rows().At(0).Get(0).IsNullValue() return .Ok("")
+        return .Ok(r.Rows().At(0).Get(0).ToString() + ";")
+    }
+
+    fn ColumnSql(self, c ColumnInfo, inlinePk bool) String {
+        const sb = cells.NewWriterWith(self.QuoteIdent(c.Name()))
+        if c.DataType() != "" {
+            sb.Append(" ")
+            sb.Append(c.DataType())
+        }
+        if inlinePk {
+            sb.Append(" PRIMARY KEY")
+            if c.AutoIncrement() {
+                sb.Append(" AUTOINCREMENT")
+            }
+        }
+        if !c.Nullable() && !inlinePk {
+            sb.Append(" NOT NULL")
+        }
+        if c.DefaultExpr() != "" {
+            sb.Append(" DEFAULT ")
+            sb.Append(SqliteEngineDefaultSql(c.DefaultExpr()))
+        }
+        return sb.Text()
+    }
+
+    fn CreateTableSql(self, table TableInfo) String {
+        const pk = table.PrimaryKey()
+        const inlinePk = pk.Size() == 1
+        const parts = cells.Texts()
+        for c in table.Columns().Items() {
+            const thisPk = inlinePk && c.PrimaryKey()
+            parts.Add("    " + self.ColumnSql(c, thisPk && (values.Up(c.DataType()) == "INTEGER" || !c.AutoIncrement())))
+        }
+        if pk.Size() > 1 {
+            var q = cells.Texts()
+            for p in pk.Items() {
+                q.Add(self.QuoteIdent(p))
+            }
+            parts.Add("    PRIMARY KEY (" + cells.Join(", ", q) + ")")
+        }
+        for fk in table.ForeignKeys().Items() {
+            var a = cells.Texts()
+            for p in fk.Columns().Items() {
+                a.Add(self.QuoteIdent(p))
+            }
+            var b = cells.Texts()
+            for p2 in fk.RefColumns().Items() {
+                if p2 != "" {
+                    b.Add(self.QuoteIdent(p2))
+                }
+            }
+            var clause = "    FOREIGN KEY (" + cells.Join(", ", a) + ") REFERENCES " + self.QuoteIdent(fk.RefTable())
+            if b.Size() > 0 {
+                clause += " (" + cells.Join(", ", b) + ")"
+            }
+            if fk.OnUpdate() != "" && fk.OnUpdate() != "NO ACTION" {
+                clause += " ON UPDATE " + fk.OnUpdate()
+            }
+            if fk.OnDelete() != "" && fk.OnDelete() != "NO ACTION" {
+                clause += " ON DELETE " + fk.OnDelete()
+            }
+            parts.Add(strings.Copy(clause))
+        }
+        for ch in table.Checks().Items() {
+            parts.Add("    CHECK (" + ch + ")")
+        }
+        const sb = cells.NewWriter()
+        sb.Append("CREATE TABLE " + self.Qualified(table.Schema(), table.Name()) + " (\n")
+        sb.Append(cells.Join(",\n", parts.Copy()))
+        sb.Append("\n);")
+        for ix in table.Indexes().Items() {
+            if ix.Primary() || strings.StartsWith(ix.Name(), "sqlite_autoindex") continue
+            sb.Append("\n")
+            sb.Append(self.IndexSql(table, ix))
+        }
+        return sb.Text()
+    }
+
+    fn IndexSql(self, table TableInfo, ix IndexInfo) String {
+        var q = cells.Texts()
+        for c in ix.Columns().Items() {
+            q.Add(self.QuoteIdent(c))
+        }
+        return "CREATE " + ("UNIQUE " if ix.Unique() else "") + "INDEX " + self.Qualified(table.Schema(), ix.Name()) + " ON " + self.QuoteIdent(table.Name()) + " (" + cells.Join(", ", q) + ");"
+    }
+
+    fn AlterTableSql(self, before TableInfo, after TableInfo, changes cells.List<ColumnChange>) cells.List<String> {
+        var outSql = cells.Texts()
+        var rebuild = false
+        var simple = cells.Texts()
+        const tableQ = self.Qualified(before.Schema(), before.Name())
+        if before.Name() != after.Name() {
+            simple.Add("ALTER TABLE " + tableQ + " RENAME TO " + self.QuoteIdent(after.Name()) + ";")
+        }
+        const cur = self.Qualified(before.Schema(), after.Name())
+        if cells.Join(",", before.PrimaryKey()) != cells.Join(",", after.PrimaryKey()) {
+            rebuild = true
+        }
+        if cells.Join("\n", before.Checks()) != cells.Join("\n", after.Checks()) {
+            rebuild = true
+        }
+        if before.ForeignKeys().Size() != after.ForeignKeys().Size() {
+            rebuild = true
+        }
+        for ch in changes.Items() {
+            if ch.Column().IsNull() {
+                const old = before.Find(cells.Or(ch.OldName(), ""))
+                if !old.IsNull() && old.PrimaryKey() {
+                    rebuild = true
+                }
+                if !old.IsNull() {
+                    simple.Add("ALTER TABLE " + cur + " DROP COLUMN " + self.QuoteIdent(old.Name()) + ";")
+                }
+            } else {
+                if ch.OldName().IsNone() {
+                    const c = ch.Column()
+                    if c.PrimaryKey() || !c.Nullable() && c.DefaultExpr() == "" {
+                        rebuild = true
+                    }
+                    simple.Add("ALTER TABLE " + cur + " ADD COLUMN " + self.ColumnSql(c, false) + ";")
+                } else {
+                    const old = before.Find(cells.OrEmpty(ch.OldName()))
+                    if old.IsNull() continue
+                    if old.Name() != ch.Column().Name() {
+                        simple.Add("ALTER TABLE " + cur + " RENAME COLUMN " + self.QuoteIdent(old.Name()) + " TO " + self.QuoteIdent(ch.Column().Name()) + ";")
+                    }
+                    if !old.SameDefinition(ch.Column()) && (old.DataType() != ch.Column().DataType() || old.Nullable() != ch.Column().Nullable() || old.DefaultExpr() != ch.Column().DefaultExpr()) {
+                        rebuild = true
+                    }
+                }
+            }
+        }
+        var indexDrops = cells.Texts()
+        var indexSqlList = cells.Texts()
+        for ix in before.Indexes().Items() {
+            if ix.Primary() || strings.StartsWith(ix.Name(), "sqlite_autoindex") continue
+            var keep = false
+            for nx in after.Indexes().Items() {
+                if nx.Name() == ix.Name() && SqliteEngineSameIndexes(ix, nx) {
+                    keep = true
+                }
+            }
+            if !keep {
+                indexDrops.Add("DROP INDEX " + self.Qualified(before.Schema(), ix.Name()) + ";")
+            }
+        }
+        for nx in after.Indexes().Items() {
+            if nx.Primary() || strings.StartsWith(nx.Name(), "sqlite_autoindex") continue
+            var exists = false
+            for ix2 in before.Indexes().Items() {
+                if nx.Name() == ix2.Name() && SqliteEngineSameIndexes(ix2, nx) {
+                    exists = true
+                }
+            }
+            if !exists {
+                indexSqlList.Add(self.IndexSql(after, nx))
+            }
+        }
+        if !rebuild {
+            for s in indexDrops.Items() {
+                outSql.Add(strings.Copy(s))
+            }
+            for s2 in simple.Items() {
+                outSql.Add(strings.Copy(s2))
+            }
+            for s3 in indexSqlList.Items() {
+                outSql.Add(strings.Copy(s3))
+            }
+            return outSql.Copy()
+        }
+        const tmp = "_sdb_new_" + after.Name()
+        const shadow = after.Copy()
+        shadow.SetName(strings.Copy(tmp))
+        shadow.Indexes().Clear()
+        outSql.Add("PRAGMA foreign_keys = OFF;")
+        outSql.Add("BEGIN;")
+        outSql.Add(self.CreateTableSql(shadow))
+        var dst = cells.Texts()
+        var src = cells.Texts()
+        for c in after.Columns().Items() {
+            var from Option<String> = .None
+            var isNew = false
+            for ch2 in changes.Items() {
+                if !ch2.Column().IsNull() && ch2.Column().Name() == c.Name() {
+                    if ch2.OldName().IsNone() {
+                        isNew = true
+                    } else {
+                        from = ch2.OldName()
+                    }
+                }
+            }
+            if isNew continue
+            if from.IsNone() && !before.Find(c.Name()).IsNull() {
+                from = .Some(c.Name())
+            }
+            if from.IsNone() continue
+            dst.Add(self.QuoteIdent(c.Name()))
+            src.Add(self.QuoteIdent(cells.OrEmpty(from)))
+        }
+        if dst.Size() > 0 {
+            outSql.Add("INSERT INTO " + self.Qualified(after.Schema(), tmp) + " (" + cells.Join(", ", dst) + ") SELECT " + cells.Join(", ", src) + " FROM " + tableQ + ";")
+        }
+        outSql.Add("DROP TABLE " + tableQ + ";")
+        outSql.Add("ALTER TABLE " + self.Qualified(after.Schema(), tmp) + " RENAME TO " + self.QuoteIdent(after.Name()) + ";")
+        for nx2 in after.Indexes().Items() {
+            if nx2.Primary() || strings.StartsWith(nx2.Name(), "sqlite_autoindex") continue
+            outSql.Add(self.IndexSql(after, nx2))
+        }
+        outSql.Add("COMMIT;")
+        outSql.Add("PRAGMA foreign_keys = ON;")
+        return outSql.Copy()
+    }
+
+    fn ExplainSql(self, sql String, analyze bool) String {
+        return "EXPLAIN QUERY PLAN " + sql
+    }
+
+    fn ListUsers(self, cancellable streams.Cancellable) Result<QueryResult, values.Fault> {
+        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.Tr("SQLite files have no user accounts.")))
+    }
+
+    fn ListPrivileges(self, user String, cancellable streams.Cancellable) Result<QueryResult, values.Fault> {
+        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.Tr("SQLite files have no user accounts.")))
+    }
+
+    fn ListActivity(self, cancellable streams.Cancellable) Result<QueryResult, values.Fault> {
+        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.Tr("SQLite runs inside this app, there is no server activity.")))
+    }
+
+    fn KillActivity(self, id String, wholeConnection bool, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.Tr("SQLite runs inside this app, there is no server activity.")))
+    }
+}
+
+fn NoSqliteEngine() SqliteEngine { SqliteEngine { base = NoEngine() cell = cells.NullCell<sqliteEngineData>() } }
+
+fn sqliteEngineFields() sqliteEngineData {
+
+    sqliteEngineData {
+        db = sqlite.NilDatabase()
+    }
+}
+
+fn freshSqliteEngine() SqliteEngine {
+    const cell0 = cells.NewCell(sqliteEngineFields())
+    SqliteEngine { base = Engine { cell = cells.NewCell(engineFields()) sort = .SqliteEngine(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewSqliteEngine(config ConnectionConfig) SqliteEngine {
+    const made = freshSqliteEngine()
+    made.base.SetConfig(config.Clone())
+    made
+}
+
+fn SqliteEngineExtractChecks(createSql String) cells.List<String> {
+    var outChecks = cells.Texts()
+    const up = values.Up(createSql)
+    var from = 0
+    while true {
+        const at = cells.IndexOf(up, "CHECK", from)
+        if at < 0 break
+        var open = at + 5
+        while open < cells.Length(createSql) && cells.IsSpace(values.UintOfI8(values.SmallOfU8(cells.ByteAt(createSql, open)))) {
+            open += 1
+        }
+        const boundary = at == 0 || !(cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(createSql, at - 1)))) || cells.ByteAt(createSql, at - 1) == 95 || cells.ByteAt(createSql, at - 1) == 34)
+        if !boundary || open >= cells.Length(createSql) || cells.ByteAt(createSql, open) != 40 {
+            from = at + 5
+            continue
+        }
+        var depth = 0
+        var i = open
+        while i < cells.Length(createSql) {
+            const ch = cells.ByteAt(createSql, i)
+            if ch == 39 {
+                i += 1
+                while i < cells.Length(createSql) && cells.ByteAt(createSql, i) != 39 {
+                    i += 1
+                }
+                i += 1
+                continue
+            }
+            if ch == 40 {
+                depth += 1
+            } else {
+                if ch == 41 {
+                    depth -= 1
+                    if depth == 0 break
+                }
+            }
+            i += 1
+        }
+        if i >= cells.Length(createSql) break
+        outChecks.Add(cells.Strip(cells.Substring(createSql, open + 1, i - open - 1)))
+        from = i + 1
+    }
+    return outChecks.Copy()
+}
+
+fn SqliteEngineDefaultSql(expr String) String {
+    const e = cells.Strip(expr)
+    var holds = strings.StartsWith(e, "(") || strings.StartsWith(e, "'")
+    if !holds {
+        var unused f64 = 0.0
+        holds = values.TryReal(e, &unused)
+    }
+    if holds || values.Up(e) == "NULL" || strings.StartsWith(values.Up(e), "CURRENT_") return e
+    return "(" + e + ")"
+}
+
+fn SqliteEngineSameIndexes(a IndexInfo, b IndexInfo) bool {
+    return a.Unique() == b.Unique() && cells.Join(",", a.Columns()) == cells.Join(",", b.Columns())
+}
+
+fn SqliteDecltype(stmt sqlite.Statement, colValue i32) Option<String> {
+    stmt.ColumnDecltype(col)
+}

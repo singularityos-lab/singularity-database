@@ -1,0 +1,2582 @@
+package database
+
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.jsondoc
+import sinty.numeric
+import sinty.platform
+import sinty.streams
+import sinty.values
+import sit.gio
+import std.format
+import std.text as strings
+
+enum ExportFormat {
+    Csv
+    Json
+    Sql
+}
+
+methods ExportFormat {
+    fn Value(self) i32 {
+        match self {
+            Csv: 0
+            Json: 1
+            Sql: 2
+        }
+    }
+
+    fn Extension(self) String {
+        match self {
+            Json: {
+                return "json"
+            }
+            Sql: {
+                return "sql"
+            }
+            _: {
+                return "csv"
+            }
+        }
+    }
+
+    fn Label(self) String {
+        match self {
+            Json: {
+                return "JSON"
+            }
+            Sql: {
+                return "SQL"
+            }
+            _: {
+                return "CSV"
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn ExportFormatOf(value i32) ExportFormat {
+    if value == 1 return ExportFormat.Json
+    if value == 2 return ExportFormat.Sql
+    ExportFormat.Csv
+}
+
+struct enginesData {
+    made bool
+}
+
+struct Engines implements cells.Handle<Engines> {
+    cell cells.Cell<enginesData>
+
+    fn Clone(self) Engines { Engines { cell = self.cell.Clone() } }
+
+    fn Same(self, other Engines) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoEngines() Engines { Engines { cell = cells.NullCell<enginesData>() } }
+
+fn enginesFields() enginesData {
+
+    enginesData {
+        made = true
+    }
+}
+
+fn freshEngines() Engines {
+
+    Engines { cell = cells.NewCell(enginesFields()) }
+}
+
+fn NewEngines() Engines {
+    const made = freshEngines()
+    made
+}
+
+fn EnginesCreate(config ConnectionConfig) Engine {
+    const subject = config.Kind()
+    match subject {
+        Postgresql: {
+            return NewPgEngine(config).base.Clone()
+        }
+        Mysql: {
+            return NewMysqlEngine(config).base.Clone()
+        }
+        _: {
+            return NewSqliteEngine(config).base.Clone()
+        }
+    }
+}
+
+fn EnginesIsCancelled(e values.Fault) bool {
+    return e.Matches("GLib.IOError.CANCELLED") || e.Matches("Singularity.Apps.Database.RemoteError.CANCELLED")
+}
+
+struct scriptStatementData {
+    text String
+    start i32
+    end i32
+}
+
+struct ScriptStatement implements cells.Handle<ScriptStatement> {
+    cell cells.Cell<scriptStatementData>
+
+    fn Clone(self) ScriptStatement { ScriptStatement { cell = self.cell.Clone() } }
+
+    fn Same(self, other ScriptStatement) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data scriptStatementData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data scriptStatementData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn Start(self) i32 { cells.Read(self.cell, fn(data scriptStatementData) i32 { data.start }) }
+
+    fn SetStart(self, value i32) void { self.cell.Edit(fn(&data scriptStatementData) void capture(value) { data.start = value }) }
+
+    fn End(self) i32 { cells.Read(self.cell, fn(data scriptStatementData) i32 { data.end }) }
+
+    fn SetEnd(self, value i32) void { self.cell.Edit(fn(&data scriptStatementData) void capture(value) { data.end = value }) }
+}
+
+fn NoScriptStatement() ScriptStatement { ScriptStatement { cell = cells.NullCell<scriptStatementData>() } }
+
+fn scriptStatementFields() scriptStatementData {
+
+    scriptStatementData {
+        text = ""
+        start = 0
+        end = 0
+    }
+}
+
+fn freshScriptStatement() ScriptStatement {
+
+    ScriptStatement { cell = cells.NewCell(scriptStatementFields()) }
+}
+
+fn NewScriptStatement(text String, start i32, end i32) ScriptStatement {
+    const made = freshScriptStatement()
+    made.SetText(strings.Copy(text))
+    made.SetStart(start)
+    made.SetEnd(end)
+    made
+}
+
+struct sqlScriptData {
+    made bool
+}
+
+struct SqlScript implements cells.Handle<SqlScript> {
+    cell cells.Cell<sqlScriptData>
+
+    fn Clone(self) SqlScript { SqlScript { cell = self.cell.Clone() } }
+
+    fn Same(self, other SqlScript) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoSqlScript() SqlScript { SqlScript { cell = cells.NullCell<sqlScriptData>() } }
+
+fn sqlScriptFields() sqlScriptData {
+
+    sqlScriptData {
+        made = true
+    }
+}
+
+fn freshSqlScript() SqlScript {
+
+    SqlScript { cell = cells.NewCell(sqlScriptFields()) }
+}
+
+fn NewSqlScript() SqlScript {
+    const made = freshSqlScript()
+    made
+}
+
+fn SqlScriptSplit(sql String, kind EngineKind) cells.List<ScriptStatement> {
+    const list = cells.Handles<ScriptStatement>()
+    const n = cells.Length(sql)
+    var start = 0
+    var i = 0
+    var depth = 0
+    var caseDepth = 0
+    while i < n {
+        const c = cells.ByteAt(sql, i)
+        if c == 45 && i + 1 < n && cells.ByteAt(sql, i + 1) == 45 {
+            while i < n && cells.ByteAt(sql, i) != 10 {
+                i += 1
+            }
+            continue
+        }
+        if c == 35 && kind == EngineKind.Mysql {
+            while i < n && cells.ByteAt(sql, i) != 10 {
+                i += 1
+            }
+            continue
+        }
+        if c == 47 && i + 1 < n && cells.ByteAt(sql, i + 1) == 42 {
+            const e = cells.IndexOf(sql, "*/", i + 2)
+            i = n if e < 0 else e + 2
+            continue
+        }
+        if c == 39 || c == 34 || c == 96 && kind != EngineKind.Postgresql {
+            const backslash = kind == EngineKind.Mysql && c != 96
+            i += 1
+            while i < n {
+                if backslash && cells.ByteAt(sql, i) == 92 {
+                    i += 2
+                    continue
+                }
+                if cells.ByteAt(sql, i) == c {
+                    if i + 1 < n && cells.ByteAt(sql, i + 1) == c {
+                        i += 2
+                        continue
+                    }
+                    break
+                }
+                i += 1
+            }
+            i += 1
+            continue
+        }
+        if c == 36 && kind == EngineKind.Postgresql {
+            var j = i + 1
+            while j < n && (cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(sql, j)))) || cells.ByteAt(sql, j) == 95) {
+                j += 1
+            }
+            if j < n && cells.ByteAt(sql, j) == 36 && (j == i + 1 || !cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(sql, i + 1))))) {
+                const tag = cells.Substring(sql, i, j - i + 1)
+                const e = cells.IndexOf(sql, tag, j + 1)
+                i = n if e < 0 else e + cells.Length(tag)
+                continue
+            }
+        }
+        if kind != EngineKind.Postgresql && (c == 66 || c == 98 || c == 69 || c == 101) && SqlScriptWordAt(sql, i) {
+            const w = values.Up(SqlScriptReadWord(sql, i))
+            if w == "BEGIN" && SqlScriptInTriggerOrRoutine(sql, start, i) {
+                depth += 1
+            } else {
+                if w == "END" && depth > 0 {
+                    const next = values.Up(SqlScriptNextWord(sql, i + cells.Length(w)))
+                    if next == "CASE" || next == "IF" || next == "WHILE" || next == "LOOP" || next == "REPEAT" {
+                        if next == "CASE" && caseDepth > 0 {
+                            caseDepth -= 1
+                        }
+                        var j = i + cells.Length(w)
+                        while j < n && cells.IsSpace(values.UintOfI8(values.SmallOfU8(cells.ByteAt(sql, j)))) {
+                            j += 1
+                        }
+                        i = j + cells.Length(next)
+                        continue
+                    } else {
+                        if caseDepth > 0 {
+                            caseDepth -= 1
+                        } else {
+                            depth -= 1
+                        }
+                    }
+                }
+            }
+            i += cells.Length(w)
+            continue
+        }
+        if kind != EngineKind.Postgresql && depth > 0 && (c == 67 || c == 99) && SqlScriptWordAt(sql, i) {
+            const w = SqlScriptReadWord(sql, i)
+            if values.Up(w) == "CASE" {
+                caseDepth += 1
+            }
+            i += cells.Length(w)
+            continue
+        }
+        if c == 59 && depth == 0 {
+            SqlScriptAdd(list, sql, start, i)
+            start = i + 1
+        }
+        i += 1
+    }
+    SqlScriptAdd(list, sql, start, n)
+    return list
+}
+
+fn SqlScriptWordAt(sql String, i i32) bool {
+    return i == 0 || !(cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(sql, i - 1)))) || cells.ByteAt(sql, i - 1) == 95)
+}
+
+fn SqlScriptReadWord(sql String, i i32) String {
+    var j = i
+    while j < cells.Length(sql) && (cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(sql, j)))) || cells.ByteAt(sql, j) == 95) {
+        j += 1
+    }
+    return cells.Substring(sql, i, j - i)
+}
+
+fn SqlScriptNextWord(sql String, i i32) String {
+    var j = i
+    while j < cells.Length(sql) && cells.IsSpace(values.UintOfI8(values.SmallOfU8(cells.ByteAt(sql, j)))) {
+        j += 1
+    }
+    return SqlScriptReadWord(sql, j)
+}
+
+fn SqlScriptInTriggerOrRoutine(sql String, start i32, at i32) bool {
+    const head = values.Up(cells.Substring(sql, start, at - start))
+    return strings.Contains(head, "CREATE") && (strings.Contains(head, "TRIGGER") || strings.Contains(head, "PROCEDURE") || strings.Contains(head, "FUNCTION") || strings.Contains(head, "EVENT"))
+}
+
+fn SqlScriptAdd(list cells.List<ScriptStatement>, sql String, start i32, end i32) void {
+    if end <= start return
+    const raw = cells.Substring(sql, start, end - start)
+    if cells.Strip(SqlScriptStripComments(raw)) == "" return
+    var lead = 0
+    while lead < cells.Length(raw) && cells.IsSpace(values.UintOfI8(values.SmallOfU8(cells.ByteAt(raw, lead)))) {
+        lead += 1
+    }
+    var trail = cells.Length(raw)
+    while trail > lead && cells.IsSpace(values.UintOfI8(values.SmallOfU8(cells.ByteAt(raw, trail - 1)))) {
+        trail -= 1
+    }
+    list.Add(NewScriptStatement(cells.Substring(raw, lead, trail - lead), start + lead, start + trail))
+}
+
+fn SqlScriptStripComments(sql String) String {
+    const sb = cells.NewWriter()
+    var i = 0
+    const n = cells.Length(sql)
+    while i < n {
+        if cells.ByteAt(sql, i) == 45 && i + 1 < n && cells.ByteAt(sql, i + 1) == 45 {
+            while i < n && cells.ByteAt(sql, i) != 10 {
+                i += 1
+            }
+            continue
+        }
+        if cells.ByteAt(sql, i) == 47 && i + 1 < n && cells.ByteAt(sql, i + 1) == 42 {
+            const e = cells.IndexOf(sql, "*/", i + 2)
+            i = n if e < 0 else e + 2
+            continue
+        }
+        sb.Append(values.ByteText(cells.ByteAt(sql, i)))
+        i += 1
+    }
+    return sb.Text()
+}
+
+fn SqlScriptStatementAt(sql String, offset i32, kind EngineKind) ScriptStatement {
+    const list = SqlScriptSplit(sql, kind)
+    var best = NoScriptStatement()
+    for s in list.Items() {
+        if offset >= s.Start() && offset <= s.End() + 1 return s
+        if s.End() < offset {
+            best = s.Clone()
+        }
+    }
+    if !best.IsNull() return best
+    return list.At(0) if list.Size() > 0 else NoScriptStatement()
+}
+
+fn SqlScriptReturnsRows(sql String) bool {
+    const s = values.Up(cells.Strip(SqlScriptStripComments(sql)))
+    for k in cells.TextsOf(["SELECT", "WITH", "SHOW", "EXPLAIN", "DESCRIBE", "DESC ", "VALUES", "TABLE ", "PRAGMA"]).Items() {
+        if strings.StartsWith(s, k) return true
+    }
+    return false
+}
+
+fn SqlScriptIsDestructive(sql String) bool {
+    const s = values.Up(cells.Strip(SqlScriptStripComments(sql)))
+    if strings.StartsWith(s, "DROP ") || strings.StartsWith(s, "TRUNCATE ") return true
+    if (strings.StartsWith(s, "DELETE ") || strings.StartsWith(s, "UPDATE ")) && !strings.Contains(s, " WHERE ") return true
+    return false
+}
+
+struct editStatementData {
+    sql String
+    params cells.List<DbValue>
+}
+
+struct EditStatement implements cells.Handle<EditStatement> {
+    cell cells.Cell<editStatementData>
+
+    fn Clone(self) EditStatement { EditStatement { cell = self.cell.Clone() } }
+
+    fn Same(self, other EditStatement) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Sql(self) String { cells.Read(self.cell, fn(data editStatementData) String { strings.Copy(data.sql) }) }
+
+    fn SetSql(self, value String) void { self.cell.Edit(fn(&data editStatementData) void capture(value) { data.sql = strings.Copy(value) }) }
+
+    fn Params(self) cells.List<DbValue> { cells.Read(self.cell, fn(data editStatementData) cells.List<DbValue> { data.params.Clone() }) }
+
+    fn SetParams(self, value cells.List<DbValue>) void { self.cell.Edit(fn(&data editStatementData) void capture(value) { data.params = value.Clone() }) }
+
+    fn Preview(self, e Engine) String {
+        if self.Params().Size() == 0 return self.Sql()
+        const sb = cells.NewWriter()
+        var p = 0
+        var i = 0
+        while i < cells.Length(self.Sql()) {
+            if e.Kind() == EngineKind.Postgresql && cells.ByteAt(self.Sql(), i) == 36 && i + 1 < cells.Length(self.Sql()) && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(self.Sql(), i + 1)))) {
+                var j = i + 1
+                while j < cells.Length(self.Sql()) && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(self.Sql(), j)))) {
+                    j += 1
+                }
+                const idx = numeric.ParseInt(cells.Substring(self.Sql(), i + 1, j - i - 1)) - 1
+                sb.Append(e.Literal(self.Params().At(idx)) if idx >= 0 && idx < self.Params().Size() else "NULL")
+                i = j
+                continue
+            }
+            if e.Kind() != EngineKind.Postgresql && cells.ByteAt(self.Sql(), i) == 63 {
+                sb.Append(e.Literal(self.Params().At(p)) if p < self.Params().Size() else "NULL")
+                p += 1
+                i += 1
+                continue
+            }
+            sb.Append(values.ByteText(cells.ByteAt(self.Sql(), i)))
+            i += 1
+        }
+        return sb.Text()
+    }
+}
+
+fn NoEditStatement() EditStatement { EditStatement { cell = cells.NullCell<editStatementData>() } }
+
+fn editStatementFields() editStatementData {
+
+    editStatementData {
+        sql = ""
+        params = cells.NullList<DbValue>()
+    }
+}
+
+fn freshEditStatement() EditStatement {
+
+    EditStatement { cell = cells.NewCell(editStatementFields()) }
+}
+
+fn NewEditStatement(sql String, params cells.List<DbValue>) EditStatement {
+    const made = freshEditStatement()
+    made.SetSql(strings.Copy(sql))
+    made.SetParams(params.Clone())
+    made
+}
+
+struct pendingChangesData {
+    schema String
+    table String
+    columns cells.List<String>
+    keyColumns cells.List<String>
+    edits cells.Map<i32, cells.Map<i32, DbValue>>
+    deleted cells.Set<i32>
+    inserted cells.List<Row>
+    changedEvent cells.Signal<bool>
+}
+
+struct PendingChanges implements cells.Handle<PendingChanges> {
+    cell cells.Cell<pendingChangesData>
+
+    fn Clone(self) PendingChanges { PendingChanges { cell = self.cell.Clone() } }
+
+    fn Same(self, other PendingChanges) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Schema(self) String { cells.Read(self.cell, fn(data pendingChangesData) String { strings.Copy(data.schema) }) }
+
+    fn SetSchema(self, value String) void { self.cell.Edit(fn(&data pendingChangesData) void capture(value) { data.schema = strings.Copy(value) }) }
+
+    fn Table(self) String { cells.Read(self.cell, fn(data pendingChangesData) String { strings.Copy(data.table) }) }
+
+    fn SetTable(self, value String) void { self.cell.Edit(fn(&data pendingChangesData) void capture(value) { data.table = strings.Copy(value) }) }
+
+    fn Columns(self) cells.List<String> { cells.Read(self.cell, fn(data pendingChangesData) cells.List<String> { data.columns.Clone() }) }
+
+    fn SetColumns(self, value cells.List<String>) void { self.cell.Edit(fn(&data pendingChangesData) void capture(value) { data.columns = value.Clone() }) }
+
+    fn KeyColumns(self) cells.List<String> { cells.Read(self.cell, fn(data pendingChangesData) cells.List<String> { data.keyColumns.Clone() }) }
+
+    fn SetKeyColumns(self, value cells.List<String>) void { self.cell.Edit(fn(&data pendingChangesData) void capture(value) { data.keyColumns = value.Clone() }) }
+
+    fn Edits(self) cells.Map<i32, cells.Map<i32, DbValue>> { cells.Read(self.cell, fn(data pendingChangesData) cells.Map<i32, cells.Map<i32, DbValue>> { data.edits.Clone() }) }
+
+    fn SetEdits(self, value cells.Map<i32, cells.Map<i32, DbValue>>) void { self.cell.Edit(fn(&data pendingChangesData) void capture(value) { data.edits = value.Clone() }) }
+
+    fn Deleted(self) cells.Set<i32> { cells.Read(self.cell, fn(data pendingChangesData) cells.Set<i32> { data.deleted.Clone() }) }
+
+    fn SetDeleted(self, value cells.Set<i32>) void { self.cell.Edit(fn(&data pendingChangesData) void capture(value) { data.deleted = value.Clone() }) }
+
+    fn Inserted(self) cells.List<Row> { cells.Read(self.cell, fn(data pendingChangesData) cells.List<Row> { data.inserted.Clone() }) }
+
+    fn SetInserted(self, value cells.List<Row>) void { self.cell.Edit(fn(&data pendingChangesData) void capture(value) { data.inserted = value.Clone() }) }
+
+    fn OnChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data pendingChangesData) cells.Signal<bool> { data.changedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitChanged(self) void { cells.Read(self.cell, fn(data pendingChangesData) cells.Signal<bool> { data.changedEvent.Clone() }).Emit(true) }
+
+    fn ForgetChanged(self, id u64) void { cells.Read(self.cell, fn(data pendingChangesData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data pendingChangesData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Editable(self) bool {
+        return self.KeyColumns().Size() > 0
+    }
+
+    fn Count(self) i32 {
+        var n = self.Deleted().Size() + self.Inserted().Size()
+        const table = self.Edits()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            if !self.Deleted().Has(key) {
+                n += entry.Size()
+            }
+        }
+        return n
+    }
+
+    fn IsEmpty(self) bool {
+        return self.Count() == 0
+    }
+
+    fn SetValue(self, row i32, colValue i32, original DbValue, v DbValue) void {
+        var m = values.ValueOr<cells.Map<i32, DbValue>>(self.Edits().Get(row), cells.NullMap<i32, DbValue>())
+        if v.Kind() == original.Kind() && v.Equals(original) {
+            if !m.IsNull() {
+                discard m.Unset(colValue)
+                if m.Size() == 0 {
+                    discard self.Edits().Unset(row)
+                }
+            }
+            self.EmitChanged()
+            return
+        }
+        if m.IsNull() {
+            m = cells.IntMap<DbValue>(fn(value DbValue) DbValue { value.Clone() })
+            self.Edits().Set(row, m.Clone())
+        }
+        m.Set(colValue, v.Clone())
+        self.EmitChanged()
+    }
+
+    fn Edited(self, row i32, colValue i32) DbValue {
+        const m = values.ValueOr<cells.Map<i32, DbValue>>(self.Edits().Get(row), cells.NullMap<i32, DbValue>())
+        if m.IsNull() return NoDbValue()
+        return values.ValueOr<DbValue>(m.Get(colValue), NoDbValue())
+    }
+
+    fn RowEdited(self, row i32) bool {
+        return self.Edits().Has(row)
+    }
+
+    fn ToggleDelete(self, row i32) void {
+        if self.Deleted().Has(row) {
+            discard self.Deleted().Remove(row)
+        } else {
+            discard self.Deleted().Add(row)
+        }
+        self.EmitChanged()
+    }
+
+    fn MarkDeleted(self, row i32) void {
+        discard self.Deleted().Add(row)
+        self.EmitChanged()
+    }
+
+    fn IsDeleted(self, row i32) bool {
+        return self.Deleted().Has(row)
+    }
+
+    fn AddInsert(self) i32 {
+        const items = cells.Handles<DbValue>()
+        items.Resize(self.Columns().Size(), NoDbValue())
+        const vals = items.Clone()
+        for i in range(0, vals.Size(), 1) {
+            vals.Set(i, NewDbValueNull())
+        }
+        self.Inserted().Add(NewRow(-1, vals))
+        self.EmitChanged()
+        return self.Inserted().Size() - 1
+    }
+
+    fn SetInsertValue(self, index i32, colValue i32, v DbValue) void {
+        if index < 0 || index >= self.Inserted().Size() return
+        self.Inserted().At(index).Values().Set(colValue, v.Clone())
+        self.EmitChanged()
+    }
+
+    fn RemoveInsert(self, index i32) void {
+        if index < 0 || index >= self.Inserted().Size() return
+        discard self.Inserted().RemoveAt(index)
+        self.EmitChanged()
+    }
+
+    fn Discard(self) void {
+        self.Edits().Clear()
+        self.Deleted().Clear()
+        self.Inserted().Clear()
+        self.EmitChanged()
+    }
+
+    fn ColIndex(self, name String) i32 {
+        for i in range(0, self.Columns().Size(), 1) {
+            if self.Columns().At(i) == name return i
+        }
+        return -1
+    }
+
+    fn WhereClause(self, e Engine, row Row, &p i32, params cells.List<DbValue>) Result<String, values.Fault> {
+        var parts = cells.Texts()
+        for k in self.KeyColumns().Items() {
+            const ci = self.ColIndex(k)
+            if ci < 0 {
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.Fill1(i18n.Tr("The key column %s is not part of the loaded data."), k)))
+            }
+            const v = row.Get(ci)
+            if v.IsNullValue() {
+                parts.Add(e.QuoteIdent(k) + " IS NULL")
+            } else {
+                p += 1
+                parts.Add(e.QuoteIdent(k) + " = " + e.Placeholder(p))
+                params.Add(v.Clone())
+            }
+        }
+        return .Ok(cells.Join(" AND ", parts))
+    }
+
+    fn Statements(self, e Engine, rows cells.List<Row>) Result<cells.List<EditStatement>, values.Fault> {
+        if !self.Editable() {
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.Fill1(i18n.Tr("%s has no primary key, so rows cannot be changed safely."), self.Table())))
+        }
+        const list = cells.Handles<EditStatement>()
+        const target = e.Qualified(self.Schema(), self.Table())
+        for r in self.Deleted().Keys().Items() {
+            if r < 0 || r >= rows.Size() continue
+            var p = 0
+            const params = cells.Handles<DbValue>()
+            const got = self.WhereClause(e, rows.At(r), &p, params) else fault { return .Err(fault) }
+            const w = strings.Copy(got)
+            list.Add(NewEditStatement("DELETE FROM " + target + " WHERE " + w, params.Copy()))
+        }
+        const table = self.Edits()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            const r2 = key
+            if self.Deleted().Has(r2) || r2 < 0 || r2 >= rows.Size() continue
+            var p = 0
+            const params = cells.Handles<DbValue>()
+            var sets = cells.Texts()
+            const cols = cells.Ints()
+            cols.AddAll(entry.Keys())
+            cols.Sort(fn(a i32, b i32) i32 {
+                a - b
+            })
+            for c in cols.Items() {
+                p += 1
+                sets.Add(e.QuoteIdent(self.Columns().At(c)) + " = " + e.Placeholder(p))
+                params.Add(values.ValueOr<DbValue>(entry.Get(c), NoDbValue()))
+            }
+            const got = self.WhereClause(e, rows.At(r2), &p, params) else fault { return .Err(fault) }
+            const w = strings.Copy(got)
+            list.Add(NewEditStatement("UPDATE " + target + " SET " + cells.Join(", ", sets) + " WHERE " + w, params.Copy()))
+        }
+        for ins in self.Inserted().Items() {
+            const vals = ins.Values()
+            var names = cells.Texts()
+            var marks = cells.Texts()
+            var params = cells.Handles<DbValue>()
+            var p = 0
+            for c in range(0, vals.Size(), 1) {
+                if vals.At(c).IsNullValue() continue
+                names.Add(e.QuoteIdent(self.Columns().At(c)))
+                p += 1
+                marks.Add(e.Placeholder(p))
+                params.Add(vals.At(c))
+            }
+            var sql Option<String> = .None
+            if names.Size() == 0 {
+                sql = .Some("INSERT INTO " + target + " () VALUES ()") if e.Kind() == EngineKind.Mysql else .Some("INSERT INTO " + target + " DEFAULT VALUES")
+            } else {
+                sql = .Some("INSERT INTO " + target + " (" + cells.Join(", ", names) + ") VALUES (" + cells.Join(", ", marks) + ")")
+            }
+            list.Add(NewEditStatement(cells.OrEmpty(sql), params))
+        }
+        return .Ok(list)
+    }
+
+    fn DescribeKey(self, row Row) String {
+        var parts = cells.Texts()
+        for k in self.KeyColumns().Items() {
+            const ci = self.ColIndex(k)
+            parts.Add(k + " " + (PendingChangesShortValue(row.Get(ci)) if ci >= 0 else "?"))
+        }
+        return cells.Join(", ", parts)
+    }
+
+    fn TouchedRows(self) cells.List<i32> {
+        const list = cells.Ints()
+        for r in self.Deleted().Keys().Items() {
+            list.Add(r)
+        }
+        for r2 in self.Edits().Keys().Items() {
+            if !self.Deleted().Has(r2) {
+                list.Add(r2)
+            }
+        }
+        return list
+    }
+
+    fn VerifyUnchanged(self, e Engine, rows cells.List<Row>, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        var sel = cells.Texts()
+        for c in self.Columns().Items() {
+            sel.Add(e.QuoteIdent(c))
+        }
+        const lockClause = "" if e.Kind() == EngineKind.Sqlite else " FOR UPDATE"
+        for r in self.TouchedRows().Items() {
+            if r < 0 || r >= rows.Size() continue
+            const row = rows.At(r)
+            var p = 0
+            const params = cells.Handles<DbValue>()
+            const got = self.WhereClause(e, row, &p, params) else fault { return .Err(fault) }
+            const w = strings.Copy(got)
+            const got2 = e.Execute("SELECT " + cells.Join(", ", sel) + " FROM " + e.Qualified(self.Schema(), self.Table()) + " WHERE " + w + lockClause, params.Copy(), cancellable, -1) else fault { return .Err(fault) }
+            const res = got2.Clone()
+            if res.Rows().Size() == 0 {
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONFLICT", i18n.Fill1(i18n.Tr("The row with %s was deleted on the server after you loaded it. Nothing was saved. Reload the data and apply your changes again."), self.DescribeKey(row))))
+            }
+            const now = res.Rows().At(0)
+            var c2 = 0
+            while c2 < self.Columns().Size() {
+                const before = row.Get(c2)
+                const current = now.Get(c2)
+                if !before.Equals(current) {
+                    return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONFLICT", i18n.Fill(i18n.Tr("Someone changed the row with %s on the server after you loaded it: %s is now %s, you loaded %s. Nothing was saved. Reload the data and apply your changes again."), values.TextList([self.DescribeKey(row), self.Columns().At(c2), PendingChangesShortValue(current), PendingChangesShortValue(before)]))))
+                }
+                c2 += 1
+            }
+        }
+        .Ok(true)
+    }
+
+    fn Apply(self, e Engine, rows cells.List<Row>, cancellable streams.Cancellable) Result<i32, values.Fault> {
+        const got = self.Statements(e, rows) else fault { return .Err(fault) }
+        const list = got.Clone()
+        if list.Size() == 0 return .Ok(0)
+        const done = e.BeginTransaction(cancellable) else fault { return .Err(fault) }
+        discard done
+        var failure Option<values.Fault> = .None
+        while true {
+            const done2 = self.VerifyUnchanged(e, rows, cancellable) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done2
+            for st in list.Items() {
+                const got2 = e.Execute(st.Sql(), st.Params(), cancellable, -1) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const r = got2.Clone()
+                if r.Affected() == 0 && !strings.StartsWith(st.Sql(), "INSERT") {
+                    failure = .Some(values.NewFault("Singularity.Apps.Database.RemoteError.CONFLICT", i18n.Tr("A row changed or disappeared on the server before it could be saved. Reload the data and try again.")))
+                    break
+                }
+                if r.Affected() > 1 && !strings.StartsWith(st.Sql(), "INSERT") {
+                    failure = .Some(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill1(i18n.Tr("The change would affect %lld rows instead of one, so it was not saved."), format.I64(r.Affected()))))
+                    break
+                }
+            }
+            if !failure.IsNone() break
+            const done3 = e.Commit(cancellable) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done3
+            break
+        }
+        match failure {
+            Some(err): {
+                var failure2 Option<values.Fault> = .None
+                while true {
+                    const done2 = e.Rollback(streams.NoCancellable()) else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    discard done2
+                    break
+                }
+                return .Err(err.Clone())
+            }
+            None: {}
+        }
+        const n = list.Size()
+        self.Discard()
+        return .Ok(n)
+    }
+}
+
+fn NoPendingChanges() PendingChanges { PendingChanges { cell = cells.NullCell<pendingChangesData>() } }
+
+fn pendingChangesFields() pendingChangesData {
+
+    pendingChangesData {
+        schema = ""
+        table = ""
+        columns = cells.NullList<String>()
+        keyColumns = cells.NullList<String>()
+        edits = cells.IntMap<cells.Map<i32, DbValue>>(fn(value cells.Map<i32, DbValue>) cells.Map<i32, DbValue> { value.Clone() }).Ordered(cells.CompareInts)
+        deleted = cells.IntSet().Ordered(cells.CompareInts)
+        inserted = cells.Handles<Row>()
+        changedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshPendingChanges() PendingChanges {
+
+    PendingChanges { cell = cells.NewCell(pendingChangesFields()) }
+}
+
+fn NewPendingChanges(schema String, table String, columns cells.List<String>, keyColumns cells.List<String>) PendingChanges {
+    const made = freshPendingChanges()
+    made.SetSchema(strings.Copy(schema))
+    made.SetTable(strings.Copy(table))
+    made.SetColumns(columns.Copy())
+    made.SetKeyColumns(keyColumns.Copy())
+    made
+}
+
+fn PendingChangesShortValue(v DbValue) String {
+    if v.IsNullValue() return "NULL"
+    if v.Kind() == ValueKind.Blob return i18n.Tr("binary data")
+    var t = values.Replaced(v.ToString(), "\n", " ")
+    if cells.CharCount(t) > 40 {
+        t = cells.Substring(t, 0, cells.CharOffset(t, 40)) + "..."
+    }
+    if v.Kind() == ValueKind.Text return "'" + t + "'"
+    return t
+}
+
+struct resultWriterData {
+    stream streams.OutputStream
+    format ExportFormat
+    engine Engine
+    target String
+    columns cells.List<String>
+    written i32
+}
+
+struct ResultWriter implements cells.Handle<ResultWriter> {
+    cell cells.Cell<resultWriterData>
+
+    fn Clone(self) ResultWriter { ResultWriter { cell = self.cell.Clone() } }
+
+    fn Same(self, other ResultWriter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Stream(self) streams.OutputStream { cells.Read(self.cell, fn(data resultWriterData) streams.OutputStream { data.stream.Clone() }) }
+
+    fn SetStream(self, value streams.OutputStream) void { self.cell.Edit(fn(&data resultWriterData) void capture(value) { data.stream = value.Clone() }) }
+
+    fn Format(self) ExportFormat { cells.Read(self.cell, fn(data resultWriterData) ExportFormat { data.format }) }
+
+    fn SetFormat(self, value ExportFormat) void { self.cell.Edit(fn(&data resultWriterData) void capture(value) { data.format = value }) }
+
+    fn Engine(self) Engine { cells.Read(self.cell, fn(data resultWriterData) Engine { data.engine.Clone() }) }
+
+    fn SetEngine(self, value Engine) void { self.cell.Edit(fn(&data resultWriterData) void capture(value) { data.engine = value.Clone() }) }
+
+    fn Target(self) String { cells.Read(self.cell, fn(data resultWriterData) String { strings.Copy(data.target) }) }
+
+    fn SetTarget(self, value String) void { self.cell.Edit(fn(&data resultWriterData) void capture(value) { data.target = strings.Copy(value) }) }
+
+    fn Columns(self) cells.List<String> { cells.Read(self.cell, fn(data resultWriterData) cells.List<String> { data.columns.Clone() }) }
+
+    fn SetColumns(self, value cells.List<String>) void { self.cell.Edit(fn(&data resultWriterData) void capture(value) { data.columns = value.Clone() }) }
+
+    fn Written(self) i32 { cells.Read(self.cell, fn(data resultWriterData) i32 { data.written }) }
+
+    fn SetWritten(self, value i32) void { self.cell.Edit(fn(&data resultWriterData) void capture(value) { data.written = value }) }
+
+    fn Put(self, s String) Result<bool, values.Fault> {
+        var w u64 = 0
+        var count i64 = 0
+        const got = self.Stream().WriteAll(values.OctetsOfText(s), &count, streams.NoCancellable()) else fault { return .Err(fault) }
+        w = values.UlongOfI64(count)
+        .Ok(true)
+    }
+
+    fn Begin(self) Result<bool, values.Fault> {
+        if self.Format() == ExportFormat.Csv {
+            var q = cells.Texts()
+            for c in self.Columns().Items() {
+                q.Add(CsvQuote(c, 44))
+            }
+            const done = self.Put(cells.Join(",", q) + "\r\n") else fault { return .Err(fault) }
+            discard done
+        } else {
+            if self.Format() == ExportFormat.Json {
+                const done = self.Put("[") else fault { return .Err(fault) }
+                discard done
+            }
+        }
+        .Ok(true)
+    }
+
+    fn WriteRow(self, row Row) Result<bool, values.Fault> {
+        const sb = cells.NewWriter()
+        const subject = self.Format()
+        match subject {
+            Csv: {
+                var i = 0
+                while i < self.Columns().Size() {
+                    if i > 0 {
+                        sb.AppendChar(44)
+                    }
+                    const v = row.Get(i)
+                    if !v.IsNullValue() {
+                        sb.Append(CsvQuote(values.EncodeBase64(v.BlobValue()) if v.Kind() == ValueKind.Blob else v.ToString(), 44))
+                    }
+                    i += 1
+                }
+                sb.Append("\r\n")
+            }
+            Json: {
+                sb.Append(",\n  {" if self.Written() > 0 else "\n  {")
+                var i = 0
+                while i < self.Columns().Size() {
+                    if i > 0 {
+                        sb.Append(", ")
+                    }
+                    sb.Append(ResultWriterJsonString(self.Columns().At(i)))
+                    sb.Append(": ")
+                    sb.Append(ResultWriterJsonValue(row.Get(i)))
+                    i += 1
+                }
+                sb.Append("}")
+            }
+            Sql: {
+                var names = cells.Texts()
+                var vals = cells.Texts()
+                var i = 0
+                while i < self.Columns().Size() {
+                    names.Add(self.Engine().QuoteIdent(self.Columns().At(i)) if !self.Engine().IsNull() else SqlQuoteIdent(self.Columns().At(i)))
+                    vals.Add(self.Engine().Literal(row.Get(i)) if !self.Engine().IsNull() else row.Get(i).SqlLiteral())
+                    i += 1
+                }
+                sb.Append("INSERT INTO " + self.Target() + " (" + cells.Join(", ", names) + ") VALUES (" + cells.Join(", ", vals) + ");\n")
+            }
+        }
+        const done = self.Put(sb.Text()) else fault { return .Err(fault) }
+        discard done
+        self.SetWritten(self.Written() + 1)
+        .Ok(true)
+    }
+
+    fn Finish(self) Result<bool, values.Fault> {
+        if self.Format() == ExportFormat.Json {
+            const done = self.Put("\n]\n" if self.Written() > 0 else "]\n") else fault { return .Err(fault) }
+            discard done
+        }
+        const got = self.Stream().Close(streams.NoCancellable()) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn RowsWritten(self) i32 {
+        return self.Written()
+    }
+}
+
+fn NoResultWriter() ResultWriter { ResultWriter { cell = cells.NullCell<resultWriterData>() } }
+
+fn resultWriterFields() resultWriterData {
+
+    resultWriterData {
+        stream = streams.NoOutputStream()
+        format = ExportFormat.Csv
+        engine = NoEngine()
+        target = ""
+        columns = cells.NullList<String>()
+        written = 0
+    }
+}
+
+fn freshResultWriter() ResultWriter {
+
+    ResultWriter { cell = cells.NewCell(resultWriterFields()) }
+}
+
+fn NewResultWriter(stream streams.OutputStream, formatValue ExportFormat, columns cells.List<String>, engine Engine, target String) ResultWriter {
+    const made = freshResultWriter()
+    made.SetStream(stream.Clone())
+    made.SetFormat(formatValue)
+    made.SetColumns(columns.Copy())
+    made.SetEngine(engine.Clone())
+    made.SetTarget(strings.Copy(target))
+    made
+}
+
+fn ResultWriterJsonValue(v DbValue) String {
+    const subject = v.Kind()
+    match subject {
+        Null: {
+            return "null"
+        }
+        Integer: {
+            return format.I64(v.IntValue())
+        }
+        Real: {
+            if numeric.IsNaN(v.RealValue()) || values.InfinitySign(v.RealValue()) != 0 return "null"
+            return DbValueFormatReal(v.RealValue())
+        }
+        Blob: {
+            return ResultWriterJsonString(values.EncodeBase64(v.BlobValue()))
+        }
+        _: {
+            return ResultWriterJsonString(cells.OrEmpty(v.TextValue()))
+        }
+    }
+}
+
+fn ResultWriterJsonString(s String) String {
+    const sb = cells.NewWriterWith("\"")
+    var c u32 = 0
+    var i = 0
+    while cells.NextChar(s, &i, &c) {
+        if c == 34 {
+            sb.Append("\\\"")
+        }
+        if c == 92 {
+            sb.Append("\\\\")
+        }
+        if c == 10 {
+            sb.Append("\\n")
+        }
+        if c == 13 {
+            sb.Append("\\r")
+        }
+        if c == 9 {
+            sb.Append("\\t")
+        }
+        if c != 34 && c != 92 && c != 10 && c != 13 && c != 9 {
+            if c < 0x20 {
+                sb.Append("\\u" + values.Hex(u64.From(c), 4))
+            } else {
+                sb.AppendChar(c)
+            }
+        }
+    }
+    sb.AppendChar(34)
+    return sb.Text()
+}
+
+fn ResultWriterNamesOf(cols cells.List<ColumnMeta>) cells.List<String> {
+    var n = cells.Texts()
+    for c in cols.Items() {
+        n.Add(c.Name())
+    }
+    return n.Copy()
+}
+
+struct progressData {
+    run fn(i64) void
+}
+
+struct Progress implements cells.Handle<Progress> {
+    cell cells.Cell<progressData>
+
+    fn Clone(self) Progress { Progress { cell = self.cell.Clone() } }
+
+    fn Same(self, other Progress) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, rows i64) void { self.cell.With(fn(data progressData) void capture(rows) { runProgress(data.run, rows) }) }
+}
+
+fn NoProgress() Progress { Progress { cell = cells.NullCell<progressData>() } }
+
+fn NewProgress($run fn(i64) void) Progress { Progress { cell = cells.NewCell<progressData>(progressData { run = run }) } }
+
+fn runProgress(call fn(i64) void, rows i64) void { call(rows) }
+
+struct remoteTransferData {
+    made bool
+}
+
+struct RemoteTransfer implements cells.Handle<RemoteTransfer> {
+    cell cells.Cell<remoteTransferData>
+
+    fn Clone(self) RemoteTransfer { RemoteTransfer { cell = self.cell.Clone() } }
+
+    fn Same(self, other RemoteTransfer) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoRemoteTransfer() RemoteTransfer { RemoteTransfer { cell = cells.NullCell<remoteTransferData>() } }
+
+fn remoteTransferFields() remoteTransferData {
+
+    remoteTransferData {
+        made = true
+    }
+}
+
+fn freshRemoteTransfer() RemoteTransfer {
+
+    RemoteTransfer { cell = cells.NewCell(remoteTransferFields()) }
+}
+
+fn NewRemoteTransfer() RemoteTransfer {
+    const made = freshRemoteTransfer()
+    made
+}
+
+fn RemoteTransferExportQuery(e Engine, sql String, dest platform.File, formatValue ExportFormat, target String, cancellable streams.Cancellable, progress Progress) Result<i64, values.Fault> {
+    const got = e.OpenCursor(sql, cells.NullList<DbValue>(), cancellable) else fault { return .Err(fault) }
+    const cursor = got.Clone()
+    const got2 = streams.ReplaceFile(cells.OrEmpty(dest.GetPath())) else fault { return .Err(fault) }
+    const stream = got2.Clone()
+    const w = NewResultWriter(stream, formatValue, ResultWriterNamesOf(cursor.Columns()), e, target)
+    const done = w.Begin() else fault { return .Err(fault) }
+    discard done
+    var total i64 = 0
+    var left Option<values.Fault> = .None
+    while true {
+        while !cursor.Done() {
+            const got3 = cursor.Fetch(2000, cancellable) else fault {
+                left = .Some(fault)
+                break
+            }
+            const rows = got3.Clone()
+            for r in rows.Items() {
+                const done2 = w.WriteRow(r) else fault {
+                    left = .Some(fault)
+                    break
+                }
+                discard done2
+            }
+            if !left.IsNone() break
+            total = total + i64.From(rows.Size())
+            if !progress.IsNull() {
+                progress.Call(total)
+            }
+            if rows.Size() == 0 break
+        }
+        if !left.IsNone() break
+        break
+    }
+    var failure Option<values.Fault> = .None
+    while true {
+        const done2 = cursor.CloseAsync() else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done2
+        break
+    }
+    match left {
+        Some(raised): {
+            return .Err(raised)
+        }
+        None: {}
+    }
+    const done2 = w.Finish() else fault { return .Err(fault) }
+    discard done2
+    return .Ok(total)
+}
+
+fn RemoteTransferExportTable(e Engine, schema String, table String, dest platform.File, formatValue ExportFormat, cancellable streams.Cancellable, progress Progress) Result<i64, values.Fault> {
+    const target = e.Qualified(schema, table)
+    if formatValue == ExportFormat.Sql {
+        const got = e.DescribeTable(schema, table, cancellable) else fault { return .Err(fault) }
+        const info = got.Clone()
+        const tmp = platform.FileForPath(cells.OrEmpty(dest.GetPath()) + ".part")
+        const got2 = RemoteTransferExportQuery(e, "SELECT * FROM " + target, tmp, formatValue, target, cancellable, progress) else fault { return .Err(fault) }
+        const n = got2
+        const got3 = streams.ReplaceFile(cells.OrEmpty(dest.GetPath())) else fault { return .Err(fault) }
+        const stream = got3.Clone()
+        var w u64 = 0
+        var count i64 = 0
+        const got4 = stream.WriteAll(values.OctetsOfText(RemoteTransferTerminated(e.CreateTableSql(info)) + "\n\n"), &count, streams.NoCancellable()) else fault { return .Err(fault) }
+        w = values.UlongOfI64(count)
+        const got5 = streams.OpenFile(cells.OrEmpty(tmp.GetPath())) else fault { return .Err(fault) }
+        const input = got5.Clone()
+        const got6 = stream.Splice(input, 1 | 2 % 2 == 1, 1 | 2 / 2 % 2 == 1, cancellable) else fault { return .Err(fault) }
+        const got7 = tmp.Delete() else fault { return .Err(fault) }
+        return .Ok(n)
+    }
+    const got = RemoteTransferExportQuery(e, "SELECT * FROM " + target, dest, formatValue, target, cancellable, progress) else fault { return .Err(fault) }
+    return .Ok(got)
+}
+
+fn RemoteTransferDumpSchema(e Engine, schema String, dest platform.File, withData bool, cancellable streams.Cancellable, progress Progress) Result<i64, values.Fault> {
+    const got = e.ListObjects(schema, cancellable) else fault { return .Err(fault) }
+    const objects = got.Clone()
+    const got2 = streams.ReplaceFile(cells.OrEmpty(dest.GetPath())) else fault { return .Err(fault) }
+    const stream = got2.Clone()
+    var w u64 = 0
+    var total i64 = 0
+    var ver = e.ServerVersion()
+    if !strings.StartsWith(ver, e.Kind().Label()) {
+        ver = e.Kind().Label() + " " + ver
+    }
+    var header = "-- " + ver + "\n-- " + schema + "\n\n"
+    if e.Kind() == EngineKind.Sqlite {
+        header += "BEGIN TRANSACTION;\n\n"
+    }
+    var count i64 = 0
+    const got3 = stream.WriteAll(values.OctetsOfText(header), &count, streams.NoCancellable()) else fault { return .Err(fault) }
+    w = values.UlongOfI64(count)
+    const infos = cells.Handles<TableInfo>()
+    for o in objects.Items() {
+        if o.Kind() != ObjectKind.Table continue
+        const got4 = e.DescribeTable(schema, o.Name(), cancellable) else fault { return .Err(fault) }
+        infos.Add(got4.Clone())
+    }
+    for info in RemoteTransferDependencyOrder(infos).Items() {
+        var count2 i64 = 0
+        const got4 = stream.WriteAll(values.OctetsOfText(RemoteTransferTerminated(e.CreateTableSql(info)) + "\n\n"), &count2, streams.NoCancellable()) else fault { return .Err(fault) }
+        w = values.UlongOfI64(count2)
+        if !withData continue
+        const target = e.Qualified(schema, info.Name())
+        const got5 = e.OpenCursor("SELECT * FROM " + target, cells.NullList<DbValue>(), cancellable) else fault { return .Err(fault) }
+        const cursor = got5.Clone()
+        const names = ResultWriterNamesOf(cursor.Columns())
+        var mem = streams.NewMemoryOutput()
+        var rw = NewResultWriter(mem, ExportFormat.Sql, names, e, target)
+        while !cursor.Done() {
+            const got6 = cursor.Fetch(2000, cancellable) else fault { return .Err(fault) }
+            const rows = got6.Clone()
+            if rows.Size() == 0 break
+            for r in rows.Items() {
+                const done = rw.WriteRow(r) else fault { return .Err(fault) }
+                discard done
+            }
+            total = total + i64.From(rows.Size())
+            if !progress.IsNull() {
+                progress.Call(total)
+            }
+            const got7 = mem.Close(streams.NoCancellable()) else fault { return .Err(fault) }
+            var count3 i64 = 0
+            const got8 = stream.WriteAll(mem.StealData(), &count3, streams.NoCancellable()) else fault { return .Err(fault) }
+            w = values.UlongOfI64(count3)
+            mem = streams.NewMemoryOutput()
+            rw = NewResultWriter(mem, ExportFormat.Sql, names, e, target)
+        }
+        var count3 i64 = 0
+        const got6 = stream.WriteAll(values.OctetsOfText("\n"), &count3, streams.NoCancellable()) else fault { return .Err(fault) }
+        w = values.UlongOfI64(count3)
+    }
+    for o2 in objects.Items() {
+        if o2.Kind() != ObjectKind.View && o2.Kind() != ObjectKind.Trigger && o2.Kind() != ObjectKind.Function && o2.Kind() != ObjectKind.Procedure continue
+        const got4 = e.ObjectDefinition(o2, cancellable) else fault { return .Err(fault) }
+        const def = strings.Copy(got4)
+        if cells.Strip(def) == "" continue
+        var d = cells.Strip(def)
+        if !strings.EndsWith(d, ";") {
+            d += ";"
+        }
+        var count2 i64 = 0
+        const got5 = stream.WriteAll(values.OctetsOfText(d + "\n\n"), &count2, streams.NoCancellable()) else fault { return .Err(fault) }
+        w = values.UlongOfI64(count2)
+    }
+    if e.Kind() == EngineKind.Sqlite {
+        var count2 i64 = 0
+        const got4 = stream.WriteAll(values.OctetsOfText("COMMIT;\n"), &count2, streams.NoCancellable()) else fault { return .Err(fault) }
+        w = values.UlongOfI64(count2)
+    }
+    const got4 = stream.Close(cancellable) else fault { return .Err(fault) }
+    return .Ok(total)
+}
+
+fn RemoteTransferTerminated(sql String) String {
+    const s = cells.Strip(sql)
+    return strings.Copy(s) if strings.EndsWith(s, ";") else s + ";"
+}
+
+fn RemoteTransferDependencyOrder(tables cells.List<TableInfo>) cells.List<TableInfo> {
+    const ordered = cells.Handles<TableInfo>()
+    const placed = cells.TextSet()
+    const names = cells.TextSet()
+    for t in tables.Items() {
+        discard names.Add(t.Name())
+    }
+    var progress = true
+    while ordered.Size() < tables.Size() && progress {
+        progress = false
+        for t2 in tables.Items() {
+            if placed.Has(t2.Name()) continue
+            var ready = true
+            for fk in t2.ForeignKeys().Items() {
+                if fk.RefTable() != t2.Name() && names.Has(fk.RefTable()) && !placed.Has(fk.RefTable()) {
+                    ready = false
+                }
+            }
+            if !ready continue
+            ordered.Add(t2.Clone())
+            discard placed.Add(t2.Name())
+            progress = true
+        }
+    }
+    for t2 in tables.Items() {
+        if !placed.Has(t2.Name()) {
+            ordered.Add(t2.Clone())
+        }
+    }
+    return ordered
+}
+
+fn RemoteTransferImportRows(e Engine, schema String, table String, data DataTable, targetColumns cells.List<String>, cancellable streams.Cancellable, progress Progress) Result<i64, values.Fault> {
+    var names = cells.Texts()
+    var src = cells.Ints()
+    var i = 0
+    while i < targetColumns.Size() && i < data.Columns().Size() {
+        if targetColumns.At(i) == "" {
+            i += 1
+            continue
+        }
+        names.Add(targetColumns.At(i))
+        src.Add(i)
+        i += 1
+    }
+    if names.Size() == 0 {
+        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.Tr("Choose at least one column to import.")))
+    }
+    const useDefault = values.FlagsFilled(names.Size(), false)
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = e.DescribeTable(schema, table, cancellable) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const info = got.Clone()
+        for k in range(0, names.Size(), 1) {
+            const c = info.Find(names.At(k))
+            useDefault.Set(k, !c.IsNull() && (c.AutoIncrement() || !c.Nullable() && c.DefaultExpr() != ""))
+        }
+        break
+    }
+    match failure {
+        Some(err): {
+            if EnginesIsCancelled(err) {
+                return .Err(err.Clone())
+            }
+        }
+        None: {}
+    }
+    const target = e.Qualified(schema, table)
+    var n i64 = 0
+    const done = e.BeginTransaction(cancellable) else fault { return .Err(fault) }
+    discard done
+    var failure2 Option<values.Fault> = .None
+    while true {
+        for row in data.Rows().Items() {
+            var p = cells.Handles<DbValue>()
+            var cols = cells.Texts()
+            var marks = cells.Texts()
+            for k in range(0, src.Size(), 1) {
+                var v = row.Get(src.At(k))
+                const empty = v.IsNullValue() || v.Kind() == ValueKind.Text && cells.IsText(v.TextValue(), "")
+                if empty && useDefault.At(k) continue
+                if empty {
+                    v = NewDbValueNull()
+                }
+                cols.Add(e.QuoteIdent(names.At(k)))
+                p.Add(v.Clone())
+                marks.Add(e.Placeholder(p.Size()))
+            }
+            var sql Option<String> = .None
+            if cols.Size() == 0 {
+                sql = .Some("INSERT INTO " + target + " () VALUES ()") if e.Kind() == EngineKind.Mysql else .Some("INSERT INTO " + target + " DEFAULT VALUES")
+            } else {
+                sql = .Some("INSERT INTO " + target + " (" + cells.Join(", ", cols) + ") VALUES (" + cells.Join(", ", marks) + ")")
+            }
+            const got = e.Execute(cells.OrEmpty(sql), p, cancellable, -1) else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            n = n + 1
+            if !progress.IsNull() && n % 500 == 0 {
+                progress.Call(n)
+            }
+        }
+        if !failure2.IsNone() break
+        const done2 = e.Commit(cancellable) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        discard done2
+        break
+    }
+    match failure2 {
+        Some(err): {
+            var failure3 Option<values.Fault> = .None
+            while true {
+                const done2 = e.Rollback(streams.NoCancellable()) else fault {
+                    failure3 = .Some(fault)
+                    break
+                }
+                discard done2
+                break
+            }
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill2(i18n.Tr("Row %lld could not be imported: %s"), format.I64(n + 1), err.Message)))
+        }
+        None: {}
+    }
+    if !progress.IsNull() {
+        progress.Call(n)
+    }
+    return .Ok(n)
+}
+
+fn RemoteTransferRunScript(e Engine, sql String, cancellable streams.Cancellable) Result<i64, values.Fault> {
+    var n i64 = 0
+    const list = SqlScriptSplit(sql, e.Kind())
+    var wrap = e.Kind() == EngineKind.Sqlite && list.Size() > 1
+    for st in list.Items() {
+        const head = values.Up(cells.Strip(SqlScriptStripComments(st.Text())))
+        if strings.StartsWith(head, "BEGIN") || strings.StartsWith(head, "COMMIT") || strings.StartsWith(head, "END") || strings.StartsWith(head, "ROLLBACK") || strings.StartsWith(head, "PRAGMA") || strings.StartsWith(head, "VACUUM") || strings.StartsWith(head, "SAVEPOINT") {
+            wrap = false
+        }
+    }
+    if wrap {
+        const done = e.BeginTransaction(cancellable) else fault { return .Err(fault) }
+        discard done
+    }
+    var failure Option<values.Fault> = .None
+    while true {
+        for st2 in list.Items() {
+            const got = e.Execute(st2.Text(), cells.NullList<DbValue>(), cancellable, -1) else fault {
+                failure = .Some(fault)
+                break
+            }
+            n = n + 1
+        }
+        if !failure.IsNone() break
+        if wrap {
+            const done = e.Commit(cancellable) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+        }
+        break
+    }
+    match failure {
+        Some(err): {
+            if wrap {
+                var failure2 Option<values.Fault> = .None
+                while true {
+                    const done = e.Rollback(streams.NoCancellable()) else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    discard done
+                    break
+                }
+            }
+            return .Err(err.Clone())
+        }
+        None: {}
+    }
+    return .Ok(n)
+}
+
+struct clientStoreData {
+    made bool
+}
+
+struct ClientStore implements cells.Handle<ClientStore> {
+    cell cells.Cell<clientStoreData>
+
+    fn Clone(self) ClientStore { ClientStore { cell = self.cell.Clone() } }
+
+    fn Same(self, other ClientStore) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoClientStore() ClientStore { ClientStore { cell = cells.NullCell<clientStoreData>() } }
+
+fn clientStoreFields() clientStoreData {
+
+    clientStoreData {
+        made = true
+    }
+}
+
+fn freshClientStore() ClientStore {
+
+    ClientStore { cell = cells.NewCell(clientStoreFields()) }
+}
+
+fn NewClientStore() ClientStore {
+    const made = freshClientStore()
+    made
+}
+
+fn ClientStoreConfigDir() String {
+    const over = values.EnvironmentText("SDB_CONFIG_DIR")
+    if !over.IsNone() && !cells.IsText(over, "") return cells.OrEmpty(over)
+    return values.JoinPath([values.UserConfigDirectory(), "singularity-database"])
+}
+
+fn ClientStorePath(name String) String {
+    return values.JoinPath([ClientStoreConfigDir(), strings.Copy(name)])
+}
+
+fn ClientStoreLoad(name String) jsondoc.Node {
+    var failure Option<values.Fault> = .None
+    while true {
+        const parser = jsondoc.NewParser()
+        const got = parser.LoadFromFile(ClientStorePath(name)) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const kept = parser.GetRoot()
+        var safe jsondoc.Node = jsondoc.NoNode()
+        if !kept.IsNull() {
+            safe = kept.Clone()
+        }
+        return safe.Clone()
+    }
+    match failure {
+        Some(e): {
+            return jsondoc.NoNode()
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn ClientStoreSave(name String, root jsondoc.Node) Result<bool, values.Fault> {
+    discard values.MakeDirectories(ClientStoreConfigDir())
+    const gen = jsondoc.NewGenerator()
+    gen.SetPretty(true)
+    discard gen.IsNull()
+    gen.SetRoot(root)
+    const data = gen.ToData()
+    const done = values.WriteFile(ClientStorePath(name), values.OctetsOfText(data)) else fault { return .Err(fault) }
+    discard done
+    discard gio.Chmod(ClientStorePath(name), 384)
+    .Ok(true)
+}
+
+struct connectionStoreData {
+    items cells.List<ConnectionConfig>
+    changedEvent cells.Signal<bool>
+}
+
+struct ConnectionStore implements cells.Handle<ConnectionStore> {
+    cell cells.Cell<connectionStoreData>
+
+    fn Clone(self) ConnectionStore { ConnectionStore { cell = self.cell.Clone() } }
+
+    fn Same(self, other ConnectionStore) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Items(self) cells.List<ConnectionConfig> { cells.Read(self.cell, fn(data connectionStoreData) cells.List<ConnectionConfig> { data.items.Clone() }) }
+
+    fn SetItems(self, value cells.List<ConnectionConfig>) void { self.cell.Edit(fn(&data connectionStoreData) void capture(value) { data.items = value.Clone() }) }
+
+    fn OnChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data connectionStoreData) cells.Signal<bool> { data.changedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitChanged(self) void { cells.Read(self.cell, fn(data connectionStoreData) cells.Signal<bool> { data.changedEvent.Clone() }).Emit(true) }
+
+    fn ForgetChanged(self, id u64) void { cells.Read(self.cell, fn(data connectionStoreData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data connectionStoreData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Load(self) void {
+        self.Items().Clear()
+        const root = ClientStoreLoad("connections.json")
+        if root.IsNull() || root.GetNodeType() != jsondoc.NodeType.Array return
+        for node in root.GetArray().GetElements().Items() {
+            if node.GetNodeType() != jsondoc.NodeType.Object continue
+            self.Items().Add(ConnectionStoreFromJson(node.GetObject()))
+        }
+    }
+
+    fn Save(self) Result<bool, values.Fault> {
+        const arr = jsondoc.NewArray()
+        for c in self.Items().Items() {
+            arr.AddElement(ConnectionStoreToJson(c))
+        }
+        const root = jsondoc.NewNode(jsondoc.NodeType.Array)
+        root.SetArray(arr)
+        const done = ClientStoreSave("connections.json", root) else fault { return .Err(fault) }
+        discard done
+        self.EmitChanged()
+        .Ok(true)
+    }
+
+    fn Find(self, id String) ConnectionConfig {
+        for c in self.Items().Items() {
+            if c.IdValue() == id return c
+        }
+        return NoConnectionConfig()
+    }
+
+    fn Put(self, c ConnectionConfig) Result<bool, values.Fault> {
+        if c.IdValue() == "" {
+            c.SetIdValue(values.NewUuid())
+        }
+        var k = 0
+        while k < self.Items().Size() {
+            if self.Items().At(k).IdValue() == c.IdValue() {
+                self.Items().Set(k, c.Clone())
+                const done = self.Save() else fault { return .Err(fault) }
+                discard done
+                return .Ok(true)
+            }
+            k += 1
+        }
+        self.Items().Add(c.Clone())
+        const done = self.Save() else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn Remove(self, id String) Result<bool, values.Fault> {
+        var k = 0
+        while k < self.Items().Size() {
+            if self.Items().At(k).IdValue() == id {
+                discard self.Items().RemoveAt(k)
+                break
+            }
+            k += 1
+        }
+        const done = self.Save() else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+}
+
+fn NoConnectionStore() ConnectionStore { ConnectionStore { cell = cells.NullCell<connectionStoreData>() } }
+
+fn connectionStoreFields() connectionStoreData {
+
+    connectionStoreData {
+        items = cells.Handles<ConnectionConfig>()
+        changedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshConnectionStore() ConnectionStore {
+
+    ConnectionStore { cell = cells.NewCell(connectionStoreFields()) }
+}
+
+fn NewConnectionStore() ConnectionStore {
+    const made = freshConnectionStore()
+    made
+}
+
+@threadlocal
+var connectionStoreInstanceKept ConnectionStore = NoConnectionStore()
+
+fn ConnectionStoreInstance() ConnectionStore { connectionStoreInstanceKept.With(fn(value ConnectionStore) ConnectionStore { value.Clone() }) }
+
+fn SetConnectionStoreInstance(fresh ConnectionStore) void {
+    connectionStoreInstanceKept.Edit(fn(&value ConnectionStore) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn ConnectionStoreGetDefault() ConnectionStore {
+    if ConnectionStoreInstance().IsNull() {
+        SetConnectionStoreInstance(NewConnectionStore())
+        ConnectionStoreInstance().Load()
+    }
+    return ConnectionStoreInstance()
+}
+
+fn ConnectionStoreS(o jsondoc.Object, k String, d String) String {
+    if !o.HasMember(k) return strings.Copy(d)
+    const v = o.GetStringMemberWithDefault(k, d)
+    if false return strings.Copy(d)
+    return v
+}
+
+fn ConnectionStoreI(o jsondoc.Object, k String, d i32) i32 {
+    return values.IntOfI64(o.GetIntMemberWithDefault(k, i64.From(d))) if o.HasMember(k) else d
+}
+
+fn ConnectionStoreB(o jsondoc.Object, k String) bool {
+    return o.HasMember(k) && o.GetBooleanMemberWithDefault(k, false)
+}
+
+fn ConnectionStoreFromJson(o jsondoc.Object) ConnectionConfig {
+    const c = NewConnectionConfig()
+    c.SetIdValue(ConnectionStoreS(o, "id", ""))
+    c.SetName(ConnectionStoreS(o, "name", ""))
+    c.SetKind(EngineKindFromId(ConnectionStoreS(o, "kind", "postgresql")))
+    c.SetHost(ConnectionStoreS(o, "host", "127.0.0.1"))
+    c.SetPort(ConnectionStoreI(o, "port", 0))
+    c.SetUser(ConnectionStoreS(o, "user", ""))
+    c.SetDatabase(ConnectionStoreS(o, "database", ""))
+    c.SetSocketPath(ConnectionStoreS(o, "socket", ""))
+    c.SetFilePath(ConnectionStoreS(o, "file", ""))
+    c.SetSslMode(SslModeFromId(ConnectionStoreS(o, "sslmode", "prefer")))
+    c.SetSslCaFile(ConnectionStoreS(o, "sslrootcert", ""))
+    c.SetSshEnabled(ConnectionStoreB(o, "ssh"))
+    c.SetSshHost(ConnectionStoreS(o, "ssh_host", ""))
+    c.SetSshPort(ConnectionStoreI(o, "ssh_port", 22))
+    c.SetSshUser(ConnectionStoreS(o, "ssh_user", ""))
+    c.SetSshKeyFile(ConnectionStoreS(o, "ssh_key", ""))
+    c.SetSshUsePassword(ConnectionStoreB(o, "ssh_password"))
+    c.SetColor(ConnectionStoreS(o, "color", ""))
+    c.SetReadOnly(ConnectionStoreB(o, "read_only"))
+    c.SetConnectTimeout(ConnectionStoreI(o, "timeout", 10))
+    if c.IdValue() == "" {
+        c.SetIdValue(values.NewUuid())
+    }
+    return c
+}
+
+fn ConnectionStoreToJson(c ConnectionConfig) jsondoc.Node {
+    const bld = jsondoc.NewBuilder()
+    bld.BeginObject()
+    bld.SetMemberName("id")
+    bld.AddStringValue(c.IdValue())
+    bld.SetMemberName("name")
+    bld.AddStringValue(c.Name())
+    bld.SetMemberName("kind")
+    bld.AddStringValue(c.Kind().IdValue())
+    bld.SetMemberName("host")
+    bld.AddStringValue(c.Host())
+    bld.SetMemberName("port")
+    bld.AddIntValue(i64.From(c.Port()))
+    bld.SetMemberName("user")
+    bld.AddStringValue(c.User())
+    bld.SetMemberName("database")
+    bld.AddStringValue(c.Database())
+    bld.SetMemberName("socket")
+    bld.AddStringValue(c.SocketPath())
+    bld.SetMemberName("file")
+    bld.AddStringValue(c.FilePath())
+    bld.SetMemberName("sslmode")
+    bld.AddStringValue(c.SslMode().IdValue())
+    bld.SetMemberName("sslrootcert")
+    bld.AddStringValue(c.SslCaFile())
+    bld.SetMemberName("ssh")
+    bld.AddBooleanValue(c.SshEnabled())
+    bld.SetMemberName("ssh_host")
+    bld.AddStringValue(c.SshHost())
+    bld.SetMemberName("ssh_port")
+    bld.AddIntValue(i64.From(c.SshPort()))
+    bld.SetMemberName("ssh_user")
+    bld.AddStringValue(c.SshUser())
+    bld.SetMemberName("ssh_key")
+    bld.AddStringValue(c.SshKeyFile())
+    bld.SetMemberName("ssh_password")
+    bld.AddBooleanValue(c.SshUsePassword())
+    bld.SetMemberName("color")
+    bld.AddStringValue(c.Color())
+    bld.SetMemberName("read_only")
+    bld.AddBooleanValue(c.ReadOnly())
+    bld.SetMemberName("timeout")
+    bld.AddIntValue(i64.From(c.ConnectTimeout()))
+    bld.EndObject()
+    return bld.GetRoot()
+}
+
+struct historyEntryData {
+    sql String
+    time i64
+    elapsedMs f64
+    ok bool
+    database String
+}
+
+struct HistoryEntry implements cells.Handle<HistoryEntry> {
+    cell cells.Cell<historyEntryData>
+
+    fn Clone(self) HistoryEntry { HistoryEntry { cell = self.cell.Clone() } }
+
+    fn Same(self, other HistoryEntry) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Sql(self) String { cells.Read(self.cell, fn(data historyEntryData) String { strings.Copy(data.sql) }) }
+
+    fn SetSql(self, value String) void { self.cell.Edit(fn(&data historyEntryData) void capture(value) { data.sql = strings.Copy(value) }) }
+
+    fn Time(self) i64 { cells.Read(self.cell, fn(data historyEntryData) i64 { data.time }) }
+
+    fn SetTime(self, value i64) void { self.cell.Edit(fn(&data historyEntryData) void capture(value) { data.time = value }) }
+
+    fn ElapsedMs(self) f64 { cells.Read(self.cell, fn(data historyEntryData) f64 { data.elapsedMs }) }
+
+    fn SetElapsedMs(self, value f64) void { self.cell.Edit(fn(&data historyEntryData) void capture(value) { data.elapsedMs = value }) }
+
+    fn Ok(self) bool { cells.Read(self.cell, fn(data historyEntryData) bool { data.ok }) }
+
+    fn SetOk(self, value bool) void { self.cell.Edit(fn(&data historyEntryData) void capture(value) { data.ok = value }) }
+
+    fn Database(self) String { cells.Read(self.cell, fn(data historyEntryData) String { strings.Copy(data.database) }) }
+
+    fn SetDatabase(self, value String) void { self.cell.Edit(fn(&data historyEntryData) void capture(value) { data.database = strings.Copy(value) }) }
+}
+
+fn NoHistoryEntry() HistoryEntry { HistoryEntry { cell = cells.NullCell<historyEntryData>() } }
+
+fn historyEntryFields() historyEntryData {
+
+    historyEntryData {
+        sql = ""
+        time = 0
+        elapsedMs = 0.0
+        ok = false
+        database = ""
+    }
+}
+
+fn freshHistoryEntry() HistoryEntry {
+
+    HistoryEntry { cell = cells.NewCell(historyEntryFields()) }
+}
+
+fn NewHistoryEntry(sql String, time i64, elapsedMs f64, ok bool, database String) HistoryEntry {
+    const made = freshHistoryEntry()
+    made.SetSql(strings.Copy(sql))
+    made.SetTime(time)
+    made.SetElapsedMs(elapsedMs)
+    made.SetOk(ok)
+    made.SetDatabase(strings.Copy(database))
+    made
+}
+
+struct queryHistoryData {
+    connectionId String
+    entries cells.List<HistoryEntry>
+}
+
+struct QueryHistory implements cells.Handle<QueryHistory> {
+    cell cells.Cell<queryHistoryData>
+
+    fn Clone(self) QueryHistory { QueryHistory { cell = self.cell.Clone() } }
+
+    fn Same(self, other QueryHistory) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn ConnectionId(self) String { cells.Read(self.cell, fn(data queryHistoryData) String { strings.Copy(data.connectionId) }) }
+
+    fn SetConnectionId(self, value String) void { self.cell.Edit(fn(&data queryHistoryData) void capture(value) { data.connectionId = strings.Copy(value) }) }
+
+    fn Entries(self) cells.List<HistoryEntry> { cells.Read(self.cell, fn(data queryHistoryData) cells.List<HistoryEntry> { data.entries.Clone() }) }
+
+    fn SetEntries(self, value cells.List<HistoryEntry>) void { self.cell.Edit(fn(&data queryHistoryData) void capture(value) { data.entries = value.Clone() }) }
+
+    fn FileName(self) String {
+        const safe = values.Replaced(values.Replaced(self.ConnectionId(), "/", "_"), "..", "_")
+        return "history-" + safe + ".json"
+    }
+
+    fn Add(self, sql String, elapsedMs f64, ok bool, database String) void {
+        const s = cells.Strip(sql)
+        if s == "" return
+        if self.Entries().Size() > 0 && self.Entries().At(0).Sql() == s {
+            discard self.Entries().RemoveAt(0)
+        }
+        self.Entries().Insert(0, NewHistoryEntry(s, values.RealMicros() / 1000000, elapsedMs, ok, database))
+        while self.Entries().Size() > QueryHistoryLimit() {
+            discard self.Entries().RemoveAt(self.Entries().Size() - 1)
+        }
+        self.Save()
+    }
+
+    fn Clear(self) void {
+        self.Entries().Clear()
+        self.Save()
+    }
+
+    fn Save(self) void {
+        const arr = jsondoc.NewArray()
+        for e in self.Entries().Items() {
+            const o = jsondoc.NewObject()
+            o.SetStringMember("sql", e.Sql())
+            o.SetIntMember("time", e.Time())
+            o.SetDoubleMember("ms", e.ElapsedMs())
+            o.SetBooleanMember("ok", e.Ok())
+            o.SetStringMember("db", e.Database())
+            arr.AddObjectElement(o)
+        }
+        const root = jsondoc.NewNode(jsondoc.NodeType.Array)
+        root.SetArray(arr)
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = ClientStoreSave(self.FileName(), root) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(e2): {
+                values.Warn("history: " + e2.Message)
+            }
+            None: {}
+        }
+    }
+}
+
+fn NoQueryHistory() QueryHistory { QueryHistory { cell = cells.NullCell<queryHistoryData>() } }
+
+fn queryHistoryFields() queryHistoryData {
+
+    queryHistoryData {
+        connectionId = ""
+        entries = cells.Handles<HistoryEntry>()
+    }
+}
+
+fn freshQueryHistory() QueryHistory {
+
+    QueryHistory { cell = cells.NewCell(queryHistoryFields()) }
+}
+
+fn NewQueryHistory(connectionId String) QueryHistory {
+    const made = freshQueryHistory()
+    made.SetConnectionId(strings.Copy(connectionId))
+    const root = ClientStoreLoad(made.FileName())
+    if root.IsNull() || root.GetNodeType() != jsondoc.NodeType.Array return
+    for n in root.GetArray().GetElements().Items() {
+        const o = n.GetObject()
+        if o.IsNull() continue
+        made.Entries().Add(NewHistoryEntry(o.GetStringMemberWithDefault("sql", ""), o.GetIntMemberWithDefault("time", 0), o.GetDoubleMemberWithDefault("ms", 0.0), o.GetBooleanMemberWithDefault("ok", true), o.GetStringMemberWithDefault("db", "")))
+    }
+    made
+}
+
+fn QueryHistoryLimit() i32 { 500 }
+
+struct snippetData {
+    name String
+    sql String
+}
+
+struct Snippet implements cells.Handle<Snippet> {
+    cell cells.Cell<snippetData>
+
+    fn Clone(self) Snippet { Snippet { cell = self.cell.Clone() } }
+
+    fn Same(self, other Snippet) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data snippetData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data snippetData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Sql(self) String { cells.Read(self.cell, fn(data snippetData) String { strings.Copy(data.sql) }) }
+
+    fn SetSql(self, value String) void { self.cell.Edit(fn(&data snippetData) void capture(value) { data.sql = strings.Copy(value) }) }
+}
+
+fn NoSnippet() Snippet { Snippet { cell = cells.NullCell<snippetData>() } }
+
+fn snippetFields() snippetData {
+
+    snippetData {
+        name = ""
+        sql = ""
+    }
+}
+
+fn freshSnippet() Snippet {
+
+    Snippet { cell = cells.NewCell(snippetFields()) }
+}
+
+fn NewSnippet(name String, sql String) Snippet {
+    const made = freshSnippet()
+    made.SetName(strings.Copy(name))
+    made.SetSql(strings.Copy(sql))
+    made
+}
+
+struct snippetStoreData {
+    items cells.List<Snippet>
+    changedEvent cells.Signal<bool>
+}
+
+struct SnippetStore implements cells.Handle<SnippetStore> {
+    cell cells.Cell<snippetStoreData>
+
+    fn Clone(self) SnippetStore { SnippetStore { cell = self.cell.Clone() } }
+
+    fn Same(self, other SnippetStore) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Items(self) cells.List<Snippet> { cells.Read(self.cell, fn(data snippetStoreData) cells.List<Snippet> { data.items.Clone() }) }
+
+    fn SetItems(self, value cells.List<Snippet>) void { self.cell.Edit(fn(&data snippetStoreData) void capture(value) { data.items = value.Clone() }) }
+
+    fn OnChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data snippetStoreData) cells.Signal<bool> { data.changedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitChanged(self) void { cells.Read(self.cell, fn(data snippetStoreData) cells.Signal<bool> { data.changedEvent.Clone() }).Emit(true) }
+
+    fn ForgetChanged(self, id u64) void { cells.Read(self.cell, fn(data snippetStoreData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data snippetStoreData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Put(self, name String, sql String) Result<bool, values.Fault> {
+        for s in self.Items().Items() {
+            if s.Name() == name {
+                s.SetSql(strings.Copy(sql))
+                const done = self.Save() else fault { return .Err(fault) }
+                discard done
+                return .Ok(true)
+            }
+        }
+        self.Items().Add(NewSnippet(name, sql))
+        self.Items().Sort(fn(a Snippet, b Snippet) i32 {
+            values.Collate(a.Name(), b.Name())
+        })
+        const done = self.Save() else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn Remove(self, name String) Result<bool, values.Fault> {
+        var i = 0
+        while i < self.Items().Size() {
+            if self.Items().At(i).Name() == name {
+                discard self.Items().RemoveAt(i)
+                break
+            }
+            i += 1
+        }
+        const done = self.Save() else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn Save(self) Result<bool, values.Fault> {
+        const arr = jsondoc.NewArray()
+        for s in self.Items().Items() {
+            const o = jsondoc.NewObject()
+            o.SetStringMember("name", s.Name())
+            o.SetStringMember("sql", s.Sql())
+            arr.AddObjectElement(o)
+        }
+        const root = jsondoc.NewNode(jsondoc.NodeType.Array)
+        root.SetArray(arr)
+        const done = ClientStoreSave("snippets.json", root) else fault { return .Err(fault) }
+        discard done
+        self.EmitChanged()
+        .Ok(true)
+    }
+}
+
+fn NoSnippetStore() SnippetStore { SnippetStore { cell = cells.NullCell<snippetStoreData>() } }
+
+fn snippetStoreFields() snippetStoreData {
+
+    snippetStoreData {
+        items = cells.Handles<Snippet>()
+        changedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshSnippetStore() SnippetStore {
+
+    SnippetStore { cell = cells.NewCell(snippetStoreFields()) }
+}
+
+fn NewSnippetStore() SnippetStore {
+    const made = freshSnippetStore()
+    const root = ClientStoreLoad("snippets.json")
+    if root.IsNull() || root.GetNodeType() != jsondoc.NodeType.Array return
+    for n in root.GetArray().GetElements().Items() {
+        const o = n.GetObject()
+        if o.IsNull() continue
+        made.Items().Add(NewSnippet(o.GetStringMemberWithDefault("name", ""), o.GetStringMemberWithDefault("sql", "")))
+    }
+    made
+}
+
+@threadlocal
+var snippetStoreInstanceKept SnippetStore = NoSnippetStore()
+
+fn SnippetStoreInstance() SnippetStore { snippetStoreInstanceKept.With(fn(value SnippetStore) SnippetStore { value.Clone() }) }
+
+fn SetSnippetStoreInstance(fresh SnippetStore) void {
+    snippetStoreInstanceKept.Edit(fn(&value SnippetStore) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn SnippetStoreGetDefault() SnippetStore {
+    if SnippetStoreInstance().IsNull() {
+        SetSnippetStoreInstance(NewSnippetStore())
+    }
+    return SnippetStoreInstance()
+}
+
+struct sshTunnelData {
+    sshBinary String
+    askpassProgram String
+    extraOptions cells.List<String>
+    process streams.Subprocess
+    stderrText String
+    localPort i32
+    lastPid String
+}
+
+struct SshTunnel implements cells.Handle<SshTunnel> {
+    cell cells.Cell<sshTunnelData>
+
+    fn Clone(self) SshTunnel { SshTunnel { cell = self.cell.Clone() } }
+
+    fn Same(self, other SshTunnel) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn SshBinary(self) String { cells.Read(self.cell, fn(data sshTunnelData) String { strings.Copy(data.sshBinary) }) }
+
+    fn SetSshBinary(self, value String) void { self.cell.Edit(fn(&data sshTunnelData) void capture(value) { data.sshBinary = strings.Copy(value) }) }
+
+    fn AskpassProgram(self) String { cells.Read(self.cell, fn(data sshTunnelData) String { strings.Copy(data.askpassProgram) }) }
+
+    fn SetAskpassProgram(self, value String) void { self.cell.Edit(fn(&data sshTunnelData) void capture(value) { data.askpassProgram = strings.Copy(value) }) }
+
+    fn ExtraOptions(self) cells.List<String> { cells.Read(self.cell, fn(data sshTunnelData) cells.List<String> { data.extraOptions.Clone() }) }
+
+    fn SetExtraOptions(self, value cells.List<String>) void { self.cell.Edit(fn(&data sshTunnelData) void capture(value) { data.extraOptions = value.Clone() }) }
+
+    fn Process(self) streams.Subprocess { cells.Read(self.cell, fn(data sshTunnelData) streams.Subprocess { data.process.Clone() }) }
+
+    fn SetProcess(self, value streams.Subprocess) void { self.cell.Edit(fn(&data sshTunnelData) void capture(value) { data.process = value.Clone() }) }
+
+    fn StderrText(self) String { cells.Read(self.cell, fn(data sshTunnelData) String { strings.Copy(data.stderrText) }) }
+
+    fn SetStderrText(self, value String) void { self.cell.Edit(fn(&data sshTunnelData) void capture(value) { data.stderrText = strings.Copy(value) }) }
+
+    fn LocalPort(self) i32 { cells.Read(self.cell, fn(data sshTunnelData) i32 { data.localPort }) }
+
+    fn SetLocalPort(self, value i32) void { self.cell.Edit(fn(&data sshTunnelData) void capture(value) { data.localPort = value }) }
+
+    fn LastPid(self) String { cells.Read(self.cell, fn(data sshTunnelData) String { strings.Copy(data.lastPid) }) }
+
+    fn SetLastPid(self, value String) void { self.cell.Edit(fn(&data sshTunnelData) void capture(value) { data.lastPid = strings.Copy(value) }) }
+
+    fn Running(self) bool {
+        return !self.Process().IsNull() && !self.Process().Identifier().IsNone()
+    }
+
+    fn Command(self, c ConnectionConfig, port i32) cells.List<String> {
+        const target = "" if c.SocketPath() != "" && c.Kind() != EngineKind.Sqlite else ("127.0.0.1" if c.Host() == "" else c.Host()) + ":" + format.I32(c.EffectivePort())
+        var remoteSocket = c.SocketPath()
+        if c.Kind() == EngineKind.Postgresql && remoteSocket != "" && !strings.EndsWith(remoteSocket, ".s.PGSQL." + format.I32(c.EffectivePort())) {
+            remoteSocket = values.JoinPath([strings.Copy(remoteSocket), ".s.PGSQL." + format.I32(c.EffectivePort())])
+        }
+        var argv = cells.TextsOf([self.SshBinary(), "-N", "-T", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30", "-o", "ConnectTimeout=" + format.I32(c.ConnectTimeout() if c.ConnectTimeout() > 0 else 10), "-o", "StrictHostKeyChecking=accept-new", "-o", "BatchMode=no" if c.SshUsePassword() else "BatchMode=yes", "-p", format.I32(c.SshPort())])
+        if c.SshUsePassword() {
+            argv.Add("-o")
+            argv.Add("PreferredAuthentications=password,keyboard-interactive")
+            argv.Add("-o")
+            argv.Add("PubkeyAuthentication=no")
+            argv.Add("-o")
+            argv.Add("NumberOfPasswordPrompts=1")
+        }
+        if c.SshKeyFile() != "" {
+            argv.Add("-i")
+            argv.Add(c.SshKeyFile())
+            argv.Add("-o")
+            argv.Add("IdentitiesOnly=yes")
+        }
+        for o in self.ExtraOptions().Items() {
+            argv.Add(strings.Copy(o))
+        }
+        argv.Add("-L")
+        argv.Add("127.0.0.1:" + format.I32(port) + ":" + target if target != "" else "127.0.0.1:" + format.I32(port) + ":" + remoteSocket)
+        argv.Add((c.SshUser() + "@" if c.SshUser() != "" else "") + c.SshHost())
+        return argv.Copy()
+    }
+
+    fn Start(self, c ConnectionConfig, password Option<String>, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        if c.SshHost() == "" {
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Tr("Enter the SSH server.")))
+        }
+        const got = SshTunnelFreePort() else fault { return .Err(fault) }
+        self.SetLocalPort(got)
+        const launcher = streams.NewSubprocessLauncher((1 | 8) | 16)
+        if c.SshUsePassword() {
+            var helper = self.AskpassProgram()
+            if helper == "" {
+                helper = readLink("/proc/self/exe")
+            }
+            launcher.Setenv("SSH_ASKPASS", helper, true)
+            launcher.Setenv("SSH_ASKPASS_REQUIRE", "force", true)
+            launcher.Setenv(SshTunnelAskpassEnv(), cells.Or(password, ""), true)
+            if values.EnvironmentText("DISPLAY").IsNone() {
+                launcher.Setenv("DISPLAY", ":0", true)
+            }
+        } else {
+            launcher.Unsetenv("SSH_ASKPASS")
+            launcher.Unsetenv(SshTunnelAskpassEnv())
+        }
+        launcher.SetDeathSignal(15)
+        const got2 = launcher.Spawnv(self.Command(c, self.LocalPort())) else fault { return .Err(fault) }
+        self.SetProcess(got2.Clone())
+        self.SetLastPid(cells.Or(self.Process().Identifier(), ""))
+        const owner = self.Clone()
+        fibers.Start(fn() void capture($owner) {
+            owner.ReadStderr()
+        })
+        const deadline = values.MonotonicMicros() + i64.From(c.ConnectTimeout() + 5 if c.ConnectTimeout() > 0 else 15) * 1000000
+        while true {
+            if !cancellable.IsNull() && cancellable.IsCancelled() {
+                self.Stop()
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CANCELLED", i18n.Tr("Connecting was cancelled.")))
+            }
+            if self.Process().Identifier().IsNone() {
+                self.WaitStderr()
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill1(i18n.Tr("The SSH tunnel could not be opened: %s"), self.SshError())))
+            }
+            if SshTunnelPortOpen(self.LocalPort()) return .Ok(true)
+            if values.MonotonicMicros() > deadline {
+                self.Stop()
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill1(i18n.Tr("The SSH tunnel did not open in time: %s"), self.SshError())))
+            }
+            SshTunnelSleep(100)
+        }
+        .Ok(true)
+    }
+
+    fn SshError(self) String {
+        const t = cells.Strip(self.StderrText())
+        var lines = cells.Texts()
+        for l in cells.Split(t, "\n", 0).Items() {
+            const s = cells.Strip(l)
+            if s == "" || strings.StartsWith(s, "Warning: Permanently added") continue
+            lines.Add(strings.Copy(s))
+        }
+        if lines.Size() == 0 return i18n.Tr("ssh exited without a message")
+        return cells.Join(" ", lines)
+    }
+
+    fn ReadStderr(self) void {
+        if self.Process().IsNull() return
+        const input = self.Process().StderrPipe().Clone()
+        var failure Option<values.Fault> = .None
+        while true {
+            var line Option<String> = .None
+            while true {
+                const got = input.ReadLine(streams.NoCancellable()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                line = cells.CopyOption(got)
+                if !(!line.IsNone()) break
+                self.SetStderrText(self.StderrText() + (cells.OrEmpty(line) + "\n"))
+            }
+            break
+        }
+    }
+
+    fn WaitStderr(self) void {
+        for k in range(0, 20, 1) {
+            if self.StderrText() != "" return
+            SshTunnelSleep(25)
+        }
+    }
+
+    fn Stop(self) void {
+        if !self.Process().IsNull() && !self.Process().Identifier().IsNone() {
+            self.Process().SendSignal(15)
+        }
+        self.SetProcess(streams.NoSubprocess())
+    }
+}
+
+fn NoSshTunnel() SshTunnel { SshTunnel { cell = cells.NullCell<sshTunnelData>() } }
+
+fn sshTunnelFields() sshTunnelData {
+
+    sshTunnelData {
+        sshBinary = "ssh"
+        askpassProgram = ""
+        extraOptions = cells.Texts()
+        process = streams.NoSubprocess()
+        stderrText = ""
+        localPort = 0
+        lastPid = ""
+    }
+}
+
+fn freshSshTunnel() SshTunnel {
+
+    SshTunnel { cell = cells.NewCell(sshTunnelFields()) }
+}
+
+fn NewSshTunnel() SshTunnel {
+    const made = freshSshTunnel()
+    made
+}
+
+fn SshTunnelAskpassEnv() String { "SINGULARITY_DATABASE_ASKPASS" }
+
+fn SshTunnelHandleAskpass() bool {
+    const secret = values.EnvironmentText(SshTunnelAskpassEnv())
+    if secret.IsNone() return false
+    values.Print(cells.OrEmpty(secret) + "\n")
+    return true
+}
+
+fn SshTunnelFreePort() Result<i32, values.Fault> {
+    streams.FreePort()
+}
+
+fn SshTunnelSleep(ms u32) void {
+    fibers.Sleep(ms)
+}
+
+fn SshTunnelPortOpen(port i32) bool {
+    var failure Option<values.Fault> = .None
+    while true {
+        const client = streams.NewSocketClient()
+        client.Timeout = 1
+        const got = client.Connect(streams.HostAddress("127.0.0.1", values.UshortOfI32(port)), streams.NoCancellable()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const conn = got.Clone()
+        const got2 = conn.Close(streams.NoCancellable()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        return true
+    }
+    match failure {
+        Some(e): {
+            return false
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+struct clientSessionData {
+    config ConnectionConfig
+    engine Engine
+    tunnel SshTunnel
+    history QueryHistory
+    sshBinary String
+    sshExtraOptions cells.List<String>
+}
+
+struct ClientSession implements cells.Handle<ClientSession> {
+    cell cells.Cell<clientSessionData>
+
+    fn Clone(self) ClientSession { ClientSession { cell = self.cell.Clone() } }
+
+    fn Same(self, other ClientSession) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Config(self) ConnectionConfig { cells.Read(self.cell, fn(data clientSessionData) ConnectionConfig { data.config.Clone() }) }
+
+    fn SetConfig(self, value ConnectionConfig) void { self.cell.Edit(fn(&data clientSessionData) void capture(value) { data.config = value.Clone() }) }
+
+    fn Engine(self) Engine { cells.Read(self.cell, fn(data clientSessionData) Engine { data.engine.Clone() }) }
+
+    fn SetEngine(self, value Engine) void { self.cell.Edit(fn(&data clientSessionData) void capture(value) { data.engine = value.Clone() }) }
+
+    fn Tunnel(self) SshTunnel { cells.Read(self.cell, fn(data clientSessionData) SshTunnel { data.tunnel.Clone() }) }
+
+    fn SetTunnel(self, value SshTunnel) void { self.cell.Edit(fn(&data clientSessionData) void capture(value) { data.tunnel = value.Clone() }) }
+
+    fn History(self) QueryHistory { cells.Read(self.cell, fn(data clientSessionData) QueryHistory { data.history.Clone() }) }
+
+    fn SetHistory(self, value QueryHistory) void { self.cell.Edit(fn(&data clientSessionData) void capture(value) { data.history = value.Clone() }) }
+
+    fn SshBinary(self) String { cells.Read(self.cell, fn(data clientSessionData) String { strings.Copy(data.sshBinary) }) }
+
+    fn SetSshBinary(self, value String) void { self.cell.Edit(fn(&data clientSessionData) void capture(value) { data.sshBinary = strings.Copy(value) }) }
+
+    fn SshExtraOptions(self) cells.List<String> { cells.Read(self.cell, fn(data clientSessionData) cells.List<String> { data.sshExtraOptions.Clone() }) }
+
+    fn SetSshExtraOptions(self, value cells.List<String>) void { self.cell.Edit(fn(&data clientSessionData) void capture(value) { data.sshExtraOptions = value.Clone() }) }
+
+    fn Connect(self, password Option<String>, sshPassword Option<String>, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        const effective = self.Config().Copy()
+        if self.Config().SshEnabled() && self.Config().Kind() != EngineKind.Sqlite {
+            const t = NewSshTunnel()
+            if self.SshBinary() != "" {
+                t.SetSshBinary(self.SshBinary())
+            }
+            t.SetExtraOptions(self.SshExtraOptions().Copy())
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = t.Start(self.Config(), sshPassword, cancellable) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                break
+            }
+            match failure {
+                Some(e): {
+                    t.Stop()
+                    return .Err(e.Clone())
+                }
+                None: {}
+            }
+            self.SetTunnel(t.Clone())
+            if effective.TlsServerName() == "" {
+                if self.Config().Host() == "127.0.0.1" || self.Config().Host() == "" {
+                    effective.SetTlsServerName(self.Config().SshHost())
+                } else {
+                    effective.SetTlsServerName(self.Config().Host())
+                }
+            }
+            effective.SetHost("127.0.0.1")
+            effective.SetPort(t.LocalPort())
+            effective.SetSocketPath("")
+        }
+        self.SetEngine(EnginesCreate(effective))
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.Engine().Open(password, cancellable) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(e): {
+                const throughTunnel = !self.Tunnel().IsNull()
+                if !self.Tunnel().IsNull() {
+                    self.Tunnel().Stop()
+                }
+                self.SetTunnel(NoSshTunnel())
+                self.SetEngine(NoEngine())
+                if throughTunnel && e.Matches("GLib.IOError") && !e.Matches("GLib.IOError.CANCELLED") {
+                    return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill1(i18n.Tr("The database server could not be reached through the SSH tunnel: %s"), e.Message)))
+                }
+                return .Err(e.Clone())
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+
+    fn Disconnect(self) void {
+        if !self.Engine().IsNull() {
+            self.Engine().CloseAsync()
+        }
+        self.SetEngine(NoEngine())
+        if !self.Tunnel().IsNull() {
+            self.Tunnel().Stop()
+        }
+        self.SetTunnel(NoSshTunnel())
+    }
+}
+
+fn NoClientSession() ClientSession { ClientSession { cell = cells.NullCell<clientSessionData>() } }
+
+fn clientSessionFields() clientSessionData {
+
+    clientSessionData {
+        config = NoConnectionConfig()
+        engine = NoEngine()
+        tunnel = NoSshTunnel()
+        history = NoQueryHistory()
+        sshBinary = ""
+        sshExtraOptions = cells.Texts()
+    }
+}
+
+fn freshClientSession() ClientSession {
+
+    ClientSession { cell = cells.NewCell(clientSessionFields()) }
+}
+
+fn NewClientSession(config ConnectionConfig) ClientSession {
+    const made = freshClientSession()
+    made.SetConfig(config.Clone())
+    made.SetHistory(NewQueryHistory(config.IdValue() if config.IdValue() != "" else "adhoc"))
+    made
+}
+
+fn ClientSessionTest(config ConnectionConfig, password Option<String>, sshPassword Option<String>, cancellable streams.Cancellable) Result<String, values.Fault> {
+    const s = NewClientSession(config)
+    const timer = values.MonotonicMicros()
+    const done = s.Connect(password, sshPassword, cancellable) else fault { return .Err(fault) }
+    discard done
+    const version = s.Engine().ServerVersion()
+    const db = s.Engine().CurrentDatabase()
+    var tls = false
+    const pg = s.Engine().AsPgEngine()
+    if !pg.IsNull() {
+        tls = pg.TlsActive()
+    }
+    const my = s.Engine().AsMysqlEngine()
+    if !my.IsNull() {
+        tls = my.TlsActive()
+    }
+    s.Disconnect()
+    const where = i18n.Fill1(i18n.Tr("database %s"), db) if db != "" else ""
+    const secure = "" if config.Kind() == EngineKind.Sqlite else (i18n.Tr("encrypted") if tls else i18n.Tr("not encrypted"))
+    var bits = cells.TextsOf([strings.Copy(version)])
+    if where != "" {
+        bits.Add(strings.Copy(where))
+    }
+    if secure != "" {
+        bits.Add(strings.Copy(secure))
+    }
+    if config.SshEnabled() {
+        bits.Add(i18n.Tr("through SSH"))
+    }
+    bits.Add(i18n.Fill1(i18n.Tr("%.0f ms"), values.Fixed(secondsSince(timer) * 1000.0, 0)))
+    return .Ok(cells.Join(", ", bits))
+}

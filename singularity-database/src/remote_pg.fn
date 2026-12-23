@@ -1,0 +1,2529 @@
+package database
+
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.streams
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct pgWriterData {
+    buf values.Octets
+}
+
+struct PgWriter implements cells.Handle<PgWriter> {
+    cell cells.Cell<pgWriterData>
+
+    fn Clone(self) PgWriter { PgWriter { cell = self.cell.Clone() } }
+
+    fn Same(self, other PgWriter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Buf(self) values.Octets { cells.Read(self.cell, fn(data pgWriterData) values.Octets { data.buf.Clone() }) }
+
+    fn SetBuf(self, value values.Octets) void { self.cell.Edit(fn(&data pgWriterData) void capture(value) { data.buf = value.Clone() }) }
+
+    fn PutByte(self, b u8) void {
+        const x = values.OctetsOfInts([i32.From(b)])
+        self.Buf().AddAll(x)
+    }
+
+    fn PutInt16(self, v i32) void {
+        const x = values.OctetsOfInts([i32.From(values.ByteOfI32((v >> 8) & 0xff)), i32.From(values.ByteOfI32(v & 0xff))])
+        self.Buf().AddAll(x)
+    }
+
+    fn PutInt32(self, v i32) void {
+        const u = values.UintOfI32(v)
+        const x = values.OctetsOfInts([i32.From(values.ByteOfU32(u >> 24)), i32.From(values.ByteOfU32((u >> 16) & 0xff)), i32.From(values.ByteOfU32((u >> 8) & 0xff)), i32.From(values.ByteOfU32(u & 0xff))])
+        self.Buf().AddAll(x)
+    }
+
+    fn PutCstr(self, s String) void {
+        self.Buf().AddAll(values.OctetsOfText(s))
+        self.PutByte(0)
+    }
+
+    fn PutBytes(self, data values.Octets) void {
+        self.Buf().AddAll(data)
+    }
+
+    fn Raw(self) values.Octets {
+        return self.Buf().Copy()
+    }
+
+    fn Finish(self, typeValue u8) values.Octets {
+        const outBuf = values.NewOctets(0)
+        if i32.From(values.SmallOfU8(typeValue)) != 0 {
+            const t = values.OctetsOfInts([i32.From(typeValue)])
+            outBuf.AddAll(t)
+        }
+        const len = values.UintOfI32(self.Buf().Size() + 4)
+        const l = values.OctetsOfInts([i32.From(values.ByteOfU32(len >> 24)), i32.From(values.ByteOfU32((len >> 16) & 0xff)), i32.From(values.ByteOfU32((len >> 8) & 0xff)), i32.From(values.ByteOfU32(len & 0xff))])
+        outBuf.AddAll(l)
+        outBuf.AddAll(self.Buf())
+        return outBuf.Clone()
+    }
+}
+
+fn NoPgWriter() PgWriter { PgWriter { cell = cells.NullCell<pgWriterData>() } }
+
+fn pgWriterFields() pgWriterData {
+
+    pgWriterData {
+        buf = values.NewOctets(0)
+    }
+}
+
+fn freshPgWriter() PgWriter {
+
+    PgWriter { cell = cells.NewCell(pgWriterFields()) }
+}
+
+fn NewPgWriter() PgWriter {
+    const made = freshPgWriter()
+    made
+}
+
+struct pgMessageData {
+    typeValue u8
+    data values.Octets
+    pos i32
+}
+
+struct PgMessage implements cells.Handle<PgMessage> {
+    cell cells.Cell<pgMessageData>
+
+    fn Clone(self) PgMessage { PgMessage { cell = self.cell.Clone() } }
+
+    fn Same(self, other PgMessage) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Type(self) u8 { cells.Read(self.cell, fn(data pgMessageData) u8 { data.typeValue }) }
+
+    fn SetType(self, value u8) void { self.cell.Edit(fn(&data pgMessageData) void capture(value) { data.typeValue = value }) }
+
+    fn Data(self) values.Octets { cells.Read(self.cell, fn(data pgMessageData) values.Octets { data.data.Clone() }) }
+
+    fn SetData(self, value values.Octets) void { self.cell.Edit(fn(&data pgMessageData) void capture(value) { data.data = value.Clone() }) }
+
+    fn Pos(self) i32 { cells.Read(self.cell, fn(data pgMessageData) i32 { data.pos }) }
+
+    fn SetPos(self, value i32) void { self.cell.Edit(fn(&data pgMessageData) void capture(value) { data.pos = value }) }
+
+    fn AtEnd(self) bool {
+        return self.Pos() >= self.Data().Size()
+    }
+
+    fn ReadByte(self) u8 {
+        if self.Pos() >= self.Data().Size() return 0
+        const before = self.Pos()
+        self.SetPos(self.Pos() + 1)
+        return self.Data().At(before)
+    }
+
+    fn ReadInt16(self) i32 {
+        if self.Pos() + 2 > self.Data().Size() return 0
+        const v = i32.From(values.ShortOfI32((i32.From(self.Data().At(self.Pos())) << 8) | i32.From(self.Data().At(self.Pos() + 1))))
+        self.SetPos(self.Pos() + 2)
+        return v
+    }
+
+    fn ReadInt32(self) i32 {
+        if self.Pos() + 4 > self.Data().Size() return 0
+        const v = (((u32.From(self.Data().At(self.Pos())) << 24) | (u32.From(self.Data().At(self.Pos() + 1)) << 16)) | (u32.From(self.Data().At(self.Pos() + 2)) << 8)) | u32.From(self.Data().At(self.Pos() + 3))
+        self.SetPos(self.Pos() + 4)
+        return values.IntOfU32(v)
+    }
+
+    fn ReadCstr(self) String {
+        const start = self.Pos()
+        while self.Pos() < self.Data().Size() && i32.From(self.Data().At(self.Pos())) != 0 {
+            self.SetPos(self.Pos() + 1)
+        }
+        const sb = cells.NewWriter()
+        sb.Append(cells.Substring(values.TextFrom(self.Data(), start), 0, self.Pos() - start))
+        if self.Pos() < self.Data().Size() {
+            self.SetPos(self.Pos() + 1)
+        }
+        return sb.Text()
+    }
+
+    fn ReadBytes(self, n i32) values.Octets {
+        var n2 = n
+        if n2 < 0 || i64.From(self.Pos()) + i64.From(n2) > i64.From(self.Data().Size()) {
+            n2 = numeric.MaxInt(0, self.Data().Size() - self.Pos())
+        }
+        const r = self.Data().Slice(self.Pos(), self.Pos() + n2)
+        self.SetPos(self.Pos() + n2)
+        return r.Copy()
+    }
+
+    fn ReadText(self, n i32) String {
+        var n2 = n
+        if n2 < 0 || i64.From(self.Pos()) + i64.From(n2) > i64.From(self.Data().Size()) {
+            n2 = numeric.MaxInt(0, self.Data().Size() - self.Pos())
+        }
+        const sb = cells.NewWriter()
+        sb.Append(cells.Substring(values.TextFrom(self.Data(), self.Pos()), 0, n2))
+        self.SetPos(self.Pos() + n2)
+        return sb.Text()
+    }
+}
+
+fn NoPgMessage() PgMessage { PgMessage { cell = cells.NullCell<pgMessageData>() } }
+
+fn pgMessageFields() pgMessageData {
+
+    pgMessageData {
+        typeValue = 0
+        data = values.NoOctets()
+        pos = 0
+    }
+}
+
+fn freshPgMessage() PgMessage {
+
+    PgMessage { cell = cells.NewCell(pgMessageFields()) }
+}
+
+fn NewPgMessage(typeValue u8, data values.Octets) PgMessage {
+    const made = freshPgMessage()
+    made.SetType(typeValue)
+    made.SetData(data.Clone())
+    made
+}
+
+struct pgServerErrorData {
+    severity String
+    code String
+    message String
+    detail String
+    hint String
+    position String
+}
+
+struct PgServerError implements cells.Handle<PgServerError> {
+    cell cells.Cell<pgServerErrorData>
+
+    fn Clone(self) PgServerError { PgServerError { cell = self.cell.Clone() } }
+
+    fn Same(self, other PgServerError) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Severity(self) String { cells.Read(self.cell, fn(data pgServerErrorData) String { strings.Copy(data.severity) }) }
+
+    fn SetSeverity(self, value String) void { self.cell.Edit(fn(&data pgServerErrorData) void capture(value) { data.severity = strings.Copy(value) }) }
+
+    fn Code(self) String { cells.Read(self.cell, fn(data pgServerErrorData) String { strings.Copy(data.code) }) }
+
+    fn SetCode(self, value String) void { self.cell.Edit(fn(&data pgServerErrorData) void capture(value) { data.code = strings.Copy(value) }) }
+
+    fn Message(self) String { cells.Read(self.cell, fn(data pgServerErrorData) String { strings.Copy(data.message) }) }
+
+    fn SetMessage(self, value String) void { self.cell.Edit(fn(&data pgServerErrorData) void capture(value) { data.message = strings.Copy(value) }) }
+
+    fn Detail(self) String { cells.Read(self.cell, fn(data pgServerErrorData) String { strings.Copy(data.detail) }) }
+
+    fn SetDetail(self, value String) void { self.cell.Edit(fn(&data pgServerErrorData) void capture(value) { data.detail = strings.Copy(value) }) }
+
+    fn Hint(self) String { cells.Read(self.cell, fn(data pgServerErrorData) String { strings.Copy(data.hint) }) }
+
+    fn SetHint(self, value String) void { self.cell.Edit(fn(&data pgServerErrorData) void capture(value) { data.hint = strings.Copy(value) }) }
+
+    fn Position(self) String { cells.Read(self.cell, fn(data pgServerErrorData) String { strings.Copy(data.position) }) }
+
+    fn SetPosition(self, value String) void { self.cell.Edit(fn(&data pgServerErrorData) void capture(value) { data.position = strings.Copy(value) }) }
+
+    fn Describe(self) String {
+        const sb = cells.NewWriterWith(self.Message())
+        if self.Detail() != "" {
+            sb.Append("\n")
+            sb.Append(self.Detail())
+        }
+        if self.Hint() != "" {
+            sb.Append("\n")
+            sb.Append(i18n.Fill1(i18n.Tr("Hint: %s"), self.Hint()))
+        }
+        if self.Position() != "" {
+            sb.Append("\n")
+            sb.Append(i18n.Fill1(i18n.Tr("At character %s"), self.Position()))
+        }
+        if self.Code() != "" {
+            sb.Append(" (SQLSTATE " + self.Code() + ")")
+        }
+        return sb.Text()
+    }
+
+    fn ToError(self) values.Fault {
+        if self.Code() == "57014" return values.NewFault("Singularity.Apps.Database.RemoteError.CANCELLED", self.Describe())
+        if self.Code() == "28P01" || self.Code() == "28000" return values.NewFault("Singularity.Apps.Database.RemoteError.AUTH", self.Describe())
+        return values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", self.Describe())
+    }
+}
+
+fn NoPgServerError() PgServerError { PgServerError { cell = cells.NullCell<pgServerErrorData>() } }
+
+fn pgServerErrorFields() pgServerErrorData {
+
+    pgServerErrorData {
+        severity = ""
+        code = ""
+        message = ""
+        detail = ""
+        hint = ""
+        position = ""
+    }
+}
+
+fn freshPgServerError() PgServerError {
+
+    PgServerError { cell = cells.NewCell(pgServerErrorFields()) }
+}
+
+fn NewPgServerError() PgServerError {
+    const made = freshPgServerError()
+    made
+}
+
+fn PgServerErrorParse(m PgMessage) PgServerError {
+    const e = NewPgServerError()
+    while !m.AtEnd() {
+        const f = m.ReadByte()
+        if i32.From(f) == 0 break
+        const v = m.ReadCstr()
+        if f == 83 {
+            e.SetSeverity(strings.Copy(v))
+        }
+        if f == 86 {
+            e.SetSeverity(strings.Copy(v))
+        }
+        if f == 67 {
+            e.SetCode(strings.Copy(v))
+        }
+        if f == 77 {
+            e.SetMessage(strings.Copy(v))
+        }
+        if f == 68 {
+            e.SetDetail(strings.Copy(v))
+        }
+        if f == 72 {
+            e.SetHint(strings.Copy(v))
+        }
+        if f == 80 {
+            e.SetPosition(strings.Copy(v))
+        }
+    }
+    return e
+}
+
+struct pgScramData {
+    clientNonce String
+    clientFirstBare String
+    serverFirst String
+    clientFinalNoProof String
+    saltedPassword values.Octets
+    authMessage String
+}
+
+struct PgScram implements cells.Handle<PgScram> {
+    cell cells.Cell<pgScramData>
+
+    fn Clone(self) PgScram { PgScram { cell = self.cell.Clone() } }
+
+    fn Same(self, other PgScram) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn ClientNonce(self) String { cells.Read(self.cell, fn(data pgScramData) String { strings.Copy(data.clientNonce) }) }
+
+    fn SetClientNonce(self, value String) void { self.cell.Edit(fn(&data pgScramData) void capture(value) { data.clientNonce = strings.Copy(value) }) }
+
+    fn ClientFirstBare(self) String { cells.Read(self.cell, fn(data pgScramData) String { strings.Copy(data.clientFirstBare) }) }
+
+    fn SetClientFirstBare(self, value String) void { self.cell.Edit(fn(&data pgScramData) void capture(value) { data.clientFirstBare = strings.Copy(value) }) }
+
+    fn ServerFirst(self) String { cells.Read(self.cell, fn(data pgScramData) String { strings.Copy(data.serverFirst) }) }
+
+    fn SetServerFirst(self, value String) void { self.cell.Edit(fn(&data pgScramData) void capture(value) { data.serverFirst = strings.Copy(value) }) }
+
+    fn ClientFinalNoProof(self) String { cells.Read(self.cell, fn(data pgScramData) String { strings.Copy(data.clientFinalNoProof) }) }
+
+    fn SetClientFinalNoProof(self, value String) void { self.cell.Edit(fn(&data pgScramData) void capture(value) { data.clientFinalNoProof = strings.Copy(value) }) }
+
+    fn SaltedPassword(self) values.Octets { cells.Read(self.cell, fn(data pgScramData) values.Octets { data.saltedPassword.Clone() }) }
+
+    fn SetSaltedPassword(self, value values.Octets) void { self.cell.Edit(fn(&data pgScramData) void capture(value) { data.saltedPassword = value.Clone() }) }
+
+    fn AuthMessage(self) String { cells.Read(self.cell, fn(data pgScramData) String { strings.Copy(data.authMessage) }) }
+
+    fn SetAuthMessage(self, value String) void { self.cell.Edit(fn(&data pgScramData) void capture(value) { data.authMessage = strings.Copy(value) }) }
+
+    fn ClientFirst(self) String {
+        return "n,," + self.ClientFirstBare()
+    }
+
+    fn ClientFinal(self, serverFirstMessage String, password String) Result<String, values.Fault> {
+        self.SetServerFirst(strings.Copy(serverFirstMessage))
+        var nonce = ""
+        var salt = ""
+        var iterations = 0
+        for part in cells.Split(self.ServerFirst(), ",", 0).Items() {
+            if strings.StartsWith(part, "r=") {
+                nonce = cells.Substring(part, 2, -1)
+            } else {
+                if strings.StartsWith(part, "s=") {
+                    salt = cells.Substring(part, 2, -1)
+                } else {
+                    if strings.StartsWith(part, "i=") {
+                        iterations = numeric.ParseInt(cells.Substring(part, 2, -1))
+                    }
+                }
+            }
+        }
+        if nonce == "" || salt == "" || iterations <= 0 || !strings.StartsWith(nonce, self.ClientNonce()) {
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.AUTH", i18n.Tr("The server sent an invalid SCRAM challenge.")))
+        }
+        self.SetSaltedPassword(PgScramPbkdf2(values.OctetsOfText(password), values.DecodeBase64(salt), iterations, 32))
+        self.SetClientFinalNoProof("c=biws,r=" + nonce)
+        self.SetAuthMessage(self.ClientFirstBare() + "," + self.ServerFirst() + "," + self.ClientFinalNoProof())
+        const clientKey = PgScramHmac(self.SaltedPassword(), values.OctetsOfText("Client Key"))
+        const storedKey = PgScramSha256(clientKey)
+        const signature = PgScramHmac(storedKey, values.OctetsOfText(self.AuthMessage()))
+        const proof = values.NewOctets(clientKey.Size())
+        for i in range(0, proof.Size(), 1) {
+            proof.Set(i, values.ByteOfI32(i32.From(clientKey.At(i)) ^ i32.From(signature.At(i))))
+        }
+        return .Ok(self.ClientFinalNoProof() + ",p=" + values.EncodeBase64(proof))
+    }
+
+    fn VerifyServer(self, serverFinal String) bool {
+        var v = ""
+        for part in cells.Split(serverFinal, ",", 0).Items() {
+            if strings.StartsWith(part, "v=") {
+                v = cells.Substring(part, 2, -1)
+            }
+        }
+        const serverKey = PgScramHmac(self.SaltedPassword(), values.OctetsOfText("Server Key"))
+        const expected = PgScramHmac(serverKey, values.OctetsOfText(self.AuthMessage()))
+        return v == values.EncodeBase64(expected)
+    }
+}
+
+fn NoPgScram() PgScram { PgScram { cell = cells.NullCell<pgScramData>() } }
+
+fn pgScramFields() pgScramData {
+
+    pgScramData {
+        clientNonce = ""
+        clientFirstBare = ""
+        serverFirst = ""
+        clientFinalNoProof = ""
+        saltedPassword = values.NewOctets(0)
+        authMessage = ""
+    }
+}
+
+fn freshPgScram() PgScram {
+
+    PgScram { cell = cells.NewCell(pgScramFields()) }
+}
+
+fn NewPgScram(user String, nonce Option<String>) PgScram {
+    const made = freshPgScram()
+    made.SetClientNonce(cells.Or(nonce, PgScramRandomNonce()))
+    made.SetClientFirstBare("n=" + values.Replaced(values.Replaced(user, "=", "=3D"), ",", "=2C") + ",r=" + made.ClientNonce())
+    made
+}
+
+fn PgScramHmac(key values.Octets, data values.Octets) values.Octets {
+    const h = platform.NewHmac(platform.ChecksumType.Sha256, key)
+    h.Update(data, -1)
+    const outBuf = values.NewOctets(32)
+    var len u64 = 32
+    const digest = h.GetDigest()
+    outBuf.Write(0, digest, 0, digest.Size())
+    len = values.UlongOfI32(digest.Size())
+    return outBuf.Copy()
+}
+
+fn PgScramSha256(data values.Octets) values.Octets {
+    const c = platform.NewChecksum(platform.ChecksumType.Sha256)
+    c.Update(data, data.Size())
+    const outBuf = values.NewOctets(32)
+    var len u64 = 32
+    const digest = c.GetDigest()
+    outBuf.Write(0, digest, 0, digest.Size())
+    len = values.UlongOfI32(digest.Size())
+    return outBuf.Copy()
+}
+
+fn PgScramPbkdf2(password values.Octets, salt values.Octets, iterations i32, length i32) values.Octets {
+    const result = values.NewOctets(0)
+    var block u32 = 1
+    while result.Size() < length {
+        const s = values.NewOctets(0)
+        s.AddAll(salt)
+        const bi = values.OctetsOfInts([i32.From(values.ByteOfU32(block >> 24)), i32.From(values.ByteOfU32((block >> 16) & 0xff)), i32.From(values.ByteOfU32((block >> 8) & 0xff)), i32.From(values.ByteOfU32(block & 0xff))])
+        s.AddAll(bi)
+        var u = PgScramHmac(password, s)
+        const t = u.Copy()
+        for i in range(1, iterations, 1) {
+            u = PgScramHmac(password, u)
+            for k in range(0, t.Size(), 1) {
+                t.Set(k, values.ByteOfI32(i32.From(t.At(k)) ^ i32.From(u.At(k))))
+            }
+        }
+        result.AddAll(t)
+        block = values.AddU32(block, 1)
+    }
+    const r = result.Slice(0, length)
+    return r.Copy()
+}
+
+fn PgScramMd5Password(user String, password String, salt values.Octets) String {
+    const inner = platform.ComputeForText(platform.ChecksumType.Md5, password + user)
+    const b = values.NewOctets(0)
+    b.AddAll(values.OctetsOfText(inner))
+    b.AddAll(salt)
+    return "md5" + platform.ComputeForOctets(platform.ChecksumType.Md5, b)
+}
+
+fn PgScramRandomNonce() String {
+    const raw = values.NewOctets(18)
+    const f = openByteFile("/dev/urandom")
+    if !f.IsNull() {
+        discard f.Read(raw)
+    } else {
+        for i in range(0, raw.Size(), 1) {
+            raw.Set(i, values.ByteOfI32(values.RandomBetween(0, 256)))
+        }
+    }
+    return values.EncodeBase64(raw)
+}
+
+struct pgTypesData {
+    made bool
+}
+
+struct PgTypes implements cells.Handle<PgTypes> {
+    cell cells.Cell<pgTypesData>
+
+    fn Clone(self) PgTypes { PgTypes { cell = self.cell.Clone() } }
+
+    fn Same(self, other PgTypes) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoPgTypes() PgTypes { PgTypes { cell = cells.NullCell<pgTypesData>() } }
+
+fn pgTypesFields() pgTypesData {
+
+    pgTypesData {
+        made = true
+    }
+}
+
+fn freshPgTypes() PgTypes {
+
+    PgTypes { cell = cells.NewCell(pgTypesFields()) }
+}
+
+fn NewPgTypes() PgTypes {
+    const made = freshPgTypes()
+    made
+}
+
+fn PgTypesNameFor(oid u32) String {
+    if oid == 16 return "bool"
+    if oid == 17 return "bytea"
+    if oid == 18 return "char"
+    if oid == 19 return "name"
+    if oid == 20 return "int8"
+    if oid == 21 return "int2"
+    if oid == 23 return "int4"
+    if oid == 24 return "regproc"
+    if oid == 25 return "text"
+    if oid == 26 return "oid"
+    if oid == 28 return "xid"
+    if oid == 114 return "json"
+    if oid == 142 return "xml"
+    if oid == 650 return "cidr"
+    if oid == 700 return "float4"
+    if oid == 701 return "float8"
+    if oid == 790 return "money"
+    if oid == 829 return "macaddr"
+    if oid == 869 return "inet"
+    if oid == 1000 return "bool[]"
+    if oid == 1005 return "int2[]"
+    if oid == 1007 return "int4[]"
+    if oid == 1009 return "text[]"
+    if oid == 1016 return "int8[]"
+    if oid == 1042 return "bpchar"
+    if oid == 1043 return "varchar"
+    if oid == 1082 return "date"
+    if oid == 1083 return "time"
+    if oid == 1114 return "timestamp"
+    if oid == 1184 return "timestamptz"
+    if oid == 1186 return "interval"
+    if oid == 1266 return "timetz"
+    if oid == 1560 return "bit"
+    if oid == 1562 return "varbit"
+    if oid == 1700 return "numeric"
+    if oid == 2205 return "regclass"
+    if oid == 2950 return "uuid"
+    if oid == 3614 return "tsvector"
+    if oid == 3802 return "jsonb"
+    return "oid " + format.U32(oid)
+}
+
+fn PgTypesStripZeros(s String) String {
+    if !strings.Contains(s, ".") || strings.Contains(s, "e") || strings.Contains(s, "E") return strings.Copy(s)
+    var r = strings.Copy(s)
+    while strings.EndsWith(r, "0") {
+        r = cells.Substring(r, 0, cells.Length(r) - 1)
+    }
+    if strings.EndsWith(r, ".") {
+        r = cells.Substring(r, 0, cells.Length(r) - 1)
+    }
+    if r == "-0" {
+        r = "0"
+    }
+    return r
+}
+
+fn PgTypesDecode(oid u32, text String) DbValue {
+    if oid == 20 || oid == 21 || oid == 23 || oid == 26 || oid == 28 {
+        var i i64 = 0
+        if values.TryLong(text, &i) return NewDbValueInt(i)
+        return NewDbValueText(text)
+    }
+    if oid == 700 || oid == 701 {
+        var d = 0.0
+        if values.TryReal(text, &d) && numeric.IsFinite(d) return NewDbValueReal(d)
+        return NewDbValueText(text)
+    }
+    if oid == 1700 {
+        var n = 0.0
+        if !values.TryReal(text, &n) || !numeric.IsFinite(n) return NewDbValueText(text)
+        if DbValueFormatReal(n) == PgTypesStripZeros(text) return NewDbValueReal(n)
+        return NewDbValueText(text)
+    }
+    if oid == 16 return NewDbValueBool(text == "t" || text == "true")
+    if oid == 17 {
+        if strings.StartsWith(text, "\\x") {
+            const len = (cells.Length(text) - 2) / 2
+            const b = values.NewOctets(len)
+            for k in range(0, len, 1) {
+                b.Set(k, values.ByteOfI32(values.ShlI32(values.HexDigitValue(values.UintOfI8(values.SmallOfU8(cells.ByteAt(text, 2 + 2 * k)))), 4) | values.HexDigitValue(values.UintOfI8(values.SmallOfU8(cells.ByteAt(text, 3 + 2 * k))))))
+            }
+            return NewDbValueBlob(b.Copy())
+        }
+        return NewDbValueBlob(values.OctetsOfText(text))
+    }
+    return NewDbValueText(text)
+}
+
+fn PgTypesEncode(v DbValue) String {
+    const subject = v.Kind()
+    match subject {
+        Integer: {
+            return format.I64(v.IntValue())
+        }
+        Real: {
+            if numeric.IsNaN(v.RealValue()) return "NaN"
+            if values.InfinitySign(v.RealValue()) > 0 return "Infinity"
+            if values.InfinitySign(v.RealValue()) < 0 return "-Infinity"
+            return DbValueFormatReal(v.RealValue())
+        }
+        Blob: {
+            const sb = cells.NewWriterWith("\\x")
+            for b in v.BlobValue().Items() {
+                sb.Append(values.Hex(u64.From(b), 2))
+            }
+            return sb.Text()
+        }
+        _: {
+            return cells.Or(v.TextValue(), "")
+        }
+    }
+}
+
+struct pgCursorData {
+    engine weakPgEngine
+    openOnServer bool
+    fetching bool
+}
+
+struct PgCursor implements cells.Handle<PgCursor> {
+    base Cursor
+    cell cells.Cell<pgCursorData>
+
+    fn Clone(self) PgCursor { PgCursor { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other PgCursor) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Engine(self) PgEngine { cells.Read(self.cell, fn(data pgCursorData) PgEngine { data.engine.Get() }) }
+
+    fn SetEngine(self, value PgEngine) void { self.cell.Edit(fn(&data pgCursorData) void capture(value) { data.engine = value.Weak() }) }
+
+    fn OpenOnServer(self) bool { cells.Read(self.cell, fn(data pgCursorData) bool { data.openOnServer }) }
+
+    fn SetOpenOnServer(self, value bool) void { self.cell.Edit(fn(&data pgCursorData) void capture(value) { data.openOnServer = value }) }
+
+    fn Fetching(self) bool { cells.Read(self.cell, fn(data pgCursorData) bool { data.fetching }) }
+
+    fn SetFetching(self, value bool) void { self.cell.Edit(fn(&data pgCursorData) void capture(value) { data.fetching = value }) }
+
+    fn Fetch(self, maxRows i32, cancellable streams.Cancellable) Result<cells.List<Row>, values.Fault> {
+        const rows = cells.Handles<Row>()
+        if self.base.Done() || !self.OpenOnServer() {
+            self.base.SetDone(true)
+            return .Ok(rows)
+        }
+        const done = self.Engine().CursorFetch(self, rows, maxRows, cancellable) else fault { return .Err(fault) }
+        discard done
+        return .Ok(rows)
+    }
+
+    fn CloseAsync(self) Result<bool, values.Fault> {
+        if !self.OpenOnServer() {
+            self.base.SetDone(true)
+            return .Ok(true)
+        }
+        const done = self.Engine().CursorClose(self) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn MarkDone(self) void {
+        self.base.SetDone(true)
+    }
+}
+
+fn NoPgCursor() PgCursor { PgCursor { base = NoCursor() cell = cells.NullCell<pgCursorData>() } }
+
+fn pgCursorFields() pgCursorData {
+
+    pgCursorData {
+        engine = NoPgEngine().Weak()
+        openOnServer = true
+        fetching = false
+    }
+}
+
+fn freshPgCursor() PgCursor {
+    const cell0 = cells.NewCell(pgCursorFields())
+    PgCursor { base = Cursor { cell = cells.NewCell(cursorFields()) sort = .PgCursor(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewPgCursor(engine PgEngine) PgCursor {
+    const made = freshPgCursor()
+    made.SetEngine(engine.Clone())
+    made
+}
+
+struct pgWaiterData {
+    callback SourceFunc
+}
+
+struct PgWaiter implements cells.Handle<PgWaiter> {
+    cell cells.Cell<pgWaiterData>
+
+    fn Clone(self) PgWaiter { PgWaiter { cell = self.cell.Clone() } }
+
+    fn Same(self, other PgWaiter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Callback(self) SourceFunc { cells.Read(self.cell, fn(data pgWaiterData) SourceFunc { data.callback.Clone() }) }
+
+    fn SetCallback(self, value SourceFunc) void { self.cell.Edit(fn(&data pgWaiterData) void capture(value) { data.callback = value.Clone() }) }
+}
+
+fn NoPgWaiter() PgWaiter { PgWaiter { cell = cells.NullCell<pgWaiterData>() } }
+
+fn pgWaiterFields() pgWaiterData {
+
+    pgWaiterData {
+        callback = NoSourceFunc()
+    }
+}
+
+fn freshPgWaiter() PgWaiter {
+
+    PgWaiter { cell = cells.NewCell(pgWaiterFields()) }
+}
+
+fn NewPgWaiter(cb SourceFunc) PgWaiter {
+    const made = freshPgWaiter()
+    made.SetCallback(cb.Clone())
+    made
+}
+
+struct weakPgEngine {
+    base weakEngine
+    cell cells.Weak<pgEngineData>
+
+    fn Clone(self) weakPgEngine { weakPgEngine { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Get(self) PgEngine { PgEngine { base = self.base.Get() cell = self.cell.Get() } }
+}
+
+struct pgEngineData {
+    io streams.IOStream
+    raw streams.IOStream
+    input streams.InputStream
+    address streams.Address
+    password String
+    backendPid i32
+    backendKey i32
+    busy bool
+    waiters cells.List<PgWaiter>
+    activeCursor PgCursor
+    pendingNotices cells.List<String>
+    rowCounter i64
+    transactionStatus u8
+    lastSqlstate String
+    tlsActive bool
+}
+
+struct PgEngine implements cells.Handle<PgEngine> {
+    base Engine
+    cell cells.Cell<pgEngineData>
+
+    fn Clone(self) PgEngine { PgEngine { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other PgEngine) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Weak(self) weakPgEngine { weakPgEngine { base = self.base.Weak() cell = self.cell.Weak() } }
+
+    fn Io(self) streams.IOStream { cells.Read(self.cell, fn(data pgEngineData) streams.IOStream { data.io.Clone() }) }
+
+    fn SetIo(self, value streams.IOStream) void { self.cell.Edit(fn(&data pgEngineData) void capture(value) { data.io = value.Clone() }) }
+
+    fn Raw(self) streams.IOStream { cells.Read(self.cell, fn(data pgEngineData) streams.IOStream { data.raw.Clone() }) }
+
+    fn SetRaw(self, value streams.IOStream) void { self.cell.Edit(fn(&data pgEngineData) void capture(value) { data.raw = value.Clone() }) }
+
+    fn Input(self) streams.InputStream { cells.Read(self.cell, fn(data pgEngineData) streams.InputStream { data.input.Clone() }) }
+
+    fn SetInput(self, value streams.InputStream) void { self.cell.Edit(fn(&data pgEngineData) void capture(value) { data.input = value.Clone() }) }
+
+    fn Address(self) streams.Address { cells.Read(self.cell, fn(data pgEngineData) streams.Address { data.address.Clone() }) }
+
+    fn SetAddress(self, value streams.Address) void { self.cell.Edit(fn(&data pgEngineData) void capture(value) { data.address = value.Clone() }) }
+
+    fn Password(self) String { cells.Read(self.cell, fn(data pgEngineData) String { strings.Copy(data.password) }) }
+
+    fn SetPassword(self, value String) void { self.cell.Edit(fn(&data pgEngineData) void capture(value) { data.password = strings.Copy(value) }) }
+
+    fn BackendPid(self) i32 { cells.Read(self.cell, fn(data pgEngineData) i32 { data.backendPid }) }
+
+    fn SetBackendPid(self, value i32) void { self.cell.Edit(fn(&data pgEngineData) void capture(value) { data.backendPid = value }) }
+
+    fn BackendKey(self) i32 { cells.Read(self.cell, fn(data pgEngineData) i32 { data.backendKey }) }
+
+    fn SetBackendKey(self, value i32) void { self.cell.Edit(fn(&data pgEngineData) void capture(value) { data.backendKey = value }) }
+
+    fn Busy(self) bool { cells.Read(self.cell, fn(data pgEngineData) bool { data.busy }) }
+
+    fn SetBusy(self, value bool) void { self.cell.Edit(fn(&data pgEngineData) void capture(value) { data.busy = value }) }
+
+    fn Waiters(self) cells.List<PgWaiter> { cells.Read(self.cell, fn(data pgEngineData) cells.List<PgWaiter> { data.waiters.Clone() }) }
+
+    fn SetWaiters(self, value cells.List<PgWaiter>) void { self.cell.Edit(fn(&data pgEngineData) void capture(value) { data.waiters = value.Clone() }) }
+
+    fn ActiveCursor(self) PgCursor { cells.Read(self.cell, fn(data pgEngineData) PgCursor { data.activeCursor.Clone() }) }
+
+    fn SetActiveCursor(self, value PgCursor) void { self.cell.Edit(fn(&data pgEngineData) void capture(value) { data.activeCursor = value.Clone() }) }
+
+    fn PendingNotices(self) cells.List<String> { cells.Read(self.cell, fn(data pgEngineData) cells.List<String> { data.pendingNotices.Clone() }) }
+
+    fn SetPendingNotices(self, value cells.List<String>) void { self.cell.Edit(fn(&data pgEngineData) void capture(value) { data.pendingNotices = value.Clone() }) }
+
+    fn RowCounter(self) i64 { cells.Read(self.cell, fn(data pgEngineData) i64 { data.rowCounter }) }
+
+    fn SetRowCounter(self, value i64) void { self.cell.Edit(fn(&data pgEngineData) void capture(value) { data.rowCounter = value }) }
+
+    fn TransactionStatus(self) u8 { cells.Read(self.cell, fn(data pgEngineData) u8 { data.transactionStatus }) }
+
+    fn SetTransactionStatus(self, value u8) void { self.cell.Edit(fn(&data pgEngineData) void capture(value) { data.transactionStatus = value }) }
+
+    fn LastSqlstate(self) String { cells.Read(self.cell, fn(data pgEngineData) String { strings.Copy(data.lastSqlstate) }) }
+
+    fn SetLastSqlstate(self, value String) void { self.cell.Edit(fn(&data pgEngineData) void capture(value) { data.lastSqlstate = strings.Copy(value) }) }
+
+    fn TlsActive(self) bool { cells.Read(self.cell, fn(data pgEngineData) bool { data.tlsActive }) }
+
+    fn SetTlsActive(self, value bool) void { self.cell.Edit(fn(&data pgEngineData) void capture(value) { data.tlsActive = value }) }
+
+    fn Acquire(self) void {
+        if self.Busy() && !self.ActiveCursor().IsNull() && !self.ActiveCursor().Fetching() {
+            const c = self.ActiveCursor()
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = c.CloseAsync() else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                break
+            }
+        }
+        while self.Busy() {
+            const waiting = fibers.Current()
+            const resume = NewSourceFunc(fn() bool capture($waiting) {
+                waiting.Resume()
+                false
+            })
+            const w = NewPgWaiter(resume)
+            self.Waiters().Add(w.Clone())
+            fibers.Pause()
+        }
+        self.SetBusy(true)
+    }
+
+    fn Release(self) void {
+        self.SetBusy(false)
+        const w = self.Waiters().RemoveAt(0)
+        if !w.IsNull() {
+            const resume = w.Callback().Clone()
+            discard sit.AddIdle(200, fn() bool capture($resume) { resume.Call() })
+        }
+    }
+
+    fn Send(self, data values.Octets) Result<bool, values.Fault> {
+        if self.Io().IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Tr("The connection is closed.")))
+        }
+        var written u64 = 0
+        var count i64 = 0
+        const got = self.Io().Output().WriteAll(data, &count, streams.NoCancellable()) else fault { return .Err(fault) }
+        written = values.UlongOfI64(count)
+        .Ok(true)
+    }
+
+    fn ReadN(self, n i32) Result<values.Octets, values.Fault> {
+        const b = values.NewOctets(n)
+        if n == 0 return .Ok(b.Copy())
+        var got u64 = 0
+        var count i64 = 0
+        const got2 = self.Input().ReadAll(b, &count, streams.NoCancellable()) else fault { return .Err(fault) }
+        got = values.UlongOfI64(count)
+        if got < values.UlongOfI32(n) {
+            self.base.SetConnected(false)
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Tr("The server closed the connection.")))
+        }
+        return .Ok(b.Copy())
+    }
+
+    fn ReadMessage(self) Result<PgMessage, values.Fault> {
+        const got = self.ReadN(5) else fault { return .Err(fault) }
+        const head = got.Clone()
+        const len = (((u32.From(head.At(1)) << 24) | (u32.From(head.At(2)) << 16)) | (u32.From(head.At(3)) << 8)) | u32.From(head.At(4))
+        if len < 4 || len > values.UintOfI32(1024 * 1024 * 1024) {
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.Tr("Invalid message from the server.")))
+        }
+        const got2 = self.ReadN(values.IntOfU32(len) - 4) else fault { return .Err(fault) }
+        const body = got2.Clone()
+        const m = NewPgMessage(head.At(0), body)
+        return .Ok(m)
+    }
+
+    fn HandleAsyncMessage(self, m PgMessage) bool {
+        const subject = m.Type()
+        if subject == 78 {
+            const e = PgServerErrorParse(m)
+            const text = e.Severity() + ": " + e.Message() if e.Severity() != "" else e.Message()
+            if !self.PendingNotices().IsNull() {
+                self.PendingNotices().Add(strings.Copy(text))
+            }
+            self.base.EmitNotice(text)
+            return true
+        }
+        if subject == 83 {
+            const k = m.ReadCstr()
+            const v = m.ReadCstr()
+            if k == "server_version" {
+                self.base.SetServerVersion(strings.Copy(v))
+            }
+            return true
+        }
+        if subject == 65 return true
+        return false
+    }
+
+    fn ConnectStream(self, addr streams.Address, cancellable streams.Cancellable) Result<streams.IOStream, values.Fault> {
+        const client = streams.NewSocketClient()
+        client.Timeout = values.UintOfI32(numeric.MaxInt(1, self.base.Config().ConnectTimeout()))
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = client.Connect(addr, cancellable) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const conn = got.Clone()
+            conn.SetTimeout(0)
+            return .Ok(conn)
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("GLib.IOError.CANCELLED") {
+                    const e = raised.Clone()
+                    return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CANCELLED", i18n.Tr("Connecting was cancelled.")))
+                } else {
+                    const e = raised.Clone()
+                    return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill2(i18n.Tr("Can't connect to %s: %s"), self.base.Config().Summary(), e.Message)))
+                }
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn MakeAddress(self) streams.Address {
+        const port = self.base.Config().EffectivePort()
+        if self.base.Config().SocketPath() != "" return streams.UnixAddress(values.JoinPath([self.base.Config().SocketPath(), ".s.PGSQL." + format.I32(port)]))
+        return streams.HostAddress(self.base.Config().Host(), values.UshortOfI32(port))
+    }
+
+    fn LoginError(self, e values.Fault) values.Fault {
+        const where = self.base.Config().Summary()
+        if e.Matches("Singularity.Apps.Database.RemoteError.CONNECT") && e.Message == i18n.Tr("The server closed the connection.") return values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill1(i18n.Tr("%s closed the connection while signing in. The server may be restarting, refusing this client in pg_hba.conf, or it is not a PostgreSQL server."), where))
+        if e.Matches("Singularity.Apps.Database.RemoteError") || e.Matches("GLib.IOError.CANCELLED") return e.Clone()
+        if e.Matches("GLib.IOError.TIMED_OUT") return values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill1(i18n.Tr("No reply from %s during sign-in. Check that the server runs and the port is PostgreSQL."), where))
+        if e.Matches("GLib.IOError.CONNECTION_CLOSED") || e.Matches("GLib.IOError.BROKEN_PIPE") || e.Matches("GLib.IOError.CONNECTION_REFUSED") || strings.Contains(e.Message, "reset by peer") || strings.Contains(e.Message, "closed") return values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill1(i18n.Tr("%s closed the connection while signing in. The server may be restarting, refusing this client in pg_hba.conf, or it is not a PostgreSQL server."), where))
+        if e.Matches("GLib.TlsError") return values.NewFault("Singularity.Apps.Database.RemoteError.TLS", i18n.Fill2(i18n.Tr("The secure connection to %s failed: %s"), where, e.Message))
+        return values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill2(i18n.Tr("Signing in to %s failed: %s"), where, e.Message))
+    }
+
+    fn Open(self, password Option<String>, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.OpenInner(password, cancellable) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(e): {
+                return .Err(self.LoginError(e))
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+
+    fn OpenInner(self, password Option<String>, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        self.SetPassword(cells.Or(password, ""))
+        self.SetAddress(self.MakeAddress())
+        const got = self.ConnectStream(self.Address(), cancellable) else fault { return .Err(fault) }
+        const stream = got.Clone()
+        self.SetRaw(stream.Clone())
+        self.SetIo(stream.Clone())
+        self.SetTlsActive(false)
+        const unixSocket = self.base.Config().SocketPath() != ""
+        if !unixSocket && self.base.Config().SslMode() != SslMode.Disable {
+            const w = NewPgWriter()
+            w.PutInt32(80877103)
+            const done = self.Send(w.Finish(0)) else fault { return .Err(fault) }
+            discard done
+            const answer = values.NewOctets(1)
+            var got2 u64 = 0
+            var count i64 = 0
+            const got3 = self.Io().Input().ReadAll(answer, &count, cancellable) else fault { return .Err(fault) }
+            got2 = values.UlongOfI64(count)
+            if got2 < 1 {
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Tr("The server closed the connection.")))
+            }
+            if i32.From(answer.At(0)) == 83 {
+                const done2 = self.StartTls(cancellable) else fault { return .Err(fault) }
+                discard done2
+            } else {
+                if self.base.Config().SslMode() == SslMode.Require || self.base.Config().SslMode() == SslMode.VerifyFull {
+                    const got4 = self.Io().Close(streams.NoCancellable()) else fault { return .Err(fault) }
+                    self.SetIo(streams.NoIOStream())
+                    return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.TLS", i18n.Tr("The server does not support encrypted connections.")))
+                }
+            }
+        }
+        self.SetInput(self.Io().Input().Clone())
+        discard self.Input().IsNull()
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.Startup(cancellable) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(e): {
+                var failure2 Option<values.Fault> = .None
+                while true {
+                    const got2 = self.Io().Close(streams.NoCancellable()) else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    break
+                }
+                self.SetIo(streams.NoIOStream())
+                self.base.SetConnected(false)
+                return .Err(e.Clone())
+            }
+            None: {}
+        }
+        self.base.SetConnected(true)
+        .Ok(true)
+    }
+
+    fn StartTls(self, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        const identity = streams.HostAddress(self.base.Config().TlsHost(), values.UshortOfI32(self.base.Config().EffectivePort()))
+        const ca = values.NewVar<streams.Certificate>(streams.NoCertificate(), fn(value streams.Certificate) streams.Certificate { value.Clone() })
+        if self.base.Config().SslMode() == SslMode.VerifyFull && self.base.Config().SslCaFile() != "" {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = streams.CertificateFromFile(self.base.Config().SslCaFile()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                ca.Set(got.Clone())
+                break
+            }
+            match failure {
+                Some(e): {
+                    return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.TLS", i18n.Fill1(i18n.Tr("The certificate authority file could not be read: %s"), e.Message)))
+                }
+                None: {}
+            }
+        }
+        const tls = streams.SecureClient(self.Io(), identity.Host)
+        const mode = self.base.Config().SslMode()
+        const ca2 = ca.Clone()
+        const identity2 = identity.Clone()
+        tls.OnAcceptCertificate(fn(peer streams.Certificate, errors i32) bool capture(mode, $ca2, $identity2) {
+            if mode != SslMode.VerifyFull return true
+            if ca2.Get().IsNull() return false
+            return peer.Verify(identity2, ca2.Get()) == 0
+        })
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = tls.Handshake(cancellable) else fault {
+                failure = .Some(fault)
+                break
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.TLS", i18n.Fill1(i18n.Tr("The secure connection failed: %s"), e.Message)))
+            }
+            None: {}
+        }
+        self.SetIo(tls.Clone())
+        self.SetTlsActive(true)
+        .Ok(true)
+    }
+
+    fn Startup(self, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        const db = self.base.Config().Database() if self.base.Config().Database() != "" else "postgres"
+        const w = NewPgWriter()
+        w.PutInt32(196608)
+        w.PutCstr("user")
+        w.PutCstr(self.base.Config().User())
+        w.PutCstr("database")
+        w.PutCstr(db)
+        w.PutCstr("application_name")
+        w.PutCstr("Singularity Database")
+        w.PutCstr("client_encoding")
+        w.PutCstr("UTF8")
+        w.PutCstr("DateStyle")
+        w.PutCstr("ISO, YMD")
+        w.PutByte(0)
+        const done = self.Send(w.Finish(0)) else fault { return .Err(fault) }
+        discard done
+        var scram = NoPgScram()
+        while true {
+            const got = self.ReadMessage() else fault { return .Err(fault) }
+            const m = got.Clone()
+            const subject = m.Type()
+            if subject == 82 {
+                const code = m.ReadInt32()
+                if code == 0 {
+                }
+                if code == 3 {
+                    const p = NewPgWriter()
+                    p.PutCstr(self.Password())
+                    const done2 = self.Send(p.Finish(112)) else fault { return .Err(fault) }
+                    discard done2
+                }
+                if code == 5 {
+                    const salt = m.ReadBytes(4)
+                    const p = NewPgWriter()
+                    p.PutCstr(PgScramMd5Password(self.base.Config().User(), self.Password(), salt))
+                    const done2 = self.Send(p.Finish(112)) else fault { return .Err(fault) }
+                    discard done2
+                }
+                if code == 10 {
+                    var has = false
+                    while !m.AtEnd() {
+                        const mech = m.ReadCstr()
+                        if mech == "" break
+                        if mech == "SCRAM-SHA-256" {
+                            has = true
+                        }
+                    }
+                    if !has {
+                        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.Tr("The server asked for an authentication method that is not supported.")))
+                    }
+                    scram = NewPgScram("", .None)
+                    const first = scram.ClientFirst()
+                    const p = NewPgWriter()
+                    p.PutCstr("SCRAM-SHA-256")
+                    p.PutInt32(cells.Length(first))
+                    p.PutBytes(values.OctetsOfText(first))
+                    const done2 = self.Send(p.Finish(112)) else fault { return .Err(fault) }
+                    discard done2
+                }
+                if code == 11 {
+                    if scram.IsNull() {
+                        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.Tr("Unexpected authentication message.")))
+                    }
+                    const serverFirst = m.ReadText(-1)
+                    const got2 = scram.ClientFinal(serverFirst, self.Password()) else fault { return .Err(fault) }
+                    const finalMsg = strings.Copy(got2)
+                    const p = NewPgWriter()
+                    p.PutBytes(values.OctetsOfText(finalMsg))
+                    const done2 = self.Send(p.Finish(112)) else fault { return .Err(fault) }
+                    discard done2
+                }
+                if code == 12 {
+                    if scram.IsNull() || !scram.VerifyServer(m.ReadText(-1)) {
+                        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.AUTH", i18n.Tr("The server could not prove it knows the password.")))
+                    }
+                }
+                if code != 0 && code != 3 && code != 5 && code != 10 && code != 11 && code != 12 {
+                    return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.Fill1(i18n.Tr("The server asked for an authentication method that is not supported (%d)."), format.I32(code))))
+                }
+            }
+            if subject == 75 {
+                self.SetBackendPid(m.ReadInt32())
+                self.SetBackendKey(m.ReadInt32())
+            }
+            if subject == 69 {
+                const err = PgServerErrorParse(m)
+                self.SetLastSqlstate(err.Code())
+                if strings.StartsWith(err.Code(), "28") {
+                    return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.AUTH", err.Describe()))
+                }
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", err.Describe()))
+            }
+            if subject == 90 {
+                self.SetTransactionStatus(m.ReadByte())
+                self.base.SetCurrentDatabase(strings.Copy(db))
+                return .Ok(true)
+            }
+            if subject != 82 && subject != 75 && subject != 69 && subject != 90 {
+                discard self.HandleAsyncMessage(m)
+            }
+        }
+        .Ok(true)
+    }
+
+    fn CloseAsync(self) void {
+        if self.Io().IsNull() return
+        var failure Option<values.Fault> = .None
+        while true {
+            const w = NewPgWriter()
+            const done = self.Send(w.Finish(88)) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        var failure2 Option<values.Fault> = .None
+        while true {
+            const got = self.Io().Close(streams.NoCancellable()) else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            break
+        }
+        self.SetIo(streams.NoIOStream())
+        self.base.SetConnected(false)
+        self.SetActiveCursor(NoPgCursor())
+    }
+
+    fn CancelRunning(self) void {
+        if self.Address().IsNull() || self.BackendPid() == 0 || !self.Busy() return
+        const owner = self.Clone()
+        fibers.Start(fn() void capture($owner) {
+            owner.SendCancel()
+        })
+    }
+
+    fn SendCancel(self) void {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.ConnectStream(self.Address(), streams.NoCancellable()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const stream = got.Clone()
+            const w = NewPgWriter()
+            w.PutInt32(80877102)
+            w.PutInt32(self.BackendPid())
+            w.PutInt32(self.BackendKey())
+            var written u64 = 0
+            var count i64 = 0
+            const got2 = stream.Output().WriteAll(w.Finish(0), &count, streams.NoCancellable()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            written = values.UlongOfI64(count)
+            const got3 = stream.Close(streams.NoCancellable()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("database: cancel failed: " + e.Message)
+            }
+            None: {}
+        }
+    }
+
+    fn ParseRow(self, m PgMessage, cols cells.List<ColumnMeta>) Row {
+        var n = m.ReadInt16()
+        if n < 0 {
+            n = 0
+        }
+        const items = cells.Handles<DbValue>()
+        items.Resize(n, NoDbValue())
+        const vals = items.Clone()
+        for i in range(0, n, 1) {
+            const len = m.ReadInt32()
+            if len < 0 {
+                vals.Set(i, NewDbValueNull())
+                continue
+            }
+            const t = m.ReadText(len)
+            vals.Set(i, PgTypesDecode(cols.At(i).TypeOid() if i < cols.Size() else 25, t))
+        }
+        const before = self.RowCounter()
+        self.SetRowCounter(self.RowCounter() + 1)
+        return NewRow(before, vals)
+    }
+
+    fn CheckCancelled(self, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        if !cancellable.IsNull() && cancellable.IsCancelled() {
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CANCELLED", i18n.Tr("The query was cancelled.")))
+        }
+        .Ok(true)
+    }
+
+    fn Execute(self, sql String, params cells.List<DbValue>, cancellable streams.Cancellable, maxRows i32) Result<QueryResult, values.Fault> {
+        const done = self.CheckCancelled(cancellable) else fault { return .Err(fault) }
+        discard done
+        if !self.base.Connected() {
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Tr("The connection is closed.")))
+        }
+        self.Acquire()
+        var handler u64 = 0
+        if !cancellable.IsNull() {
+            const owner = self.Clone()
+            handler = cancellable.OnCancelled(fn() void capture($owner) {
+                owner.CancelRunning()
+            })
+        }
+        const timer = values.MonotonicMicros()
+        var left Option<values.Fault> = .None
+        while true {
+            const multi = params.IsNull() && SqlSplitStatements(sql).Size() > 1
+            var r = NoQueryResult()
+            if multi || params.IsNull() && maxRows < 0 {
+                const got = self.SimpleQuery(sql, maxRows) else fault {
+                    left = .Some(fault)
+                    break
+                }
+                r = got.Clone()
+            } else {
+                const got = self.ExtendedQuery(sql, params, maxRows) else fault {
+                    left = .Some(fault)
+                    break
+                }
+                r = got.Clone()
+            }
+            r.SetElapsedMs(secondsSince(timer) * 1000.0)
+            const result = r.Clone()
+            if handler != 0 {
+                cancellable.Disconnect(handler)
+            }
+            self.Release()
+            return .Ok(result)
+        }
+        if handler != 0 {
+            cancellable.Disconnect(handler)
+        }
+        self.Release()
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn SimpleQuery(self, sql String, maxRows i32) Result<QueryResult, values.Fault> {
+        const w = NewPgWriter()
+        w.PutCstr(sql)
+        const done = self.Send(w.Finish(81)) else fault { return .Err(fault) }
+        discard done
+        var last = NoQueryResult()
+        var current = NoQueryResult()
+        const notices = cells.Texts()
+        self.SetPendingNotices(notices.Clone())
+        var error = NoPgServerError()
+        self.SetRowCounter(0)
+        while true {
+            const got = self.ReadMessage() else fault { return .Err(fault) }
+            const m = got.Clone()
+            const subject = m.Type()
+            if subject == 84 {
+                current = NewQueryResult()
+                for c in PgEngineParseRowDescription(m).Items() {
+                    current.Columns().Add(c.Clone())
+                }
+                self.SetRowCounter(0)
+            }
+            if subject == 68 {
+                while true {
+                    if current.IsNull() break
+                    if maxRows >= 0 && current.Rows().Size() >= maxRows {
+                        current.SetTruncated(true)
+                        break
+                    }
+                    current.Rows().Add(self.ParseRow(m, current.Columns()))
+                    break
+                }
+            }
+            if subject == 67 {
+                if current.IsNull() {
+                    current = NewQueryResult()
+                }
+                PgEngineApplyTag(current, m.ReadCstr())
+                if last.IsNull() || current.HasRows() || !last.HasRows() {
+                    last = current.Clone()
+                }
+                current = NoQueryResult()
+            }
+            if subject == 73 {
+                if last.IsNull() {
+                    last = NewQueryResult()
+                }
+                current = NoQueryResult()
+            }
+            if subject == 71 {
+                const f = NewPgWriter()
+                f.PutCstr(i18n.Tr("COPY from the client is not supported."))
+                const done2 = self.Send(f.Finish(102)) else fault { return .Err(fault) }
+                discard done2
+            }
+            if subject == 72 || subject == 100 || subject == 99 {
+            }
+            if subject == 69 {
+                error = PgServerErrorParse(m)
+            }
+            if subject == 90 {
+                self.SetTransactionStatus(m.ReadByte())
+                self.SetPendingNotices(cells.NullList<String>())
+                if !error.IsNull() {
+                    self.SetLastSqlstate(error.Code())
+                    return .Err(error.ToError())
+                }
+                self.SetLastSqlstate("")
+                const found = last.Clone()
+                const r = found.Clone() if !found.IsNull() else NewQueryResult()
+                r.Notices().AddAll(notices)
+                return .Ok(r)
+            }
+            if subject != 84 && subject != 68 && subject != 67 && subject != 73 && subject != 71 && subject != 72 && subject != 100 && subject != 99 && subject != 69 && subject != 90 {
+                discard self.HandleAsyncMessage(m)
+            }
+        }
+        panic("not reached")
+    }
+
+    fn WriteParseBind(self, all PgWriter, sql String, params cells.List<DbValue>) void {
+        const p = NewPgWriter()
+        p.PutCstr("")
+        p.PutCstr(sql)
+        p.PutInt16(0)
+        all.PutBytes(p.Finish(80))
+        const b = NewPgWriter()
+        b.PutCstr("")
+        b.PutCstr("")
+        b.PutInt16(0)
+        const n = params.Size() if !params.IsNull() else 0
+        b.PutInt16(n)
+        for i in range(0, n, 1) {
+            const v = params.At(i)
+            if v.IsNull() || v.IsNullValue() {
+                b.PutInt32(-1)
+                continue
+            }
+            const data = values.OctetsOfText(PgTypesEncode(v))
+            b.PutInt32(data.Size())
+            b.PutBytes(data)
+        }
+        b.PutInt16(1)
+        b.PutInt16(0)
+        all.PutBytes(b.Finish(66))
+        const d = NewPgWriter()
+        d.PutByte(80)
+        d.PutCstr("")
+        all.PutBytes(d.Finish(68))
+    }
+
+    fn ExtendedQuery(self, sql String, params cells.List<DbValue>, maxRows i32) Result<QueryResult, values.Fault> {
+        const all = NewPgWriter()
+        self.WriteParseBind(all, sql, params)
+        const limit = 0 if maxRows < 0 else maxRows + 1
+        all.PutBytes(PgEngineExecuteMessage(limit))
+        all.PutBytes(NewPgWriter().Finish(83))
+        const done = self.Send(all.Raw()) else fault { return .Err(fault) }
+        discard done
+        const r = NewQueryResult()
+        const notices = cells.Texts()
+        self.SetPendingNotices(notices.Clone())
+        var error = NoPgServerError()
+        self.SetRowCounter(0)
+        while true {
+            const got = self.ReadMessage() else fault { return .Err(fault) }
+            const m = got.Clone()
+            const subject = m.Type()
+            if subject == 49 || subject == 50 || subject == 110 {
+            }
+            if subject == 84 {
+                for c in PgEngineParseRowDescription(m).Items() {
+                    r.Columns().Add(c.Clone())
+                }
+            }
+            if subject == 68 {
+                while true {
+                    if maxRows >= 0 && r.Rows().Size() >= maxRows {
+                        r.SetTruncated(true)
+                        break
+                    }
+                    r.Rows().Add(self.ParseRow(m, r.Columns()))
+                    break
+                }
+            }
+            if subject == 67 {
+                PgEngineApplyTag(r, m.ReadCstr())
+            }
+            if subject == 115 || subject == 73 {
+            }
+            if subject == 69 {
+                error = PgServerErrorParse(m)
+            }
+            if subject == 90 {
+                self.SetTransactionStatus(m.ReadByte())
+                self.SetPendingNotices(cells.NullList<String>())
+                if !error.IsNull() {
+                    self.SetLastSqlstate(error.Code())
+                    return .Err(error.ToError())
+                }
+                self.SetLastSqlstate("")
+                r.Notices().AddAll(notices)
+                return .Ok(r)
+            }
+            if subject != 49 && subject != 50 && subject != 110 && subject != 84 && subject != 68 && subject != 67 && subject != 115 && subject != 73 && subject != 69 && subject != 90 {
+                discard self.HandleAsyncMessage(m)
+            }
+        }
+        panic("not reached")
+    }
+
+    fn OpenCursor(self, sql String, params cells.List<DbValue>, cancellable streams.Cancellable) Result<Cursor, values.Fault> {
+        const done = self.CheckCancelled(cancellable) else fault { return .Err(fault) }
+        discard done
+        if !self.base.Connected() {
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Tr("The connection is closed.")))
+        }
+        self.Acquire()
+        const cursor = NewPgCursor(self)
+        var failure Option<values.Fault> = .None
+        while true {
+            const all = NewPgWriter()
+            self.WriteParseBind(all, sql, params)
+            all.PutBytes(NewPgWriter().Finish(72))
+            const done2 = self.Send(all.Raw()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done2
+            self.SetRowCounter(0)
+            while true {
+                const got = self.ReadMessage() else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const m = got.Clone()
+                if m.Type() == 49 || m.Type() == 50 continue
+                if m.Type() == 84 {
+                    for c in PgEngineParseRowDescription(m).Items() {
+                        cursor.base.Columns().Add(c.Clone())
+                    }
+                    break
+                }
+                if m.Type() == 110 break
+                if m.Type() == 69 {
+                    const err = PgServerErrorParse(m)
+                    self.SetLastSqlstate(err.Code())
+                    const done3 = self.SyncAndDrain() else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done3
+                    failure = .Some(err.ToError())
+                    break
+                }
+                discard self.HandleAsyncMessage(m)
+            }
+            if !failure.IsNone() break
+            break
+        }
+        match failure {
+            Some(e): {
+                cursor.SetOpenOnServer(false)
+                cursor.MarkDone()
+                self.Release()
+                return .Err(e.Clone())
+            }
+            None: {}
+        }
+        self.SetActiveCursor(cursor.Clone())
+        return .Ok(cursor.base.Clone())
+    }
+
+    fn SyncAndDrain(self) Result<bool, values.Fault> {
+        const done = self.Send(NewPgWriter().Finish(83)) else fault { return .Err(fault) }
+        discard done
+        while true {
+            const got = self.ReadMessage() else fault { return .Err(fault) }
+            const m = got.Clone()
+            if m.Type() == 90 {
+                self.SetTransactionStatus(m.ReadByte())
+                return .Ok(true)
+            }
+            discard self.HandleAsyncMessage(m)
+        }
+        .Ok(true)
+    }
+
+    fn FinishCursor(self, cursor PgCursor) void {
+        cursor.SetOpenOnServer(false)
+        cursor.MarkDone()
+        if self.ActiveCursor().Same(cursor) {
+            self.SetActiveCursor(NoPgCursor())
+        }
+        self.Release()
+    }
+
+    fn CursorFetch(self, cursor PgCursor, rows cells.List<Row>, maxRows i32, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        var handler u64 = 0
+        if !cancellable.IsNull() {
+            const owner = self.Clone()
+            handler = cancellable.OnCancelled(fn() void capture($owner) {
+                owner.CancelRunning()
+            })
+        }
+        cursor.SetFetching(true)
+        var left Option<values.Fault> = .None
+        while true {
+            const all = NewPgWriter()
+            all.PutBytes(PgEngineExecuteMessage(numeric.MaxInt(1, maxRows)))
+            all.PutBytes(NewPgWriter().Finish(72))
+            const done = self.Send(all.Raw()) else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done
+            while true {
+                const got = self.ReadMessage() else fault {
+                    left = .Some(fault)
+                    break
+                }
+                const m = got.Clone()
+                const subject = m.Type()
+                if subject == 68 {
+                    rows.Add(self.ParseRow(m, cursor.base.Columns()))
+                }
+                if subject == 115 {
+                    cursor.SetFetching(false)
+                    if handler != 0 {
+                        cancellable.Disconnect(handler)
+                    }
+                    return .Ok(true)
+                }
+                if subject == 67 || subject == 73 {
+                    const done2 = self.SyncAndDrain() else fault {
+                        left = .Some(fault)
+                        break
+                    }
+                    discard done2
+                    self.FinishCursor(cursor)
+                    cursor.SetFetching(false)
+                    if handler != 0 {
+                        cancellable.Disconnect(handler)
+                    }
+                    return .Ok(true)
+                }
+                if subject == 69 {
+                    const err = PgServerErrorParse(m)
+                    self.SetLastSqlstate(err.Code())
+                    const done2 = self.SyncAndDrain() else fault {
+                        left = .Some(fault)
+                        break
+                    }
+                    discard done2
+                    self.FinishCursor(cursor)
+                    left = .Some(err.ToError())
+                    break
+                }
+                if subject != 68 && subject != 115 && subject != 67 && subject != 73 && subject != 69 {
+                    discard self.HandleAsyncMessage(m)
+                }
+            }
+            if !left.IsNone() break
+            break
+        }
+        cursor.SetFetching(false)
+        if handler != 0 {
+            cancellable.Disconnect(handler)
+        }
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+
+    fn CursorClose(self, cursor PgCursor) Result<bool, values.Fault> {
+        if !cursor.OpenOnServer() return .Ok(true)
+        var left Option<values.Fault> = .None
+        while true {
+            const all = NewPgWriter()
+            const c = NewPgWriter()
+            c.PutByte(80)
+            c.PutCstr("")
+            all.PutBytes(c.Finish(67))
+            all.PutBytes(NewPgWriter().Finish(83))
+            const done = self.Send(all.Raw()) else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done
+            while true {
+                const got = self.ReadMessage() else fault {
+                    left = .Some(fault)
+                    break
+                }
+                const m = got.Clone()
+                if m.Type() == 90 {
+                    self.SetTransactionStatus(m.ReadByte())
+                    break
+                }
+                discard self.HandleAsyncMessage(m)
+            }
+            if !left.IsNone() break
+            break
+        }
+        self.FinishCursor(cursor)
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+
+    fn UseDatabase(self, database String, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        if database == self.base.CurrentDatabase() && self.base.Connected() return .Ok(true)
+        self.CloseAsync()
+        const old = self.base.Config().Database()
+        self.base.Config().SetDatabase(strings.Copy(database))
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.Open(.Some(self.Password()), cancellable) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(e): {
+                self.base.Config().SetDatabase(strings.Copy(old))
+                return .Err(e.Clone())
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+
+    fn QuoteIdent(self, name String) String {
+        var plain = cells.Length(name) > 0 && (values.IsLower(values.UintOfI8(values.SmallOfU8(cells.ByteAt(name, 0)))) || cells.ByteAt(name, 0) == 95)
+        var i = 0
+        while plain && i < cells.Length(name) {
+            const c = cells.ByteAt(name, i)
+            if !(values.IsLower(values.UintOfI8(values.SmallOfU8(c))) || cells.IsDigit(values.UintOfI8(values.SmallOfU8(c))) || c == 95 || c == 36) {
+                plain = false
+            }
+            i += 1
+        }
+        if plain {
+            for r in PgEngineReserved().Items() {
+                if r == name {
+                    plain = false
+                }
+            }
+        }
+        if plain return strings.Copy(name)
+        return "\"" + values.Replaced(name, "\"", "\"\"") + "\""
+    }
+
+    fn Placeholder(self, index i32) String {
+        return "$" + format.I32(index)
+    }
+
+    fn Literal(self, v DbValue) String {
+        const subject = v.Kind()
+        match subject {
+            Null: {
+                return "NULL"
+            }
+            Blob: {
+                return "'" + PgTypesEncode(v) + "'::bytea"
+            }
+            Real: {
+                if !numeric.IsFinite(v.RealValue()) return "'" + PgTypesEncode(v) + "'::float8"
+                return v.SqlLiteral()
+            }
+            Text: {
+                const t = v.TextValue()
+                if strings.Contains(cells.OrEmpty(t), "\\") return "E'" + values.Replaced(values.Replaced(cells.OrEmpty(t), "\\", "\\\\"), "'", "''") + "'"
+                return "'" + values.Replaced(cells.OrEmpty(t), "'", "''") + "'"
+            }
+            _: {
+                return v.SqlLiteral()
+            }
+        }
+    }
+
+    fn TextCast(self, expr String) String {
+        return "CAST(" + expr + " AS TEXT)"
+    }
+
+    fn ExplainSql(self, sql String, analyze bool) String {
+        return "EXPLAIN (ANALYZE, BUFFERS) " + sql if analyze else "EXPLAIN " + sql
+    }
+
+    fn Keywords(self) cells.List<String> {
+        return cells.TextsOf(["SELECT", "FROM", "WHERE", "GROUP BY", "HAVING", "ORDER BY", "LIMIT", "OFFSET", "INSERT INTO", "VALUES", "UPDATE", "SET", "DELETE FROM", "RETURNING", "WITH", "RECURSIVE", "JOIN", "LEFT JOIN", "RIGHT JOIN", "FULL JOIN", "CROSS JOIN", "LATERAL", "ON", "USING", "UNION", "INTERSECT", "EXCEPT", "DISTINCT", "DISTINCT ON", "CREATE TABLE", "CREATE INDEX", "CREATE VIEW", "CREATE MATERIALIZED VIEW", "CREATE SCHEMA", "CREATE SEQUENCE", "CREATE FUNCTION", "CREATE TRIGGER", "ALTER TABLE", "DROP TABLE", "TRUNCATE", "BEGIN", "COMMIT", "ROLLBACK", "SAVEPOINT", "EXPLAIN", "ANALYZE", "VACUUM", "GRANT", "REVOKE", "ILIKE", "SIMILAR TO", "IS DISTINCT FROM", "ON CONFLICT", "DO NOTHING", "DO UPDATE", "WINDOW", "OVER", "PARTITION BY", "FILTER", "COALESCE", "NULLIF", "GREATEST", "LEAST", "now()", "current_date", "generate_series", "string_agg", "array_agg", "jsonb_build_object", "to_char", "date_trunc", "extract", "count", "sum", "avg", "min", "max"])
+    }
+
+    fn TypeNames(self) cells.List<String> {
+        return cells.TextsOf(["smallint", "integer", "bigint", "serial", "bigserial", "numeric", "numeric(12,2)", "real", "double precision", "money", "text", "varchar(255)", "char(1)", "boolean", "date", "time", "timestamp", "timestamptz", "interval", "uuid", "json", "jsonb", "bytea", "inet", "cidr", "macaddr", "xml", "tsvector", "integer[]", "text[]"])
+    }
+
+    fn ListDatabases(self, cancellable streams.Cancellable) Result<cells.List<String>, values.Fault> {
+        const list = cells.Texts()
+        const got = self.Execute("SELECT datname FROM pg_database WHERE NOT datistemplate AND datallowconn ORDER BY datname", cells.NullList<DbValue>(), cancellable, -1) else fault { return .Err(fault) }
+        const r = got.Clone()
+        for row in r.Rows().Items() {
+            list.Add(row.Get(0).ToString())
+        }
+        return .Ok(list)
+    }
+
+    fn ListSchemas(self, cancellable streams.Cancellable) Result<cells.List<String>, values.Fault> {
+        const list = cells.Texts()
+        const got = self.Execute("SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg\\_toast%' AND nspname NOT LIKE 'pg\\_temp%' ORDER BY nspname IN ('pg_catalog', 'information_schema'), nspname", cells.NullList<DbValue>(), cancellable, -1) else fault { return .Err(fault) }
+        const r = got.Clone()
+        for row in r.Rows().Items() {
+            list.Add(row.Get(0).ToString())
+        }
+        return .Ok(list)
+    }
+
+    fn ListObjects(self, schema String, cancellable streams.Cancellable) Result<cells.List<CatalogObject>, values.Fault> {
+        const list = cells.Handles<CatalogObject>()
+        const items = cells.Handles<DbValue>()
+        items.Add(NewDbValueText(schema))
+        const p = items.Clone()
+        const got = self.Execute("SELECT c.relname, c.relkind::text, COALESCE(obj_description(c.oid, 'pg_class'), ''), c.reltuples::bigint " + "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f') ORDER BY c.relname", p, cancellable, -1) else fault { return .Err(fault) }
+        const rels = got.Clone()
+        for row in rels.Rows().Items() {
+            const k = row.Get(1).ToString()
+            var kind = ObjectKind.Table
+            if k == "v" {
+                kind = ObjectKind.View
+            } else {
+                if k == "m" {
+                    kind = ObjectKind.MaterializedView
+                } else {
+                    if k == "S" {
+                        kind = ObjectKind.Sequence
+                    }
+                }
+            }
+            const o = NewCatalogObject(kind, schema, row.Get(0).ToString())
+            o.SetComment(row.Get(2).ToString())
+            if kind == ObjectKind.Table || kind == ObjectKind.MaterializedView {
+                const est = row.Get(3).AsInt()
+                o.SetRowEstimate(-1 if est < 0 else est)
+            }
+            if k == "p" {
+                o.SetDetail(i18n.Tr("Partitioned"))
+            }
+            if k == "f" {
+                o.SetDetail(i18n.Tr("Foreign"))
+            }
+            list.Add(o.Clone())
+        }
+        const got2 = self.Execute("SELECT i.relname, t.relname, x.indisunique, x.indisprimary, am.amname FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid " + "JOIN pg_class t ON t.oid = x.indrelid JOIN pg_namespace n ON n.oid = i.relnamespace JOIN pg_am am ON am.oid = i.relam " + "WHERE n.nspname = $1 ORDER BY t.relname, i.relname", p, cancellable, -1) else fault { return .Err(fault) }
+        const idx = got2.Clone()
+        for row2 in idx.Rows().Items() {
+            const o = NewCatalogObject(ObjectKind.Index, schema, row2.Get(0).ToString())
+            o.SetParent(row2.Get(1).ToString())
+            var parts = cells.Texts()
+            if row2.Get(3).AsBool() {
+                parts.Add(i18n.Tr("primary key"))
+            } else {
+                if row2.Get(2).AsBool() {
+                    parts.Add(i18n.Tr("unique"))
+                }
+            }
+            parts.Add(row2.Get(4).ToString())
+            o.SetDetail(cells.Join(", ", parts))
+            list.Add(o.Clone())
+        }
+        const got3 = self.Execute("SELECT p.proname, p.prokind::text, pg_get_function_identity_arguments(p.oid), COALESCE(obj_description(p.oid, 'pg_proc'), '') " + "FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = $1 AND p.prokind IN ('f', 'p') ORDER BY p.proname", p, cancellable, -1) else fault { return .Err(fault) }
+        const fnValue = got3.Clone()
+        for row3 in fnValue.Rows().Items() {
+            const o = NewCatalogObject(ObjectKind.Procedure if row3.Get(1).ToString() == "p" else ObjectKind.Function, schema, row3.Get(0).ToString())
+            o.SetDetail(row3.Get(2).ToString())
+            o.SetComment(row3.Get(3).ToString())
+            list.Add(o.Clone())
+        }
+        const got4 = self.Execute("SELECT t.tgname, c.relname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace " + "WHERE n.nspname = $1 AND NOT t.tgisinternal ORDER BY c.relname, t.tgname", p, cancellable, -1) else fault { return .Err(fault) }
+        const tg = got4.Clone()
+        for row4 in tg.Rows().Items() {
+            const o = NewCatalogObject(ObjectKind.Trigger, schema, row4.Get(0).ToString())
+            o.SetParent(row4.Get(1).ToString())
+            list.Add(o.Clone())
+        }
+        return .Ok(list)
+    }
+
+    fn RelationOid(self, schema String, name String, cancellable streams.Cancellable) Result<i64, values.Fault> {
+        const items = cells.Handles<DbValue>()
+        items.Add(NewDbValueText(schema))
+        items.Add(NewDbValueText(name))
+        const got = self.Execute("SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2", items, cancellable, -1) else fault { return .Err(fault) }
+        const r = got.Clone()
+        if r.Rows().Size() == 0 {
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill2(i18n.Tr("\"%s.%s\" does not exist."), schema, name)))
+        }
+        return .Ok(r.Rows().At(0).Get(0).AsInt())
+    }
+
+    fn DescribeTable(self, schema String, table String, cancellable streams.Cancellable) Result<TableInfo, values.Fault> {
+        const got = self.RelationOid(schema, table, cancellable) else fault { return .Err(fault) }
+        const oid = got
+        const items = cells.Handles<DbValue>()
+        items.Add(NewDbValueInt(oid))
+        const p = items.Clone()
+        const t = NewTableInfo()
+        t.SetSchema(strings.Copy(schema))
+        t.SetName(strings.Copy(table))
+        const got2 = self.Execute("SELECT COALESCE(obj_description($1::oid, 'pg_class'), '')", p, cancellable, -1) else fault { return .Err(fault) }
+        const cm = got2.Clone()
+        if cm.Rows().Size() > 0 {
+            t.SetComment(cm.Rows().At(0).Get(0).ToString())
+        }
+        const got3 = self.Execute("SELECT a.attname, format_type(a.atttypid, a.atttypmod), NOT a.attnotnull, COALESCE(pg_get_expr(d.adbin, d.adrelid), ''), " + "COALESCE(col_description(a.attrelid, a.attnum), ''), a.attidentity::text, a.attnum, " + "EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = a.attrelid AND i.indisprimary AND a.attnum = ANY (i.indkey)) " + "FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum " + "WHERE a.attrelid = $1::oid AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum", p, cancellable, -1) else fault { return .Err(fault) }
+        const cols = got3.Clone()
+        for row in cols.Rows().Items() {
+            const c = NewColumnInfo()
+            c.SetName(row.Get(0).ToString())
+            c.SetDataType(row.Get(1).ToString())
+            c.SetNullable(row.Get(2).AsBool())
+            c.SetDefaultExpr(row.Get(3).ToString())
+            c.SetComment(row.Get(4).ToString())
+            const ident = row.Get(5).ToString()
+            c.SetAutoIncrement(ident == "a" || ident == "d" || strings.StartsWith(c.DefaultExpr(), "nextval("))
+            c.SetPosition(values.IntOfI64(row.Get(6).AsInt()))
+            c.SetPrimaryKey(row.Get(7).AsBool())
+            t.Columns().Add(c.Clone())
+        }
+        const got4 = self.Execute("SELECT ic.relname, x.indisunique, x.indisprimary, am.amname, " + "(SELECT string_agg(pg_get_indexdef(x.indexrelid, k, true), chr(31) ORDER BY k) FROM generate_series(1, x.indnkeyatts) k) " + "FROM pg_index x JOIN pg_class ic ON ic.oid = x.indexrelid JOIN pg_am am ON am.oid = ic.relam WHERE x.indrelid = $1::oid ORDER BY ic.relname", p, cancellable, -1) else fault { return .Err(fault) }
+        const idx = got4.Clone()
+        for row2 in idx.Rows().Items() {
+            const i = NewIndexInfo()
+            i.SetName(row2.Get(0).ToString())
+            i.SetUnique(row2.Get(1).AsBool())
+            i.SetPrimary(row2.Get(2).AsBool())
+            i.SetMethod(row2.Get(3).ToString())
+            i.SetColumns(cells.Split(row2.Get(4).ToString(), cells.CharText(31), 0))
+            t.Indexes().Add(i.Clone())
+        }
+        const got5 = self.Execute("SELECT con.conname, " + "(SELECT string_agg(a.attname, chr(31) ORDER BY k.ord) FROM unnest(con.conkey) WITH ORDINALITY k(attnum, ord) JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = k.attnum), " + "rn.nspname, rc.relname, " + "(SELECT string_agg(a.attname, chr(31) ORDER BY k.ord) FROM unnest(con.confkey) WITH ORDINALITY k(attnum, ord) JOIN pg_attribute a ON a.attrelid = con.confrelid AND a.attnum = k.attnum), " + "con.confupdtype::text, con.confdeltype::text FROM pg_constraint con JOIN pg_class rc ON rc.oid = con.confrelid " + "JOIN pg_namespace rn ON rn.oid = rc.relnamespace WHERE con.conrelid = $1::oid AND con.contype = 'f' ORDER BY con.conname", p, cancellable, -1) else fault { return .Err(fault) }
+        const fks = got5.Clone()
+        for row3 in fks.Rows().Items() {
+            const f = NewForeignKeyInfo()
+            f.SetName(row3.Get(0).ToString())
+            f.SetColumns(cells.Split(row3.Get(1).ToString(), cells.CharText(31), 0))
+            f.SetRefSchema(row3.Get(2).ToString())
+            f.SetRefTable(row3.Get(3).ToString())
+            f.SetRefColumns(cells.Split(row3.Get(4).ToString(), cells.CharText(31), 0))
+            f.SetOnUpdate(PgEngineActionWord(row3.Get(5).ToString()))
+            f.SetOnDelete(PgEngineActionWord(row3.Get(6).ToString()))
+            t.ForeignKeys().Add(f.Clone())
+        }
+        const got6 = self.Execute("SELECT pg_get_constraintdef(oid, true) FROM pg_constraint WHERE conrelid = $1::oid AND contype = 'c' ORDER BY conname", p, cancellable, -1) else fault { return .Err(fault) }
+        const ck = got6.Clone()
+        var checks = cells.Texts()
+        for row4 in ck.Rows().Items() {
+            checks.Add(row4.Get(0).ToString())
+        }
+        t.SetChecks(checks.Copy())
+        return .Ok(t)
+    }
+
+    fn ObjectDefinition(self, obj CatalogObject, cancellable streams.Cancellable) Result<String, values.Fault> {
+        const items = cells.Handles<DbValue>()
+        items.Add(NewDbValueText(obj.Schema()))
+        items.Add(NewDbValueText(obj.Name()))
+        const p = items.Clone()
+        const q = self.base.Qualified(obj.Schema(), obj.Name())
+        var r = NoQueryResult()
+        const subject = obj.Kind()
+        if subject == ObjectKind.View || subject == ObjectKind.MaterializedView {
+            const got = self.RelationOid(obj.Schema(), obj.Name(), cancellable) else fault { return .Err(fault) }
+            const oid = got
+            const items2 = cells.Handles<DbValue>()
+            items2.Add(NewDbValueInt(oid))
+            const got2 = self.Execute("SELECT pg_get_viewdef($1::oid, true)", items2, cancellable, -1) else fault { return .Err(fault) }
+            r = got2.Clone()
+            const head = "CREATE OR REPLACE VIEW " + q + " AS\n" if obj.Kind() == ObjectKind.View else "CREATE MATERIALIZED VIEW " + q + " AS\n"
+            return .Ok(head + r.Rows().At(0).Get(0).ToString())
+        }
+        if subject == ObjectKind.Function || subject == ObjectKind.Procedure {
+            const items2 = cells.Handles<DbValue>()
+            items2.Add(p.At(0))
+            items2.Add(p.At(1))
+            items2.Add(NewDbValueText(obj.Detail()))
+            const got = self.Execute("SELECT pg_get_functiondef(p.oid) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = $1 AND p.proname = $2 AND pg_get_function_identity_arguments(p.oid) = $3", items2, cancellable, -1) else fault { return .Err(fault) }
+            r = got.Clone()
+            if r.Rows().Size() == 0 {
+                const got2 = self.Execute("SELECT pg_get_functiondef(p.oid) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = $1 AND p.proname = $2 LIMIT 1", p, cancellable, -1) else fault { return .Err(fault) }
+                r = got2.Clone()
+            }
+            return .Ok(r.Rows().At(0).Get(0).ToString() if r.Rows().Size() > 0 else "")
+        }
+        if subject == ObjectKind.Index {
+            const got = self.Execute("SELECT pg_get_indexdef(c.oid) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2", p, cancellable, -1) else fault { return .Err(fault) }
+            r = got.Clone()
+            return .Ok(r.Rows().At(0).Get(0).ToString() + ";" if r.Rows().Size() > 0 else "")
+        }
+        if subject == ObjectKind.Trigger {
+            const items2 = cells.Handles<DbValue>()
+            items2.Add(p.At(0))
+            items2.Add(p.At(1))
+            items2.Add(NewDbValueText(obj.Parent()))
+            const got = self.Execute("SELECT pg_get_triggerdef(t.oid, true) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND t.tgname = $2 AND c.relname = $3", items2, cancellable, -1) else fault { return .Err(fault) }
+            r = got.Clone()
+            return .Ok(r.Rows().At(0).Get(0).ToString() + ";" if r.Rows().Size() > 0 else "")
+        }
+        if subject == ObjectKind.Sequence {
+            const got = self.Execute("SELECT data_type::text, start_value, min_value, max_value, increment_by, cycle, cache_size FROM pg_sequences WHERE schemaname = $1 AND sequencename = $2", p, cancellable, -1) else fault { return .Err(fault) }
+            r = got.Clone()
+            if r.Rows().Size() == 0 return .Ok("")
+            const s = r.Rows().At(0)
+            return .Ok("CREATE SEQUENCE " + q + " AS " + s.Get(0).ToString() + " INCREMENT BY " + s.Get(4).ToString() + " MINVALUE " + s.Get(2).ToString() + " MAXVALUE " + s.Get(3).ToString() + " START WITH " + s.Get(1).ToString() + " CACHE " + s.Get(6).ToString() + (" CYCLE" if s.Get(5).AsBool() else " NO CYCLE") + ";")
+        }
+        if subject == ObjectKind.Schema return .Ok("CREATE SCHEMA " + self.QuoteIdent(obj.Name()) + ";")
+        if subject == ObjectKind.Database return .Ok("CREATE DATABASE " + self.QuoteIdent(obj.Name()) + ";")
+        const got = self.DescribeTable(obj.Schema(), obj.Name(), cancellable) else fault { return .Err(fault) }
+        const t = got.Clone()
+        const sb = cells.NewWriterWith(self.CreateTableSql(t))
+        for i in t.Indexes().Items() {
+            if i.Primary() continue
+            sb.Append("\n")
+            sb.Append(self.CreateIndexSql(t, i))
+            sb.Append(";")
+        }
+        return .Ok(sb.Text())
+    }
+
+    fn ColumnRef(self, t TableInfo, colValue String) String {
+        for c in t.Columns().Items() {
+            if c.Name() == colValue return self.QuoteIdent(colValue)
+        }
+        return strings.Copy(colValue)
+    }
+
+    fn ColumnList(self, t TableInfo, cols cells.List<String>) String {
+        var q = cells.Texts()
+        for c in cols.Items() {
+            q.Add(self.ColumnRef(t, c))
+        }
+        return cells.Join(", ", q)
+    }
+
+    fn PlainList(self, cols cells.List<String>) String {
+        var q = cells.Texts()
+        for c in cols.Items() {
+            q.Add(self.QuoteIdent(c))
+        }
+        return cells.Join(", ", q)
+    }
+
+    fn CreateIndexSql(self, t TableInfo, i IndexInfo) String {
+        const method = " USING " + i.Method() if i.Method() != "" && i.Method() != "btree" else ""
+        return "CREATE " + ("UNIQUE " if i.Unique() else "") + "INDEX " + self.QuoteIdent(i.Name()) + " ON " + self.base.Qualified(t.Schema(), t.Name()) + method + " (" + self.ColumnList(t, i.Columns()) + ")"
+    }
+
+    fn FkSql(self, f ForeignKeyInfo) String {
+        const sb = cells.NewWriter()
+        if f.Name() != "" {
+            sb.Append("CONSTRAINT " + self.QuoteIdent(f.Name()) + " ")
+        }
+        sb.Append("FOREIGN KEY (" + self.PlainList(f.Columns()) + ") REFERENCES " + self.base.Qualified(f.RefSchema(), f.RefTable()) + " (" + self.PlainList(f.RefColumns()) + ")")
+        if f.OnUpdate() != "" && f.OnUpdate() != "NO ACTION" {
+            sb.Append(" ON UPDATE ")
+            sb.Append(f.OnUpdate())
+        }
+        if f.OnDelete() != "" && f.OnDelete() != "NO ACTION" {
+            sb.Append(" ON DELETE ")
+            sb.Append(f.OnDelete())
+        }
+        return sb.Text()
+    }
+
+    fn ColumnDef(self, c ColumnInfo) String {
+        const sb = cells.NewWriter()
+        var typeValue = c.DataType()
+        var def = c.DefaultExpr()
+        if c.AutoIncrement() && strings.StartsWith(def, "nextval(") {
+            var serial = ""
+            if typeValue == "integer" {
+                serial = "serial"
+            } else {
+                if typeValue == "bigint" {
+                    serial = "bigserial"
+                } else {
+                    if typeValue == "smallint" {
+                        serial = "smallserial"
+                    }
+                }
+            }
+            if serial != "" {
+                typeValue = strings.Copy(serial)
+                def = ""
+            }
+        }
+        sb.Append(self.QuoteIdent(c.Name()))
+        sb.Append(" ")
+        sb.Append(typeValue)
+        if c.AutoIncrement() && c.DefaultExpr() == "" {
+            sb.Append(" GENERATED BY DEFAULT AS IDENTITY")
+        }
+        if !c.Nullable() {
+            sb.Append(" NOT NULL")
+        }
+        if def != "" {
+            sb.Append(" DEFAULT ")
+            sb.Append(def)
+        }
+        return sb.Text()
+    }
+
+    fn CreateTableSql(self, table TableInfo) String {
+        var parts = cells.Texts()
+        for c in table.Columns().Items() {
+            parts.Add("    " + self.ColumnDef(c))
+        }
+        const pk = table.PrimaryKey()
+        if pk.Size() > 0 {
+            parts.Add("    PRIMARY KEY (" + self.PlainList(pk) + ")")
+        }
+        for f in table.ForeignKeys().Items() {
+            parts.Add("    " + self.FkSql(f))
+        }
+        for ch in table.Checks().Items() {
+            parts.Add("    " + (strings.Copy(ch) if strings.StartsWith(values.Up(ch), "CHECK") else "CHECK (" + ch + ")"))
+        }
+        const sb = cells.NewWriterWith("CREATE TABLE " + self.base.Qualified(table.Schema(), table.Name()) + " (\n" + cells.Join(",\n", parts) + "\n);")
+        const q = self.base.Qualified(table.Schema(), table.Name())
+        if table.Comment() != "" {
+            sb.Append("\nCOMMENT ON TABLE " + q + " IS " + self.Literal(NewDbValueText(table.Comment())) + ";")
+        }
+        for c2 in table.Columns().Items() {
+            if c2.Comment() != "" {
+                sb.Append("\nCOMMENT ON COLUMN " + q + "." + self.QuoteIdent(c2.Name()) + " IS " + self.Literal(NewDbValueText(c2.Comment())) + ";")
+            }
+        }
+        return sb.Text()
+    }
+
+    fn AlterTableSql(self, before TableInfo, after TableInfo, changes cells.List<ColumnChange>) cells.List<String> {
+        var outSql = cells.Texts()
+        const oldQ = self.base.Qualified(before.Schema(), before.Name())
+        var q = strings.Copy(oldQ)
+        if after.Name() != before.Name() && after.Name() != "" {
+            outSql.Add("ALTER TABLE " + oldQ + " RENAME TO " + self.QuoteIdent(after.Name()))
+            q = self.base.Qualified(before.Schema(), after.Name())
+        }
+        const renames = cells.TextTable()
+        const dropped = cells.TextSet()
+        for ch in changes.Items() {
+            if !ch.OldName().IsNone() && !ch.Column().IsNull() && !cells.IsText(ch.OldName(), ch.Column().Name()) {
+                renames.Set(cells.OrEmpty(ch.OldName()), ch.Column().Name())
+            }
+            if !ch.OldName().IsNone() && ch.Column().IsNull() {
+                discard dropped.Add(cells.OrEmpty(ch.OldName()))
+            }
+        }
+        const beforeFk = cells.TextMap<ForeignKeyInfo>(fn(value ForeignKeyInfo) ForeignKeyInfo { value.Clone() })
+        for f in before.ForeignKeys().Items() {
+            beforeFk.Set(f.Name(), f.Clone())
+        }
+        const afterFk = cells.TextMap<ForeignKeyInfo>(fn(value ForeignKeyInfo) ForeignKeyInfo { value.Clone() })
+        for f2 in after.ForeignKeys().Items() {
+            afterFk.Set(f2.Name(), f2.Clone())
+        }
+        const fkAdd = cells.Handles<ForeignKeyInfo>()
+        for f3 in before.ForeignKeys().Items() {
+            const a = values.ValueOr<ForeignKeyInfo>(afterFk.Get(f3.Name()), NoForeignKeyInfo())
+            const same = !a.IsNull() && PgEngineSameList(PgEngineRenameList(f3.Columns(), renames), a.Columns()) && a.RefTable() == f3.RefTable() && a.RefSchema() == f3.RefSchema() && PgEngineSameList(f3.RefColumns(), a.RefColumns()) && a.OnUpdate() == f3.OnUpdate() && a.OnDelete() == f3.OnDelete()
+            if !same {
+                outSql.Add("ALTER TABLE " + q + " DROP CONSTRAINT " + self.QuoteIdent(f3.Name()))
+                if !a.IsNull() {
+                    fkAdd.Add(a.Clone())
+                }
+            }
+        }
+        for f4 in after.ForeignKeys().Items() {
+            if f4.Name() == "" || !beforeFk.Has(f4.Name()) {
+                fkAdd.Add(f4.Clone())
+            }
+        }
+        const beforeIdx = cells.TextMap<IndexInfo>(fn(value IndexInfo) IndexInfo { value.Clone() })
+        for i in before.Indexes().Items() {
+            if !i.Primary() {
+                beforeIdx.Set(i.Name(), i.Clone())
+            }
+        }
+        const afterIdx = cells.TextMap<IndexInfo>(fn(value IndexInfo) IndexInfo { value.Clone() })
+        for i2 in after.Indexes().Items() {
+            if !i2.Primary() {
+                afterIdx.Set(i2.Name(), i2.Clone())
+            }
+        }
+        const idxAdd = cells.Handles<IndexInfo>()
+        for i3 in beforeIdx.Values().Items() {
+            const a = values.ValueOr<IndexInfo>(afterIdx.Get(i3.Name()), NoIndexInfo())
+            const same = !a.IsNull() && a.Unique() == i3.Unique() && PgEngineSameList(PgEngineRenameList(i3.Columns(), renames), a.Columns()) && (a.Method() == "" || a.Method() == i3.Method())
+            if !same {
+                outSql.Add("DROP INDEX " + self.base.Qualified(before.Schema(), i3.Name()))
+                if !a.IsNull() {
+                    idxAdd.Add(a.Clone())
+                }
+            }
+        }
+        for i4 in afterIdx.Values().Items() {
+            if !beforeIdx.Has(i4.Name()) {
+                idxAdd.Add(i4.Clone())
+            }
+        }
+        const pkBefore = PgEngineRenameList(before.PrimaryKey(), renames)
+        const pkAfter = after.PrimaryKey()
+        const pkChanged = !PgEngineSameList(pkBefore, pkAfter)
+        if pkChanged && before.PrimaryKey().Size() > 0 {
+            var pkName = before.Name() + "_pkey"
+            for i5 in before.Indexes().Items() {
+                if i5.Primary() {
+                    pkName = i5.Name()
+                }
+            }
+            outSql.Add("ALTER TABLE " + q + " DROP CONSTRAINT " + self.QuoteIdent(pkName))
+        }
+        for ch2 in changes.Items() {
+            if !ch2.OldName().IsNone() && ch2.Column().IsNull() {
+                outSql.Add("ALTER TABLE " + q + " DROP COLUMN " + self.QuoteIdent(cells.OrEmpty(ch2.OldName())))
+            }
+        }
+        for ch3 in changes.Items() {
+            if !ch3.OldName().IsNone() && !ch3.Column().IsNull() && !cells.IsText(ch3.OldName(), ch3.Column().Name()) {
+                outSql.Add("ALTER TABLE " + q + " RENAME COLUMN " + self.QuoteIdent(cells.OrEmpty(ch3.OldName())) + " TO " + self.QuoteIdent(ch3.Column().Name()))
+            }
+        }
+        for ch4 in changes.Items() {
+            if ch4.OldName().IsNone() || ch4.Column().IsNull() continue
+            const old = before.Find(cells.OrEmpty(ch4.OldName()))
+            if old.IsNull() continue
+            const c = ch4.Column()
+            const cq = self.QuoteIdent(c.Name())
+            if old.DataType() != c.DataType() {
+                outSql.Add("ALTER TABLE " + q + " ALTER COLUMN " + cq + " TYPE " + c.DataType() + " USING " + cq + "::" + c.DataType())
+            }
+            if old.Nullable() != c.Nullable() {
+                outSql.Add("ALTER TABLE " + q + " ALTER COLUMN " + cq + " " + ("DROP NOT NULL" if c.Nullable() else "SET NOT NULL"))
+            }
+            const oldIdentity = old.AutoIncrement() && !strings.StartsWith(old.DefaultExpr(), "nextval(")
+            const newIdentity = c.AutoIncrement() && (c.DefaultExpr() == "" || !strings.StartsWith(c.DefaultExpr(), "nextval("))
+            if oldIdentity && !c.AutoIncrement() {
+                outSql.Add("ALTER TABLE " + q + " ALTER COLUMN " + cq + " DROP IDENTITY IF EXISTS")
+            }
+            if old.DefaultExpr() != c.DefaultExpr() && !(newIdentity && c.DefaultExpr() == "") {
+                if c.DefaultExpr() == "" {
+                    outSql.Add("ALTER TABLE " + q + " ALTER COLUMN " + cq + " DROP DEFAULT")
+                } else {
+                    outSql.Add("ALTER TABLE " + q + " ALTER COLUMN " + cq + " SET DEFAULT " + c.DefaultExpr())
+                }
+            }
+            if !old.AutoIncrement() && newIdentity && c.DefaultExpr() == "" {
+                outSql.Add("ALTER TABLE " + q + " ALTER COLUMN " + cq + " ADD GENERATED BY DEFAULT AS IDENTITY")
+            }
+            if old.Comment() != c.Comment() {
+                outSql.Add("COMMENT ON COLUMN " + q + "." + cq + " IS " + ("NULL" if c.Comment() == "" else self.Literal(NewDbValueText(c.Comment()))))
+            }
+        }
+        for ch5 in changes.Items() {
+            if !ch5.OldName().IsNone() || ch5.Column().IsNull() continue
+            outSql.Add("ALTER TABLE " + q + " ADD COLUMN " + self.ColumnDef(ch5.Column()))
+            if ch5.Column().Comment() != "" {
+                outSql.Add("COMMENT ON COLUMN " + q + "." + self.QuoteIdent(ch5.Column().Name()) + " IS " + self.Literal(NewDbValueText(ch5.Column().Comment())))
+            }
+        }
+        if pkChanged && pkAfter.Size() > 0 {
+            outSql.Add("ALTER TABLE " + q + " ADD PRIMARY KEY (" + self.PlainList(pkAfter) + ")")
+        }
+        const tAfter = after.Copy()
+        tAfter.SetSchema(before.Schema())
+        for i5 in idxAdd.Items() {
+            outSql.Add(self.CreateIndexSql(tAfter, i5))
+        }
+        for f5 in fkAdd.Items() {
+            outSql.Add("ALTER TABLE " + q + " ADD " + self.FkSql(f5))
+        }
+        for ch6 in after.Checks().Items() {
+            var exists = false
+            for b in before.Checks().Items() {
+                if b == ch6 {
+                    exists = true
+                }
+            }
+            if !exists {
+                outSql.Add("ALTER TABLE " + q + " ADD " + (strings.Copy(ch6) if strings.StartsWith(values.Up(ch6), "CHECK") else "CHECK (" + ch6 + ")"))
+            }
+        }
+        if after.Comment() != before.Comment() {
+            outSql.Add("COMMENT ON TABLE " + q + " IS " + ("NULL" if after.Comment() == "" else self.Literal(NewDbValueText(after.Comment()))))
+        }
+        return outSql.Copy()
+    }
+
+    fn Alias(self, label String) String {
+        return self.QuoteIdent(label)
+    }
+
+    fn ListUsers(self, cancellable streams.Cancellable) Result<QueryResult, values.Fault> {
+        const sql = "SELECT r.rolname AS " + self.Alias(i18n.Tr("Role")) + ", r.rolsuper AS " + self.Alias(i18n.Tr("Superuser")) + ", r.rolcreaterole AS " + self.Alias(i18n.Tr("Create Roles")) + ", r.rolcreatedb AS " + self.Alias(i18n.Tr("Create Databases")) + ", r.rolcanlogin AS " + self.Alias(i18n.Tr("Login")) + ", \"\"r.rolconnlimit AS " + self.Alias(i18n.Tr("Connection Limit")) + ", r.rolvaliduntil::text AS " + self.Alias(i18n.Tr("Valid Until")) + ", \"\"COALESCE((SELECT string_agg(b.rolname, ', ' ORDER BY b.rolname) FROM pg_auth_members m JOIN pg_roles b ON b.oid = m.roleid WHERE m.member = r.oid), '') AS " + self.Alias(i18n.Tr("Member Of")) + " \"\"FROM pg_roles r WHERE r.rolname NOT LIKE 'pg\\_%' ORDER BY r.rolname"
+        const got = self.Execute(sql, cells.NullList<DbValue>(), cancellable, -1) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn ListPrivileges(self, user String, cancellable streams.Cancellable) Result<QueryResult, values.Fault> {
+        const sql = "SELECT " + ("lvl AS " + self.Alias(i18n.Tr("Level"))) + ", " + ("obj AS " + self.Alias(i18n.Tr("Object"))) + ", " + ("privs AS " + self.Alias(i18n.Tr("Privileges"))) + " FROM (\"\"SELECT 1 AS o, 'Database' AS lvl, datname::text AS obj, concat_ws(', ', CASE WHEN has_database_privilege($1::name, datname, 'CONNECT') THEN 'CONNECT' END, \"\"CASE WHEN has_database_privilege($1::name, datname, 'CREATE') THEN 'CREATE' END, CASE WHEN has_database_privilege($1::name, datname, 'TEMPORARY') THEN 'TEMPORARY' END) AS privs \"\"FROM pg_database WHERE datallowconn AND NOT datistemplate \"\"UNION ALL SELECT 2, 'Schema', nspname::text, concat_ws(', ', CASE WHEN has_schema_privilege($1::name, nspname, 'USAGE') THEN 'USAGE' END, \"\"CASE WHEN has_schema_privilege($1::name, nspname, 'CREATE') THEN 'CREATE' END) \"\"FROM pg_namespace WHERE nspname NOT LIKE 'pg\\_%' AND nspname <> 'information_schema' \"\"UNION ALL SELECT 3, 'Table', table_schema || '.' || table_name, string_agg(privilege_type, ', ' ORDER BY privilege_type) \"\"FROM information_schema.role_table_grants WHERE grantee = $1::text GROUP BY table_schema, table_name\"\") p WHERE privs <> '' ORDER BY o, obj"
+        const items = cells.Handles<DbValue>()
+        items.Add(NewDbValueText(user))
+        const got = self.Execute(sql, items, cancellable, -1) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn ListActivity(self, cancellable streams.Cancellable) Result<QueryResult, values.Fault> {
+        const sql = "SELECT pid AS " + self.Alias(i18n.Tr("PID")) + ", usename AS " + self.Alias(i18n.Tr("User")) + ", datname AS " + self.Alias(i18n.Tr("Database")) + ", COALESCE(client_addr::text, 'local') AS " + self.Alias(i18n.Tr("Client")) + ", application_name AS " + self.Alias(i18n.Tr("Application")) + ", \"\"state AS " + self.Alias(i18n.Tr("State")) + ", query_start::text AS " + self.Alias(i18n.Tr("Started")) + ", COALESCE(wait_event_type || ': ' || wait_event, '') AS " + self.Alias(i18n.Tr("Waiting For")) + ", query AS " + self.Alias(i18n.Tr("Query")) + " \"\"FROM pg_stat_activity WHERE backend_type = 'client backend' ORDER BY query_start NULLS LAST"
+        const got = self.Execute(sql, cells.NullList<DbValue>(), cancellable, -1) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn KillActivity(self, id String, wholeConnection bool, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        var pid i64 = 0
+        if !values.TryLong(id, &pid) {
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill1(i18n.Tr("\"%s\" is not a process number."), id)))
+        }
+        const items = cells.Handles<DbValue>()
+        items.Add(NewDbValueInt(pid))
+        const got = self.Execute("SELECT pg_terminate_backend($1::int)" if wholeConnection else "SELECT pg_cancel_backend($1::int)", items, cancellable, -1) else fault { return .Err(fault) }
+        const r = got.Clone()
+        if r.Rows().Size() == 0 || !r.Rows().At(0).Get(0).AsBool() {
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill1(i18n.Tr("The process %s could not be stopped."), id)))
+        }
+        .Ok(true)
+    }
+}
+
+fn NoPgEngine() PgEngine { PgEngine { base = NoEngine() cell = cells.NullCell<pgEngineData>() } }
+
+fn pgEngineFields() pgEngineData {
+
+    pgEngineData {
+        io = streams.NoIOStream()
+        raw = streams.NoIOStream()
+        input = streams.NoInputStream()
+        address = streams.NoAddress()
+        password = ""
+        backendPid = 0
+        backendKey = 0
+        busy = false
+        waiters = cells.Handles<PgWaiter>()
+        activeCursor = NoPgCursor()
+        pendingNotices = cells.NullList<String>()
+        rowCounter = 0
+        transactionStatus = 73
+        lastSqlstate = ""
+        tlsActive = false
+    }
+}
+
+fn freshPgEngine() PgEngine {
+    const cell0 = cells.NewCell(pgEngineFields())
+    PgEngine { base = Engine { cell = cells.NewCell(engineFields()) sort = .PgEngine(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewPgEngine(config ConnectionConfig) PgEngine {
+    const made = freshPgEngine()
+    made.base.SetConfig(config.Clone())
+    made
+}
+
+@threadlocal
+var pgEngineReservedKept cells.List<String> = cells.TextsOf(["all", "analyse", "analyze", "and", "any", "array", "as", "asc", "asymmetric", "authorization", "binary", "both", "case", "cast", "check", "collate", "collation", "column", "concurrently", "constraint", "create", "cross", "current_catalog", "current_date", "current_role", "current_schema", "current_time", "current_timestamp", "current_user", "default", "deferrable", "desc", "distinct", "do", "else", "end", "except", "false", "fetch", "for", "foreign", "freeze", "from", "full", "grant", "group", "having", "ilike", "in", "initially", "inner", "intersect", "into", "is", "isnull", "join", "lateral", "leading", "left", "like", "limit", "localtime", "localtimestamp", "natural", "not", "notnull", "null", "offset", "on", "only", "or", "order", "outer", "overlaps", "placing", "primary", "references", "returning", "right", "select", "session_user", "similar", "some", "symmetric", "system_user", "table", "tablesample", "then", "to", "trailing", "true", "union", "unique", "user", "using", "variadic", "verbose", "when", "where", "window", "with"])
+
+fn PgEngineReserved() cells.List<String> { pgEngineReservedKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn PgEngineParseRowDescription(m PgMessage) cells.List<ColumnMeta> {
+    const n = m.ReadInt16()
+    const items = cells.Handles<ColumnMeta>()
+    items.Resize(n, NoColumnMeta())
+    const cols = items.Clone()
+    for i in range(0, n, 1) {
+        const c = NewColumnMeta(m.ReadCstr())
+        discard m.ReadInt32()
+        discard m.ReadInt16()
+        c.SetTypeOid(values.UintOfI32(m.ReadInt32()))
+        discard m.ReadInt16()
+        discard m.ReadInt32()
+        discard m.ReadInt16()
+        c.SetTypeName(PgTypesNameFor(c.TypeOid()))
+        cols.Set(i, c.Clone())
+    }
+    return cols.Copy()
+}
+
+fn PgEngineApplyTag(r QueryResult, tag String) void {
+    r.SetCommand(strings.Copy(tag))
+    const parts = cells.Split(tag, " ", 0)
+    if parts.Size() >= 2 {
+        var n i64 = 0
+        if values.TryLong(parts.At(parts.Size() - 1), &n) {
+            const verb = parts.At(0)
+            if verb == "INSERT" || verb == "UPDATE" || verb == "DELETE" || verb == "SELECT" || verb == "MOVE" || verb == "FETCH" || verb == "COPY" || verb == "MERGE" {
+                r.SetAffected(n)
+            }
+        }
+        var words = cells.Texts()
+        for w in parts.Items() {
+            var x i64 = 0
+            if !values.TryLong(w, &x) {
+                words.Add(strings.Copy(w))
+            }
+        }
+        r.SetCommand(cells.Join(" ", words))
+    }
+}
+
+fn PgEngineExecuteMessage(maxRows i32) values.Octets {
+    const e = NewPgWriter()
+    e.PutCstr("")
+    e.PutInt32(maxRows)
+    return e.Finish(69)
+}
+
+fn PgEngineActionWord(code String) String {
+    if code == "r" return "RESTRICT"
+    if code == "c" return "CASCADE"
+    if code == "n" return "SET NULL"
+    if code == "d" return "SET DEFAULT"
+    return "NO ACTION"
+}
+
+fn PgEngineRenameList(cols cells.List<String>, renames cells.Map<String, String>) cells.List<String> {
+    var outCols = cells.Texts()
+    for c in cols.Items() {
+        outCols.Add(cells.OrEmpty(renames.Get(c) if renames.Has(c) else .Some(strings.Copy(c))))
+    }
+    return outCols.Copy()
+}
+
+fn PgEngineSameList(a cells.List<String>, b cells.List<String>) bool {
+    if a.Size() != b.Size() return false
+    for i in range(0, a.Size(), 1) {
+        if a.At(i) != b.At(i) return false
+    }
+    return true
+}

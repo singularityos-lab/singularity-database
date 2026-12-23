@@ -1,0 +1,335 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.values
+import std.text as strings
+
+struct maskSlotData {
+    code u8
+    literal String
+    caseMode i32
+}
+
+struct MaskSlot implements cells.Handle<MaskSlot> {
+    cell cells.Cell<maskSlotData>
+
+    fn Clone(self) MaskSlot { MaskSlot { cell = self.cell.Clone() } }
+
+    fn Same(self, other MaskSlot) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Code(self) u8 { cells.Read(self.cell, fn(data maskSlotData) u8 { data.code }) }
+
+    fn SetCode(self, value u8) void { self.cell.Edit(fn(&data maskSlotData) void capture(value) { data.code = value }) }
+
+    fn Literal(self) String { cells.Read(self.cell, fn(data maskSlotData) String { strings.Copy(data.literal) }) }
+
+    fn SetLiteral(self, value String) void { self.cell.Edit(fn(&data maskSlotData) void capture(value) { data.literal = strings.Copy(value) }) }
+
+    fn CaseMode(self) i32 { cells.Read(self.cell, fn(data maskSlotData) i32 { data.caseMode }) }
+
+    fn SetCaseMode(self, value i32) void { self.cell.Edit(fn(&data maskSlotData) void capture(value) { data.caseMode = value }) }
+
+    fn IsLiteral(self) bool {
+        return self.Literal() != ""
+    }
+
+    fn Required(self) bool {
+        return self.Code() == 48 || self.Code() == 76 || self.Code() == 65 || self.Code() == 38
+    }
+
+    fn Accepts(self, c u32) bool {
+        const subject = self.Code()
+        if subject == 48 || subject == 57 return cells.IsDigit(c)
+        if subject == 35 return cells.IsDigit(c) || c == 32 || c == 43 || c == 45
+        if subject == 76 || subject == 63 return cells.IsLetter(c)
+        if subject == 65 || subject == 97 return cells.IsAlphanumeric(c)
+        if subject == 38 || subject == 67 return true
+        return false
+    }
+}
+
+fn NoMaskSlot() MaskSlot { MaskSlot { cell = cells.NullCell<maskSlotData>() } }
+
+fn maskSlotFields() maskSlotData {
+
+    maskSlotData {
+        code = 0
+        literal = ""
+        caseMode = 0
+    }
+}
+
+fn freshMaskSlot() MaskSlot {
+
+    MaskSlot { cell = cells.NewCell(maskSlotFields()) }
+}
+
+fn NewMaskSlot() MaskSlot {
+    const made = freshMaskSlot()
+    made
+}
+
+struct inputMaskData {
+    slots cells.List<MaskSlot>
+    storeLiterals bool
+    placeholder String
+    password bool
+    source String
+}
+
+struct InputMask implements cells.Handle<InputMask> {
+    cell cells.Cell<inputMaskData>
+
+    fn Clone(self) InputMask { InputMask { cell = self.cell.Clone() } }
+
+    fn Same(self, other InputMask) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Slots(self) cells.List<MaskSlot> { cells.Read(self.cell, fn(data inputMaskData) cells.List<MaskSlot> { data.slots.Clone() }) }
+
+    fn SetSlots(self, value cells.List<MaskSlot>) void { self.cell.Edit(fn(&data inputMaskData) void capture(value) { data.slots = value.Clone() }) }
+
+    fn StoreLiterals(self) bool { cells.Read(self.cell, fn(data inputMaskData) bool { data.storeLiterals }) }
+
+    fn SetStoreLiterals(self, value bool) void { self.cell.Edit(fn(&data inputMaskData) void capture(value) { data.storeLiterals = value }) }
+
+    fn Placeholder(self) String { cells.Read(self.cell, fn(data inputMaskData) String { strings.Copy(data.placeholder) }) }
+
+    fn SetPlaceholder(self, value String) void { self.cell.Edit(fn(&data inputMaskData) void capture(value) { data.placeholder = strings.Copy(value) }) }
+
+    fn Password(self) bool { cells.Read(self.cell, fn(data inputMaskData) bool { data.password }) }
+
+    fn SetPassword(self, value bool) void { self.cell.Edit(fn(&data inputMaskData) void capture(value) { data.password = value }) }
+
+    fn Source(self) String { cells.Read(self.cell, fn(data inputMaskData) String { strings.Copy(data.source) }) }
+
+    fn SetSource(self, value String) void { self.cell.Edit(fn(&data inputMaskData) void capture(value) { data.source = strings.Copy(value) }) }
+
+    fn Template(self) String {
+        const sb = cells.NewWriter()
+        for s in self.Slots().Items() {
+            sb.Append(s.Literal() if s.IsLiteral() else self.Placeholder())
+        }
+        return sb.Text()
+    }
+
+    fn Apply(self, input String) Result<String, values.Fault> {
+        if self.Password() return .Ok(strings.Copy(input))
+        const chars = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+        var k = 0
+        var u u32 = 0
+        while cells.NextChar(input, &k, &u) {
+            chars.Add(u)
+        }
+        const stored = cells.NewWriter()
+        var ci = 0
+        for s in self.Slots().Items() {
+            if s.IsLiteral() {
+                if ci < chars.Size() && cells.CharText(chars.At(ci)) == s.Literal() {
+                    ci += 1
+                }
+                if self.StoreLiterals() {
+                    stored.Append(s.Literal())
+                }
+                continue
+            }
+            while ci < chars.Size() && self.Placeholder() != "" && cells.CharText(chars.At(ci)) == self.Placeholder() && !s.Accepts(chars.At(ci)) {
+                ci += 1
+            }
+            if ci < chars.Size() && s.Accepts(chars.At(ci)) {
+                const before = ci
+                ci += 1
+                var c = chars.At(before)
+                if s.CaseMode() == 1 {
+                    c = values.LowerChar(c)
+                } else {
+                    if s.CaseMode() == 2 {
+                        c = values.UpperChar(c)
+                    }
+                }
+                stored.AppendChar(c)
+                continue
+            }
+            if s.Required() {
+                return .Err(values.NewFault("Singularity.Apps.Database.InputError.INVALID", i18n.Fill1(i18n.Tr("The value does not match the input mask %s."), self.Source())))
+            }
+        }
+        while ci < chars.Size() && (chars.At(ci) == 32 || cells.CharText(chars.At(ci)) == self.Placeholder()) {
+            ci += 1
+        }
+        if ci < chars.Size() {
+            return .Err(values.NewFault("Singularity.Apps.Database.InputError.INVALID", i18n.Fill1(i18n.Tr("The value does not match the input mask %s."), self.Source())))
+        }
+        return .Ok(stored.Text())
+    }
+
+    fn Display(self, stored String) String {
+        if self.Password() return values.RepeatText(42, cells.CharCount(stored))
+        if self.StoreLiterals() return strings.Copy(stored)
+        const chars = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+        var k = 0
+        var u u32 = 0
+        while cells.NextChar(stored, &k, &u) {
+            chars.Add(u)
+        }
+        const sb = cells.NewWriter()
+        var ci = 0
+        for s in self.Slots().Items() {
+            if s.IsLiteral() {
+                sb.Append(s.Literal())
+                continue
+            }
+            if ci < chars.Size() {
+                const before = ci
+                ci += 1
+                sb.AppendChar(chars.At(before))
+            } else {
+                if s.Required() {
+                    sb.Append(self.Placeholder())
+                }
+            }
+        }
+        while ci < chars.Size() {
+            const before = ci
+            ci += 1
+            sb.AppendChar(chars.At(before))
+        }
+        return sb.Text()
+    }
+}
+
+fn NoInputMask() InputMask { InputMask { cell = cells.NullCell<inputMaskData>() } }
+
+fn inputMaskFields() inputMaskData {
+
+    inputMaskData {
+        slots = cells.Handles<MaskSlot>()
+        storeLiterals = false
+        placeholder = "_"
+        password = false
+        source = ""
+    }
+}
+
+fn freshInputMask() InputMask {
+
+    InputMask { cell = cells.NewCell(inputMaskFields()) }
+}
+
+fn NewInputMask() InputMask {
+    const made = freshInputMask()
+    made
+}
+
+fn InputMaskParse(text String) InputMask {
+    const t = cells.Strip(text)
+    if t == "" return NoInputMask()
+    const m = NewInputMask()
+    m.SetSource(strings.Copy(t))
+    if values.Down(t) == "password" {
+        m.SetPassword(true)
+        return m
+    }
+    const parts = InputMaskSplit(t)
+    const mask = parts.At(0)
+    if parts.Size() > 1 {
+        m.SetStoreLiterals(cells.Strip(parts.At(1)) == "0")
+    }
+    if parts.Size() > 2 && parts.At(2) != "" {
+        m.SetPlaceholder(cells.Substring(parts.At(2), 0, 1))
+    }
+    var caseMode = 0
+    var i = 0
+    while i < cells.Length(mask) {
+        const c = cells.ByteAt(mask, i)
+        if c == 92 && i + 1 < cells.Length(mask) {
+            const s = NewMaskSlot()
+            s.SetLiteral(cells.Substring(mask, i + 1, 1))
+            m.Slots().Add(s.Clone())
+            i += 2
+            continue
+        }
+        if c == 34 {
+            var close = cells.IndexOfChar(mask, 34, i + 1)
+            if close < 0 {
+                close = cells.Length(mask)
+            }
+            const lit = cells.Substring(mask, i + 1, close - i - 1)
+            var k = 0
+            var u u32 = 0
+            while cells.NextChar(lit, &k, &u) {
+                const s = NewMaskSlot()
+                s.SetLiteral(cells.CharText(u))
+                m.Slots().Add(s.Clone())
+            }
+            i = close + 1
+            continue
+        }
+        if c == 60 {
+            caseMode = 0 if caseMode == 1 else 1
+            if i + 1 < cells.Length(mask) && cells.ByteAt(mask, i + 1) == 62 {
+                caseMode = 0
+                i += 1
+            }
+            i += 1
+            continue
+        }
+        if c == 62 {
+            caseMode = 2
+            i += 1
+            continue
+        }
+        if c == 33 {
+            i += 1
+            continue
+        }
+        const s = NewMaskSlot()
+        if cells.IndexOfChar("09#L?Aa&C", values.UintOfI8(values.SmallOfU8(c)), 0) >= 0 {
+            s.SetCode(c)
+            s.SetCaseMode(caseMode)
+        } else {
+            s.SetLiteral(values.ByteText(c))
+        }
+        m.Slots().Add(s.Clone())
+        i += 1
+    }
+    return m
+}
+
+fn InputMaskSplit(t String) cells.List<String> {
+    var parts = cells.Texts()
+    const sb = cells.NewWriter()
+    var quote = false
+    var i = 0
+    while i < cells.Length(t) {
+        const c = cells.ByteAt(t, i)
+        if c == 34 {
+            quote = !quote
+        }
+        if c == 92 && i + 1 < cells.Length(t) {
+            sb.Append(values.ByteText(c))
+            i += 1
+            sb.Append(values.ByteText(cells.ByteAt(t, i)))
+            i += 1
+            continue
+        }
+        if c == 59 && !quote {
+            parts.Add(sb.Text())
+            sb.Truncate(0)
+            i += 1
+            continue
+        }
+        sb.Append(values.ByteText(c))
+        i += 1
+    }
+    parts.Add(sb.Text())
+    return parts.Copy()
+}

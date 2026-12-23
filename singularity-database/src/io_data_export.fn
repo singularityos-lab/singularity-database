@@ -1,0 +1,367 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sinty.xmldoc
+import std.format
+import std.text as strings
+
+struct dataExportData {
+    made bool
+}
+
+struct DataExport implements cells.Handle<DataExport> {
+    cell cells.Cell<dataExportData>
+
+    fn Clone(self) DataExport { DataExport { cell = self.cell.Clone() } }
+
+    fn Same(self, other DataExport) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoDataExport() DataExport { DataExport { cell = cells.NullCell<dataExportData>() } }
+
+fn dataExportFields() dataExportData {
+
+    dataExportData {
+        made = true
+    }
+}
+
+fn freshDataExport() DataExport {
+
+    DataExport { cell = cells.NewCell(dataExportFields()) }
+}
+
+fn NewDataExport() DataExport {
+    const made = freshDataExport()
+    made
+}
+
+fn DataExportXmlName(name String) String {
+    const sb = cells.NewWriter()
+    var i = 0
+    var c u32 = 0
+    var first = true
+    while cells.NextChar(name, &i, &c) {
+        const ok = cells.IsAlphanumeric(c) || c == 95 || !first && (c == 45 || c == 46)
+        if first && cells.IsDigit(c) {
+            sb.AppendChar(95)
+        }
+        sb.AppendChar(c if ok else 95)
+        first = false
+    }
+    const r = sb.Text()
+    return "_" if r == "" else strings.Copy(r)
+}
+
+fn DataExportEsc(s String) String {
+    return cells.EscapeMarkup(s)
+}
+
+fn DataExportXsdType(t Option<FieldType>) String {
+    if t.IsNone() return "xsd:string"
+    if (t.IsSome() && values.Must(t) == FieldType.Autonumber) || (t.IsSome() && values.Must(t) == FieldType.Integer) || (t.IsSome() && values.Must(t) == FieldType.Lookup) {
+        return "xsd:int"
+    }
+    if (t.IsSome() && values.Must(t) == FieldType.Number) || (t.IsSome() && values.Must(t) == FieldType.Percent) {
+        return "xsd:double"
+    }
+    if (t.IsSome() && values.Must(t) == FieldType.Currency) return "xsd:decimal"
+    if (t.IsSome() && values.Must(t) == FieldType.Date) return "xsd:date"
+    if (t.IsSome() && values.Must(t) == FieldType.Datetime) return "xsd:dateTime"
+    if (t.IsSome() && values.Must(t) == FieldType.Time) return "xsd:time"
+    if (t.IsSome() && values.Must(t) == FieldType.Boolean) return "xsd:boolean"
+    if (t.IsSome() && values.Must(t) == FieldType.Attachment) return "xsd:base64Binary"
+    return "xsd:string"
+}
+
+fn DataExportXmlValue(v DbValue, t Option<FieldType>) String {
+    if v.Kind() == ValueKind.Blob return values.EncodeBase64(v.BlobValue())
+    if !t.IsNone() && (t.IsSome() && values.Must(t) == FieldType.Boolean) {
+        return "1" if v.AsBool() else "0"
+    }
+    if !t.IsNone() && (t.IsSome() && values.Must(t) == FieldType.Datetime) return values.Replaced(v.ToString(), " ", "T")
+    return v.ToString()
+}
+
+fn DataExportToXml(dt DataTable, schemaFile Option<String>) String {
+    const tn = DataExportXmlName(dt.Name())
+    const sb = cells.NewWriterWith("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+    if !schemaFile.IsNone() {
+        sb.Append("<dataroot xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:noNamespaceSchemaLocation=\"" + DataExportEsc(cells.OrEmpty(schemaFile)) + "\" generated=\"" + platform.DateTimeNowLocal().Format("%Y-%m-%dT%H:%M:%S") + "\">\n")
+    } else {
+        sb.Append("<dataroot generated=\"" + platform.DateTimeNowLocal().Format("%Y-%m-%dT%H:%M:%S") + "\">\n")
+    }
+    for r in dt.Rows().Items() {
+        sb.Append("<" + tn + ">\n")
+        var i = 0
+        while i < dt.Columns().Size() {
+            const v = r.Get(i)
+            if v.IsNullValue() {
+                i += 1
+                continue
+            }
+            const cn = DataExportXmlName(dt.Columns().At(i))
+            sb.Append("<" + cn + ">" + DataExportEsc(DataExportXmlValue(v, .Some(dt.Types().At(i)) if i < dt.Types().Size() else .None)) + "</" + cn + ">\n")
+            i += 1
+        }
+        sb.Append("</" + tn + ">\n")
+    }
+    sb.Append("</dataroot>\n")
+    return sb.Text()
+}
+
+fn DataExportToXsd(dt DataTable) String {
+    const tn = DataExportXmlName(dt.Name())
+    const sb = cells.NewWriterWith("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xsd:schema xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\">\n")
+    sb.Append("<xsd:element name=\"dataroot\"><xsd:complexType><xsd:sequence><xsd:element ref=\"" + tn + "\" minOccurs=\"0\" maxOccurs=\"unbounded\"/></xsd:sequence><xsd:attribute name=\"generated\" type=\"xsd:dateTime\"/></xsd:complexType></xsd:element>\n")
+    sb.Append("<xsd:element name=\"" + tn + "\"><xsd:complexType><xsd:sequence>\n")
+    var i = 0
+    while i < dt.Columns().Size() {
+        sb.Append("<xsd:element name=\"" + DataExportXmlName(dt.Columns().At(i)) + "\" minOccurs=\"0\" type=\"" + DataExportXsdType(.Some(dt.Types().At(i)) if i < dt.Types().Size() else .None) + "\"/>\n")
+        i += 1
+    }
+    sb.Append("</xsd:sequence></xsd:complexType></xsd:element>\n</xsd:schema>\n")
+    return sb.Text()
+}
+
+fn DataExportFromXml(text String, fallbackName String) Result<cells.List<DataTable>, values.Fault> {
+    const list = cells.Handles<DataTable>()
+    const doc = xmldoc.Parse(text, xmldoc.NoNet() | xmldoc.NoBlanks())
+    if doc.IsNull() {
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Couldn't read the XML file.")))
+    }
+    const root = doc.Root()
+    const tables = cells.TextMap<DataTable>(fn(value DataTable) DataTable { value.Clone() })
+    const colmaps = cells.TextMap<cells.List<String>>(fn(value cells.List<String>) cells.List<String> { value.Clone() })
+    const rowmaps = cells.TextMap<cells.List<cells.Map<String, String>>>(fn(value cells.List<cells.Map<String, String>>) cells.List<cells.Map<String, String>> { value.Clone() })
+    var rec = root.Children()
+    while !rec.IsNull() {
+        if rec.Kind() != xmldoc.ElementNode() {
+            rec = rec.Next()
+            continue
+        }
+        const tn = rec.Name()
+        if !tables.Has(tn) {
+            tables.Set(strings.Copy(tn), NewDataTable(tn))
+            colmaps.Set(strings.Copy(tn), cells.Texts())
+            rowmaps.Set(strings.Copy(tn), cells.Handles<cells.Map<String, String>>())
+        }
+        const valuesValue = cells.TextTable()
+        var f = rec.Children()
+        while !f.IsNull() {
+            if f.Kind() != xmldoc.ElementNode() {
+                f = f.Next()
+                continue
+            }
+            if !values.ValueOr<cells.List<String>>(colmaps.Get(tn), cells.NullList<String>()).Contains(f.Name()) {
+                values.ValueOr<cells.List<String>>(colmaps.Get(tn), cells.NullList<String>()).Add(f.Name())
+            }
+            valuesValue.Set(f.Name(), f.Content())
+            f = f.Next()
+        }
+        values.ValueOr<cells.List<cells.Map<String, String>>>(rowmaps.Get(tn), cells.NullList<cells.Map<String, String>>()).Add(valuesValue.Clone())
+        rec = rec.Next()
+    }
+    for key in tables.Keys().Items() {
+        const entry = tables.At(key)
+        const dt = entry.Clone()
+        dt.SetColumns(values.ValueOr<cells.List<String>>(colmaps.Get(key), cells.NullList<String>()).Copy())
+        for m in values.ValueOr<cells.List<cells.Map<String, String>>>(rowmaps.Get(key), cells.NullList<cells.Map<String, String>>()).Items() {
+            const items = cells.Handles<DbValue>()
+            items.Resize(dt.Columns().Size(), NoDbValue())
+            const vals = items.Clone()
+            for i in range(0, dt.Columns().Size(), 1) {
+                vals.Set(i, NewDbValueText(cells.OrEmpty(m.Get(dt.Columns().At(i)))) if m.Has(dt.Columns().At(i)) else NewDbValueNull())
+            }
+            dt.AddRow(vals)
+        }
+        list.Add(dt.Clone())
+    }
+    if list.Size() == 0 {
+        list.Add(NewDataTable(fallbackName))
+    }
+    return .Ok(list)
+}
+
+fn DataExportToHtml(dt DataTable) String {
+    const sb = cells.NewWriterWith("<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n")
+    sb.Append("<title>" + DataExportEsc(dt.Name()) + "</title>\n")
+    sb.Append("<style>body{font-family:sans-serif;margin:24px}table{border-collapse:collapse}th,td{border:1px solid #ccc;padding:4px 8px}th{background:#e8edf5;text-align:left}td.n{text-align:right}</style>\n</head>\n<body>\n")
+    sb.Append("<table>\n<caption>" + DataExportEsc(dt.Name()) + "</caption>\n<thead><tr>")
+    for c in dt.Columns().Items() {
+        sb.Append("<th>" + DataExportEsc(c) + "</th>")
+    }
+    sb.Append("</tr></thead>\n<tbody>\n")
+    for r in dt.Rows().Items() {
+        sb.Append("<tr>")
+        var i = 0
+        while i < dt.Columns().Size() {
+            const v = r.Get(i)
+            sb.Append("<td class=\"n\">" if v.IsNumber() else "<td>")
+            sb.Append(DataExportEsc(v.ToString()))
+            sb.Append("</td>")
+            i += 1
+        }
+        sb.Append("</tr>\n")
+    }
+    sb.Append("</tbody>\n</table>\n</body>\n</html>\n")
+    return sb.Text()
+}
+
+fn DataExportRtfEscape(s String) String {
+    const sb = cells.NewWriter()
+    var i = 0
+    var c u32 = 0
+    while cells.NextChar(s, &i, &c) {
+        if c == 92 || c == 123 || c == 125 {
+            sb.AppendChar(92)
+            sb.AppendChar(c)
+        } else {
+            if c == 10 {
+                sb.Append("\\line ")
+            } else {
+                if c < 128 {
+                    sb.AppendChar(c)
+                } else {
+                    if c <= 0xFFFF {
+                        const code = values.ShortOfU16(values.UshortOfU32(c))
+                        sb.Append("\\u" + format.I16(code) + "?")
+                    } else {
+                        const v = values.SubU32(c, 0x10000)
+                        const hi = values.ShortOfU16(values.UshortOfU32(values.AddU32(u32.From(0xD800), v >> 10)))
+                        const lo = values.ShortOfU16(values.UshortOfU32(values.AddU32(u32.From(0xDC00), v & 0x3FF)))
+                        sb.Append("\\u" + format.I16(hi) + "?\\u" + format.I16(lo) + "?")
+                    }
+                }
+            }
+        }
+    }
+    return sb.Text()
+}
+
+fn DataExportToRtf(dt DataTable) String {
+    const n = numeric.MaxInt(1, dt.Columns().Size())
+    const width = 9000 / n
+    const sb = cells.NewWriterWith("{\\rtf1\\ansi\\ansicpg1252\\deff0{\\fonttbl{\\f0\\fswiss Helvetica;}}\\f0\\fs20\n")
+    sb.Append("{\\b\\fs28 " + DataExportRtfEscape(dt.Name()) + "\\par}\n")
+    const rowDef = cells.NewWriterWith("\\trowd\\trgaph60")
+    for i in range(1, n + 1, 1) {
+        rowDef.Append("\\clbrdrb\\brdrs\\cellx" + format.I32(i * width))
+    }
+    sb.Append(rowDef.Text())
+    sb.Append("\n")
+    for c in dt.Columns().Items() {
+        sb.Append("\\intbl{\\b " + DataExportRtfEscape(c) + "}\\cell ")
+    }
+    sb.Append("\\row\n")
+    for r in dt.Rows().Items() {
+        sb.Append(rowDef.Text())
+        sb.Append("\n")
+        var i = 0
+        while i < dt.Columns().Size() {
+            const v = r.Get(i)
+            sb.Append("\\intbl" + ("\\qr" if v.IsNumber() else "\\ql") + " " + DataExportRtfEscape(v.ToString()) + "\\cell ")
+            i += 1
+        }
+        sb.Append("\\row\n")
+    }
+    sb.Append("}\n")
+    return sb.Text()
+}
+
+fn DataExportToFixedWidth(dt DataTable, header bool) String {
+    const widths = values.IntsFilled(dt.Columns().Size(), 0)
+    for i in range(0, dt.Columns().Size(), 1) {
+        widths.Set(i, cells.CharCount(dt.Columns().At(i)) if header else 1)
+    }
+    for r in dt.Rows().Items() {
+        var i = 0
+        while i < dt.Columns().Size() {
+            widths.Set(i, numeric.MaxInt(widths.At(i), cells.CharCount(values.Replaced(r.Get(i).ToString(), "\n", " "))))
+            i += 1
+        }
+    }
+    const sb = cells.NewWriter()
+    if header {
+        var i = 0
+        while i < dt.Columns().Size() {
+            sb.Append(DataExportPad(dt.Columns().At(i), widths.At(i), false))
+            sb.Append(" " if i < dt.Columns().Size() - 1 else "")
+            i += 1
+        }
+        sb.Append("\n")
+    }
+    for r2 in dt.Rows().Items() {
+        var i = 0
+        while i < dt.Columns().Size() {
+            const v = r2.Get(i)
+            sb.Append(DataExportPad(values.Replaced(v.ToString(), "\n", " "), widths.At(i), v.IsNumber()))
+            sb.Append(" " if i < dt.Columns().Size() - 1 else "")
+            i += 1
+        }
+        sb.Append("\n")
+    }
+    return sb.Text()
+}
+
+fn DataExportPad(s String, w i32, right bool) String {
+    const n = cells.CharCount(s)
+    if n >= w return strings.Copy(s)
+    const sp = values.RepeatText(32, w - n)
+    return sp + s if right else s + sp
+}
+
+fn DataExportWrite(dt DataTable, path String) Result<bool, values.Fault> {
+    const low = values.Down(path)
+    if strings.EndsWith(low, ".xml") {
+        const xsd = cells.Substring(path, 0, cells.Length(path) - 4) + ".xsd"
+        const done = values.WriteFile(xsd, values.OctetsOfText(DataExportToXsd(dt))) else fault { return .Err(fault) }
+        discard done
+        const done2 = values.WriteFile(path, values.OctetsOfText(DataExportToXml(dt, .Some(values.BaseName(xsd))))) else fault { return .Err(fault) }
+        discard done2
+    } else {
+        if strings.EndsWith(low, ".html") || strings.EndsWith(low, ".htm") {
+            const done = values.WriteFile(path, values.OctetsOfText(DataExportToHtml(dt))) else fault { return .Err(fault) }
+            discard done
+        } else {
+            if strings.EndsWith(low, ".rtf") {
+                const done = values.WriteFile(path, values.OctetsOfText(DataExportToRtf(dt))) else fault { return .Err(fault) }
+                discard done
+            } else {
+                if strings.EndsWith(low, ".txt") {
+                    const done = values.WriteFile(path, values.OctetsOfText(DataExportToFixedWidth(dt, true))) else fault { return .Err(fault) }
+                    discard done
+                } else {
+                    if strings.EndsWith(low, ".json") {
+                        const done = values.WriteFile(path, values.OctetsOfText(JsonIOExport(dt, true))) else fault { return .Err(fault) }
+                        discard done
+                    } else {
+                        if strings.EndsWith(low, ".xlsx") {
+                            const list = cells.Handles<DataTable>()
+                            list.Add(dt.Clone())
+                            const done = XlsxSave(list, path) else fault { return .Err(fault) }
+                            discard done
+                        } else {
+                            if strings.EndsWith(low, ".tsv") {
+                                const done = CsvSave(dt, path, 9) else fault { return .Err(fault) }
+                                discard done
+                            } else {
+                                const done = CsvSave(dt, path, 44) else fault { return .Err(fault) }
+                                discard done
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    .Ok(true)
+}

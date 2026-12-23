@@ -1,0 +1,927 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sinty.xmldoc
+import std.format
+import std.text as strings
+
+struct weakAccessTextNode {
+    cell cells.Weak<accessTextNodeData>
+
+    fn Clone(self) weakAccessTextNode { weakAccessTextNode { cell = self.cell.Clone() } }
+
+    fn Get(self) AccessTextNode { AccessTextNode { cell = self.cell.Get() } }
+}
+
+struct accessTextNodeData {
+    kind String
+    name String
+    props OrderedMap
+    children cells.List<AccessTextNode>
+    parent weakAccessTextNode
+}
+
+struct AccessTextNode implements cells.Handle<AccessTextNode> {
+    cell cells.Cell<accessTextNodeData>
+
+    fn Clone(self) AccessTextNode { AccessTextNode { cell = self.cell.Clone() } }
+
+    fn Same(self, other AccessTextNode) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Weak(self) weakAccessTextNode { weakAccessTextNode { cell = self.cell.Weak() } }
+
+    fn Kind(self) String { cells.Read(self.cell, fn(data accessTextNodeData) String { strings.Copy(data.kind) }) }
+
+    fn SetKind(self, value String) void { self.cell.Edit(fn(&data accessTextNodeData) void capture(value) { data.kind = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data accessTextNodeData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data accessTextNodeData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Props(self) OrderedMap { cells.Read(self.cell, fn(data accessTextNodeData) OrderedMap { data.props.Clone() }) }
+
+    fn SetProps(self, value OrderedMap) void { self.cell.Edit(fn(&data accessTextNodeData) void capture(value) { data.props = value.Clone() }) }
+
+    fn Children(self) cells.List<AccessTextNode> { cells.Read(self.cell, fn(data accessTextNodeData) cells.List<AccessTextNode> { data.children.Clone() }) }
+
+    fn SetChildren(self, value cells.List<AccessTextNode>) void { self.cell.Edit(fn(&data accessTextNodeData) void capture(value) { data.children = value.Clone() }) }
+
+    fn Parent(self) AccessTextNode { cells.Read(self.cell, fn(data accessTextNodeData) AccessTextNode { data.parent.Get() }) }
+
+    fn SetParent(self, value AccessTextNode) void { self.cell.Edit(fn(&data accessTextNodeData) void capture(value) { data.parent = value.Weak() }) }
+
+    fn Get(self, key String) Option<String> {
+        for e in self.Props().Entries().Items() {
+            if platform.CaseFold(e.Key()) == platform.CaseFold(key) return .Some(e.Value())
+        }
+        return .None
+    }
+
+    fn Text(self, key String, fallback String) String {
+        return cells.Or(self.Get(key), fallback)
+    }
+
+    fn GetInt(self, key String, fallback i32) i32 {
+        const v = self.Get(key)
+        if v.IsNone() return fallback
+        var n i64 = 0
+        if values.TryLong(cells.Strip(cells.OrEmpty(v)), &n) return values.IntOfI64(n)
+        return fallback
+    }
+
+    fn GetBool(self, key String, fallback bool) bool {
+        const v = self.Get(key)
+        if v.IsNone() return fallback
+        const s = cells.Strip(cells.OrEmpty(v))
+        if s == "NotDefault" return true
+        if s == "Default" return false
+        var n i64 = 0
+        if values.TryLong(s, &n) return n != 0
+        return values.Down(s) == "true" || values.Down(s) == "yes"
+    }
+
+    fn IsSection(self) bool {
+        return AccessTextNodeSectionKinds().Contains(self.Kind())
+    }
+
+    fn IsGroup(self) bool {
+        return self.Kind() == ""
+    }
+
+    fn SectionKind(self) String {
+        const subject = self.Kind()
+        if subject == "Section" return "Detail"
+        if subject == "BreakHeader" return "GroupHeader"
+        if subject == "BreakFooter" return "GroupFooter"
+        return self.Kind()
+    }
+
+    fn Sections(self) cells.List<AccessTextNode> {
+        const list = cells.Handles<AccessTextNode>()
+        AccessTextNodeCollectSections(self, list)
+        return list
+    }
+
+    fn Controls(self) cells.List<AccessTextNode> {
+        const list = cells.Handles<AccessTextNode>()
+        AccessTextNodeCollectControls(self, list)
+        return list
+    }
+
+    fn Defaults(self) cells.List<AccessTextNode> {
+        const list = cells.Handles<AccessTextNode>()
+        for c in self.Children().Items() {
+            if !c.IsGroup() continue
+            for d in c.Children().Items() {
+                if !d.IsGroup() && !d.IsSection() && d.Name() == "" {
+                    list.Add(d.Clone())
+                }
+            }
+        }
+        return list
+    }
+
+    fn Find(self, controlName String) AccessTextNode {
+        for c in self.Controls().Items() {
+            if platform.CaseFold(c.Name()) == platform.CaseFold(controlName) return c
+        }
+        return NoAccessTextNode()
+    }
+
+    fn Container(self) AccessTextNode {
+        var p = self.Parent()
+        while !p.IsNull() && p.IsGroup() {
+            p = p.Parent()
+        }
+        return p
+    }
+
+    fn Events(self) cells.List<String> {
+        const list = cells.Texts()
+        for e in self.Props().Entries().Items() {
+            if (strings.StartsWith(e.Key(), "On") || strings.StartsWith(e.Key(), "Before") || strings.StartsWith(e.Key(), "After")) && cells.Strip(e.Value()) != "" {
+                list.Add(e.Key())
+            }
+        }
+        return list
+    }
+}
+
+fn NoAccessTextNode() AccessTextNode { AccessTextNode { cell = cells.NullCell<accessTextNodeData>() } }
+
+fn accessTextNodeFields() accessTextNodeData {
+
+    accessTextNodeData {
+        kind = ""
+        name = ""
+        props = NewOrderedMap()
+        children = cells.Handles<AccessTextNode>()
+        parent = NoAccessTextNode().Weak()
+    }
+}
+
+fn freshAccessTextNode() AccessTextNode {
+
+    AccessTextNode { cell = cells.NewCell(accessTextNodeFields()) }
+}
+
+fn NewAccessTextNode(kind String) AccessTextNode {
+    const made = freshAccessTextNode()
+    made.SetKind(strings.Copy(kind))
+    made
+}
+
+@threadlocal
+var accessTextNodeSectionKindsKept cells.List<String> = cells.TextsOf(["FormHeader", "FormFooter", "PageHeader", "PageFooter", "Section", "BreakHeader", "BreakFooter", "ReportHeader", "ReportFooter"])
+
+fn AccessTextNodeSectionKinds() cells.List<String> { accessTextNodeSectionKindsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn AccessTextNodeCollectSections(n AccessTextNode, list cells.List<AccessTextNode>) void {
+    for c in n.Children().Items() {
+        if c.IsSection() {
+            list.Add(c.Clone())
+        } else {
+            if c.IsGroup() {
+                AccessTextNodeCollectSections(c, list)
+            }
+        }
+    }
+}
+
+fn AccessTextNodeCollectControls(n AccessTextNode, list cells.List<AccessTextNode>) void {
+    for c in n.Children().Items() {
+        if !c.IsGroup() && !c.IsSection() && c.Name() != "" {
+            list.Add(c.Clone())
+        }
+        AccessTextNodeCollectControls(c, list)
+    }
+}
+
+struct accessTextObjectData {
+    kind String
+    name String
+    version i32
+    root AccessTextNode
+    header OrderedMap
+    code String
+}
+
+struct AccessTextObject implements cells.Handle<AccessTextObject> {
+    cell cells.Cell<accessTextObjectData>
+
+    fn Clone(self) AccessTextObject { AccessTextObject { cell = self.cell.Clone() } }
+
+    fn Same(self, other AccessTextObject) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) String { cells.Read(self.cell, fn(data accessTextObjectData) String { strings.Copy(data.kind) }) }
+
+    fn SetKind(self, value String) void { self.cell.Edit(fn(&data accessTextObjectData) void capture(value) { data.kind = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data accessTextObjectData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data accessTextObjectData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Version(self) i32 { cells.Read(self.cell, fn(data accessTextObjectData) i32 { data.version }) }
+
+    fn SetVersion(self, value i32) void { self.cell.Edit(fn(&data accessTextObjectData) void capture(value) { data.version = value }) }
+
+    fn Root(self) AccessTextNode { cells.Read(self.cell, fn(data accessTextObjectData) AccessTextNode { data.root.Clone() }) }
+
+    fn SetRoot(self, value AccessTextNode) void { self.cell.Edit(fn(&data accessTextObjectData) void capture(value) { data.root = value.Clone() }) }
+
+    fn Header(self) OrderedMap { cells.Read(self.cell, fn(data accessTextObjectData) OrderedMap { data.header.Clone() }) }
+
+    fn SetHeader(self, value OrderedMap) void { self.cell.Edit(fn(&data accessTextObjectData) void capture(value) { data.header = value.Clone() }) }
+
+    fn Code(self) String { cells.Read(self.cell, fn(data accessTextObjectData) String { strings.Copy(data.code) }) }
+
+    fn SetCode(self, value String) void { self.cell.Edit(fn(&data accessTextObjectData) void capture(value) { data.code = strings.Copy(value) }) }
+}
+
+fn NoAccessTextObject() AccessTextObject { AccessTextObject { cell = cells.NullCell<accessTextObjectData>() } }
+
+fn accessTextObjectFields() accessTextObjectData {
+
+    accessTextObjectData {
+        kind = "unknown"
+        name = ""
+        version = 0
+        root = NewAccessTextNode("")
+        header = NewOrderedMap()
+        code = ""
+    }
+}
+
+fn freshAccessTextObject() AccessTextObject {
+
+    AccessTextObject { cell = cells.NewCell(accessTextObjectFields()) }
+}
+
+fn NewAccessTextObject() AccessTextObject {
+    const made = freshAccessTextObject()
+    made
+}
+
+struct accessMacroStepData {
+    kind String
+    name String
+    condition String
+    comment String
+    arguments OrderedMap
+    values cells.List<String>
+    children cells.List<AccessMacroStep>
+}
+
+struct AccessMacroStep implements cells.Handle<AccessMacroStep> {
+    cell cells.Cell<accessMacroStepData>
+
+    fn Clone(self) AccessMacroStep { AccessMacroStep { cell = self.cell.Clone() } }
+
+    fn Same(self, other AccessMacroStep) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) String { cells.Read(self.cell, fn(data accessMacroStepData) String { strings.Copy(data.kind) }) }
+
+    fn SetKind(self, value String) void { self.cell.Edit(fn(&data accessMacroStepData) void capture(value) { data.kind = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data accessMacroStepData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data accessMacroStepData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Condition(self) String { cells.Read(self.cell, fn(data accessMacroStepData) String { strings.Copy(data.condition) }) }
+
+    fn SetCondition(self, value String) void { self.cell.Edit(fn(&data accessMacroStepData) void capture(value) { data.condition = strings.Copy(value) }) }
+
+    fn Comment(self) String { cells.Read(self.cell, fn(data accessMacroStepData) String { strings.Copy(data.comment) }) }
+
+    fn SetComment(self, value String) void { self.cell.Edit(fn(&data accessMacroStepData) void capture(value) { data.comment = strings.Copy(value) }) }
+
+    fn Arguments(self) OrderedMap { cells.Read(self.cell, fn(data accessMacroStepData) OrderedMap { data.arguments.Clone() }) }
+
+    fn SetArguments(self, value OrderedMap) void { self.cell.Edit(fn(&data accessMacroStepData) void capture(value) { data.arguments = value.Clone() }) }
+
+    fn Values(self) cells.List<String> { cells.Read(self.cell, fn(data accessMacroStepData) cells.List<String> { data.values.Clone() }) }
+
+    fn SetValues(self, value cells.List<String>) void { self.cell.Edit(fn(&data accessMacroStepData) void capture(value) { data.values = value.Clone() }) }
+
+    fn Children(self) cells.List<AccessMacroStep> { cells.Read(self.cell, fn(data accessMacroStepData) cells.List<AccessMacroStep> { data.children.Clone() }) }
+
+    fn SetChildren(self, value cells.List<AccessMacroStep>) void { self.cell.Edit(fn(&data accessMacroStepData) void capture(value) { data.children = value.Clone() }) }
+
+    fn Argument(self, key String, fallback String) String {
+        for e in self.Arguments().Entries().Items() {
+            if platform.CaseFold(e.Key()) == platform.CaseFold(key) return e.Value()
+        }
+        return strings.Copy(fallback)
+    }
+}
+
+fn NoAccessMacroStep() AccessMacroStep { AccessMacroStep { cell = cells.NullCell<accessMacroStepData>() } }
+
+fn accessMacroStepFields() accessMacroStepData {
+
+    accessMacroStepData {
+        kind = "action"
+        name = ""
+        condition = ""
+        comment = ""
+        arguments = NewOrderedMap()
+        values = cells.Texts()
+        children = cells.Handles<AccessMacroStep>()
+    }
+}
+
+fn freshAccessMacroStep() AccessMacroStep {
+
+    AccessMacroStep { cell = cells.NewCell(accessMacroStepFields()) }
+}
+
+fn NewAccessMacroStep(kind String, name String) AccessMacroStep {
+    const made = freshAccessMacroStep()
+    made.SetKind(strings.Copy(kind))
+    made.SetName(strings.Copy(name))
+    made
+}
+
+struct accessTextData {
+    made bool
+}
+
+struct AccessText implements cells.Handle<AccessText> {
+    cell cells.Cell<accessTextData>
+
+    fn Clone(self) AccessText { AccessText { cell = self.cell.Clone() } }
+
+    fn Same(self, other AccessText) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoAccessText() AccessText { AccessText { cell = cells.NullCell<accessTextData>() } }
+
+fn accessTextFields() accessTextData {
+
+    accessTextData {
+        made = true
+    }
+}
+
+fn freshAccessText() AccessText {
+
+    AccessText { cell = cells.NewCell(accessTextFields()) }
+}
+
+fn NewAccessText() AccessText {
+    const made = freshAccessText()
+    made
+}
+
+fn AccessTextTwipsPerInch() i32 { 1440 }
+
+fn AccessTextTwipsToPoints(twips i32) f64 {
+    return f64.From(twips) / 20.0
+}
+
+fn AccessTextTwipsToPixels(twips i32, dpi f64) i32 {
+    return values.IntOfF64(numeric.Round(f64.From(twips) * dpi / f64.From(AccessTextTwipsPerInch())))
+}
+
+fn AccessTextDecode(data values.Octets) String {
+    if data.Size() >= 2 && i32.From(data.At(0)) == 0xFF && i32.From(data.At(1)) == 0xFE {
+        const sb = cells.NewWriter()
+        var i = 2
+        while i + 1 < data.Size() {
+            var unit = values.UintOfI32(i32.From(data.At(i)) | (i32.From(data.At(i + 1)) << 8))
+            i += 2
+            if unit >= 0xD800 && unit <= 0xDBFF && i + 1 < data.Size() {
+                const low = values.UintOfI32(i32.From(data.At(i)) | (i32.From(data.At(i + 1)) << 8))
+                if low >= 0xDC00 && low <= 0xDFFF {
+                    i += 2
+                    sb.AppendChar(values.AddU32(values.AddU32(u32.From(0x10000), values.ShlU32(values.SubU32(unit, 0xD800), 10)), values.SubU32(low, 0xDC00)))
+                    continue
+                }
+            }
+            if unit == 0 continue
+            if unit >= 0xD800 && unit <= 0xDFFF {
+                unit = 0xFFFD
+            }
+            sb.AppendChar(unit)
+        }
+        return sb.Text()
+    }
+    const start = 3 if data.Size() >= 3 && i32.From(data.At(0)) == 0xEF && i32.From(data.At(1)) == 0xBB && i32.From(data.At(2)) == 0xBF else 0
+    const raw = cells.NewWriter()
+    raw.Append(cells.Substring(values.TextFrom(data, start), 0, data.Size() - start))
+    if values.IsUtf8(raw.Text()) return raw.Text()
+    return MdbCodecCp1252(data, start, data.Size() - start)
+}
+
+fn AccessTextSplitLines(text String) cells.List<String> {
+    var t = strings.Copy(text)
+    if strings.StartsWith(t, "﻿") {
+        t = cells.Substring(t, 3, -1)
+    }
+    return cells.Split(values.Replaced(values.Replaced(t, "\r\n", "\n"), "\r", "\n"), "\n", 0)
+}
+
+fn AccessTextReadQuoted(s String, start i32, sb cells.Writer, &end i32) bool {
+    var i = start + 1
+    end = cells.Length(s)
+    while i < cells.Length(s) {
+        const c = cells.ByteAt(s, i)
+        if c == 92 && i + 1 < cells.Length(s) {
+            const n = cells.ByteAt(s, i + 1)
+            if i32.From(values.SmallOfU8(n)) >= 48 && i32.From(values.SmallOfU8(n)) <= 55 {
+                var v = 0
+                var k = 1
+                while k <= 3 && i + k < cells.Length(s) && i32.From(values.SmallOfU8(cells.ByteAt(s, i + k))) >= 48 && i32.From(values.SmallOfU8(cells.ByteAt(s, i + k))) <= 55 {
+                    v = values.AddI32(values.MulI32(v, 8), i32.From(values.SmallOfU8(cells.ByteAt(s, i + k))) - 48)
+                    k += 1
+                }
+                sb.AppendChar(values.UintOfI32(v))
+                i += k
+                continue
+            }
+            sb.Append(values.ByteText(n))
+            i += 2
+            continue
+        }
+        if c == 34 {
+            end = i + 1
+            return true
+        }
+        sb.Append(values.ByteText(c))
+        i += 1
+    }
+    return false
+}
+
+fn AccessTextUnquote(valueValue String) String {
+    const v = cells.Strip(valueValue)
+    if !strings.StartsWith(v, "\"") return v
+    const sb = cells.NewWriter()
+    var end = 0
+    discard AccessTextReadQuoted(v, 0, sb, &end)
+    return sb.Text()
+}
+
+fn AccessTextPropKey(raw String) String {
+    const k = cells.Strip(raw)
+    const q = cells.IndexOfChar(k, 34, 0)
+    if q > 0 && strings.EndsWith(k, "\"") return cells.Substring(k, q + 1, cells.Length(k) - q - 2)
+    return k
+}
+
+fn AccessTextParseObject(text String) Result<AccessTextObject, values.Fault> {
+    const obj = NewAccessTextObject()
+    const lines = AccessTextSplitLines(text)
+    var first = 0
+    while first < lines.Size() && cells.Strip(lines.At(first)) == "" {
+        first += 1
+    }
+    if first >= lines.Size() {
+        return .Err(values.NewFault("Singularity.Apps.Database.AccessTextError.FORMAT", i18n.Tr("The exported Access object is empty.")))
+    }
+    const head = cells.Strip(lines.At(first))
+    if strings.StartsWith(head, "VERSION ") && strings.Contains(head, "CLASS") {
+        obj.SetKind("class")
+        var i = first + 1
+        if i < lines.Size() && cells.Strip(lines.At(i)) == "BEGIN" {
+            while i < lines.Size() && cells.Strip(lines.At(i)) != "END" {
+                i += 1
+            }
+            i += 1
+        }
+        AccessTextReadModule(obj, lines, i)
+        return .Ok(obj)
+    }
+    if strings.StartsWith(head, "Attribute VB_") {
+        obj.SetKind("module")
+        AccessTextReadModule(obj, lines, first)
+        return .Ok(obj)
+    }
+    const root = NewAccessTextNode("")
+    const stack = cells.Handles<AccessTextNode>()
+    stack.Add(root.Clone())
+    const n = lines.Size()
+    var li = first
+    while li < n {
+        const raw = lines.At(li)
+        const l = cells.Strip(raw)
+        li += 1
+        if l == "" continue
+        const cur = stack.At(stack.Size() - 1)
+        if l == "CodeBehindForm" {
+            const code = cells.NewWriter()
+            for k in range(li, n, 1) {
+                if strings.StartsWith(lines.At(k), "Attribute VB_") continue
+                code.Append(lines.At(k))
+                code.AppendChar(10)
+            }
+            obj.SetCode(cells.Strip(code.Text()))
+            break
+        }
+        if l == "End" {
+            if stack.Size() > 1 {
+                discard stack.RemoveAt(stack.Size() - 1)
+            }
+            continue
+        }
+        if l == "Begin" || strings.StartsWith(l, "Begin ") && !strings.Contains(l, "=") {
+            const node = NewAccessTextNode("" if l == "Begin" else cells.Strip(cells.Substring(l, 6, -1)))
+            node.SetParent(cur.Clone())
+            cur.Children().Add(node.Clone())
+            stack.Add(node.Clone())
+            continue
+        }
+        const eq = cells.IndexOfChar(l, 61, 0)
+        if eq <= 0 continue
+        const key = AccessTextPropKey(cells.Substring(l, 0, eq))
+        const rest = cells.Strip(cells.Substring(l, eq + 1, -1))
+        var valueValue Option<String> = .None
+        if rest == "Begin" {
+            const blob = cells.NewWriter()
+            while li < n && cells.Strip(lines.At(li)) != "End" {
+                const b = cells.Strip(lines.At(li))
+                li += 1
+                if strings.StartsWith(b, "\"") {
+                    blob.Append(AccessTextUnquote(b))
+                } else {
+                    blob.Append(values.Replaced(values.Replaced(cells.Substring(b, 2, -1), ",", ""), " ", "") if strings.StartsWith(b, "0x") else values.Replaced(values.Replaced(b, ",", ""), " ", ""))
+                }
+            }
+            li += 1
+            valueValue = .Some(blob.Text())
+        } else {
+            if strings.StartsWith(rest, "\"") {
+                const sb = cells.NewWriter()
+                var end = 0
+                discard AccessTextReadQuoted(rest, 0, sb, &end)
+                while li < n && strings.StartsWith(cells.Strip(lines.At(li)), "\"") {
+                    discard AccessTextReadQuoted(cells.Strip(lines.At(li)), 0, sb, &end)
+                    li += 1
+                }
+                valueValue = .Some(sb.Text())
+            } else {
+                valueValue = .Some(strings.Copy(rest))
+            }
+        }
+        if cur.Props().HasKey(key) {
+            var k = 2
+            while cur.Props().HasKey(key + "#" + format.I32(k)) {
+                k += 1
+            }
+            cur.Props().Set(key + "#" + format.I32(k), cells.OrEmpty(valueValue))
+        } else {
+            cur.Props().Set(key, cells.OrEmpty(valueValue))
+        }
+        if key == "Name" && !cur.Same(root) {
+            cur.SetName(cells.OrEmpty(valueValue))
+        }
+    }
+    for e in root.Props().Entries().Items() {
+        obj.Header().Set(e.Key(), e.Value())
+    }
+    obj.SetVersion(root.GetInt("Version", 0))
+    var top = NoAccessTextNode()
+    for c in root.Children().Items() {
+        if c.Kind() == "Form" || c.Kind() == "Report" {
+            top = c.Clone()
+        }
+    }
+    if !top.IsNull() {
+        obj.SetKind(values.Down(top.Kind()))
+        obj.SetRoot(top.Clone())
+        obj.SetName(top.Name())
+    } else {
+        if !root.Get("Operation").IsNone() || !root.Get("SQL").IsNone() {
+            obj.SetKind("query")
+            obj.SetRoot(root.Clone())
+        } else {
+            var actions = false
+            for c2 in root.Children().Items() {
+                if !c2.Get("Action").IsNone() || !c2.Get("Comment").IsNone() || !c2.Get("MacroName").IsNone() {
+                    actions = true
+                }
+            }
+            obj.SetKind("macro" if actions else "unknown")
+            obj.SetRoot(root.Clone())
+        }
+    }
+    return .Ok(obj)
+}
+
+fn AccessTextReadModule(obj AccessTextObject, lines cells.List<String>, start i32) void {
+    const code = cells.NewWriter()
+    for i in range(start, lines.Size(), 1) {
+        const l = lines.At(i)
+        if strings.StartsWith(l, "Attribute VB_") {
+            const s = cells.Substring(l, cells.Length("Attribute "), -1)
+            const eq = cells.IndexOfChar(s, 61, 0)
+            if eq > 0 {
+                const key = cells.Strip(cells.Substring(s, 0, eq))
+                const valueValue = AccessTextUnquote(cells.Substring(s, eq + 1, -1))
+                obj.Header().Set(key, valueValue)
+                if key == "VB_Name" {
+                    obj.SetName(strings.Copy(valueValue))
+                }
+            }
+            continue
+        }
+        code.Append(l)
+        code.AppendChar(10)
+    }
+    obj.SetCode(cells.Strip(code.Text()))
+}
+
+fn AccessTextLegacyArgumentNames(actionValue String) cells.List<String> {
+    const subject = values.Down(actionValue)
+    if subject == "openform" {
+        return cells.TextsOf(["FormName", "View", "FilterName", "WhereCondition", "DataMode", "WindowMode", "OpenArgs"])
+    }
+    if subject == "openreport" {
+        return cells.TextsOf(["ReportName", "View", "FilterName", "WhereCondition", "WindowMode", "OpenArgs"])
+    }
+    if subject == "openquery" return cells.TextsOf(["QueryName", "View", "DataMode"])
+    if subject == "opentable" return cells.TextsOf(["TableName", "View", "DataMode"])
+    if subject == "runcode" return cells.TextsOf(["FunctionName"])
+    if subject == "runsql" return cells.TextsOf(["SQLStatement", "UseTransaction"])
+    if subject == "msgbox" return cells.TextsOf(["Message", "Beep", "Type", "Title"])
+    if subject == "setvalue" return cells.TextsOf(["Item", "Expression"])
+    if subject == "close" return cells.TextsOf(["ObjectType", "ObjectName", "Save"])
+    if subject == "gotorecord" return cells.TextsOf(["ObjectType", "ObjectName", "Record", "Offset"])
+    if subject == "gotocontrol" return cells.TextsOf(["ControlName"])
+    if subject == "runmacro" return cells.TextsOf(["MacroName", "RepeatCount", "RepeatExpression"])
+    if subject == "setwarnings" return cells.TextsOf(["WarningsOn"])
+    if subject == "requery" return cells.TextsOf(["ControlName"])
+    if subject == "applyfilter" return cells.TextsOf(["FilterName", "WhereCondition", "ControlName"])
+    if subject == "findrecord" {
+        return cells.TextsOf(["FindWhat", "Match", "MatchCase", "Search", "SearchAsFormatted", "OnlyCurrentField", "FindFirst"])
+    }
+    if subject == "settempvar" return cells.TextsOf(["Name", "Expression"])
+    if subject == "removetempvar" return cells.TextsOf(["Name"])
+    if subject == "quit" return cells.TextsOf(["Options"])
+    if subject == "echo" return cells.TextsOf(["EchoOn", "StatusBarText"])
+    if subject == "hourglass" return cells.TextsOf(["HourglassOn"])
+    if subject == "outputto" {
+        return cells.TextsOf(["ObjectType", "ObjectName", "OutputFormat", "OutputFile", "AutoStart", "TemplateFile", "Encoding", "OutputQuality"])
+    }
+    if subject == "transferspreadsheet" {
+        return cells.TextsOf(["TransferType", "SpreadsheetType", "TableName", "FileName", "HasFieldNames", "Range"])
+    }
+    if subject == "transfertext" {
+        return cells.TextsOf(["TransferType", "SpecificationName", "TableName", "FileName", "HasFieldNames", "HTMLTableName", "CodePage"])
+    }
+    if subject == "selectobject" return cells.TextsOf(["ObjectType", "ObjectName", "InDatabaseWindow"])
+    if subject == "printout" {
+        return cells.TextsOf(["PrintRange", "PageFrom", "PageTo", "PrintQuality", "Copies", "CollateCopies"])
+    }
+    if subject == "sendkeys" return cells.TextsOf(["Keystrokes", "Wait"])
+    if subject == "stopmacro" || subject == "stopallmacros" || subject == "beep" || subject == "maximize" || subject == "minimize" || subject == "restore" {
+        return cells.Texts()
+    }
+    return cells.Texts()
+}
+
+fn AccessTextParseMacro(text String) Result<cells.List<AccessMacroStep>, values.Fault> {
+    var t = cells.Strip(text)
+    if strings.StartsWith(t, "﻿") {
+        t = cells.Substring(t, 3, -1)
+    }
+    if strings.StartsWith(t, "<") {
+        const got = AccessTextParseMacroXml(t) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+    const got = AccessTextParseObject(text) else fault { return .Err(fault) }
+    const obj = got.Clone()
+    const axl = cells.NewWriter()
+    for c in obj.Root().Children().Items() {
+        for e in c.Props().Entries().Items() {
+            if strings.StartsWith(e.Key(), "Comment") && strings.StartsWith(e.Value(), "_AXL:") {
+                axl.Append(cells.Substring(e.Value(), 5, -1))
+            }
+        }
+    }
+    if axl.Len() > 0 {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got2 = AccessTextParseMacroXml(axl.Text()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            return .Ok(got2.Clone())
+        }
+    }
+    const steps = cells.Handles<AccessMacroStep>()
+    var sub = NoAccessMacroStep()
+    var lastIf = NoAccessMacroStep()
+    for c2 in obj.Root().Children().Items() {
+        const macroName = c2.Get("MacroName")
+        if !macroName.IsNone() && cells.Strip(cells.OrEmpty(macroName)) != "" {
+            sub = NewAccessMacroStep("submacro", cells.OrEmpty(macroName))
+            steps.Add(sub.Clone())
+            lastIf = NoAccessMacroStep()
+        }
+        const target = sub.Children() if !sub.IsNull() else steps.Clone()
+        const actionValue = c2.Get("Action")
+        const comment = c2.Get("Comment")
+        if actionValue.IsNone() {
+            if !comment.IsNone() && !strings.StartsWith(cells.OrEmpty(comment), "_AXL:") {
+                const cm = NewAccessMacroStep("comment", "")
+                cm.SetComment(cells.OrEmpty(comment))
+                target.Add(cm.Clone())
+            }
+            continue
+        }
+        const step = NewAccessMacroStep("action", cells.OrEmpty(actionValue))
+        if !comment.IsNone() && !strings.StartsWith(cells.OrEmpty(comment), "_AXL:") {
+            step.SetComment(cells.OrEmpty(comment))
+        }
+        var valuesValue = cells.Texts()
+        for e in c2.Props().Entries().Items() {
+            if e.Key() == "Argument" || strings.StartsWith(e.Key(), "Argument#") {
+                valuesValue.Add(e.Value())
+            }
+        }
+        step.SetValues(valuesValue.Copy())
+        const names = AccessTextLegacyArgumentNames(cells.OrEmpty(actionValue))
+        for i in range(0, valuesValue.Size(), 1) {
+            step.Arguments().Set(names.At(i) if i < names.Size() else "Argument" + format.I32(i + 1), valuesValue.At(i))
+        }
+        const cond = c2.Get("Condition")
+        if !cond.IsNone() && cells.Strip(cells.OrEmpty(cond)) == "..." {
+            if !lastIf.IsNull() {
+                lastIf.Children().Add(step.Clone())
+                continue
+            }
+        } else {
+            if !cond.IsNone() && cells.Strip(cells.OrEmpty(cond)) != "" {
+                lastIf = NewAccessMacroStep("if", "")
+                lastIf.SetCondition(cells.Strip(cells.OrEmpty(cond)))
+                lastIf.Children().Add(step.Clone())
+                target.Add(lastIf.Clone())
+                continue
+            }
+        }
+        lastIf = NoAccessMacroStep()
+        target.Add(step.Clone())
+    }
+    return .Ok(steps)
+}
+
+fn AccessTextStripDeclaration(xml String) String {
+    var s = cells.Strip(xml)
+    if strings.StartsWith(s, "<?xml") {
+        const end = cells.IndexOf(s, "?>", 0)
+        if end > 0 {
+            s = cells.Strip(cells.Substring(s, end + 2, -1))
+        }
+    }
+    return s
+}
+
+fn AccessTextParseMacroXml(xml String) Result<cells.List<AccessMacroStep>, values.Fault> {
+    const body = AccessTextStripDeclaration(xml)
+    const doc = xmldoc.Parse(body, xmldoc.NoNet() | xmldoc.NoBlanks())
+    if doc.IsNull() {
+        return .Err(values.NewFault("Singularity.Apps.Database.AccessTextError.FORMAT", i18n.Tr("Couldn't read the macro XML.")))
+    }
+    const steps = cells.Handles<AccessMacroStep>()
+    const root = doc.Root()
+    if !root.IsNull() {
+        var c = root.Children()
+        while !c.IsNull() {
+            if c.Kind() != xmldoc.ElementNode() {
+                c = c.Next()
+                continue
+            }
+            if c.Name() == "Statements" {
+                AccessTextReadStatements(c, steps)
+            } else {
+                if c.Name() == "Sub" || c.Name() == "Submacro" {
+                    const sub = NewAccessMacroStep("submacro", cells.Or(c.Prop("Name"), ""))
+                    AccessTextReadStatements(c, sub.Children())
+                    steps.Add(sub.Clone())
+                } else {
+                    if c.Name() == "DataMacros" || c.Name() == "DataMacro" {
+                        const dm = NewAccessMacroStep("datamacro", cells.Or(c.Prop("Event"), cells.Or(c.Prop("Name"), "")))
+                        AccessTextReadStatements(c, dm.Children())
+                        steps.Add(dm.Clone())
+                    }
+                }
+            }
+            c = c.Next()
+        }
+    }
+    return .Ok(steps)
+}
+
+fn AccessTextElement(n xmldoc.Node, name String) xmldoc.Node {
+    var c = n.Children()
+    while !c.IsNull() {
+        if c.Kind() == xmldoc.ElementNode() && c.Name() == name return c
+        c = c.Next()
+    }
+    return xmldoc.NoNode()
+}
+
+fn AccessTextReadStatements(parent xmldoc.Node, outList cells.List<AccessMacroStep>) void {
+    var container = parent if parent.Name() == "Statements" else AccessTextElement(parent, "Statements")
+    if container.IsNull() {
+        container = parent
+    }
+    var c = container.Children()
+    while !c.IsNull() {
+        if c.Kind() != xmldoc.ElementNode() {
+            c = c.Next()
+            continue
+        }
+        const subject = c.Name()
+        if subject == "Action" {
+            const step = NewAccessMacroStep("action", cells.Or(c.Prop("Name"), ""))
+            var valuesValue = cells.Texts()
+            var a = c.Children()
+            while !a.IsNull() {
+                if a.Kind() != xmldoc.ElementNode() || a.Name() != "Argument" {
+                    a = a.Next()
+                    continue
+                }
+                const found = a.Content()
+                const v = strings.Copy(found) if !false else ""
+                step.Arguments().Set(cells.Or(a.Prop("Name"), "Argument" + format.I32(valuesValue.Size() + 1)), v)
+                valuesValue.Add(strings.Copy(v))
+                a = a.Next()
+            }
+            step.SetValues(valuesValue.Copy())
+            outList.Add(step.Clone())
+        }
+        if subject == "Comment" {
+            const cm = NewAccessMacroStep("comment", "")
+            const found = c.Content()
+            cm.SetComment(strings.Copy(found) if !false else "")
+            outList.Add(cm.Clone())
+        }
+        if subject == "ConditionalBlock" {
+            var b = c.Children()
+            while !b.IsNull() {
+                if b.Kind() != xmldoc.ElementNode() {
+                    b = b.Next()
+                    continue
+                }
+                if b.Name() != "If" && b.Name() != "ElseIf" && b.Name() != "Else" {
+                    b = b.Next()
+                    continue
+                }
+                const br = NewAccessMacroStep(values.Down(b.Name()), "")
+                const cond = AccessTextElement(b, "Condition")
+                if !cond.IsNull() {
+                    const found = cond.Content()
+                    br.SetCondition(strings.Copy(found) if !false else "")
+                }
+                AccessTextReadStatements(b, br.Children())
+                outList.Add(br.Clone())
+                b = b.Next()
+            }
+        }
+        if subject == "Group" {
+            const g = NewAccessMacroStep("group", cells.Or(c.Prop("Name"), ""))
+            AccessTextReadStatements(c, g.Children())
+            outList.Add(g.Clone())
+        }
+        if subject == "Sub" || subject == "Submacro" {
+            const sub = NewAccessMacroStep("submacro", cells.Or(c.Prop("Name"), ""))
+            AccessTextReadStatements(c, sub.Children())
+            outList.Add(sub.Clone())
+        }
+        if subject == "OnError" {
+            const oe = NewAccessMacroStep("action", "OnError")
+            var a = c.Children()
+            while !a.IsNull() {
+                if a.Kind() == xmldoc.ElementNode() {
+                    const found = a.Content()
+                    oe.Arguments().Set(a.Name(), strings.Copy(found) if !false else "")
+                }
+                a = a.Next()
+            }
+            outList.Add(oe.Clone())
+        }
+        c = c.Next()
+    }
+}

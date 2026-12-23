@@ -1,0 +1,602 @@
+package database
+
+import sinty.cells
+import sinty.i18n
+import sinty.sqlite
+import sinty.values
+import std.format
+import std.text as strings
+
+struct repairEntryData {
+    typeValue String
+    name String
+    sql String
+}
+
+struct RepairEntry implements cells.Handle<RepairEntry> {
+    cell cells.Cell<repairEntryData>
+
+    fn Clone(self) RepairEntry { RepairEntry { cell = self.cell.Clone() } }
+
+    fn Same(self, other RepairEntry) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Type(self) String { cells.Read(self.cell, fn(data repairEntryData) String { strings.Copy(data.typeValue) }) }
+
+    fn SetType(self, value String) void { self.cell.Edit(fn(&data repairEntryData) void capture(value) { data.typeValue = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data repairEntryData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data repairEntryData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Sql(self) String { cells.Read(self.cell, fn(data repairEntryData) String { strings.Copy(data.sql) }) }
+
+    fn SetSql(self, value String) void { self.cell.Edit(fn(&data repairEntryData) void capture(value) { data.sql = strings.Copy(value) }) }
+}
+
+fn NoRepairEntry() RepairEntry { RepairEntry { cell = cells.NullCell<repairEntryData>() } }
+
+fn repairEntryFields() repairEntryData {
+
+    repairEntryData {
+        typeValue = ""
+        name = ""
+        sql = ""
+    }
+}
+
+fn freshRepairEntry() RepairEntry {
+
+    RepairEntry { cell = cells.NewCell(repairEntryFields()) }
+}
+
+fn NewRepairEntry() RepairEntry {
+    const made = freshRepairEntry()
+    made
+}
+
+struct repairData {
+    src sqlite.Database
+    dst sqlite.Database
+    notes cells.List<String>
+    lost i64
+    copied i64
+    rejected i64
+}
+
+struct Repair implements cells.Handle<Repair> {
+    cell cells.Cell<repairData>
+
+    fn Clone(self) Repair { Repair { cell = self.cell.Clone() } }
+
+    fn Same(self, other Repair) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Src(self) sqlite.Database { cells.Read(self.cell, fn(data repairData) sqlite.Database { data.src.Clone() }) }
+
+    fn SetSrc(self, value sqlite.Database) void { self.cell.Edit(fn(&data repairData) void capture(value) { data.src = value.Clone() }) }
+
+    fn Dst(self) sqlite.Database { cells.Read(self.cell, fn(data repairData) sqlite.Database { data.dst.Clone() }) }
+
+    fn SetDst(self, value sqlite.Database) void { self.cell.Edit(fn(&data repairData) void capture(value) { data.dst = value.Clone() }) }
+
+    fn Notes(self) cells.List<String> { cells.Read(self.cell, fn(data repairData) cells.List<String> { data.notes.Clone() }) }
+
+    fn SetNotes(self, value cells.List<String>) void { self.cell.Edit(fn(&data repairData) void capture(value) { data.notes = value.Clone() }) }
+
+    fn Lost(self) i64 { cells.Read(self.cell, fn(data repairData) i64 { data.lost }) }
+
+    fn SetLost(self, value i64) void { self.cell.Edit(fn(&data repairData) void capture(value) { data.lost = value }) }
+
+    fn Copied(self) i64 { cells.Read(self.cell, fn(data repairData) i64 { data.copied }) }
+
+    fn SetCopied(self, value i64) void { self.cell.Edit(fn(&data repairData) void capture(value) { data.copied = value }) }
+
+    fn Rejected(self) i64 { cells.Read(self.cell, fn(data repairData) i64 { data.rejected }) }
+
+    fn SetRejected(self, value i64) void { self.cell.Edit(fn(&data repairData) void capture(value) { data.rejected = value }) }
+
+    fn ReadSchema(self) Result<cells.List<RepairEntry>, values.Fault> {
+        const list = cells.Handles<RepairEntry>()
+        var st = sqlite.NilStatement()
+        var made = sqlite.NilStatement()
+        const code = self.Src().PrepareV2("SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY rowid", &made)
+        st = made.Clone()
+        if code != sqlite.Ok() {
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.Tr("The database is too damaged to repair: its list of tables cannot be read.")))
+        }
+        var rc = 0
+        while true {
+            rc = st.Step()
+            if !(rc == sqlite.Row()) break
+            const e = NewRepairEntry()
+            e.SetType(cells.Or(st.ColumnText(0), ""))
+            e.SetName(cells.Or(st.ColumnText(1), ""))
+            e.SetSql(cells.Or(st.ColumnText(2), ""))
+            list.Add(e.Clone())
+        }
+        if rc != sqlite.Done() {
+            self.Notes().Add(i18n.Tr("Part of the list of tables could not be read; some objects may be missing."))
+        }
+        return .Ok(list)
+    }
+
+    fn Salvage(self) Result<bool, values.Fault> {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = RepairScalar(self.Src(), "PRAGMA page_size") else fault {
+                failure = .Some(fault)
+                break
+            }
+            const ps = got
+            if ps > 0 {
+                const done = RepairRunSql(self.Dst(), "PRAGMA page_size = " + format.I64(ps)) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+            }
+            break
+        }
+        const got = self.ReadSchema() else fault { return .Err(fault) }
+        const schema = got.Clone()
+        const done = RepairRunSql(self.Dst(), "PRAGMA foreign_keys = OFF") else fault { return .Err(fault) }
+        discard done
+        const done2 = RepairRunSql(self.Dst(), "BEGIN") else fault { return .Err(fault) }
+        discard done2
+        var tables = 0
+        for e in schema.Items() {
+            if e.Type() != "table" || strings.StartsWith(e.Name(), "sqlite_") continue
+            var failure2 Option<values.Fault> = .None
+            while true {
+                const done3 = RepairRunSql(self.Dst(), e.Sql()) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                discard done3
+                tables += 1
+                break
+            }
+            match failure2 {
+                Some(err): {
+                    self.Notes().Add(i18n.Fill2(i18n.Tr("The table \"%s\" could not be recreated: %s"), e.Name(), err.Message))
+                }
+                None: {}
+            }
+        }
+        for e2 in schema.Items() {
+            if e2.Type() != "table" || strings.StartsWith(e2.Name(), "sqlite_") continue
+            self.CopyTable(e2.Name())
+        }
+        self.CopySequence()
+        for kind in cells.TextsOf(["index", "trigger", "view"]).Items() {
+            for e3 in schema.Items() {
+                if e3.Type() != kind continue
+                var failure2 Option<values.Fault> = .None
+                while true {
+                    const done3 = RepairRunSql(self.Dst(), e3.Sql()) else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    discard done3
+                    break
+                }
+                match failure2 {
+                    Some(err): {
+                        self.Notes().Add(i18n.Fill3(i18n.Tr("The %s \"%s\" could not be recreated: %s"), kind, e3.Name(), err.Message))
+                    }
+                    None: {}
+                }
+            }
+        }
+        for pragma in cells.TextsOf(["application_id", "user_version"]).Items() {
+            var failure2 Option<values.Fault> = .None
+            while true {
+                const got2 = RepairScalar(self.Src(), "PRAGMA " + pragma) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                const done3 = RepairRunSql(self.Dst(), "PRAGMA " + pragma + " = " + format.I64(got2)) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                discard done3
+                break
+            }
+        }
+        const done3 = RepairRunSql(self.Dst(), "COMMIT") else fault { return .Err(fault) }
+        discard done3
+        const done4 = RepairRunSql(self.Dst(), "REINDEX") else fault { return .Err(fault) }
+        discard done4
+        self.Notes().Add(i18n.Fill1(i18n.TrN("%d table was recovered.", "%d tables were recovered.", tables), format.I32(tables)))
+        if self.Lost() > 0 {
+            self.Notes().Add(i18n.Fill1(i18n.TrN("%lld record could not be read and was lost.", "%lld records could not be read and were lost.", values.IntOfU64(values.UlongOfI64(self.Lost()))), format.I64(self.Lost())))
+        }
+        if self.Rejected() > 0 {
+            self.Notes().Add(i18n.Fill1(i18n.TrN("%lld damaged record was left out because it broke the table rules.", "%lld damaged records were left out because they broke the table rules.", values.IntOfU64(values.UlongOfI64(self.Rejected()))), format.I64(self.Rejected())))
+        }
+        const check = RepairIntegrity(self.Dst())
+        if check != "ok" {
+            self.Notes().Add(i18n.Fill1(i18n.Tr("The repaired database still reports problems: %s"), check))
+        }
+        const fk = RepairCountRows(self.Dst(), "PRAGMA foreign_key_check")
+        if fk > 0 {
+            self.Notes().Add(i18n.Fill1(i18n.TrN("%lld record no longer matches its relationship.", "%lld records no longer match their relationships.", values.IntOfU64(values.UlongOfI64(fk))), format.I64(fk)))
+        }
+        .Ok(true)
+    }
+
+    fn ColumnsOf(self, table String, &rowid bool) cells.List<String> {
+        rowid = true
+        var cols = cells.Texts()
+        var st = sqlite.NilStatement()
+        var made = sqlite.NilStatement()
+        const code = self.Dst().PrepareV2("PRAGMA table_xinfo(" + SqlQuoteIdent(table) + ")", &made)
+        st = made.Clone()
+        if code != sqlite.Ok() return cols.Copy()
+        while st.Step() == sqlite.Row() {
+            const hidden = st.ColumnInt(6)
+            if hidden == 2 || hidden == 3 continue
+            cols.Add(cells.OrEmpty(st.ColumnText(1)))
+        }
+        var probe = sqlite.NilStatement()
+        var made2 = sqlite.NilStatement()
+        const code2 = self.Dst().PrepareV2("SELECT rowid FROM " + SqlQuoteIdent(table) + " LIMIT 0", &made2)
+        probe = made2.Clone()
+        if code2 != sqlite.Ok() {
+            rowid = false
+        }
+        return cols.Copy()
+    }
+
+    fn CopyTable(self, table String) void {
+        var hasRowid = false
+        const cols = self.ColumnsOf(table, &hasRowid)
+        if cols.Size() == 0 return
+        var quoted = cells.Texts()
+        var marks = cells.Texts()
+        for c in cols.Items() {
+            quoted.Add(SqlQuoteIdent(c))
+            marks.Add("?")
+        }
+        const list = cells.Join(", ", quoted)
+        const t = SqlQuoteIdent(table)
+        if !hasRowid {
+            discard self.CopySelect(table, "SELECT " + list + " FROM " + t, "INSERT INTO " + t + " (" + list + ") VALUES (" + cells.Join(", ", marks) + ")", false, 0, 0)
+            return
+        }
+        const selectValue = "SELECT rowid, " + list + " FROM " + t + " WHERE rowid >= ?1 AND rowid <= ?2 ORDER BY rowid"
+        const insert = "INSERT INTO " + t + " (rowid, " + list + ") VALUES (?, " + cells.Join(", ", marks) + ")"
+        var lo = (-9223372036854775807 - 1)
+        var hi i64 = 9223372036854775807
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = RepairScalar(self.Src(), "SELECT min(rowid) FROM " + t) else fault {
+                failure = .Some(fault)
+                break
+            }
+            lo = got
+            const got2 = RepairScalar(self.Src(), "SELECT max(rowid) FROM " + t) else fault {
+                failure = .Some(fault)
+                break
+            }
+            hi = got2
+            break
+        }
+        match failure {
+            Some(e): {
+                lo = (-9223372036854775807 - 1)
+                hi = 9223372036854775807
+            }
+            None: {}
+        }
+        const beforeLost = self.Lost()
+        self.CopyRange(table, selectValue, insert, lo, hi)
+        if self.Lost() > beforeLost {
+            self.Notes().Add(i18n.Fill2(i18n.TrN("%s: %lld record could not be read.", "%s: %lld records could not be read.", values.IntOfU64(values.UlongOfI64(self.Lost() - beforeLost))), table, format.I64(self.Lost() - beforeLost)))
+        }
+    }
+
+    fn CopyRange(self, table String, selectValue String, insert String, lo i64, hi i64) void {
+        if lo > hi return
+        if self.CopySelect(table, selectValue, insert, true, lo, hi) return
+        if values.SubU64(values.UlongOfI64(hi), values.UlongOfI64(lo)) < values.UlongOfI32(RepairProbe()) {
+            var id = lo
+            while true {
+                if !self.CopySelect(table, selectValue, insert, true, id, id) {
+                    self.SetLost(self.Lost() + 1)
+                }
+                if id == hi break
+                id = id + 1
+            }
+            return
+        }
+        const mid = lo + values.LongOfU64(values.SubU64(values.UlongOfI64(hi), values.UlongOfI64(lo)) / 2)
+        self.CopyRange(table, selectValue, insert, lo, mid)
+        self.CopyRange(table, selectValue, insert, mid + 1, hi)
+    }
+
+    fn CopySelect(self, table String, selectValue String, insert String, ranged bool, lo i64, hi i64) bool {
+        var rd = sqlite.NilStatement()
+        var wr = sqlite.NilStatement()
+        var made = sqlite.NilStatement()
+        const code = self.Src().PrepareV2(selectValue, &made)
+        rd = made.Clone()
+        if code != sqlite.Ok() {
+            if !ranged {
+                self.Notes().Add(i18n.Fill1(i18n.Tr("The records of \"%s\" could not be read."), table))
+            }
+            return false
+        }
+        var made2 = sqlite.NilStatement()
+        const code2 = self.Dst().PrepareV2(insert, &made2)
+        wr = made2.Clone()
+        if code2 != sqlite.Ok() return true
+        if ranged {
+            discard rd.BindInt64(1, lo)
+            discard rd.BindInt64(2, hi)
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = RepairRunSql(self.Dst(), "SAVEPOINT sdb_range") else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(e): {
+                return false
+            }
+            None: {}
+        }
+        const n = rd.ColumnCount()
+        var done i64 = 0
+        var bad i64 = 0
+        var rc = 0
+        while true {
+            rc = rd.Step()
+            if !(rc == sqlite.Row()) break
+            discard wr.Reset()
+            discard wr.ClearBindings()
+            for i in range(0, n, 1) {
+                DatabaseBind(wr, i + 1, DatabaseColumn(rd, i))
+            }
+            const w = wr.Step()
+            if w == sqlite.Done() {
+                done = done + 1
+            } else {
+                bad = bad + 1
+            }
+        }
+        if rc != sqlite.Done() {
+            var failure2 Option<values.Fault> = .None
+            while true {
+                const done2 = RepairRunSql(self.Dst(), "ROLLBACK TO sdb_range") else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                discard done2
+                const done3 = RepairRunSql(self.Dst(), "RELEASE sdb_range") else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                discard done3
+                break
+            }
+            if !ranged {
+                self.Notes().Add(i18n.Fill1(i18n.Tr("Some records of \"%s\" could not be read."), table))
+            }
+            return false
+        }
+        var failure2 Option<values.Fault> = .None
+        while true {
+            const done2 = RepairRunSql(self.Dst(), "RELEASE sdb_range") else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            discard done2
+            break
+        }
+        self.SetCopied(self.Copied() + done)
+        self.SetRejected(self.Rejected() + bad)
+        return true
+    }
+
+    fn CopySequence(self) void {
+        var probe = sqlite.NilStatement()
+        var made = sqlite.NilStatement()
+        const code = self.Dst().PrepareV2("SELECT name, seq FROM sqlite_sequence LIMIT 0", &made)
+        probe = made.Clone()
+        if code != sqlite.Ok() return
+        var rd = sqlite.NilStatement()
+        var made2 = sqlite.NilStatement()
+        const code2 = self.Src().PrepareV2("SELECT name, seq FROM sqlite_sequence", &made2)
+        rd = made2.Clone()
+        if code2 != sqlite.Ok() return
+        var wr = sqlite.NilStatement()
+        var made3 = sqlite.NilStatement()
+        const code3 = self.Dst().PrepareV2("INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)", &made3)
+        wr = made3.Clone()
+        if code3 != sqlite.Ok() return
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = RepairRunSql(self.Dst(), "DELETE FROM sqlite_sequence") else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(e): {
+                return
+            }
+            None: {}
+        }
+        while rd.Step() == sqlite.Row() {
+            discard wr.Reset()
+            discard wr.BindText(1, cells.Or(rd.ColumnText(0), ""))
+            discard wr.BindInt64(2, rd.ColumnInt64(1))
+            discard wr.Step()
+        }
+    }
+}
+
+fn NoRepair() Repair { Repair { cell = cells.NullCell<repairData>() } }
+
+fn repairFields() repairData {
+
+    repairData {
+        src = sqlite.NilDatabase()
+        dst = sqlite.NilDatabase()
+        notes = cells.Texts()
+        lost = 0
+        copied = 0
+        rejected = 0
+    }
+}
+
+fn freshRepair() Repair {
+
+    Repair { cell = cells.NewCell(repairFields()) }
+}
+
+fn NewRepair() Repair {
+    const made = freshRepair()
+    made
+}
+
+fn RepairProbe() i32 { 64 }
+
+fn RepairRunSql(h sqlite.Database, sql String) Result<bool, values.Fault> {
+    var err Option<String> = .None
+    var problem = ""
+    const code = h.ExecMessage(sql, &problem)
+    err = .Some(problem)
+    if code != sqlite.Ok() {
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", cells.Or(err, h.Errmsg())))
+    }
+    .Ok(true)
+}
+
+fn RepairScalar(h sqlite.Database, sql String) Result<i64, values.Fault> {
+    var st = sqlite.NilStatement()
+    var made = sqlite.NilStatement()
+    const code = h.PrepareV2(sql, &made)
+    st = made.Clone()
+    if code != sqlite.Ok() {
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", h.Errmsg()))
+    }
+    const rc = st.Step()
+    if rc == sqlite.Row() return .Ok(st.ColumnInt64(0))
+    if rc != sqlite.Done() {
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", h.Errmsg()))
+    }
+    return .Ok(0)
+}
+
+fn RepairOpenHandle(path String, flags i32, password Option<String>) Result<sqlite.Database, values.Fault> {
+    var h = sqlite.NilDatabase()
+    var vfs Option<String> = .None
+    if !password.IsNone() {
+        const done = CryptRegister() else fault { return .Err(fault) }
+        discard done
+        vfs = .Some(CryptVfs())
+    }
+    var made = sqlite.NilDatabase()
+    const code = sqlite.OpenV2(path, &made, flags, "")
+    h = made.Clone()
+    const rc = code
+    if rc != sqlite.Ok() {
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.Tr("Couldn't open the database.")))
+    }
+    discard h.BusyTimeout(3000)
+    return .Ok(h)
+}
+
+fn RepairRun(path String, outputPath String, &notes cells.List<String>, password Option<String>) Result<bool, values.Fault> {
+    const r = NewRepair()
+    if values.FileExists(outputPath) {
+        discard values.RemoveFile(outputPath)
+    }
+    if !password.IsNone() {
+        const done = CryptSetKey(path, cells.OrEmpty(password)) else fault { return .Err(fault) }
+        discard done
+        const done2 = CryptSetKey(outputPath, cells.OrEmpty(password)) else fault { return .Err(fault) }
+        discard done2
+    }
+    var left Option<values.Fault> = .None
+    while true {
+        const got = RepairOpenHandle(path, sqlite.OpenReadOnly(), password) else fault {
+            left = .Some(fault)
+            break
+        }
+        r.SetSrc(got.Clone())
+        const got2 = RepairOpenHandle(outputPath, sqlite.OpenReadWrite() | sqlite.OpenCreate(), password) else fault {
+            left = .Some(fault)
+            break
+        }
+        r.SetDst(got2.Clone())
+        if !password.IsNone() {
+            const done = CryptSetReserve(r.Dst(), CryptReserve()) else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done
+        }
+        const done = r.Salvage() else fault {
+            left = .Some(fault)
+            break
+        }
+        discard done
+        break
+    }
+    r.SetSrc(sqlite.NilDatabase())
+    r.SetDst(sqlite.NilDatabase())
+    if !password.IsNone() {
+        CryptClearKey(path)
+        CryptClearKey(outputPath)
+    }
+    match left {
+        Some(raised): {
+            return .Err(raised)
+        }
+        None: {}
+    }
+    notes = r.Notes().Copy()
+    .Ok(true)
+}
+
+fn RepairIntegrity(h sqlite.Database) String {
+    var st = sqlite.NilStatement()
+    var made = sqlite.NilStatement()
+    const code = h.PrepareV2("PRAGMA integrity_check", &made)
+    st = made.Clone()
+    if code != sqlite.Ok() return h.Errmsg()
+    var lines = cells.Texts()
+    while st.Step() == sqlite.Row() {
+        lines.Add(cells.Or(st.ColumnText(0), ""))
+    }
+    return cells.Join("; ", lines)
+}
+
+fn RepairCountRows(h sqlite.Database, sql String) i64 {
+    var st = sqlite.NilStatement()
+    var made = sqlite.NilStatement()
+    const code = h.PrepareV2(sql, &made)
+    st = made.Clone()
+    if code != sqlite.Ok() return 0
+    var n i64 = 0
+    while st.Step() == sqlite.Row() {
+        n = n + 1
+    }
+    return n
+}

@@ -1,0 +1,539 @@
+package database
+
+import sinty.cells
+import sinty.numeric
+import sinty.sqlite
+import sinty.values
+import std.text as strings
+
+struct sqlFnEntryData {
+    name String
+    scriptName String
+}
+
+struct SqlFnEntry implements cells.Handle<SqlFnEntry> {
+    cell cells.Cell<sqlFnEntryData>
+
+    fn Clone(self) SqlFnEntry { SqlFnEntry { cell = self.cell.Clone() } }
+
+    fn Same(self, other SqlFnEntry) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data sqlFnEntryData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data sqlFnEntryData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn ScriptName(self) String { cells.Read(self.cell, fn(data sqlFnEntryData) String { strings.Copy(data.scriptName) }) }
+
+    fn SetScriptName(self, value String) void { self.cell.Edit(fn(&data sqlFnEntryData) void capture(value) { data.scriptName = strings.Copy(value) }) }
+}
+
+fn NoSqlFnEntry() SqlFnEntry { SqlFnEntry { cell = cells.NullCell<sqlFnEntryData>() } }
+
+fn sqlFnEntryFields() sqlFnEntryData {
+
+    sqlFnEntryData {
+        name = ""
+        scriptName = ""
+    }
+}
+
+fn freshSqlFnEntry() SqlFnEntry {
+
+    SqlFnEntry { cell = cells.NewCell(sqlFnEntryFields()) }
+}
+
+fn NewSqlFnEntry(name String, scriptName String) SqlFnEntry {
+    const made = freshSqlFnEntry()
+    made.SetName(strings.Copy(name))
+    made.SetScriptName(strings.Copy(scriptName))
+    made
+}
+
+struct sqlAggStateData {
+    kind String
+    first SValue
+    last SValue
+    seen bool
+    n i64
+    mean f64
+    m2 f64
+}
+
+struct SqlAggState implements cells.Handle<SqlAggState> {
+    cell cells.Cell<sqlAggStateData>
+
+    fn Clone(self) SqlAggState { SqlAggState { cell = self.cell.Clone() } }
+
+    fn Same(self, other SqlAggState) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) String { cells.Read(self.cell, fn(data sqlAggStateData) String { strings.Copy(data.kind) }) }
+
+    fn SetKind(self, value String) void { self.cell.Edit(fn(&data sqlAggStateData) void capture(value) { data.kind = strings.Copy(value) }) }
+
+    fn First(self) SValue { cells.Read(self.cell, fn(data sqlAggStateData) SValue { data.first.Clone() }) }
+
+    fn SetFirst(self, value SValue) void { self.cell.Edit(fn(&data sqlAggStateData) void capture(value) { data.first = value.Clone() }) }
+
+    fn Last(self) SValue { cells.Read(self.cell, fn(data sqlAggStateData) SValue { data.last.Clone() }) }
+
+    fn SetLast(self, value SValue) void { self.cell.Edit(fn(&data sqlAggStateData) void capture(value) { data.last = value.Clone() }) }
+
+    fn Seen(self) bool { cells.Read(self.cell, fn(data sqlAggStateData) bool { data.seen }) }
+
+    fn SetSeen(self, value bool) void { self.cell.Edit(fn(&data sqlAggStateData) void capture(value) { data.seen = value }) }
+
+    fn N(self) i64 { cells.Read(self.cell, fn(data sqlAggStateData) i64 { data.n }) }
+
+    fn SetN(self, value i64) void { self.cell.Edit(fn(&data sqlAggStateData) void capture(value) { data.n = value }) }
+
+    fn Mean(self) f64 { cells.Read(self.cell, fn(data sqlAggStateData) f64 { data.mean }) }
+
+    fn SetMean(self, value f64) void { self.cell.Edit(fn(&data sqlAggStateData) void capture(value) { data.mean = value }) }
+
+    fn M2(self) f64 { cells.Read(self.cell, fn(data sqlAggStateData) f64 { data.m2 }) }
+
+    fn SetM2(self, value f64) void { self.cell.Edit(fn(&data sqlAggStateData) void capture(value) { data.m2 = value }) }
+}
+
+fn NoSqlAggState() SqlAggState { SqlAggState { cell = cells.NullCell<sqlAggStateData>() } }
+
+fn sqlAggStateFields() sqlAggStateData {
+
+    sqlAggStateData {
+        kind = ""
+        first = NoSValue()
+        last = NoSValue()
+        seen = false
+        n = 0
+        mean = 0.0
+        m2 = 0.0
+    }
+}
+
+fn freshSqlAggState() SqlAggState {
+
+    SqlAggState { cell = cells.NewCell(sqlAggStateFields()) }
+}
+
+fn NewSqlAggState(kind String) SqlAggState {
+    const made = freshSqlAggState()
+    made.SetKind(strings.Copy(kind))
+    made
+}
+
+struct accessSqlFunctionsData {
+    made bool
+}
+
+struct AccessSqlFunctions implements cells.Handle<AccessSqlFunctions> {
+    cell cells.Cell<accessSqlFunctionsData>
+
+    fn Clone(self) AccessSqlFunctions { AccessSqlFunctions { cell = self.cell.Clone() } }
+
+    fn Same(self, other AccessSqlFunctions) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoAccessSqlFunctions() AccessSqlFunctions { AccessSqlFunctions { cell = cells.NullCell<accessSqlFunctionsData>() } }
+
+fn accessSqlFunctionsFields() accessSqlFunctionsData {
+
+    accessSqlFunctionsData {
+        made = true
+    }
+}
+
+fn freshAccessSqlFunctions() AccessSqlFunctions {
+
+    AccessSqlFunctions { cell = cells.NewCell(accessSqlFunctionsFields()) }
+}
+
+fn NewAccessSqlFunctions() AccessSqlFunctions {
+    const made = freshAccessSqlFunctions()
+    made
+}
+
+@threadlocal
+var accessSqlFunctionsScalarsKept cells.List<String> = cells.TextsOf(["mid", "val", "str", "cstr", "cint", "clng", "cdbl", "csng", "ccur", "cdec", "cbool", "cdate", "cbyte", "int", "fix", "sgn", "sqr", "strconv", "strcomp", "space", "strreverse", "chr", "chrw", "asc", "ascw", "instrrev", "dateadd", "datediff", "datepart", "dateserial", "datevalue", "timeserial", "timevalue", "weekday", "weekdayname", "monthname", "minute", "second", "isnull", "isnumeric", "isdate", "choose", "switch", "formatnumber", "formatcurrency", "formatpercent", "formatdatetime", "hex", "oct", "exp", "log", "atn"])
+
+fn AccessSqlFunctionsScalars() cells.List<String> { accessSqlFunctionsScalarsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+@threadlocal
+var accessSqlFunctionsEntriesKept cells.List<SqlFnEntry> = cells.NullList<SqlFnEntry>()
+
+fn AccessSqlFunctionsEntries() cells.List<SqlFnEntry> { accessSqlFunctionsEntriesKept.With(fn(value cells.List<SqlFnEntry>) cells.List<SqlFnEntry> { value.Clone() }) }
+
+fn SetAccessSqlFunctionsEntries(fresh cells.List<SqlFnEntry>) void {
+    accessSqlFunctionsEntriesKept.Edit(fn(&value cells.List<SqlFnEntry>) void capture(fresh) { value = fresh.Clone() })
+}
+
+@threadlocal
+var accessSqlFunctionsStatesKept cells.Map<i64, SqlAggState> = cells.NullMap<i64, SqlAggState>()
+
+fn AccessSqlFunctionsStates() cells.Map<i64, SqlAggState> { accessSqlFunctionsStatesKept.With(fn(value cells.Map<i64, SqlAggState>) cells.Map<i64, SqlAggState> { value.Clone() }) }
+
+fn SetAccessSqlFunctionsStates(fresh cells.Map<i64, SqlAggState>) void {
+    accessSqlFunctionsStatesKept.Edit(fn(&value cells.Map<i64, SqlAggState>) void capture(fresh) { value = fresh.Clone() })
+}
+
+@threadlocal
+var accessSqlFunctionsNextStateKept i64 = 1
+
+fn AccessSqlFunctionsNextState() i64 { accessSqlFunctionsNextStateKept.With(fn(value i64) i64 { value }) }
+
+fn SetAccessSqlFunctionsNextState(fresh i64) void {
+    accessSqlFunctionsNextStateKept.Edit(fn(&value i64) void capture(fresh) { value = fresh })
+}
+
+@threadlocal
+var accessSqlFunctionsScratchKept ScriptRuntime = NoScriptRuntime()
+
+fn AccessSqlFunctionsScratch() ScriptRuntime { accessSqlFunctionsScratchKept.With(fn(value ScriptRuntime) ScriptRuntime { value.Clone() }) }
+
+fn SetAccessSqlFunctionsScratch(fresh ScriptRuntime) void {
+    accessSqlFunctionsScratchKept.Edit(fn(&value ScriptRuntime) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn AccessSqlFunctionsFromSqlite(v sqlite.Value) SValue {
+    const subject = v.ToType()
+    if subject == sqlite.Integer() return NewSValueInt(v.ToInt64())
+    if subject == sqlite.Float() return NewSValueDbl(v.ToDouble())
+    if subject == sqlite.Text() return NewSValueStr(cells.Or(v.ToText(), ""))
+    if subject == sqlite.Null() return NewSValueNull()
+    return NewSValueStr(cells.Or(v.ToText(), ""))
+}
+
+fn AccessSqlFunctionsResult(ctx sqlite.Context, r SValue) void {
+    const subject = r.Kind()
+    match subject {
+        Int: {
+            ctx.ResultInt64(r.I())
+        }
+        Double: {
+            ctx.ResultDouble(r.D())
+        }
+        Bool: {
+            ctx.ResultInt(1 if r.B() else 0)
+        }
+        Date: {
+            ctx.ResultText(ScriptSerialToIso(r.D()))
+        }
+        String: {
+            ctx.ResultText(r.S())
+        }
+        _: {
+            ctx.ResultNull()
+        }
+    }
+}
+
+fn AccessSqlFunctionsRuntime() ScriptRuntime {
+    if AccessSqlFunctionsScratch().IsNull() {
+        SetAccessSqlFunctionsScratch(NewScriptRuntime(NoDatabase(), NoScriptHost()))
+    }
+    return AccessSqlFunctionsScratch()
+}
+
+fn AccessSqlFunctionsCallScript(ctx sqlite.Context, args cells.List<sqlite.Value>, name String) void {
+    const items = cells.Handles<SValue>()
+    items.Resize(args.Size(), NoSValue())
+    const vals = items.Clone()
+    for i in range(0, args.Size(), 1) {
+        vals.Set(i, AccessSqlFunctionsFromSqlite(args.At(i)))
+    }
+    var failure Option<values.Fault> = .None
+    while true {
+        var r = NoSValue()
+        const got = ScriptFunctionsCall(AccessSqlFunctionsRuntime(), NewSFrame(), name, cells.Handles<SArg>(), vals, &r) else fault {
+            failure = .Some(fault)
+            break
+        }
+        if !got {
+            ctx.ResultError(name + " is not available", sqlite.Error())
+            return
+        }
+        AccessSqlFunctionsResult(ctx, r)
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.ScriptError") {
+                const e = raised.Clone()
+                if ScriptLastErrorNumber() == 94 {
+                    SetScriptLastErrorNumber(0)
+                    ctx.ResultNull()
+                    return
+                }
+                SetScriptLastErrorNumber(0)
+                ctx.ResultError(e.Message, sqlite.Error())
+            } else {
+            }
+        }
+        None: {}
+    }
+}
+
+fn AccessSqlFunctionsScalar(ctx sqlite.Context, args cells.List<sqlite.Value>, userData SqlFnEntry) void {
+    const e = userData.Clone()
+    AccessSqlFunctionsCallScript(ctx, args, e.ScriptName())
+}
+
+fn AccessSqlFunctionsState(ctx sqlite.Context, kind String) SqlAggState {
+    const slot = ctx.Aggregate(true)
+    const states = AccessSqlFunctionsStates()
+    if !states.HasKey(slot) { states.Set(slot, NewSqlAggState(kind)) }
+    states.Get(slot)
+}
+
+fn AccessSqlFunctionsTakeState(ctx sqlite.Context) SqlAggState {
+    const slot = ctx.Aggregate(false)
+    const states = AccessSqlFunctionsStates()
+    if slot == 0 || !states.HasKey(slot) return NoSqlAggState()
+    const found = states.Get(slot)
+    discard states.Unset(slot)
+    found
+}
+
+fn AccessSqlFunctionsAggStep(ctx sqlite.Context, args cells.List<sqlite.Value>, userData SqlFnEntry) void {
+    const e = userData.Clone()
+    const st = AccessSqlFunctionsState(ctx, e.ScriptName())
+    if args.Size() == 0 return
+    const v = AccessSqlFunctionsFromSqlite(args.At(0))
+    if st.Kind() == "first" || st.Kind() == "last" {
+        if !st.Seen() {
+            st.SetFirst(v.Clone())
+        }
+        st.SetLast(v.Clone())
+        st.SetSeen(true)
+        return
+    }
+    if v.IsNullValue() return
+    var x = 0.0
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = v.ToDouble() else fault {
+            failure = .Some(fault)
+            break
+        }
+        x = got
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Database.ScriptError") {
+                const err = raised.Clone()
+                return
+            } else {
+            }
+        }
+        None: {}
+    }
+    st.SetN(st.N() + 1)
+    const delta = x - st.Mean()
+    st.SetMean(st.Mean() + delta / values.RealOfI64(st.N()))
+    st.SetM2(st.M2() + delta * (x - st.Mean()))
+}
+
+fn AccessSqlFunctionsAggFinal(ctx sqlite.Context, userData SqlFnEntry) void {
+    const e = userData.Clone()
+    const st = AccessSqlFunctionsTakeState(ctx)
+    if st.IsNull() {
+        ctx.ResultNull()
+        return
+    }
+    const subject = e.ScriptName()
+    if subject == "first" {
+        const found = st.First()
+        AccessSqlFunctionsResult(ctx, found.Clone() if !found.IsNull() else NewSValueNull())
+        return
+    }
+    if subject == "last" {
+        const found = st.Last()
+        AccessSqlFunctionsResult(ctx, found.Clone() if !found.IsNull() else NewSValueNull())
+        return
+    }
+    if subject == "stdev" {
+        if st.N() < 2 {
+            ctx.ResultNull()
+        } else {
+            ctx.ResultDouble(numeric.Sqrt(st.M2() / values.RealOfI64(st.N() - 1)))
+        }
+        return
+    }
+    if subject == "stdevp" {
+        if st.N() < 1 {
+            ctx.ResultNull()
+        } else {
+            ctx.ResultDouble(numeric.Sqrt(st.M2() / values.RealOfI64(st.N())))
+        }
+        return
+    }
+    if subject == "var" {
+        if st.N() < 2 {
+            ctx.ResultNull()
+        } else {
+            ctx.ResultDouble(st.M2() / values.RealOfI64(st.N() - 1))
+        }
+        return
+    }
+    if st.N() < 1 {
+        ctx.ResultNull()
+    } else {
+        ctx.ResultDouble(st.M2() / values.RealOfI64(st.N()))
+    }
+}
+
+fn AccessSqlFunctionsDomainFn(ctx sqlite.Context, args cells.List<sqlite.Value>, userData SqlFnEntry) void {
+    const e = userData.Clone()
+    if args.Size() < 2 {
+        ctx.ResultError(e.Name() + " needs an expression and a domain", sqlite.Error())
+        return
+    }
+    const sql = ScriptFunctionsDomainSql(e.ScriptName(), cells.Or(args.At(0).ToText(), ""), cells.Or(args.At(1).ToText(), ""), cells.Or(args.At(2).ToText(), "") if args.Size() > 2 && args.At(2).ToType() != sqlite.Null() else "")
+    const handle = ctx.DbHandle()
+    var stmt = sqlite.NilStatement()
+    var made = sqlite.NilStatement()
+    const code = handle.PrepareV2(sql, &made)
+    stmt = made.Clone()
+    if code != sqlite.Ok() {
+        ctx.ResultError(handle.Errmsg(), sqlite.Error())
+        return
+    }
+    if stmt.Step() == sqlite.Row() {
+        const subject = stmt.ColumnType(0)
+        if subject == sqlite.Integer() {
+            ctx.ResultInt64(stmt.ColumnInt64(0))
+        }
+        if subject == sqlite.Float() {
+            ctx.ResultDouble(stmt.ColumnDouble(0))
+        }
+        if subject == sqlite.Text() {
+            ctx.ResultText(cells.OrEmpty(stmt.ColumnText(0)))
+        }
+        if subject != sqlite.Integer() && subject != sqlite.Float() && subject != sqlite.Text() {
+            ctx.ResultNull()
+        }
+    } else {
+        ctx.ResultNull()
+    }
+}
+
+fn AccessSqlFunctionsEntry(name String, scriptName String) SqlFnEntry {
+    const e = NewSqlFnEntry(name, scriptName)
+    AccessSqlFunctionsEntries().Add(e.Clone())
+    return e
+}
+
+fn AccessSqlFunctionsRegister(db sqlite.Database) void {
+    if AccessSqlFunctionsEntries().IsNull() {
+        SetAccessSqlFunctionsEntries(cells.Handles<SqlFnEntry>())
+    }
+    if AccessSqlFunctionsStates().IsNull() {
+        SetAccessSqlFunctionsStates(cells.LongMap<SqlAggState>(fn(value SqlAggState) SqlAggState { value.Clone() }))
+    }
+    const det = sqlite.Utf8() | 0x800
+    const vol = sqlite.Utf8()
+    for n in AccessSqlFunctionsScalars().Items() {
+        const data = AccessSqlFunctionsEntry(n, n)
+        const data2 = data.Clone()
+        discard db.CreateFunction(n, -1, det, fn(context sqlite.Context, given sqlite.Values) void capture($data2) { AccessSqlFunctionsScalar(context, given.All(), data2) })
+    }
+    const renamed = values.GridOf<String>(cells.TextsOf(["acc_format", "format", "acc_instr", "instr", "acc_replace", "replace", "acc_round", "round", "acc_nz", "nz", "acc_iif", "iif", "acc_left", "left", "acc_right", "right", "acc_len", "len", "acc_trim", "trim", "acc_ucase", "ucase", "acc_lcase", "lcase", "acc_year", "year", "acc_month", "month", "acc_day", "day", "acc_hour", "hour"]), 2)
+    var i = 0
+    while i < renamed.Rows() {
+        const data = AccessSqlFunctionsEntry(renamed.At(i, 0), renamed.At(i, 1))
+        const data2 = data.Clone()
+        discard db.CreateFunction(renamed.At(i, 0), -1, det, fn(context sqlite.Context, given sqlite.Values) void capture($data2) { AccessSqlFunctionsScalar(context, given.All(), data2) })
+        i += 1
+    }
+    const data = AccessSqlFunctionsEntry("acc_check_today", "date")
+    const data2 = data.Clone()
+    discard db.CreateFunction("acc_check_today", 0, det, fn(context sqlite.Context, given sqlite.Values) void capture($data2) { AccessSqlFunctionsScalar(context, given.All(), data2) })
+    const data3 = AccessSqlFunctionsEntry("acc_check_now", "now")
+    const data4 = data3.Clone()
+    discard db.CreateFunction("acc_check_now", 0, det, fn(context sqlite.Context, given sqlite.Values) void capture($data4) { AccessSqlFunctionsScalar(context, given.All(), data4) })
+    const data5 = AccessSqlFunctionsEntry("acc_date", "date")
+    const data6 = data5.Clone()
+    discard db.CreateFunction("acc_date", 0, vol, fn(context sqlite.Context, given sqlite.Values) void capture($data6) { AccessSqlFunctionsScalar(context, given.All(), data6) })
+    const data7 = AccessSqlFunctionsEntry("acc_now", "now")
+    const data8 = data7.Clone()
+    discard db.CreateFunction("acc_now", 0, vol, fn(context sqlite.Context, given sqlite.Values) void capture($data8) { AccessSqlFunctionsScalar(context, given.All(), data8) })
+    const data9 = AccessSqlFunctionsEntry("acc_time", "time")
+    const data10 = data9.Clone()
+    discard db.CreateFunction("acc_time", 0, vol, fn(context sqlite.Context, given sqlite.Values) void capture($data10) { AccessSqlFunctionsScalar(context, given.All(), data10) })
+    const data11 = AccessSqlFunctionsEntry("acc_cat", "&")
+    const call = fn(ctx sqlite.Context, args cells.List<sqlite.Value>) void {
+        const n0 = args.At(0).ToType() == sqlite.Null()
+        const n1 = args.At(1).ToType() == sqlite.Null()
+        if n0 && n1 {
+            ctx.ResultNull()
+            return
+        }
+        ctx.ResultText(AccessSqlFunctionsTextOf(args.At(0)) + AccessSqlFunctionsTextOf(args.At(1)))
+    }
+    discard db.CreateFunction("acc_cat", 2, det, fn(context sqlite.Context, given sqlite.Values) void capture($call) { call(context, given.All()) })
+    const data12 = AccessSqlFunctionsEntry("acc_like", "like")
+    const call2 = fn(ctx sqlite.Context, args cells.List<sqlite.Value>) void {
+        if args.At(0).ToType() == sqlite.Null() || args.At(1).ToType() == sqlite.Null() {
+            ctx.ResultNull()
+            return
+        }
+        ctx.ResultInt(1 if ScriptFunctionsLike(AccessSqlFunctionsTextOf(args.At(0)), AccessSqlFunctionsTextOf(args.At(1))) else 0)
+    }
+    discard db.CreateFunction("acc_like", 2, det, fn(context sqlite.Context, given sqlite.Values) void capture($call2) { call2(context, given.All()) })
+    const data13 = AccessSqlFunctionsEntry("acc_pow", "^")
+    const call3 = fn(ctx sqlite.Context, args cells.List<sqlite.Value>) void {
+        if args.At(0).ToType() == sqlite.Null() || args.At(1).ToType() == sqlite.Null() {
+            ctx.ResultNull()
+            return
+        }
+        ctx.ResultDouble(numeric.Pow(args.At(0).ToDouble(), args.At(1).ToDouble()))
+    }
+    discard db.CreateFunction("acc_pow", 2, det, fn(context sqlite.Context, given sqlite.Values) void capture($call3) { call3(context, given.All()) })
+    const data14 = AccessSqlFunctionsEntry("acc_intdiv", "\\")
+    const call4 = fn(ctx sqlite.Context, args cells.List<sqlite.Value>) void {
+        if args.At(0).ToType() == sqlite.Null() || args.At(1).ToType() == sqlite.Null() {
+            ctx.ResultNull()
+            return
+        }
+        const b = values.LongOfF64(ScriptBankersRound(args.At(1).ToDouble()))
+        if b == 0 {
+            ctx.ResultError("Division by zero", sqlite.Error())
+            return
+        }
+        ctx.ResultInt64(values.LongOfF64(ScriptBankersRound(args.At(0).ToDouble())) / b)
+    }
+    discard db.CreateFunction("acc_intdiv", 2, det, fn(context sqlite.Context, given sqlite.Values) void capture($call4) { call4(context, given.All()) })
+    for a in cells.TextsOf(["first", "last", "stdev", "stdevp", "var", "varp"]).Items() {
+        const data15 = AccessSqlFunctionsEntry(a, a)
+        const data16 = data15.Clone()
+        const data17 = data15.Clone()
+        discard db.CreateAggregate(a, 1, sqlite.Utf8(), fn(context sqlite.Context, given sqlite.Values) void capture($data16) { AccessSqlFunctionsAggStep(context, given.All(), data16) }, fn(context sqlite.Context) void capture($data17) { AccessSqlFunctionsAggFinal(context, data17) })
+    }
+    for d in cells.TextsOf(["dlookup", "dcount", "dsum", "davg", "dmin", "dmax", "dfirst", "dlast", "dstdev", "dstdevp", "dvar", "dvarp"]).Items() {
+        const data15 = AccessSqlFunctionsEntry(d, d)
+        const data16 = data15.Clone()
+        discard db.CreateFunction(d, -1, vol, fn(context sqlite.Context, given sqlite.Values) void capture($data16) { AccessSqlFunctionsDomainFn(context, given.All(), data16) })
+    }
+}
+
+fn AccessSqlFunctionsTextOf(v sqlite.Value) String {
+    if v.ToType() == sqlite.Null() return ""
+    if v.ToType() == sqlite.Float() {
+        const d = v.ToDouble()
+        if d == numeric.Floor(d) && numeric.Abs(d) < 1e15 return values.Fixed(d, 0)
+        return values.Replaced(values.General(d, 15), ",", ".")
+    }
+    return cells.Or(v.ToText(), "")
+}
