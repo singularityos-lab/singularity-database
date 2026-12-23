@@ -1290,7 +1290,7 @@ struct DatabaseWindow implements cells.Handle<DatabaseWindow> {
             }
         }
         const active = self.Ribbon().ActiveContext()
-        if !false && self.DesignContexts().Contains(active) && active != want {
+        if self.DesignContexts().Contains(active) && active != want {
             self.Ribbon().SetActiveContext("home")
         }
         const wanted = cells.TextSet()

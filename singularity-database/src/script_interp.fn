@@ -594,7 +594,7 @@ struct ScriptRuntime implements cells.Handle<ScriptRuntime> {
             const positional = cells.Handles<SVar>()
             const named = cells.TextMap<SVar>(fn(value SVar) SVar { value.Clone() })
             for i in range(0, args.Size(), 1) {
-                if i < names.Size() && !false && names.At(i) != "" {
+                if i < names.Size() && names.At(i) != "" {
                     named.Set(values.Down(names.At(i)), args.At(i))
                 } else {
                     positional.Add(args.At(i))

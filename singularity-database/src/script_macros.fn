@@ -89,7 +89,7 @@ struct MacroItem implements cells.Handle<MacroItem> {
         if subject != "comment" && subject != "submacro" && subject != "group" && subject != "if" && subject != "elseif" && subject != "else" {
             var parts = cells.Texts()
             for e in self.Args().Entries().Items() {
-                if !false && e.Value() != "" {
+                if e.Value() != "" {
                     parts.Add(e.Key() + ": " + e.Value())
                 }
             }

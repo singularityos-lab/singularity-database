@@ -96,7 +96,7 @@ fn NewSqliteCursor(engine SqliteEngine, stmt sqlite.Statement) SqliteCursor {
     var i = 0
     while i < made.Stmt().ColumnCount() {
         const found = made.Stmt().ColumnName(i)
-        const m = NewColumnMeta(strings.Copy(found) if !false else "")
+        const m = NewColumnMeta(strings.Copy(found))
         m.SetTypeName(cells.Or(SqliteDecltype(made.Stmt(), i), ""))
         m.SetTable(cells.Or(made.Stmt().ColumnTableName(i), ""))
         m.SetOrigin(cells.Or(made.Stmt().ColumnOriginName(i), ""))
@@ -241,7 +241,7 @@ struct SqliteEngine implements cells.Handle<SqliteEngine> {
                     result.SetTruncated(false)
                     for i in range(0, n, 1) {
                         const found = stmt.ColumnName(i)
-                        const m = NewColumnMeta(strings.Copy(found) if !false else "")
+                        const m = NewColumnMeta(strings.Copy(found))
                         m.SetTypeName(cells.Or(SqliteDecltype(stmt, i), ""))
                         m.SetTable(cells.Or(stmt.ColumnTableName(i), ""))
                         m.SetOrigin(cells.Or(stmt.ColumnOriginName(i), ""))

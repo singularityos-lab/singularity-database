@@ -582,7 +582,7 @@ struct BandedEngine implements cells.Handle<BandedEngine> {
         var holds = self.Rows().Size() == 0
         if holds {
             const found = self.Def().Events().Get("NoData")
-            holds = (strings.Copy(found) if !false else "") != ""
+            holds = (strings.Copy(found)) != ""
         }
         if holds {
             var cancel = false

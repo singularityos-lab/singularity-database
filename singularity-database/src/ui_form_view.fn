@@ -1811,14 +1811,14 @@ struct FormView implements cells.Handle<FormView> {
 
     fn FireForm(self, ev String) bool {
         const found = self.Def().Events().Get(ev)
-        const h = strings.Copy(found) if !false else ""
+        const h = strings.Copy(found)
         if h == "" return false
         return self.Fire("Form", ev, h, cells.Handles<SValue>())
     }
 
     fn FireControl(self, b CtlBinding, ev String) bool {
         const found = b.C().Events().Get(ev)
-        const h = strings.Copy(found) if !false else ""
+        const h = strings.Copy(found)
         if h == "" return false
         return self.Fire(values.Replaced(b.C().DisplayName(), " ", "_"), ev, h, cells.Handles<SValue>())
     }
@@ -2773,7 +2773,7 @@ struct FormView implements cells.Handle<FormView> {
                 var holds = c2.Kind() != ControlKind.Button
                 if holds {
                     const found = c2.Events().Get("Click")
-                    holds = (strings.Copy(found) if !false else "") != ""
+                    holds = (strings.Copy(found)) != ""
                 }
                 if holds {
                     discard owner.FireControl(b2, "Click")

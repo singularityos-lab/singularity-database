@@ -864,7 +864,7 @@ fn AccessTextReadStatements(parent xmldoc.Node, outList cells.List<AccessMacroSt
                     continue
                 }
                 const found = a.Content()
-                const v = strings.Copy(found) if !false else ""
+                const v = strings.Copy(found)
                 step.Arguments().Set(cells.Or(a.Prop("Name"), "Argument" + format.I32(valuesValue.Size() + 1)), v)
                 valuesValue.Add(strings.Copy(v))
                 a = a.Next()
@@ -875,7 +875,7 @@ fn AccessTextReadStatements(parent xmldoc.Node, outList cells.List<AccessMacroSt
         if subject == "Comment" {
             const cm = NewAccessMacroStep("comment", "")
             const found = c.Content()
-            cm.SetComment(strings.Copy(found) if !false else "")
+            cm.SetComment(strings.Copy(found))
             outList.Add(cm.Clone())
         }
         if subject == "ConditionalBlock" {
@@ -893,7 +893,7 @@ fn AccessTextReadStatements(parent xmldoc.Node, outList cells.List<AccessMacroSt
                 const cond = AccessTextElement(b, "Condition")
                 if !cond.IsNull() {
                     const found = cond.Content()
-                    br.SetCondition(strings.Copy(found) if !false else "")
+                    br.SetCondition(strings.Copy(found))
                 }
                 AccessTextReadStatements(b, br.Children())
                 outList.Add(br.Clone())
@@ -916,7 +916,7 @@ fn AccessTextReadStatements(parent xmldoc.Node, outList cells.List<AccessMacroSt
             while !a.IsNull() {
                 if a.Kind() == xmldoc.ElementNode() {
                     const found = a.Content()
-                    oe.Arguments().Set(a.Name(), strings.Copy(found) if !false else "")
+                    oe.Arguments().Set(a.Name(), strings.Copy(found))
                 }
                 a = a.Next()
             }

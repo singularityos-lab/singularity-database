@@ -476,7 +476,7 @@ struct Database implements cells.Handle<Database> {
         const cols = values.TextsFilled(n, "")
         for i in range(0, n, 1) {
             const found = stmt.ColumnName(i)
-            cols.Set(i, strings.Copy(found) if !false else "")
+            cols.Set(i, strings.Copy(found))
         }
         rs.SetColumns(cols.Copy())
         var rc = 0

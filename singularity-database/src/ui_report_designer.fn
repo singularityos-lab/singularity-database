@@ -928,7 +928,7 @@ struct ReportDesigner implements cells.Handle<ReportDesigner> {
                 const found = self.Def().Events().Get(key)
                 const owner = self.Clone()
                 const key2 = strings.Copy(key)
-                self.EventEntry(evs.At(i, 0), strings.Copy(found) if !false else "", NewTextSet(fn(t String) void capture($owner, $key2) {
+                self.EventEntry(evs.At(i, 0), strings.Copy(found), NewTextSet(fn(t String) void capture($owner, $key2) {
                     if t == "" {
                         owner.Def().Events().Unset(key2)
                     } else {

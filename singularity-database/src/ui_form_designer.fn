@@ -923,7 +923,7 @@ struct FormDesigner implements cells.Handle<FormDesigner> {
         const e = sit.NewEntry()
         e.SetHexpand(true)
         const found = events.Get(eventName)
-        const cur = strings.Copy(found) if !false else ""
+        const cur = strings.Copy(found)
         e.SetText(i18n.TrIn("singularity-database", "[Embedded Macro]") if strings.StartsWith(cur, "{") else strings.Copy(cur))
         e.SetPlaceholderText(i18n.TrIn("singularity-database", "None"))
         const owner = self.Clone()
@@ -964,7 +964,7 @@ struct FormDesigner implements cells.Handle<FormDesigner> {
             const label2 = strings.Copy(label3)
             menu.AddItem(i18n.TrIn("singularity-database", "Macro Builder"), "db-run-symbolic", fn() void capture($events5, $eventName5, $owner4, $label2, e) {
                 const found2 = events5.Get(eventName5)
-                const found3 = MacroDefFromJson("", .Some(strings.Copy(found2) if !false else ""))
+                const found3 = MacroDefFromJson("", .Some(strings.Copy(found2)))
                 const m = found3.Clone() if !found3.IsNull() else NewMacroDef()
                 const dlg = DialogsMake(owner4.Page().base.Win(), i18n.Fill1(i18n.TrIn("singularity-database", "Embedded Macro: %s"), label2), 760, 640)
                 const body = DialogsBody(dlg)

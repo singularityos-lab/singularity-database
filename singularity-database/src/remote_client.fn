@@ -1724,7 +1724,6 @@ fn ConnectionStoreGetDefault() ConnectionStore {
 fn ConnectionStoreS(o jsondoc.Object, k String, d String) String {
     if !o.HasMember(k) return strings.Copy(d)
     const v = o.GetStringMemberWithDefault(k, d)
-    if false return strings.Copy(d)
     return v
 }
 
