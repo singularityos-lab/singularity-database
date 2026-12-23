@@ -110,109 +110,109 @@ methods FieldType {
     fn Label(self) String {
         match self {
             Autonumber: {
-                return i18n.Tr("AutoNumber")
+                return i18n.TrIn("singularity-database", "AutoNumber")
             }
             Text: {
-                return i18n.Tr("Short Text")
+                return i18n.TrIn("singularity-database", "Short Text")
             }
             LongText: {
-                return i18n.Tr("Long Text")
+                return i18n.TrIn("singularity-database", "Long Text")
             }
             Integer: {
-                return i18n.Tr("Whole Number")
+                return i18n.TrIn("singularity-database", "Whole Number")
             }
             Number: {
-                return i18n.Tr("Decimal Number")
+                return i18n.TrIn("singularity-database", "Decimal Number")
             }
             Currency: {
-                return i18n.Tr("Currency")
+                return i18n.TrIn("singularity-database", "Currency")
             }
             Percent: {
-                return i18n.Tr("Percent")
+                return i18n.TrIn("singularity-database", "Percent")
             }
             Date: {
-                return i18n.Tr("Date")
+                return i18n.TrIn("singularity-database", "Date")
             }
             Datetime: {
-                return i18n.Tr("Date and Time")
+                return i18n.TrIn("singularity-database", "Date and Time")
             }
             Time: {
-                return i18n.Tr("Time")
+                return i18n.TrIn("singularity-database", "Time")
             }
             Boolean: {
-                return i18n.Tr("Yes/No")
+                return i18n.TrIn("singularity-database", "Yes/No")
             }
             Choice: {
-                return i18n.Tr("Choice List")
+                return i18n.TrIn("singularity-database", "Choice List")
             }
             Email: {
-                return i18n.Tr("Email")
+                return i18n.TrIn("singularity-database", "Email")
             }
             Url: {
-                return i18n.Tr("Hyperlink")
+                return i18n.TrIn("singularity-database", "Hyperlink")
             }
             Phone: {
-                return i18n.Tr("Phone Number")
+                return i18n.TrIn("singularity-database", "Phone Number")
             }
             Attachment: {
-                return i18n.Tr("Attachment")
+                return i18n.TrIn("singularity-database", "Attachment")
             }
             Lookup: {
-                return i18n.Tr("Lookup")
+                return i18n.TrIn("singularity-database", "Lookup")
             }
         }
         return ""
     }
 
     fn IconName(self) String {
-        if self == FieldType.Autonumber return "db-key-symbolic"
-        if self == FieldType.Text return "db-type-text-symbolic"
-        if self == FieldType.LongText return "db-type-longtext-symbolic"
-        if self == FieldType.Integer || self == FieldType.Number return "db-type-number-symbolic"
-        if self == FieldType.Currency return "db-type-currency-symbolic"
-        if self == FieldType.Percent return "db-type-percent-symbolic"
-        if self == FieldType.Date || self == FieldType.Datetime || self == FieldType.Time {
+        if self.Value() == FieldType.Autonumber.Value() return "db-key-symbolic"
+        if self.Value() == FieldType.Text.Value() return "db-type-text-symbolic"
+        if self.Value() == FieldType.LongText.Value() return "db-type-longtext-symbolic"
+        if self.Value() == FieldType.Integer.Value() || self.Value() == FieldType.Number.Value() return "db-type-number-symbolic"
+        if self.Value() == FieldType.Currency.Value() return "db-type-currency-symbolic"
+        if self.Value() == FieldType.Percent.Value() return "db-type-percent-symbolic"
+        if self.Value() == FieldType.Date.Value() || self.Value() == FieldType.Datetime.Value() || self.Value() == FieldType.Time.Value() {
             return "db-type-date-symbolic"
         }
-        if self == FieldType.Boolean return "db-type-boolean-symbolic"
-        if self == FieldType.Choice return "db-type-choice-symbolic"
-        if self == FieldType.Email return "db-type-email-symbolic"
-        if self == FieldType.Url return "db-type-link-symbolic"
-        if self == FieldType.Phone return "db-type-phone-symbolic"
-        if self == FieldType.Attachment return "db-type-attachment-symbolic"
-        if self == FieldType.Lookup return "db-relationship-symbolic"
+        if self.Value() == FieldType.Boolean.Value() return "db-type-boolean-symbolic"
+        if self.Value() == FieldType.Choice.Value() return "db-type-choice-symbolic"
+        if self.Value() == FieldType.Email.Value() return "db-type-email-symbolic"
+        if self.Value() == FieldType.Url.Value() return "db-type-link-symbolic"
+        if self.Value() == FieldType.Phone.Value() return "db-type-phone-symbolic"
+        if self.Value() == FieldType.Attachment.Value() return "db-type-attachment-symbolic"
+        if self.Value() == FieldType.Lookup.Value() return "db-relationship-symbolic"
         return "db-type-text-symbolic"
     }
 
     fn DeclaredType(self) String {
-        if self == FieldType.Autonumber || self == FieldType.Integer return "INTEGER"
-        if self == FieldType.Text || self == FieldType.Choice return "TEXT"
-        if self == FieldType.LongText return "LONG TEXT"
-        if self == FieldType.Number return "REAL"
-        if self == FieldType.Currency return "CURRENCY"
-        if self == FieldType.Percent return "PERCENT"
-        if self == FieldType.Date return "DATE"
-        if self == FieldType.Datetime return "DATETIME"
-        if self == FieldType.Time return "TIME"
-        if self == FieldType.Boolean return "BOOLEAN"
-        if self == FieldType.Email return "EMAIL TEXT"
-        if self == FieldType.Url return "URL TEXT"
-        if self == FieldType.Phone return "PHONE TEXT"
-        if self == FieldType.Attachment return "BLOB"
-        if self == FieldType.Lookup return "INTEGER"
+        if self.Value() == FieldType.Autonumber.Value() || self.Value() == FieldType.Integer.Value() return "INTEGER"
+        if self.Value() == FieldType.Text.Value() || self.Value() == FieldType.Choice.Value() return "TEXT"
+        if self.Value() == FieldType.LongText.Value() return "LONG TEXT"
+        if self.Value() == FieldType.Number.Value() return "REAL"
+        if self.Value() == FieldType.Currency.Value() return "CURRENCY"
+        if self.Value() == FieldType.Percent.Value() return "PERCENT"
+        if self.Value() == FieldType.Date.Value() return "DATE"
+        if self.Value() == FieldType.Datetime.Value() return "DATETIME"
+        if self.Value() == FieldType.Time.Value() return "TIME"
+        if self.Value() == FieldType.Boolean.Value() return "BOOLEAN"
+        if self.Value() == FieldType.Email.Value() return "EMAIL TEXT"
+        if self.Value() == FieldType.Url.Value() return "URL TEXT"
+        if self.Value() == FieldType.Phone.Value() return "PHONE TEXT"
+        if self.Value() == FieldType.Attachment.Value() return "BLOB"
+        if self.Value() == FieldType.Lookup.Value() return "INTEGER"
         return "TEXT"
     }
 
     fn IsNumeric(self) bool {
-        return self == FieldType.Integer || self == FieldType.Number || self == FieldType.Currency || self == FieldType.Percent || self == FieldType.Autonumber
+        return self.Value() == FieldType.Integer.Value() || self.Value() == FieldType.Number.Value() || self.Value() == FieldType.Currency.Value() || self.Value() == FieldType.Percent.Value() || self.Value() == FieldType.Autonumber.Value()
     }
 
     fn IsTemporal(self) bool {
-        return self == FieldType.Date || self == FieldType.Datetime || self == FieldType.Time
+        return self.Value() == FieldType.Date.Value() || self.Value() == FieldType.Datetime.Value() || self.Value() == FieldType.Time.Value()
     }
 
     fn IsText(self) bool {
-        return self == FieldType.Text || self == FieldType.LongText || self == FieldType.Choice || self == FieldType.Email || self == FieldType.Url || self == FieldType.Phone
+        return self.Value() == FieldType.Text.Value() || self.Value() == FieldType.LongText.Value() || self.Value() == FieldType.Choice.Value() || self.Value() == FieldType.Email.Value() || self.Value() == FieldType.Url.Value() || self.Value() == FieldType.Phone.Value()
     }
 }
 
@@ -942,7 +942,7 @@ struct TableDef implements cells.Handle<TableDef> {
 
     fn Find(self, field String) Field {
         for f in self.Fields().Items() {
-            if platform.CaseFold(f.Name()) == platform.CaseFold(field) return f
+            if platform.CaseFold(f.Name()) == platform.CaseFold(field) return f.Clone()
         }
         return NoField()
     }
@@ -975,7 +975,7 @@ struct TableDef implements cells.Handle<TableDef> {
         var i = 2
         while true {
             const n = baseName + " " + format.I32(i)
-            if self.Find(n).IsNull() return n
+            if self.Find(n).IsNull() return strings.Copy(n)
             i += 1
         }
         panic("not reached")
@@ -983,58 +983,58 @@ struct TableDef implements cells.Handle<TableDef> {
 
     fn Validate(self) Result<bool, values.Fault> {
         if cells.Strip(self.Name()) == "" {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("The table needs a name.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "The table needs a name.")))
         }
         if strings.StartsWith(self.Name(), "sqlite_") || strings.StartsWith(self.Name(), "_sdb_") {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("Table names cannot start with \"%s\"."), ("sqlite_" if strings.StartsWith(self.Name(), "sqlite_") else "_sdb_"))))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.TrIn("singularity-database", "Table names cannot start with \"%s\"."), ("sqlite_" if strings.StartsWith(self.Name(), "sqlite_") else "_sdb_"))))
         }
         if self.Fields().Size() == 0 {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("The table needs at least one field.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "The table needs at least one field.")))
         }
         const seen = cells.TextSet()
         var autos = 0
         for f in self.Fields().Items() {
             if cells.Strip(f.Name()) == "" {
-                return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Every field needs a name.")))
+                return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "Every field needs a name.")))
             }
             if !seen.Add(platform.CaseFold(f.Name())) {
-                return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("There are two fields named \"%s\"."), f.Name())))
+                return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.TrIn("singularity-database", "There are two fields named \"%s\"."), f.Name())))
             }
             if f.FieldType() == FieldType.Autonumber {
                 autos += 1
             }
             if f.FieldType() == FieldType.Choice && f.Choices().Size() == 0 {
-                return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("The choice field \"%s\" needs at least one choice."), f.Name())))
+                return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.TrIn("singularity-database", "The choice field \"%s\" needs at least one choice."), f.Name())))
             }
             if f.IsCalculated() && f.PrimaryKey() {
-                return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("The calculated field \"%s\" cannot be a primary key."), f.Name())))
+                return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.TrIn("singularity-database", "The calculated field \"%s\" cannot be a primary key."), f.Name())))
             }
             if f.FieldType() == FieldType.Lookup && (f.LookupTable() == "" || f.LookupField() == "") {
-                return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("The lookup field \"%s\" needs a table and a field to look up."), f.Name())))
+                return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.TrIn("singularity-database", "The lookup field \"%s\" needs a table and a field to look up."), f.Name())))
             }
         }
         if autos > 1 {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("A table can have only one AutoNumber field.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "A table can have only one AutoNumber field.")))
         }
         const pk = self.PrimaryKey()
         if autos == 1 {
             for f2 in self.Fields().Items() {
                 if f2.FieldType() == FieldType.Autonumber && (!f2.PrimaryKey() || pk.Size() > 1) {
-                    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("The AutoNumber field must be the only primary key.")))
+                    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "The AutoNumber field must be the only primary key.")))
                 }
             }
         }
         for idx in self.Indexes().Items() {
             for c in idx.Columns().Items() {
                 if self.Find(c).IsNull() {
-                    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("The index \"%s\" uses a field that does not exist."), idx.Name())))
+                    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.TrIn("singularity-database", "The index \"%s\" uses a field that does not exist."), idx.Name())))
                 }
             }
         }
         for r in self.Relationships().Items() {
             for c in r.Columns().Items() {
                 if self.Find(c).IsNull() {
-                    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("A relationship uses the missing field \"%s\"."), c)))
+                    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.TrIn("singularity-database", "A relationship uses the missing field \"%s\"."), c)))
                 }
             }
         }

@@ -106,61 +106,61 @@ methods FilterOp {
     fn Label(self) String {
         match self {
             NotEquals: {
-                return i18n.Tr("Is Not")
+                return i18n.TrIn("singularity-database", "Is Not")
             }
             Contains: {
-                return i18n.Tr("Contains")
+                return i18n.TrIn("singularity-database", "Contains")
             }
             NotContains: {
-                return i18n.Tr("Does Not Contain")
+                return i18n.TrIn("singularity-database", "Does Not Contain")
             }
             StartsWith: {
-                return i18n.Tr("Starts With")
+                return i18n.TrIn("singularity-database", "Starts With")
             }
             EndsWith: {
-                return i18n.Tr("Ends With")
+                return i18n.TrIn("singularity-database", "Ends With")
             }
             Greater: {
-                return i18n.Tr("Greater Than")
+                return i18n.TrIn("singularity-database", "Greater Than")
             }
             GreaterEqual: {
-                return i18n.Tr("At Least")
+                return i18n.TrIn("singularity-database", "At Least")
             }
             Less: {
-                return i18n.Tr("Less Than")
+                return i18n.TrIn("singularity-database", "Less Than")
             }
             LessEqual: {
-                return i18n.Tr("At Most")
+                return i18n.TrIn("singularity-database", "At Most")
             }
             Between: {
-                return i18n.Tr("Between")
+                return i18n.TrIn("singularity-database", "Between")
             }
             IsEmpty: {
-                return i18n.Tr("Is Empty")
+                return i18n.TrIn("singularity-database", "Is Empty")
             }
             IsNotEmpty: {
-                return i18n.Tr("Is Not Empty")
+                return i18n.TrIn("singularity-database", "Is Not Empty")
             }
             IsTrue: {
-                return i18n.Tr("Is Yes")
+                return i18n.TrIn("singularity-database", "Is Yes")
             }
             IsFalse: {
-                return i18n.Tr("Is No")
+                return i18n.TrIn("singularity-database", "Is No")
             }
             OneOf: {
-                return i18n.Tr("Is Any Of")
+                return i18n.TrIn("singularity-database", "Is Any Of")
             }
             _: {
-                return i18n.Tr("Is")
+                return i18n.TrIn("singularity-database", "Is")
             }
         }
     }
 
     fn Operands(self) i32 {
-        if self == FilterOp.IsEmpty || self == FilterOp.IsNotEmpty || self == FilterOp.IsTrue || self == FilterOp.IsFalse {
+        if self.Value() == FilterOp.IsEmpty.Value() || self.Value() == FilterOp.IsNotEmpty.Value() || self.Value() == FilterOp.IsTrue.Value() || self.Value() == FilterOp.IsFalse.Value() {
             return 0
         }
-        if self == FilterOp.Between return 2
+        if self.Value() == FilterOp.Between.Value() return 2
         return 1
     }
 }
@@ -787,7 +787,7 @@ struct RecordSource implements cells.Handle<RecordSource> {
             self.SetIsTable(false)
             self.SetEditable(false)
             self.SetPlan(NoUpdatePlan())
-            self.SetDef(NewTableDef(self.Source() if self.Source() != "" else i18n.Tr("Results")))
+            self.SetDef(NewTableDef(self.Source() if self.Source() != "" else i18n.TrIn("singularity-database", "Results")))
             const got = self.Db().Prepare("SELECT * FROM (" + self.BaseSql() + ") LIMIT 0") else fault { return .Err(fault) }
             const stmt = got.Clone()
             var i = 0
@@ -927,15 +927,15 @@ struct RecordSource implements cells.Handle<RecordSource> {
 
     fn SetQueryValue(self, index i64, column String, valueValue DbValue) Result<bool, values.Fault> {
         if self.Plan().IsNull() {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("This data cannot be edited.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "This data cannot be edited.")))
         }
         const i = self.Def().IndexOf(column)
         if i < 0 || i >= self.ColKey().Size() || self.ColKey().At(i) < 0 {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("\"%s\" is calculated or comes from a summary and cannot be edited."), column)))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.TrIn("singularity-database", "\"%s\" is calculated or comes from a summary and cannot be edited."), column)))
         }
         const r = self.Row(index)
         if r.IsNull() || r.Keys().IsNull() {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.NOT_FOUND", i18n.Tr("Record deleted.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.NOT_FOUND", i18n.TrIn("singularity-database", "Record deleted.")))
         }
         const rid = r.Keys().At(self.ColKey().At(i))
         const done = self.Db().UpdateValue(self.Plan().Tables().At(self.ColKey().At(i)), rid, self.ColOrigin().At(i), valueValue) else fault { return .Err(fault) }
@@ -1322,7 +1322,7 @@ struct RecordSource implements cells.Handle<RecordSource> {
             var start i64 = 0
             for r in rs.Rows().Items() {
                 const key = r.Get(0)
-                const label = i18n.Tr("(Empty)") if key.IsNullValue() else self.Display(f, key)
+                const label = i18n.TrIn("singularity-database", "(Empty)") if key.IsNullValue() else self.Display(f, key)
                 const g = NewGroupInfo(key, label, r.Get(1).AsInt())
                 g.SetStart(start)
                 start += g.Count()
@@ -1433,7 +1433,7 @@ struct RecordSource implements cells.Handle<RecordSource> {
 
     fn SetValue(self, rowid i64, column String, valueValue DbValue) Result<bool, values.Fault> {
         if !self.Editable() {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("This data cannot be edited.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "This data cannot be edited.")))
         }
         if !self.Plan().IsNull() {
             const done = self.SetQueryValue(rowid, column, valueValue) else fault { return .Err(fault) }
@@ -1448,7 +1448,7 @@ struct RecordSource implements cells.Handle<RecordSource> {
 
     fn AddRow(self, columns cells.List<String>, valuesValue cells.List<DbValue>) Result<i64, values.Fault> {
         if !self.Editable() {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("This data cannot be edited.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "This data cannot be edited.")))
         }
         if !self.Plan().IsNull() {
             var cols = cells.Texts()
@@ -1471,7 +1471,7 @@ struct RecordSource implements cells.Handle<RecordSource> {
 
     fn Delete(self, rowids cells.List<i64>) Result<bool, values.Fault> {
         if !self.Editable() {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("This data cannot be edited.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "This data cannot be edited.")))
         }
         if !self.Plan().IsNull() {
             var ids = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
@@ -1680,7 +1680,7 @@ struct CondEval implements cells.Handle<CondEval> {
                         failure = .Some(fault)
                         break
                     }
-                    if got return r
+                    if got return r.Clone()
                 } else {
                     var holds = cells.Strip(r.Expression()) != ""
                     if holds {
@@ -1694,7 +1694,7 @@ struct CondEval implements cells.Handle<CondEval> {
                         }
                         holds = got2
                     }
-                    if holds return r
+                    if holds return r.Clone()
                 }
                 break
             }

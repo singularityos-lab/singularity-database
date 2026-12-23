@@ -911,7 +911,7 @@ struct BandedEngine implements cells.Handle<BandedEngine> {
             }
             match failure {
                 Some(e): {
-                    v = NewSValueStr("#" + i18n.Tr("Error"))
+                    v = NewSValueStr("#" + i18n.TrIn("singularity-database", "Error"))
                 }
                 None: {}
             }
@@ -1533,7 +1533,7 @@ fn ReportDesignFromForm(form FormDef, data TableDef) ReportDef {
     pg.SetKind("text")
     pg.SetSection(pf.Kind())
     pg.SetName("PageNumber")
-    pg.SetSource("=\"" + i18n.Tr("Page") + " \" & [Page] & \" " + i18n.Tr("of") + " \" & [Pages]")
+    pg.SetSource("=\"" + i18n.TrIn("singularity-database", "Page") + " \" & [Page] & \" " + i18n.TrIn("singularity-database", "of") + " \" & [Pages]")
     pg.SetY(4.0)
     pg.SetW(width)
     pg.SetH(12.0)
@@ -1713,7 +1713,7 @@ fn ReportDesignConvert(src ReportDef, data TableDef) ReportDef {
             cnt.SetKind("text")
             cnt.SetSection(fs.Kind())
             cnt.SetName("Count" + format.I32(g2))
-            cnt.SetSource("=\"" + i18n.Tr("Records: ") + "\" & Count(*)" if g2 < r.Groups().Size() else "=\"" + i18n.Tr("Total records: ") + "\" & Count(*)")
+            cnt.SetSource("=\"" + i18n.TrIn("singularity-database", "Records: ") + "\" & Count(*)" if g2 < r.Groups().Size() else "=\"" + i18n.TrIn("singularity-database", "Total records: ") + "\" & Count(*)")
             cnt.SetY(4.0)
             cnt.SetW(200.0)
             cnt.SetH(14.0)
@@ -1742,7 +1742,7 @@ fn ReportDesignConvert(src ReportDef, data TableDef) ReportDef {
         pn.SetKind("text")
         pn.SetSection(pf.Kind())
         pn.SetName("PageNumber")
-        pn.SetSource("=\"" + i18n.Tr("Page") + " \" & [Page] & \" " + i18n.Tr("of") + " \" & [Pages]")
+        pn.SetSource("=\"" + i18n.TrIn("singularity-database", "Page") + " \" & [Page] & \" " + i18n.TrIn("singularity-database", "of") + " \" & [Pages]")
         pn.SetX(width / 2.0)
         pn.SetY(4.0)
         pn.SetW(width / 2.0)

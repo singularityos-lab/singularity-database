@@ -92,7 +92,7 @@ struct ChartData implements cells.Handle<ChartData> {
         const fr = 0.2 if printValue else 0.35
         if self.Categories().Size() == 0 || self.Series().Size() == 0 {
             cr.SetSourceRgba(fr, fr, fr, 1.0)
-            layout.SetText(self.Title() if self.Title() != "" else i18n.Tr("No data"))
+            layout.SetText(self.Title() if self.Title() != "" else i18n.TrIn("singularity-database", "No data"))
             cr.MoveTo(x0 + 8.0, y0 + 8.0)
             layout.Show(cr)
             cr.Restore()
@@ -335,7 +335,7 @@ fn ChartDataLoad(db Database, source String, category String, valueValue String,
             }
             const rs = got.Clone()
             const cs = NewChartSeries()
-            cs.SetName(strings.Copy(valueValue) if valueValue != "" else i18n.Tr("Count"))
+            cs.SetName(strings.Copy(valueValue) if valueValue != "" else i18n.TrIn("singularity-database", "Count"))
             var cats = cells.Texts()
             var vals = cells.Reals()
             for r in rs.Rows().Items() {

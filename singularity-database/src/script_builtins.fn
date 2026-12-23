@@ -284,7 +284,7 @@ fn ScriptFunctionsNeed(args cells.List<SValue>, n i32, name String) Result<bool,
         }
     }
     if given < n {
-        return .Err(ScriptFail(450, i18n.Fill2(i18n.Tr("%s needs at least %d arguments."), name, format.I32(n))))
+        return .Err(ScriptFail(450, i18n.Fill2(i18n.TrIn("singularity-database", "%s needs at least %d arguments."), name, format.I32(n))))
     }
     .Ok(true)
 }
@@ -391,7 +391,7 @@ fn ScriptFunctionsDateAdd(interval String, n f64, serial f64) Result<f64, values
     if subject == "h" return .Ok(serial + numeric.Trunc(n) / 24.0)
     if subject == "n" return .Ok(serial + numeric.Trunc(n) / 1440.0)
     if subject == "s" return .Ok(serial + numeric.Trunc(n) / 86400.0)
-    return .Err(ScriptFail(5, i18n.Fill1(i18n.Tr("\"%s\" is not a valid interval."), interval)))
+    return .Err(ScriptFail(5, i18n.Fill1(i18n.TrIn("singularity-database", "\"%s\" is not a valid interval."), interval)))
 }
 
 fn ScriptFunctionsDaysInMonth(y i32, m i32) i32 {
@@ -433,7 +433,7 @@ fn ScriptFunctionsDateDiff(interval String, a f64, b f64, firstDay i32) Result<i
         return .Ok(values.LongOfF64(numeric.Floor(b * 1440.0 + 1e-7) - numeric.Floor(a * 1440.0 + 1e-7)))
     }
     if subject == "s" return .Ok(values.LongOfF64(numeric.Round((b - a) * 86400.0)))
-    return .Err(ScriptFail(5, i18n.Fill1(i18n.Tr("\"%s\" is not a valid interval."), interval)))
+    return .Err(ScriptFail(5, i18n.Fill1(i18n.TrIn("singularity-database", "\"%s\" is not a valid interval."), interval)))
 }
 
 fn ScriptFunctionsDatePart(interval String, serial f64, firstDay i32) Result<i64, values.Fault> {
@@ -457,7 +457,7 @@ fn ScriptFunctionsDatePart(interval String, serial f64, firstDay i32) Result<i64
     if subject == "h" return .Ok(i64.From(hh))
     if subject == "n" return .Ok(i64.From(mm))
     if subject == "s" return .Ok(i64.From(ss))
-    return .Err(ScriptFail(5, i18n.Fill1(i18n.Tr("\"%s\" is not a valid interval."), interval)))
+    return .Err(ScriptFail(5, i18n.Fill1(i18n.TrIn("singularity-database", "\"%s\" is not a valid interval."), interval)))
 }
 
 fn ScriptFunctionsRoundHalfEven(x f64, digits i32) f64 {
@@ -494,7 +494,7 @@ fn ScriptFunctionsCall(rt ScriptRuntime, frame SFrame, name0 String, raw cells.L
         const got = ScriptFunctionsArg(args, 1).ToInt() else fault { return .Err(fault) }
         const n = values.IntOfI64(got)
         if n < 0 {
-            return .Err(ScriptFail(5, i18n.Tr("Invalid procedure call or argument")))
+            return .Err(ScriptFail(5, i18n.TrIn("singularity-database", "Invalid procedure call or argument")))
         }
         const chars = cells.CharCount(t)
         if name == "left" {
@@ -519,7 +519,7 @@ fn ScriptFunctionsCall(rt ScriptRuntime, frame SFrame, name0 String, raw cells.L
         const got = ScriptFunctionsArg(args, 1).ToInt() else fault { return .Err(fault) }
         const start = values.IntOfI64(got)
         if start < 1 {
-            return .Err(ScriptFail(5, i18n.Tr("Invalid procedure call or argument")))
+            return .Err(ScriptFail(5, i18n.TrIn("singularity-database", "Invalid procedure call or argument")))
         }
         const t = s.ToText()
         var chosen i32 = 0
@@ -748,7 +748,7 @@ fn ScriptFunctionsCall(rt ScriptRuntime, frame SFrame, name0 String, raw cells.L
     if name == "asc" || name == "ascw" {
         const t = ScriptFunctionsArg(args, 0).ToText()
         if t == "" {
-            return .Err(ScriptFail(5, i18n.Tr("Invalid procedure call or argument")))
+            return .Err(ScriptFail(5, i18n.TrIn("singularity-database", "Invalid procedure call or argument")))
         }
         result = NewSValueInt(i64.From(cells.CharAt(t, 0)))
         return .Ok(true)
@@ -769,7 +769,7 @@ fn ScriptFunctionsCall(rt ScriptRuntime, frame SFrame, name0 String, raw cells.L
     if name == "join" {
         const a = ScriptFunctionsArg(args, 0)
         if a.Kind() != SKind.Array {
-            return .Err(ScriptFail(13, i18n.Tr("Type mismatch")))
+            return .Err(ScriptFail(13, i18n.TrIn("singularity-database", "Type mismatch")))
         }
         const delim = ScriptFunctionsArg(args, 1).ToText() if ScriptFunctionsHas(args, 1) else " "
         var parts = cells.Texts()
@@ -871,7 +871,7 @@ fn ScriptFunctionsCall(rt ScriptRuntime, frame SFrame, name0 String, raw cells.L
     if name == "cstr" {
         const v = ScriptFunctionsArg(args, 0)
         if v.IsNullValue() {
-            return .Err(ScriptFail(94, i18n.Tr("Invalid use of Null")))
+            return .Err(ScriptFail(94, i18n.TrIn("singularity-database", "Invalid use of Null")))
         }
         const got = v.ToStr() else fault { return .Err(fault) }
         result = NewSValueStr(got)
@@ -885,13 +885,13 @@ fn ScriptFunctionsCall(rt ScriptRuntime, frame SFrame, name0 String, raw cells.L
         }
         const got = v.ToInt() else fault { return .Err(fault) }
         const x = got
-        result = NewSValueStr(values.HexUpper(values.UlongOfI64(x), 0) if name == "hex" else "%llo")
+        result = NewSValueStr(values.HexUpper(values.UlongOfI64(x), 0) if name == "hex" else values.PadZero(values.FormatLong(x, "%o"), 0))
         return .Ok(true)
     }
     if name == "cint" || name == "clng" || name == "cbyte" || name == "clnglng" {
         const v = ScriptFunctionsArg(args, 0)
         if v.IsNullValue() {
-            return .Err(ScriptFail(94, i18n.Tr("Invalid use of Null")))
+            return .Err(ScriptFail(94, i18n.TrIn("singularity-database", "Invalid use of Null")))
         }
         const got = v.ToDouble() else fault { return .Err(fault) }
         result = NewSValueInt(values.LongOfF64(ScriptBankersRound(got)))
@@ -900,7 +900,7 @@ fn ScriptFunctionsCall(rt ScriptRuntime, frame SFrame, name0 String, raw cells.L
     if name == "cdbl" || name == "csng" || name == "ccur" || name == "cdec" {
         const v = ScriptFunctionsArg(args, 0)
         if v.IsNullValue() {
-            return .Err(ScriptFail(94, i18n.Tr("Invalid use of Null")))
+            return .Err(ScriptFail(94, i18n.TrIn("singularity-database", "Invalid use of Null")))
         }
         const got = v.ToDouble() else fault { return .Err(fault) }
         var x = got
@@ -913,7 +913,7 @@ fn ScriptFunctionsCall(rt ScriptRuntime, frame SFrame, name0 String, raw cells.L
     if name == "cbool" {
         const v = ScriptFunctionsArg(args, 0)
         if v.IsNullValue() {
-            return .Err(ScriptFail(94, i18n.Tr("Invalid use of Null")))
+            return .Err(ScriptFail(94, i18n.TrIn("singularity-database", "Invalid use of Null")))
         }
         const got = v.ToBool() else fault { return .Err(fault) }
         result = NewSValueBool(got)
@@ -923,7 +923,7 @@ fn ScriptFunctionsCall(rt ScriptRuntime, frame SFrame, name0 String, raw cells.L
         const v = ScriptFunctionsArg(args, 0)
         if v.IsNullValue() {
             if name == "cdate" {
-                return .Err(ScriptFail(94, i18n.Tr("Invalid use of Null")))
+                return .Err(ScriptFail(94, i18n.TrIn("singularity-database", "Invalid use of Null")))
             }
             result = v.Clone()
             return .Ok(true)
@@ -973,7 +973,7 @@ fn ScriptFunctionsCall(rt ScriptRuntime, frame SFrame, name0 String, raw cells.L
         }
         if name == "sqr" {
             if x < 0.0 {
-                return .Err(ScriptFail(5, i18n.Tr("Invalid procedure call or argument")))
+                return .Err(ScriptFail(5, i18n.TrIn("singularity-database", "Invalid procedure call or argument")))
             }
             result = NewSValueDbl(numeric.Sqrt(x))
             return .Ok(true)
@@ -984,7 +984,7 @@ fn ScriptFunctionsCall(rt ScriptRuntime, frame SFrame, name0 String, raw cells.L
         }
         if name == "log" {
             if x <= 0.0 {
-                return .Err(ScriptFail(5, i18n.Tr("Invalid procedure call or argument")))
+                return .Err(ScriptFail(5, i18n.TrIn("singularity-database", "Invalid procedure call or argument")))
             }
             result = NewSValueDbl(numeric.Log(x))
             return .Ok(true)
@@ -1198,7 +1198,7 @@ fn ScriptFunctionsCall(rt ScriptRuntime, frame SFrame, name0 String, raw cells.L
     if name == "ubound" || name == "lbound" {
         const a = args.At(0) if args.Size() > 0 else NewSValueEmpty()
         if a.Kind() != SKind.Array {
-            return .Err(ScriptFail(13, i18n.Tr("Type mismatch")))
+            return .Err(ScriptFail(13, i18n.TrIn("singularity-database", "Type mismatch")))
         }
         var chosen i32 = 0
         if ScriptFunctionsHas(args, 1) {
@@ -1467,14 +1467,14 @@ fn ScriptFunctionsCall(rt ScriptRuntime, frame SFrame, name0 String, raw cells.L
             chosen = 0
         }
         const buttons = chosen
-        const title = ScriptFunctionsArg(args, 2).ToText() if ScriptFunctionsHas(args, 2) else i18n.Tr("Database")
+        const title = ScriptFunctionsArg(args, 2).ToText() if ScriptFunctionsHas(args, 2) else i18n.TrIn("singularity-database", "Database")
         const r = rt.Host().MessageBox(prompt, buttons, title) if !rt.Host().IsNull() else 1
         result = NewSValueInt(i64.From(r))
         return .Ok(true)
     }
     if name == "inputbox" {
         const prompt = ScriptFunctionsArg(args, 0).ToText()
-        const title = ScriptFunctionsArg(args, 1).ToText() if ScriptFunctionsHas(args, 1) else i18n.Tr("Database")
+        const title = ScriptFunctionsArg(args, 1).ToText() if ScriptFunctionsHas(args, 1) else i18n.TrIn("singularity-database", "Database")
         const def = ScriptFunctionsArg(args, 2).ToText() if ScriptFunctionsHas(args, 2) else ""
         const r = rt.Host().InputBox(prompt, title, def) if !rt.Host().IsNull() else .Some(strings.Copy(def))
         result = NewSValueStr(cells.Or(r, ""))
@@ -1582,7 +1582,7 @@ fn ScriptFunctionsDomainSql(fnValue String, expr String, source String, crit Str
 
 fn ScriptFunctionsDomain(rt ScriptRuntime, fnValue String, expr String, source String, criteria SValue) Result<SValue, values.Fault> {
     if rt.Db().IsNull() {
-        return .Err(ScriptFail(0, i18n.Tr("Domain functions need a database.")))
+        return .Err(ScriptFail(0, i18n.TrIn("singularity-database", "Domain functions need a database.")))
     }
     const sql = ScriptFunctionsDomainSql(fnValue, expr, source, "" if criteria.IsEmpty() || criteria.IsNullValue() else criteria.ToText())
     var failure Option<values.Fault> = .None
@@ -1597,7 +1597,7 @@ fn ScriptFunctionsDomain(rt ScriptRuntime, fnValue String, expr String, source S
     }
     match failure {
         Some(err): {
-            return .Err(ScriptFail(3075, i18n.Fill2(i18n.Tr("Can't evaluate %s: %s"), fnValue, err.Message)))
+            return .Err(ScriptFail(3075, i18n.Fill2(i18n.TrIn("singularity-database", "Can't evaluate %s: %s"), fnValue, err.Message)))
         }
         None: {}
     }

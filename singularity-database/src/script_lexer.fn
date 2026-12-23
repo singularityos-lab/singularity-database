@@ -212,7 +212,7 @@ fn ScriptLexerTokenize(source String) Result<cells.List<SToken>, values.Fault> {
                 i += 1
             }
             if !closed {
-                return .Err(values.NewFault("Singularity.Apps.Database.ScriptError.SYNTAX", i18n.Fill1(i18n.Tr("Line %d: a text value is not closed."), format.I32(line))))
+                return .Err(values.NewFault("Singularity.Apps.Database.ScriptError.SYNTAX", i18n.Fill1(i18n.TrIn("singularity-database", "Line %d: a text value is not closed."), format.I32(line))))
             }
             list.Add(NewSToken(STok.String, sb.Text(), line))
             continue
@@ -226,7 +226,7 @@ fn ScriptLexerTokenize(source String) Result<cells.List<SToken>, values.Fault> {
         if c == 91 {
             const close = cells.IndexOfChar(source, 93, i + 1)
             if close < 0 {
-                return .Err(values.NewFault("Singularity.Apps.Database.ScriptError.SYNTAX", i18n.Fill1(i18n.Tr("Line %d: a bracketed name is not closed."), format.I32(line))))
+                return .Err(values.NewFault("Singularity.Apps.Database.ScriptError.SYNTAX", i18n.Fill1(i18n.TrIn("singularity-database", "Line %d: a bracketed name is not closed."), format.I32(line))))
             }
             const t = NewSToken(STok.Ident, cells.Substring(source, i + 1, close - i - 1), line)
             t.SetBracketed(true)
@@ -321,7 +321,7 @@ fn ScriptLexerTokenize(source String) Result<cells.List<SToken>, values.Fault> {
             i += 1
             continue
         }
-        return .Err(values.NewFault("Singularity.Apps.Database.ScriptError.SYNTAX", i18n.Fill2(i18n.Tr("Line %d: unexpected character \"%c\"."), format.I32(line), values.ByteText(c))))
+        return .Err(values.NewFault("Singularity.Apps.Database.ScriptError.SYNTAX", i18n.Fill2(i18n.TrIn("singularity-database", "Line %d: unexpected character \"%c\"."), format.I32(line), values.ByteText(c))))
     }
     list.Add(NewSToken(STok.Eol, "\n", line))
     list.Add(NewSToken(STok.Eof, "", line))

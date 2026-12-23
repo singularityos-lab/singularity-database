@@ -40,7 +40,7 @@ struct SqliteCursor implements cells.Handle<SqliteCursor> {
         const n = self.base.Columns().Size()
         while rows.Size() < maxRows {
             if !cancellable.IsNull() && cancellable.IsCancelled() {
-                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CANCELLED", i18n.Tr("The query was cancelled.")))
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CANCELLED", i18n.TrIn("singularity-database", "The query was cancelled.")))
             }
             const rc = self.Stmt().Step()
             if rc == sqlite.Row() {
@@ -131,19 +131,19 @@ struct SqliteEngine implements cells.Handle<SqliteEngine> {
     }
 
     fn ErrorFor(self, rc i32, msg String) values.Fault {
-        if (rc & 0xff) == sqlite.Interrupted() return values.NewFault("Singularity.Apps.Database.RemoteError.CANCELLED", i18n.Tr("The query was cancelled."))
+        if (rc & 0xff) == sqlite.Interrupted() return values.NewFault("Singularity.Apps.Database.RemoteError.CANCELLED", i18n.TrIn("singularity-database", "The query was cancelled."))
         return values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", msg)
     }
 
     fn Open(self, password Option<String>, cancellable streams.Cancellable) Result<bool, values.Fault> {
         if self.base.Config().FilePath() == "" {
-            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Tr("Choose a database file.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.TrIn("singularity-database", "Choose a database file.")))
         }
         const flags = sqlite.OpenReadOnly() if self.base.Config().ReadOnly() else sqlite.OpenReadWrite() | sqlite.OpenCreate()
         if self.base.Config().FilePath() != ":memory:" && !self.base.Config().ReadOnly() && !values.FileExists(self.base.Config().FilePath()) {
             const parent = platform.FileForPath(self.base.Config().FilePath()).GetParent()
             if !parent.IsNull() && !parent.QueryExists() {
-                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill1(i18n.Tr("The folder %s does not exist."), cells.OrEmpty(parent.GetPath()))))
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill1(i18n.TrIn("singularity-database", "The folder %s does not exist."), cells.OrEmpty(parent.GetPath()))))
             }
         }
         var made = sqlite.NilDatabase()
@@ -153,7 +153,7 @@ struct SqliteEngine implements cells.Handle<SqliteEngine> {
         if rc != sqlite.Ok() {
             const msg = self.Db().Errmsg() if !self.Db().IsNull() else ""
             self.SetDb(sqlite.NilDatabase())
-            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill2(i18n.Tr("Can't open %s: %s"), self.base.Config().FilePath(), msg)))
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill2(i18n.TrIn("singularity-database", "Can't open %s: %s"), self.base.Config().FilePath(), msg)))
         }
         discard self.Db().BusyTimeout(5000)
         discard self.Db().Exec("PRAGMA foreign_keys = ON")
@@ -164,7 +164,7 @@ struct SqliteEngine implements cells.Handle<SqliteEngine> {
         if code2 != sqlite.Ok() || probe.Step() != sqlite.Row() {
             const msg = self.Db().Errmsg()
             self.SetDb(sqlite.NilDatabase())
-            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill2(i18n.Tr("%s is not a SQLite database: %s"), self.base.Config().FilePath(), msg)))
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill2(i18n.TrIn("singularity-database", "%s is not a SQLite database: %s"), self.base.Config().FilePath(), msg)))
         }
         self.base.SetServerVersion("SQLite " + sqlite.Libversion())
         self.base.SetCurrentDatabase("main")
@@ -185,7 +185,7 @@ struct SqliteEngine implements cells.Handle<SqliteEngine> {
 
     fn Prepare(self, sql String, params cells.List<DbValue>, &tail String) Result<sqlite.Statement, values.Fault> {
         if self.Db().IsNull() {
-            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Tr("Not connected.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.TrIn("singularity-database", "Not connected.")))
         }
         var stmt = sqlite.NilStatement()
         var rest Option<String> = .None
@@ -309,14 +309,14 @@ struct SqliteEngine implements cells.Handle<SqliteEngine> {
         tail = .Some(strings.Copy(result))
         const stmt = got.Clone()
         if stmt.IsNull() {
-            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Tr("The statement is empty.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.TrIn("singularity-database", "The statement is empty.")))
         }
         return .Ok(NewSqliteCursor(self, stmt).base.Clone())
     }
 
     fn UseDatabase(self, database String, cancellable streams.Cancellable) Result<bool, values.Fault> {
         if database != "main" && database != "" {
-            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.Tr("SQLite files contain a single database.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.TrIn("singularity-database", "SQLite files contain a single database.")))
         }
         .Ok(true)
     }
@@ -422,7 +422,7 @@ struct SqliteEngine implements cells.Handle<SqliteEngine> {
         const got = self.Query("PRAGMA " + self.QuoteIdent(s) + ".table_xinfo(" + SqlQuoteString(table) + ")", cells.NullList<DbValue>()) else fault { return .Err(fault) }
         const cols = got.Clone()
         if cols.Rows().Size() == 0 {
-            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill1(i18n.Tr("The table %s does not exist."), table)))
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill1(i18n.TrIn("singularity-database", "The table %s does not exist."), table)))
         }
         const items = cells.Handles<DbValue>()
         items.Add(NewDbValueText(table))
@@ -721,19 +721,19 @@ struct SqliteEngine implements cells.Handle<SqliteEngine> {
     }
 
     fn ListUsers(self, cancellable streams.Cancellable) Result<QueryResult, values.Fault> {
-        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.Tr("SQLite files have no user accounts.")))
+        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.TrIn("singularity-database", "SQLite files have no user accounts.")))
     }
 
     fn ListPrivileges(self, user String, cancellable streams.Cancellable) Result<QueryResult, values.Fault> {
-        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.Tr("SQLite files have no user accounts.")))
+        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.TrIn("singularity-database", "SQLite files have no user accounts.")))
     }
 
     fn ListActivity(self, cancellable streams.Cancellable) Result<QueryResult, values.Fault> {
-        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.Tr("SQLite runs inside this app, there is no server activity.")))
+        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.TrIn("singularity-database", "SQLite runs inside this app, there is no server activity.")))
     }
 
     fn KillActivity(self, id String, wholeConnection bool, cancellable streams.Cancellable) Result<bool, values.Fault> {
-        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.Tr("SQLite runs inside this app, there is no server activity.")))
+        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.TrIn("singularity-database", "SQLite runs inside this app, there is no server activity.")))
     }
 }
 
@@ -818,5 +818,5 @@ fn SqliteEngineSameIndexes(a IndexInfo, b IndexInfo) bool {
 }
 
 fn SqliteDecltype(stmt sqlite.Statement, colValue i32) Option<String> {
-    stmt.ColumnDecltype(col)
+    stmt.ColumnDecltype(colValue)
 }

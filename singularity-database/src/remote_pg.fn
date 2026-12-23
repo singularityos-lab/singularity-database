@@ -256,11 +256,11 @@ struct PgServerError implements cells.Handle<PgServerError> {
         }
         if self.Hint() != "" {
             sb.Append("\n")
-            sb.Append(i18n.Fill1(i18n.Tr("Hint: %s"), self.Hint()))
+            sb.Append(i18n.Fill1(i18n.TrIn("singularity-database", "Hint: %s"), self.Hint()))
         }
         if self.Position() != "" {
             sb.Append("\n")
-            sb.Append(i18n.Fill1(i18n.Tr("At character %s"), self.Position()))
+            sb.Append(i18n.Fill1(i18n.TrIn("singularity-database", "At character %s"), self.Position()))
         }
         if self.Code() != "" {
             sb.Append(" (SQLSTATE " + self.Code() + ")")
@@ -397,7 +397,7 @@ struct PgScram implements cells.Handle<PgScram> {
             }
         }
         if nonce == "" || salt == "" || iterations <= 0 || !strings.StartsWith(nonce, self.ClientNonce()) {
-            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.AUTH", i18n.Tr("The server sent an invalid SCRAM challenge.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.AUTH", i18n.TrIn("singularity-database", "The server sent an invalid SCRAM challenge.")))
         }
         self.SetSaltedPassword(PgScramPbkdf2(values.OctetsOfText(password), values.DecodeBase64(salt), iterations, 32))
         self.SetClientFinalNoProof("c=biws,r=" + nonce)
@@ -923,7 +923,7 @@ struct PgEngine implements cells.Handle<PgEngine> {
 
     fn Send(self, data values.Octets) Result<bool, values.Fault> {
         if self.Io().IsNull() {
-            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Tr("The connection is closed.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.TrIn("singularity-database", "The connection is closed.")))
         }
         var written u64 = 0
         var count i64 = 0
@@ -941,7 +941,7 @@ struct PgEngine implements cells.Handle<PgEngine> {
         got = values.UlongOfI64(count)
         if got < values.UlongOfI32(n) {
             self.base.SetConnected(false)
-            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Tr("The server closed the connection.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.TrIn("singularity-database", "The server closed the connection.")))
         }
         return .Ok(b.Copy())
     }
@@ -951,7 +951,7 @@ struct PgEngine implements cells.Handle<PgEngine> {
         const head = got.Clone()
         const len = (((u32.From(head.At(1)) << 24) | (u32.From(head.At(2)) << 16)) | (u32.From(head.At(3)) << 8)) | u32.From(head.At(4))
         if len < 4 || len > values.UintOfI32(1024 * 1024 * 1024) {
-            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.Tr("Invalid message from the server.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.TrIn("singularity-database", "Invalid message from the server.")))
         }
         const got2 = self.ReadN(values.IntOfU32(len) - 4) else fault { return .Err(fault) }
         const body = got2.Clone()
@@ -984,7 +984,7 @@ struct PgEngine implements cells.Handle<PgEngine> {
 
     fn ConnectStream(self, addr streams.Address, cancellable streams.Cancellable) Result<streams.IOStream, values.Fault> {
         const client = streams.NewSocketClient()
-        client.Timeout = values.UintOfI32(numeric.MaxInt(1, self.base.Config().ConnectTimeout()))
+        client.SetTimeout(values.UintOfI32(numeric.MaxInt(1, self.base.Config().ConnectTimeout())))
         var failure Option<values.Fault> = .None
         while true {
             const got = client.Connect(addr, cancellable) else fault {
@@ -999,10 +999,10 @@ struct PgEngine implements cells.Handle<PgEngine> {
             Some(raised): {
                 if raised.Matches("GLib.IOError.CANCELLED") {
                     const e = raised.Clone()
-                    return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CANCELLED", i18n.Tr("Connecting was cancelled.")))
+                    return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CANCELLED", i18n.TrIn("singularity-database", "Connecting was cancelled.")))
                 } else {
                     const e = raised.Clone()
-                    return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill2(i18n.Tr("Can't connect to %s: %s"), self.base.Config().Summary(), e.Message)))
+                    return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill2(i18n.TrIn("singularity-database", "Can't connect to %s: %s"), self.base.Config().Summary(), e.Message)))
                 }
             }
             None: {}
@@ -1018,12 +1018,12 @@ struct PgEngine implements cells.Handle<PgEngine> {
 
     fn LoginError(self, e values.Fault) values.Fault {
         const where = self.base.Config().Summary()
-        if e.Matches("Singularity.Apps.Database.RemoteError.CONNECT") && e.Message == i18n.Tr("The server closed the connection.") return values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill1(i18n.Tr("%s closed the connection while signing in. The server may be restarting, refusing this client in pg_hba.conf, or it is not a PostgreSQL server."), where))
+        if e.Matches("Singularity.Apps.Database.RemoteError.CONNECT") && e.Message == i18n.TrIn("singularity-database", "The server closed the connection.") return values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill1(i18n.TrIn("singularity-database", "%s closed the connection while signing in. The server may be restarting, refusing this client in pg_hba.conf, or it is not a PostgreSQL server."), where))
         if e.Matches("Singularity.Apps.Database.RemoteError") || e.Matches("GLib.IOError.CANCELLED") return e.Clone()
-        if e.Matches("GLib.IOError.TIMED_OUT") return values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill1(i18n.Tr("No reply from %s during sign-in. Check that the server runs and the port is PostgreSQL."), where))
-        if e.Matches("GLib.IOError.CONNECTION_CLOSED") || e.Matches("GLib.IOError.BROKEN_PIPE") || e.Matches("GLib.IOError.CONNECTION_REFUSED") || strings.Contains(e.Message, "reset by peer") || strings.Contains(e.Message, "closed") return values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill1(i18n.Tr("%s closed the connection while signing in. The server may be restarting, refusing this client in pg_hba.conf, or it is not a PostgreSQL server."), where))
-        if e.Matches("GLib.TlsError") return values.NewFault("Singularity.Apps.Database.RemoteError.TLS", i18n.Fill2(i18n.Tr("The secure connection to %s failed: %s"), where, e.Message))
-        return values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill2(i18n.Tr("Signing in to %s failed: %s"), where, e.Message))
+        if e.Matches("GLib.IOError.TIMED_OUT") return values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill1(i18n.TrIn("singularity-database", "No reply from %s during sign-in. Check that the server runs and the port is PostgreSQL."), where))
+        if e.Matches("GLib.IOError.CONNECTION_CLOSED") || e.Matches("GLib.IOError.BROKEN_PIPE") || e.Matches("GLib.IOError.CONNECTION_REFUSED") || strings.Contains(e.Message, "reset by peer") || strings.Contains(e.Message, "closed") return values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill1(i18n.TrIn("singularity-database", "%s closed the connection while signing in. The server may be restarting, refusing this client in pg_hba.conf, or it is not a PostgreSQL server."), where))
+        if e.Matches("GLib.TlsError") return values.NewFault("Singularity.Apps.Database.RemoteError.TLS", i18n.Fill2(i18n.TrIn("singularity-database", "The secure connection to %s failed: %s"), where, e.Message))
+        return values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill2(i18n.TrIn("singularity-database", "Signing in to %s failed: %s"), where, e.Message))
     }
 
     fn Open(self, password Option<String>, cancellable streams.Cancellable) Result<bool, values.Fault> {
@@ -1065,7 +1065,7 @@ struct PgEngine implements cells.Handle<PgEngine> {
             const got3 = self.Io().Input().ReadAll(answer, &count, cancellable) else fault { return .Err(fault) }
             got2 = values.UlongOfI64(count)
             if got2 < 1 {
-                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Tr("The server closed the connection.")))
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.TrIn("singularity-database", "The server closed the connection.")))
             }
             if i32.From(answer.At(0)) == 83 {
                 const done2 = self.StartTls(cancellable) else fault { return .Err(fault) }
@@ -1074,7 +1074,7 @@ struct PgEngine implements cells.Handle<PgEngine> {
                 if self.base.Config().SslMode() == SslMode.Require || self.base.Config().SslMode() == SslMode.VerifyFull {
                     const got4 = self.Io().Close(streams.NoCancellable()) else fault { return .Err(fault) }
                     self.SetIo(streams.NoIOStream())
-                    return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.TLS", i18n.Tr("The server does not support encrypted connections.")))
+                    return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.TLS", i18n.TrIn("singularity-database", "The server does not support encrypted connections.")))
                 }
             }
         }
@@ -1124,7 +1124,7 @@ struct PgEngine implements cells.Handle<PgEngine> {
             }
             match failure {
                 Some(e): {
-                    return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.TLS", i18n.Fill1(i18n.Tr("The certificate authority file could not be read: %s"), e.Message)))
+                    return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.TLS", i18n.Fill1(i18n.TrIn("singularity-database", "The certificate authority file could not be read: %s"), e.Message)))
                 }
                 None: {}
             }
@@ -1136,7 +1136,7 @@ struct PgEngine implements cells.Handle<PgEngine> {
         tls.OnAcceptCertificate(fn(peer streams.Certificate, errors i32) bool capture(mode, $ca2, $identity2) {
             if mode != SslMode.VerifyFull return true
             if ca2.Get().IsNull() return false
-            return peer.Verify(identity2, ca2.Get()) == 0
+            return peer.Verify(identity2.Host, ca2.Get()) == 0
         })
         var failure Option<values.Fault> = .None
         while true {
@@ -1148,7 +1148,7 @@ struct PgEngine implements cells.Handle<PgEngine> {
         }
         match failure {
             Some(e): {
-                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.TLS", i18n.Fill1(i18n.Tr("The secure connection failed: %s"), e.Message)))
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.TLS", i18n.Fill1(i18n.TrIn("singularity-database", "The secure connection failed: %s"), e.Message)))
             }
             None: {}
         }
@@ -1206,7 +1206,7 @@ struct PgEngine implements cells.Handle<PgEngine> {
                         }
                     }
                     if !has {
-                        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.Tr("The server asked for an authentication method that is not supported.")))
+                        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.TrIn("singularity-database", "The server asked for an authentication method that is not supported.")))
                     }
                     scram = NewPgScram("", .None)
                     const first = scram.ClientFirst()
@@ -1219,7 +1219,7 @@ struct PgEngine implements cells.Handle<PgEngine> {
                 }
                 if code == 11 {
                     if scram.IsNull() {
-                        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.Tr("Unexpected authentication message.")))
+                        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.TrIn("singularity-database", "Unexpected authentication message.")))
                     }
                     const serverFirst = m.ReadText(-1)
                     const got2 = scram.ClientFinal(serverFirst, self.Password()) else fault { return .Err(fault) }
@@ -1231,11 +1231,11 @@ struct PgEngine implements cells.Handle<PgEngine> {
                 }
                 if code == 12 {
                     if scram.IsNull() || !scram.VerifyServer(m.ReadText(-1)) {
-                        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.AUTH", i18n.Tr("The server could not prove it knows the password.")))
+                        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.AUTH", i18n.TrIn("singularity-database", "The server could not prove it knows the password.")))
                     }
                 }
                 if code != 0 && code != 3 && code != 5 && code != 10 && code != 11 && code != 12 {
-                    return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.Fill1(i18n.Tr("The server asked for an authentication method that is not supported (%d)."), format.I32(code))))
+                    return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.Fill1(i18n.TrIn("singularity-database", "The server asked for an authentication method that is not supported (%d)."), format.I32(code))))
                 }
             }
             if subject == 75 {
@@ -1352,7 +1352,7 @@ struct PgEngine implements cells.Handle<PgEngine> {
 
     fn CheckCancelled(self, cancellable streams.Cancellable) Result<bool, values.Fault> {
         if !cancellable.IsNull() && cancellable.IsCancelled() {
-            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CANCELLED", i18n.Tr("The query was cancelled.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CANCELLED", i18n.TrIn("singularity-database", "The query was cancelled.")))
         }
         .Ok(true)
     }
@@ -1361,7 +1361,7 @@ struct PgEngine implements cells.Handle<PgEngine> {
         const done = self.CheckCancelled(cancellable) else fault { return .Err(fault) }
         discard done
         if !self.base.Connected() {
-            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Tr("The connection is closed.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.TrIn("singularity-database", "The connection is closed.")))
         }
         self.Acquire()
         var handler u64 = 0
@@ -1461,7 +1461,7 @@ struct PgEngine implements cells.Handle<PgEngine> {
             }
             if subject == 71 {
                 const f = NewPgWriter()
-                f.PutCstr(i18n.Tr("COPY from the client is not supported."))
+                f.PutCstr(i18n.TrIn("singularity-database", "COPY from the client is not supported."))
                 const done2 = self.Send(f.Finish(102)) else fault { return .Err(fault) }
                 discard done2
             }
@@ -1481,7 +1481,7 @@ struct PgEngine implements cells.Handle<PgEngine> {
                 const found = last.Clone()
                 const r = found.Clone() if !found.IsNull() else NewQueryResult()
                 r.Notices().AddAll(notices)
-                return .Ok(r)
+                return .Ok(r.Clone())
             }
             if subject != 84 && subject != 68 && subject != 67 && subject != 73 && subject != 71 && subject != 72 && subject != 100 && subject != 99 && subject != 69 && subject != 90 {
                 discard self.HandleAsyncMessage(m)
@@ -1572,7 +1572,7 @@ struct PgEngine implements cells.Handle<PgEngine> {
                 }
                 self.SetLastSqlstate("")
                 r.Notices().AddAll(notices)
-                return .Ok(r)
+                return .Ok(r.Clone())
             }
             if subject != 49 && subject != 50 && subject != 110 && subject != 84 && subject != 68 && subject != 67 && subject != 115 && subject != 73 && subject != 69 && subject != 90 {
                 discard self.HandleAsyncMessage(m)
@@ -1585,7 +1585,7 @@ struct PgEngine implements cells.Handle<PgEngine> {
         const done = self.CheckCancelled(cancellable) else fault { return .Err(fault) }
         discard done
         if !self.base.Connected() {
-            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Tr("The connection is closed.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.TrIn("singularity-database", "The connection is closed.")))
         }
         self.Acquire()
         const cursor = NewPgCursor(self)
@@ -1925,10 +1925,10 @@ struct PgEngine implements cells.Handle<PgEngine> {
                 o.SetRowEstimate(-1 if est < 0 else est)
             }
             if k == "p" {
-                o.SetDetail(i18n.Tr("Partitioned"))
+                o.SetDetail(i18n.TrIn("singularity-database", "Partitioned"))
             }
             if k == "f" {
-                o.SetDetail(i18n.Tr("Foreign"))
+                o.SetDetail(i18n.TrIn("singularity-database", "Foreign"))
             }
             list.Add(o.Clone())
         }
@@ -1939,10 +1939,10 @@ struct PgEngine implements cells.Handle<PgEngine> {
             o.SetParent(row2.Get(1).ToString())
             var parts = cells.Texts()
             if row2.Get(3).AsBool() {
-                parts.Add(i18n.Tr("primary key"))
+                parts.Add(i18n.TrIn("singularity-database", "primary key"))
             } else {
                 if row2.Get(2).AsBool() {
-                    parts.Add(i18n.Tr("unique"))
+                    parts.Add(i18n.TrIn("singularity-database", "unique"))
                 }
             }
             parts.Add(row2.Get(4).ToString())
@@ -1974,7 +1974,7 @@ struct PgEngine implements cells.Handle<PgEngine> {
         const got = self.Execute("SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2", items, cancellable, -1) else fault { return .Err(fault) }
         const r = got.Clone()
         if r.Rows().Size() == 0 {
-            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill2(i18n.Tr("\"%s.%s\" does not exist."), schema, name)))
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill2(i18n.TrIn("singularity-database", "\"%s.%s\" does not exist."), schema, name)))
         }
         return .Ok(r.Rows().At(0).Get(0).AsInt())
     }
@@ -2382,13 +2382,13 @@ struct PgEngine implements cells.Handle<PgEngine> {
     }
 
     fn ListUsers(self, cancellable streams.Cancellable) Result<QueryResult, values.Fault> {
-        const sql = "SELECT r.rolname AS " + self.Alias(i18n.Tr("Role")) + ", r.rolsuper AS " + self.Alias(i18n.Tr("Superuser")) + ", r.rolcreaterole AS " + self.Alias(i18n.Tr("Create Roles")) + ", r.rolcreatedb AS " + self.Alias(i18n.Tr("Create Databases")) + ", r.rolcanlogin AS " + self.Alias(i18n.Tr("Login")) + ", \"\"r.rolconnlimit AS " + self.Alias(i18n.Tr("Connection Limit")) + ", r.rolvaliduntil::text AS " + self.Alias(i18n.Tr("Valid Until")) + ", \"\"COALESCE((SELECT string_agg(b.rolname, ', ' ORDER BY b.rolname) FROM pg_auth_members m JOIN pg_roles b ON b.oid = m.roleid WHERE m.member = r.oid), '') AS " + self.Alias(i18n.Tr("Member Of")) + " \"\"FROM pg_roles r WHERE r.rolname NOT LIKE 'pg\\_%' ORDER BY r.rolname"
+        const sql = "SELECT r.rolname AS " + self.Alias(i18n.TrIn("singularity-database", "Role")) + ", r.rolsuper AS " + self.Alias(i18n.TrIn("singularity-database", "Superuser")) + ", r.rolcreaterole AS " + self.Alias(i18n.TrIn("singularity-database", "Create Roles")) + ", r.rolcreatedb AS " + self.Alias(i18n.TrIn("singularity-database", "Create Databases")) + ", r.rolcanlogin AS " + self.Alias(i18n.TrIn("singularity-database", "Login")) + ", r.rolconnlimit AS " + self.Alias(i18n.TrIn("singularity-database", "Connection Limit")) + ", r.rolvaliduntil::text AS " + self.Alias(i18n.TrIn("singularity-database", "Valid Until")) + ", COALESCE((SELECT string_agg(b.rolname, ', ' ORDER BY b.rolname) FROM pg_auth_members m JOIN pg_roles b ON b.oid = m.roleid WHERE m.member = r.oid), '') AS " + self.Alias(i18n.TrIn("singularity-database", "Member Of")) + " FROM pg_roles r WHERE r.rolname NOT LIKE 'pg\\_%' ORDER BY r.rolname"
         const got = self.Execute(sql, cells.NullList<DbValue>(), cancellable, -1) else fault { return .Err(fault) }
         return .Ok(got.Clone())
     }
 
     fn ListPrivileges(self, user String, cancellable streams.Cancellable) Result<QueryResult, values.Fault> {
-        const sql = "SELECT " + ("lvl AS " + self.Alias(i18n.Tr("Level"))) + ", " + ("obj AS " + self.Alias(i18n.Tr("Object"))) + ", " + ("privs AS " + self.Alias(i18n.Tr("Privileges"))) + " FROM (\"\"SELECT 1 AS o, 'Database' AS lvl, datname::text AS obj, concat_ws(', ', CASE WHEN has_database_privilege($1::name, datname, 'CONNECT') THEN 'CONNECT' END, \"\"CASE WHEN has_database_privilege($1::name, datname, 'CREATE') THEN 'CREATE' END, CASE WHEN has_database_privilege($1::name, datname, 'TEMPORARY') THEN 'TEMPORARY' END) AS privs \"\"FROM pg_database WHERE datallowconn AND NOT datistemplate \"\"UNION ALL SELECT 2, 'Schema', nspname::text, concat_ws(', ', CASE WHEN has_schema_privilege($1::name, nspname, 'USAGE') THEN 'USAGE' END, \"\"CASE WHEN has_schema_privilege($1::name, nspname, 'CREATE') THEN 'CREATE' END) \"\"FROM pg_namespace WHERE nspname NOT LIKE 'pg\\_%' AND nspname <> 'information_schema' \"\"UNION ALL SELECT 3, 'Table', table_schema || '.' || table_name, string_agg(privilege_type, ', ' ORDER BY privilege_type) \"\"FROM information_schema.role_table_grants WHERE grantee = $1::text GROUP BY table_schema, table_name\"\") p WHERE privs <> '' ORDER BY o, obj"
+        const sql = "SELECT " + ("lvl AS " + self.Alias(i18n.TrIn("singularity-database", "Level"))) + ", " + ("obj AS " + self.Alias(i18n.TrIn("singularity-database", "Object"))) + ", " + ("privs AS " + self.Alias(i18n.TrIn("singularity-database", "Privileges"))) + " FROM (SELECT 1 AS o, 'Database' AS lvl, datname::text AS obj, concat_ws(', ', CASE WHEN has_database_privilege($1::name, datname, 'CONNECT') THEN 'CONNECT' END, CASE WHEN has_database_privilege($1::name, datname, 'CREATE') THEN 'CREATE' END, CASE WHEN has_database_privilege($1::name, datname, 'TEMPORARY') THEN 'TEMPORARY' END) AS privs FROM pg_database WHERE datallowconn AND NOT datistemplate UNION ALL SELECT 2, 'Schema', nspname::text, concat_ws(', ', CASE WHEN has_schema_privilege($1::name, nspname, 'USAGE') THEN 'USAGE' END, CASE WHEN has_schema_privilege($1::name, nspname, 'CREATE') THEN 'CREATE' END) FROM pg_namespace WHERE nspname NOT LIKE 'pg\\_%' AND nspname <> 'information_schema' UNION ALL SELECT 3, 'Table', table_schema || '.' || table_name, string_agg(privilege_type, ', ' ORDER BY privilege_type) FROM information_schema.role_table_grants WHERE grantee = $1::text GROUP BY table_schema, table_name) p WHERE privs <> '' ORDER BY o, obj"
         const items = cells.Handles<DbValue>()
         items.Add(NewDbValueText(user))
         const got = self.Execute(sql, items, cancellable, -1) else fault { return .Err(fault) }
@@ -2396,7 +2396,7 @@ struct PgEngine implements cells.Handle<PgEngine> {
     }
 
     fn ListActivity(self, cancellable streams.Cancellable) Result<QueryResult, values.Fault> {
-        const sql = "SELECT pid AS " + self.Alias(i18n.Tr("PID")) + ", usename AS " + self.Alias(i18n.Tr("User")) + ", datname AS " + self.Alias(i18n.Tr("Database")) + ", COALESCE(client_addr::text, 'local') AS " + self.Alias(i18n.Tr("Client")) + ", application_name AS " + self.Alias(i18n.Tr("Application")) + ", \"\"state AS " + self.Alias(i18n.Tr("State")) + ", query_start::text AS " + self.Alias(i18n.Tr("Started")) + ", COALESCE(wait_event_type || ': ' || wait_event, '') AS " + self.Alias(i18n.Tr("Waiting For")) + ", query AS " + self.Alias(i18n.Tr("Query")) + " \"\"FROM pg_stat_activity WHERE backend_type = 'client backend' ORDER BY query_start NULLS LAST"
+        const sql = "SELECT pid AS " + self.Alias(i18n.TrIn("singularity-database", "PID")) + ", usename AS " + self.Alias(i18n.TrIn("singularity-database", "User")) + ", datname AS " + self.Alias(i18n.TrIn("singularity-database", "Database")) + ", COALESCE(client_addr::text, 'local') AS " + self.Alias(i18n.TrIn("singularity-database", "Client")) + ", application_name AS " + self.Alias(i18n.TrIn("singularity-database", "Application")) + ", state AS " + self.Alias(i18n.TrIn("singularity-database", "State")) + ", query_start::text AS " + self.Alias(i18n.TrIn("singularity-database", "Started")) + ", COALESCE(wait_event_type || ': ' || wait_event, '') AS " + self.Alias(i18n.TrIn("singularity-database", "Waiting For")) + ", query AS " + self.Alias(i18n.TrIn("singularity-database", "Query")) + " FROM pg_stat_activity WHERE backend_type = 'client backend' ORDER BY query_start NULLS LAST"
         const got = self.Execute(sql, cells.NullList<DbValue>(), cancellable, -1) else fault { return .Err(fault) }
         return .Ok(got.Clone())
     }
@@ -2404,14 +2404,14 @@ struct PgEngine implements cells.Handle<PgEngine> {
     fn KillActivity(self, id String, wholeConnection bool, cancellable streams.Cancellable) Result<bool, values.Fault> {
         var pid i64 = 0
         if !values.TryLong(id, &pid) {
-            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill1(i18n.Tr("\"%s\" is not a process number."), id)))
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill1(i18n.TrIn("singularity-database", "\"%s\" is not a process number."), id)))
         }
         const items = cells.Handles<DbValue>()
         items.Add(NewDbValueInt(pid))
         const got = self.Execute("SELECT pg_terminate_backend($1::int)" if wholeConnection else "SELECT pg_cancel_backend($1::int)", items, cancellable, -1) else fault { return .Err(fault) }
         const r = got.Clone()
         if r.Rows().Size() == 0 || !r.Rows().At(0).Get(0).AsBool() {
-            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill1(i18n.Tr("The process %s could not be stopped."), id)))
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill1(i18n.TrIn("singularity-database", "The process %s could not be stopped."), id)))
         }
         .Ok(true)
     }

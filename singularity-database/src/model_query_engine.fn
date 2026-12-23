@@ -268,7 +268,7 @@ fn SavedQueriesSave(db Database, name String, sql String, design String, connect
         const q = NewQueryDef(name, stmt)
         q.SetDesign(strings.Copy(design))
         if !db.GetMeta(SavedQueriesPrefix() + name).IsNone() {
-            const done = db.SaveObjectMeta(i18n.Tr("Save Query"), SavedQueriesPrefix(), name, .None, .None) else fault { return .Err(fault) }
+            const done = db.SaveObjectMeta(i18n.TrIn("singularity-database", "Save Query"), SavedQueriesPrefix(), name, .None, .None) else fault { return .Err(fault) }
             discard done
         }
         const done = db.SaveQuery(q, .Some(cells.Or(oldName, name)) if db.ObjectExists(cells.Or(oldName, name), .Some("view")) else .None) else fault { return .Err(fault) }
@@ -279,7 +279,7 @@ fn SavedQueriesSave(db Database, name String, sql String, design String, connect
         const done = db.DropObject(name) else fault { return .Err(fault) }
         discard done
     }
-    const done = db.SaveObjectMeta(i18n.Tr("Save Query"), SavedQueriesPrefix(), name, .Some(SavedQueriesToJson(stmt, design, "pass-through" if connection != "" else QueryPrepKindOf(stmt), connection, "")), oldName) else fault { return .Err(fault) }
+    const done = db.SaveObjectMeta(i18n.TrIn("singularity-database", "Save Query"), SavedQueriesPrefix(), name, .Some(SavedQueriesToJson(stmt, design, "pass-through" if connection != "" else QueryPrepKindOf(stmt), connection, "")), oldName) else fault { return .Err(fault) }
     discard done
     .Ok(true)
 }
@@ -664,7 +664,7 @@ fn QueryPrepExpandCrosstab(db Database, sql String) Result<String, values.Fault>
     const toks = SqlTokenize(p.SelectSql(), false)
     const from = QueryPrepFindTopKw(toks, "FROM", 0)
     if from < 0 {
-        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("The crosstab query needs a FROM clause.")))
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "The crosstab query needs a FROM clause.")))
     }
     const group = QueryPrepFindTopKw(toks, "GROUP", from)
     const order = QueryPrepFindTopKw(toks, "ORDER", from)

@@ -159,14 +159,14 @@ struct InputMask implements cells.Handle<InputMask> {
                 continue
             }
             if s.Required() {
-                return .Err(values.NewFault("Singularity.Apps.Database.InputError.INVALID", i18n.Fill1(i18n.Tr("The value does not match the input mask %s."), self.Source())))
+                return .Err(values.NewFault("Singularity.Apps.Database.InputError.INVALID", i18n.Fill1(i18n.TrIn("singularity-database", "The value does not match the input mask %s."), self.Source())))
             }
         }
         while ci < chars.Size() && (chars.At(ci) == 32 || cells.CharText(chars.At(ci)) == self.Placeholder()) {
             ci += 1
         }
         if ci < chars.Size() {
-            return .Err(values.NewFault("Singularity.Apps.Database.InputError.INVALID", i18n.Fill1(i18n.Tr("The value does not match the input mask %s."), self.Source())))
+            return .Err(values.NewFault("Singularity.Apps.Database.InputError.INVALID", i18n.Fill1(i18n.TrIn("singularity-database", "The value does not match the input mask %s."), self.Source())))
         }
         return .Ok(stored.Text())
     }

@@ -46,16 +46,16 @@ methods JoinKind {
     fn Label(self) String {
         match self {
             Left: {
-                return i18n.Tr("All records from the left table")
+                return i18n.TrIn("singularity-database", "All records from the left table")
             }
             Right: {
-                return i18n.Tr("All records from the right table")
+                return i18n.TrIn("singularity-database", "All records from the right table")
             }
             Full: {
-                return i18n.Tr("All records from both tables")
+                return i18n.TrIn("singularity-database", "All records from both tables")
             }
             _: {
-                return i18n.Tr("Only matching records")
+                return i18n.TrIn("singularity-database", "Only matching records")
             }
         }
     }
@@ -198,43 +198,43 @@ methods Aggregate {
     fn Label(self) String {
         match self {
             Sum: {
-                return i18n.Tr("Sum")
+                return i18n.TrIn("singularity-database", "Sum")
             }
             Avg: {
-                return i18n.Tr("Average")
+                return i18n.TrIn("singularity-database", "Average")
             }
             Min: {
-                return i18n.Tr("Minimum")
+                return i18n.TrIn("singularity-database", "Minimum")
             }
             Max: {
-                return i18n.Tr("Maximum")
+                return i18n.TrIn("singularity-database", "Maximum")
             }
             Count: {
-                return i18n.Tr("Count")
+                return i18n.TrIn("singularity-database", "Count")
             }
             CountDistinct: {
-                return i18n.Tr("Count Distinct")
+                return i18n.TrIn("singularity-database", "Count Distinct")
             }
             Stdev: {
-                return i18n.Tr("Standard Deviation")
+                return i18n.TrIn("singularity-database", "Standard Deviation")
             }
             Var: {
-                return i18n.Tr("Variance")
+                return i18n.TrIn("singularity-database", "Variance")
             }
             First: {
-                return i18n.Tr("First")
+                return i18n.TrIn("singularity-database", "First")
             }
             Last: {
-                return i18n.Tr("Last")
+                return i18n.TrIn("singularity-database", "Last")
             }
             Expression: {
-                return i18n.Tr("Expression")
+                return i18n.TrIn("singularity-database", "Expression")
             }
             Where: {
-                return i18n.Tr("Where")
+                return i18n.TrIn("singularity-database", "Where")
             }
             _: {
-                return i18n.Tr("Group By")
+                return i18n.TrIn("singularity-database", "Group By")
             }
         }
     }
@@ -316,7 +316,7 @@ methods Aggregate {
     }
 
     fn IsAggregate(self) bool {
-        return self != Aggregate.GroupBy && self != Aggregate.Expression && self != Aggregate.Where
+        return self.Value() != Aggregate.GroupBy.Value() && self.Value() != Aggregate.Expression.Value() && self.Value() != Aggregate.Where.Value()
     }
 }
 
@@ -414,22 +414,22 @@ methods QueryType {
     fn Label(self) String {
         match self {
             MakeTable: {
-                return i18n.Tr("Make Table")
+                return i18n.TrIn("singularity-database", "Make Table")
             }
             Append: {
-                return i18n.Tr("Append")
+                return i18n.TrIn("singularity-database", "Append")
             }
             Update: {
-                return i18n.Tr("Update")
+                return i18n.TrIn("singularity-database", "Update")
             }
             Delete: {
-                return i18n.Tr("Delete")
+                return i18n.TrIn("singularity-database", "Delete")
             }
             Crosstab: {
-                return i18n.Tr("Crosstab")
+                return i18n.TrIn("singularity-database", "Crosstab")
             }
             _: {
-                return i18n.Tr("Select")
+                return i18n.TrIn("singularity-database", "Select")
             }
         }
     }
@@ -828,13 +828,13 @@ struct QueryDesign implements cells.Handle<QueryDesign> {
             }
         }
         if pivot.IsNull() {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Choose one field as the Column Heading.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "Choose one field as the Column Heading.")))
         }
         if valueValue.IsNull() {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Choose one field as the Value.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "Choose one field as the Value.")))
         }
         if rows.Size() == 0 {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Choose at least one field as a Row Heading.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "Choose at least one field as a Row Heading.")))
         }
         const agg = valueValue.Total() if valueValue.Total().IsAggregate() else Aggregate.Sum
         const vexpr = "*" if valueValue.Field() == "*" else valueValue.BaseExpr()
@@ -881,7 +881,7 @@ struct QueryDesign implements cells.Handle<QueryDesign> {
 
     fn FindTable(self, alias String) QueryTable {
         for t in self.Tables().Items() {
-            if platform.CaseFold(t.Alias()) == platform.CaseFold(alias) return t
+            if platform.CaseFold(t.Alias()) == platform.CaseFold(alias) return t.Clone()
         }
         return NoQueryTable()
     }
@@ -981,7 +981,7 @@ struct QueryDesign implements cells.Handle<QueryDesign> {
 
     fn FromClause(self) Result<String, values.Fault> {
         if self.Tables().Size() == 0 {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Add at least one table to the query.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "Add at least one table to the query.")))
         }
         const sb = cells.NewWriter()
         const added = cells.TextSet()
@@ -1089,7 +1089,7 @@ struct QueryDesign implements cells.Handle<QueryDesign> {
         }
         if items.Size() == 0 {
             if self.Totals() {
-                return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Show at least one field in the query.")))
+                return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "Show at least one field in the query.")))
             }
             items.Add("*")
         }
@@ -1158,14 +1158,14 @@ struct QueryDesign implements cells.Handle<QueryDesign> {
             }
             MakeTable: {
                 if cells.Strip(self.Target()) == "" {
-                    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Choose a name for the new table.")))
+                    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "Choose a name for the new table.")))
                 }
                 const got = self.SelectSql() else fault { return .Err(fault) }
                 return .Ok("CREATE TABLE " + SqlQuoteIdent(self.Target()) + " AS\n" + got)
             }
             Append: {
                 if cells.Strip(self.Target()) == "" {
-                    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Choose the table to append to.")))
+                    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "Choose the table to append to.")))
                 }
                 var dest = cells.Texts()
                 var src = cells.Texts()
@@ -1175,7 +1175,7 @@ struct QueryDesign implements cells.Handle<QueryDesign> {
                     src.Add(c.BaseExpr())
                 }
                 if dest.Size() == 0 {
-                    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Choose at least one field to append to.")))
+                    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "Choose at least one field to append to.")))
                 }
                 const got = self.FromClause() else fault { return .Err(fault) }
                 const from = strings.Copy(got)
@@ -1211,7 +1211,7 @@ struct QueryDesign implements cells.Handle<QueryDesign> {
 
     fn SingleTableWhere(self, &t QueryTable) Result<String, values.Fault> {
         if self.Tables().Size() == 0 {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Add a table to the query.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "Add a table to the query.")))
         }
         t = self.Tables().At(0)
         const rows = self.CriteriaRows()
@@ -1244,7 +1244,7 @@ struct QueryDesign implements cells.Handle<QueryDesign> {
             if j.Left() == mainValue.Alias() && j.Right() == other.Alias() return .Ok(SqlQuoteIdent(other.Alias()) + "." + SqlQuoteIdent(j.RightField()) + " = " + SqlQuoteIdent(mainValue.Name()) + "." + SqlQuoteIdent(j.LeftField()))
             if j.Right() == mainValue.Alias() && j.Left() == other.Alias() return .Ok(SqlQuoteIdent(other.Alias()) + "." + SqlQuoteIdent(j.LeftField()) + " = " + SqlQuoteIdent(mainValue.Name()) + "." + SqlQuoteIdent(j.RightField()))
         }
-        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill2(i18n.Tr("Join \"%s\" to \"%s\" to use it in the criteria."), other.Alias(), mainValue.Alias())))
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill2(i18n.TrIn("singularity-database", "Join \"%s\" to \"%s\" to use it in the criteria."), other.Alias(), mainValue.Alias())))
     }
 
     fn UpdateSql(self) Result<String, values.Fault> {
@@ -1258,7 +1258,7 @@ struct QueryDesign implements cells.Handle<QueryDesign> {
             sets.Add(SqlQuoteIdent(c.Field()) + " = " + CriteriaLiteralOrExpr(cells.Strip(c.UpdateTo())))
         }
         if sets.Size() == 0 {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Enter a new value in Update To for at least one field.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "Enter a new value in Update To for at least one field.")))
         }
         const sb = cells.NewWriterWith("UPDATE " + SqlQuoteIdent(t.Name()) + " SET " + cells.Join(", ", sets))
         if whereC != "" {

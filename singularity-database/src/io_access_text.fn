@@ -131,7 +131,7 @@ struct AccessTextNode implements cells.Handle<AccessTextNode> {
 
     fn Find(self, controlName String) AccessTextNode {
         for c in self.Controls().Items() {
-            if platform.CaseFold(c.Name()) == platform.CaseFold(controlName) return c
+            if platform.CaseFold(c.Name()) == platform.CaseFold(controlName) return c.Clone()
         }
         return NoAccessTextNode()
     }
@@ -497,7 +497,7 @@ fn AccessTextParseObject(text String) Result<AccessTextObject, values.Fault> {
         first += 1
     }
     if first >= lines.Size() {
-        return .Err(values.NewFault("Singularity.Apps.Database.AccessTextError.FORMAT", i18n.Tr("The exported Access object is empty.")))
+        return .Err(values.NewFault("Singularity.Apps.Database.AccessTextError.FORMAT", i18n.TrIn("singularity-database", "The exported Access object is empty.")))
     }
     const head = cells.Strip(lines.At(first))
     if strings.StartsWith(head, "VERSION ") && strings.Contains(head, "CLASS") {
@@ -801,7 +801,7 @@ fn AccessTextParseMacroXml(xml String) Result<cells.List<AccessMacroStep>, value
     const body = AccessTextStripDeclaration(xml)
     const doc = xmldoc.Parse(body, xmldoc.NoNet() | xmldoc.NoBlanks())
     if doc.IsNull() {
-        return .Err(values.NewFault("Singularity.Apps.Database.AccessTextError.FORMAT", i18n.Tr("Couldn't read the macro XML.")))
+        return .Err(values.NewFault("Singularity.Apps.Database.AccessTextError.FORMAT", i18n.TrIn("singularity-database", "Couldn't read the macro XML.")))
     }
     const steps = cells.Handles<AccessMacroStep>()
     const root = doc.Root()

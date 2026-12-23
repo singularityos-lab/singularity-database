@@ -102,7 +102,7 @@ struct DaoDatabase implements cells.Handle<DaoDatabase> {
         const subject = values.Down(name)
         if subject == "execute" {
             if args.Size() == 0 {
-                return .Err(ScriptFail(450, i18n.Tr("Execute needs a statement.")))
+                return .Err(ScriptFail(450, i18n.TrIn("singularity-database", "Execute needs a statement.")))
             }
             var failure Option<values.Fault> = .None
             while true {
@@ -123,7 +123,7 @@ struct DaoDatabase implements cells.Handle<DaoDatabase> {
         }
         if subject == "openrecordset" {
             if args.Size() == 0 {
-                return .Err(ScriptFail(450, i18n.Tr("OpenRecordset needs a source.")))
+                return .Err(ScriptFail(450, i18n.TrIn("singularity-database", "OpenRecordset needs a source.")))
             }
             const got = NewDaoRecordset(self.Rt(), args.At(0).ToText()) else fault { return .Err(fault) }
             return .Ok(NewSValueObject(got.base))
@@ -266,7 +266,7 @@ struct DaoFields implements cells.Handle<DaoFields> {
 
     fn GetDefault(self, args cells.List<SValue>) Result<SValue, values.Fault> {
         if args.Size() == 0 {
-            return .Err(ScriptFail(450, i18n.Tr("Fields needs a name or a number.")))
+            return .Err(ScriptFail(450, i18n.TrIn("singularity-database", "Fields needs a name or a number.")))
         }
         const got = self.Rs().ColumnIndex(args.At(0)) else fault { return .Err(fault) }
         return .Ok(NewSValueObject(NewDaoField(self.Rs(), got).base))
@@ -431,7 +431,7 @@ struct DaoRecordset implements cells.Handle<DaoRecordset> {
 
     fn CheckOpen(self) Result<bool, values.Fault> {
         if self.Closed() {
-            return .Err(ScriptFail(3420, i18n.Tr("The recordset is closed.")))
+            return .Err(ScriptFail(3420, i18n.TrIn("singularity-database", "The recordset is closed.")))
         }
         .Ok(true)
     }
@@ -441,7 +441,7 @@ struct DaoRecordset implements cells.Handle<DaoRecordset> {
             const got = key.ToInt() else fault { return .Err(fault) }
             const k = values.IntOfI64(got)
             if k < 0 || k >= self.Columns().Size() {
-                return .Err(ScriptFail(3265, i18n.Tr("Item not found in this collection.")))
+                return .Err(ScriptFail(3265, i18n.TrIn("singularity-database", "Item not found in this collection.")))
             }
             return .Ok(k)
         }
@@ -449,7 +449,7 @@ struct DaoRecordset implements cells.Handle<DaoRecordset> {
         for i in range(0, self.Columns().Size(), 1) {
             if platform.CaseFold(self.Columns().At(i)) == platform.CaseFold(n) return .Ok(i)
         }
-        return .Err(ScriptFail(3265, i18n.Fill1(i18n.Tr("The field \"%s\" is not in the recordset."), n)))
+        return .Err(ScriptFail(3265, i18n.Fill1(i18n.TrIn("singularity-database", "The field \"%s\" is not in the recordset."), n)))
     }
 
     fn ValueAt(self, i i32) Result<SValue, values.Fault> {
@@ -458,7 +458,7 @@ struct DaoRecordset implements cells.Handle<DaoRecordset> {
         if self.Pending().Has(i) return .Ok(values.ValueOr<SValue>(self.Pending().Get(i), NoSValue()))
         if self.EditMode() == "add" return .Ok(NewSValueNull())
         if self.Pos() < 0 || self.Pos() >= self.Rows().Size() {
-            return .Err(ScriptFail(3021, i18n.Tr("There is no current record.")))
+            return .Err(ScriptFail(3021, i18n.TrIn("singularity-database", "There is no current record.")))
         }
         return .Ok(SValueFromDb(self.Rows().At(self.Pos()).Get(i + 1 if self.HasRowid() else i), .None))
     }
@@ -467,7 +467,7 @@ struct DaoRecordset implements cells.Handle<DaoRecordset> {
         const done = self.CheckOpen() else fault { return .Err(fault) }
         discard done
         if self.EditMode() == "" {
-            return .Err(ScriptFail(3020, i18n.Tr("Update or CancelUpdate without AddNew or Edit.")))
+            return .Err(ScriptFail(3020, i18n.TrIn("singularity-database", "Update or CancelUpdate without AddNew or Edit.")))
         }
         const got = v.Resolved() else fault { return .Err(fault) }
         self.Pending().Set(i, got.Clone())
@@ -483,7 +483,7 @@ struct DaoRecordset implements cells.Handle<DaoRecordset> {
 
     fn SetDefault(self, args cells.List<SValue>, valueValue SValue) Result<bool, values.Fault> {
         if args.Size() == 0 {
-            return .Err(ScriptFail(450, i18n.Tr("A field name is needed.")))
+            return .Err(ScriptFail(450, i18n.TrIn("singularity-database", "A field name is needed.")))
         }
         const got = self.ColumnIndex(args.At(0)) else fault { return .Err(fault) }
         const done = self.SetValueAt(got, valueValue) else fault { return .Err(fault) }
@@ -581,7 +581,7 @@ struct DaoRecordset implements cells.Handle<DaoRecordset> {
             const done2 = self.RequireTable() else fault { return .Err(fault) }
             discard done2
             if self.Pos() < 0 || self.Pos() >= self.Rows().Size() {
-                return .Err(ScriptFail(3021, i18n.Tr("There is no current record.")))
+                return .Err(ScriptFail(3021, i18n.TrIn("singularity-database", "There is no current record.")))
             }
             self.SetEditMode("edit")
             self.Pending().Clear()
@@ -601,7 +601,7 @@ struct DaoRecordset implements cells.Handle<DaoRecordset> {
             const done2 = self.RequireTable() else fault { return .Err(fault) }
             discard done2
             if self.Pos() < 0 || self.Pos() >= self.Rows().Size() {
-                return .Err(ScriptFail(3021, i18n.Tr("There is no current record.")))
+                return .Err(ScriptFail(3021, i18n.TrIn("singularity-database", "There is no current record.")))
             }
             var failure Option<values.Fault> = .None
             while true {
@@ -658,7 +658,7 @@ struct DaoRecordset implements cells.Handle<DaoRecordset> {
 
     fn RequireTable(self) Result<bool, values.Fault> {
         if !self.HasRowid() || self.Table() == "" {
-            return .Err(ScriptFail(3027, i18n.Tr("The recordset is not updatable.")))
+            return .Err(ScriptFail(3027, i18n.TrIn("singularity-database", "The recordset is not updatable.")))
         }
         .Ok(true)
     }
@@ -748,7 +748,7 @@ struct DaoRecordset implements cells.Handle<DaoRecordset> {
 
     fn Commit(self) Result<bool, values.Fault> {
         if self.EditMode() == "" {
-            return .Err(ScriptFail(3020, i18n.Tr("Update or CancelUpdate without AddNew or Edit.")))
+            return .Err(ScriptFail(3020, i18n.TrIn("singularity-database", "Update or CancelUpdate without AddNew or Edit.")))
         }
         var left Option<values.Fault> = .None
         while true {
@@ -874,7 +874,7 @@ fn NewDaoRecordset(rt ScriptRuntime, source String) Result<DaoRecordset, values.
             } else {
                 const saved = SavedQueriesLoad(rt.Db(), t)
                 if saved.IsNull() {
-                    return .Err(ScriptFail(3078, i18n.Fill1(i18n.Tr("The table or query \"%s\" does not exist."), t)))
+                    return .Err(ScriptFail(3078, i18n.Fill1(i18n.TrIn("singularity-database", "The table or query \"%s\" does not exist."), t)))
                 }
                 made.SetSql(AccessSqlStatement(saved.Sql()))
             }

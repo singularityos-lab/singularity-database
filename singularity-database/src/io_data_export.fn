@@ -136,7 +136,7 @@ fn DataExportFromXml(text String, fallbackName String) Result<cells.List<DataTab
     const list = cells.Handles<DataTable>()
     const doc = xmldoc.Parse(text, xmldoc.NoNet() | xmldoc.NoBlanks())
     if doc.IsNull() {
-        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Couldn't read the XML file.")))
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "Couldn't read the XML file.")))
     }
     const root = doc.Root()
     const tables = cells.TextMap<DataTable>(fn(value DataTable) DataTable { value.Clone() })

@@ -422,7 +422,7 @@ struct ScriptRuntime implements cells.Handle<ScriptRuntime> {
 
     fn FindModule(self, name String) SModule {
         for m in self.Modules().Items() {
-            if strings.Compare(values.AsciiDown(m.Name()), values.AsciiDown(name)) == 0 return m
+            if strings.Compare(values.AsciiDown(m.Name()), values.AsciiDown(name)) == 0 return m.Clone()
         }
         return NoSModule()
     }
@@ -440,7 +440,7 @@ struct ScriptRuntime implements cells.Handle<ScriptRuntime> {
         for m in self.Modules().Items() {
             if strings.StartsWith(m.Name(), "Form_") || strings.StartsWith(m.Name(), "Report_") continue
             const p = m.Find(name, .None)
-            if !p.IsNull() && p.IsPublic() return p
+            if !p.IsNull() && p.IsPublic() return p.Clone()
         }
         return NoSProcedure()
     }
@@ -448,7 +448,7 @@ struct ScriptRuntime implements cells.Handle<ScriptRuntime> {
     fn Call(self, name String, args cells.List<SValue>, me ScriptObject, prefer SModule) Result<SValue, values.Fault> {
         const p = self.FindProcedure(name, prefer)
         if p.IsNull() {
-            return .Err(ScriptFail(35, i18n.Fill1(i18n.Tr("The procedure \"%s\" does not exist."), name)))
+            return .Err(ScriptFail(35, i18n.Fill1(i18n.TrIn("singularity-database", "The procedure \"%s\" does not exist."), name)))
         }
         const items = cells.Handles<SVar>()
         items.Resize(args.Size(), NoSVar())
@@ -568,13 +568,13 @@ struct ScriptRuntime implements cells.Handle<ScriptRuntime> {
         const t = values.Down(typeName)
         if strings.EndsWith(t, "collection") return .Ok(NewSValueObject(NewCollectionObject().base))
         if strings.EndsWith(t, "dictionary") return .Ok(NewSValueObject(NewDictionaryObject().base))
-        return .Err(ScriptFail(429, i18n.Fill1(i18n.Tr("The object type \"%s\" is not available."), typeName)))
+        return .Err(ScriptFail(429, i18n.Fill1(i18n.TrIn("singularity-database", "The object type \"%s\" is not available."), typeName)))
     }
 
     fn Tick(self) Result<bool, values.Fault> {
         self.SetSteps(self.Steps() + 1)
         if self.Steps() > self.MaxSteps() {
-            return .Err(ScriptFail(28, i18n.Tr("The code ran for too long and was stopped.")))
+            return .Err(ScriptFail(28, i18n.TrIn("singularity-database", "The code ran for too long and was stopped.")))
         }
         .Ok(true)
     }
@@ -583,7 +583,7 @@ struct ScriptRuntime implements cells.Handle<ScriptRuntime> {
         self.SetDepth(self.Depth() + 1)
         if self.Depth() > 200 {
             self.SetDepth(self.Depth() - 1)
-            return .Err(ScriptFail(28, i18n.Tr("Out of stack space")))
+            return .Err(ScriptFail(28, i18n.TrIn("singularity-database", "Out of stack space")))
         }
         var left Option<values.Fault> = .None
         while true {
@@ -617,7 +617,7 @@ struct ScriptRuntime implements cells.Handle<ScriptRuntime> {
                 const given = values.ValueOr<SVar>(named.Get(key), NoSVar()) if named.Has(key) else (positional.At(i) if i < positional.Size() else NoSVar())
                 if given.IsNull() || given.Value().Kind() == SKind.Empty && given.IsMissingVar() {
                     if !prm.Optional() {
-                        left = .Some(ScriptFail(449, i18n.Fill2(i18n.Tr("Argument \"%s\" of %s is not optional."), prm.Name(), p.Name())))
+                        left = .Some(ScriptFail(449, i18n.Fill2(i18n.TrIn("singularity-database", "Argument \"%s\" of %s is not optional."), prm.Name(), p.Name())))
                         break
                     }
                     var chosen SValue = NoSValue()
@@ -717,7 +717,7 @@ struct ScriptRuntime implements cells.Handle<ScriptRuntime> {
                     continue
                 }
                 if !labels.Has(target) {
-                    return .Err(ScriptFail(0, i18n.Fill1(i18n.Tr("The label \"%s\" does not exist."), f.GotoLabel())))
+                    return .Err(ScriptFail(0, i18n.Fill1(i18n.TrIn("singularity-database", "The label \"%s\" does not exist."), f.GotoLabel())))
                 }
                 if f.InHandler() && f.GotoLabel() != "" {
                     f.SetInHandler(false)
@@ -1083,7 +1083,7 @@ struct ScriptRuntime implements cells.Handle<ScriptRuntime> {
             }
         }
         if items.IsNull() {
-            return .Err(ScriptFail(451, i18n.Tr("The value cannot be used in For Each.")))
+            return .Err(ScriptFail(451, i18n.TrIn("singularity-database", "The value cannot be used in For Each.")))
         }
         const snapshot = cells.Handles<SValue>()
         snapshot.AddAll(items)
@@ -1139,7 +1139,7 @@ struct ScriptRuntime implements cells.Handle<ScriptRuntime> {
             const v = self.LookupVar(key, f)
             if !v.IsNull() {
                 if v.IsConst() {
-                    return .Err(ScriptFail(0, i18n.Fill1(i18n.Tr("\"%s\" is a constant and cannot be changed."), name)))
+                    return .Err(ScriptFail(0, i18n.Fill1(i18n.TrIn("singularity-database", "\"%s\" is a constant and cannot be changed."), name)))
                 }
                 v.SetValue(valueValue.Clone())
                 return .Ok(true)
@@ -1162,7 +1162,7 @@ struct ScriptRuntime implements cells.Handle<ScriptRuntime> {
                 return .Ok(true)
             }
             if strings.Compare(values.AsciiDown(name), values.AsciiDown("TempVars")) == 0 {
-                return .Err(ScriptFail(0, i18n.Tr("TempVars cannot be replaced.")))
+                return .Err(ScriptFail(0, i18n.TrIn("singularity-database", "TempVars cannot be replaced.")))
             }
             f.Locals().Set(strings.Copy(key), NewSVar(valueValue))
             return .Ok(true)
@@ -1179,7 +1179,7 @@ struct ScriptRuntime implements cells.Handle<ScriptRuntime> {
             }
             const obj = chosen.Clone()
             if obj.Kind() != SKind.Object {
-                return .Err(ScriptFail(424, i18n.Tr("Object required")))
+                return .Err(ScriptFail(424, i18n.TrIn("singularity-database", "Object required")))
             }
             if m.Bang() {
                 const done = obj.Obj().SetBang(m.Name(), valueValue) else fault { return .Err(fault) }
@@ -1251,7 +1251,7 @@ struct ScriptRuntime implements cells.Handle<ScriptRuntime> {
                 }
                 const obj = chosen.Clone()
                 if obj.Kind() != SKind.Object {
-                    return .Err(ScriptFail(424, i18n.Tr("Object required")))
+                    return .Err(ScriptFail(424, i18n.TrIn("singularity-database", "Object required")))
                 }
                 const done = obj.Obj().SetMember(m.Name(), args, valueValue) else fault { return .Err(fault) }
                 discard done
@@ -1271,7 +1271,7 @@ struct ScriptRuntime implements cells.Handle<ScriptRuntime> {
                 return .Ok(true)
             }
         }
-        return .Err(ScriptFail(0, i18n.Tr("This expression cannot be assigned.")))
+        return .Err(ScriptFail(0, i18n.TrIn("singularity-database", "This expression cannot be assigned.")))
     }
 
     fn ArrayIndex(self, arr SArray, args cells.List<SValue>) Result<i32, values.Fault> {
@@ -1286,7 +1286,7 @@ struct ScriptRuntime implements cells.Handle<ScriptRuntime> {
             const got = args.At(k).ToInt() else fault { return .Err(fault) }
             const a = values.IntOfI64(got) - arr.Lower()
             if a < 0 || a >= d {
-                return .Err(ScriptFail(9, i18n.Tr("Subscript out of range")))
+                return .Err(ScriptFail(9, i18n.TrIn("singularity-database", "Subscript out of range")))
             }
             idx += a * mult
             mult *= d
@@ -1296,7 +1296,7 @@ struct ScriptRuntime implements cells.Handle<ScriptRuntime> {
 
     fn WithObject(self, f SFrame) Result<SValue, values.Fault> {
         if f.WithStack().Size() == 0 {
-            return .Err(ScriptFail(0, i18n.Tr("A member starting with \".\" needs a With block.")))
+            return .Err(ScriptFail(0, i18n.TrIn("singularity-database", "A member starting with \".\" needs a With block.")))
         }
         return .Ok(f.WithStack().At(f.WithStack().Size() - 1))
     }
@@ -1369,10 +1369,10 @@ struct ScriptRuntime implements cells.Handle<ScriptRuntime> {
             }
             const obj = chosen.Clone()
             if obj.Kind() == SKind.Nothing {
-                return .Err(ScriptFail(91, i18n.Tr("Object variable not set")))
+                return .Err(ScriptFail(91, i18n.TrIn("singularity-database", "Object variable not set")))
             }
             if obj.Kind() != SKind.Object {
-                return .Err(ScriptFail(424, i18n.Tr("Object required")))
+                return .Err(ScriptFail(424, i18n.TrIn("singularity-database", "Object required")))
             }
             if m.Bang() {
                 const got3 = obj.Obj().Bang(m.Name()) else fault { return .Err(fault) }
@@ -1395,7 +1395,7 @@ struct ScriptRuntime implements cells.Handle<ScriptRuntime> {
             const v = got.Clone()
             return .Ok(NewSValueBool(v.Kind() == SKind.Object && strings.Compare(values.AsciiDown(v.Obj().TypeName()), values.AsciiDown(t.TypeName())) == 0))
         }
-        return .Err(ScriptFail(0, i18n.Tr("Unknown expression.")))
+        return .Err(ScriptFail(0, i18n.TrIn("singularity-database", "Unknown expression.")))
     }
 
     fn EvalName(self, name String, f SFrame) Result<SValue, values.Fault> {
@@ -1406,7 +1406,7 @@ struct ScriptRuntime implements cells.Handle<ScriptRuntime> {
         if ScriptConstantsLookup(key, &c) return .Ok(c)
         if key == "me" {
             if f.Me().IsNull() {
-                return .Err(ScriptFail(0, i18n.Tr("\"Me\" can be used only in form and report code.")))
+                return .Err(ScriptFail(0, i18n.TrIn("singularity-database", "\"Me\" can be used only in form and report code.")))
             }
             return .Ok(NewSValueObject(f.Me()))
         }
@@ -1434,7 +1434,7 @@ struct ScriptRuntime implements cells.Handle<ScriptRuntime> {
         const got = ScriptFunctionsCall(self, f, name, cells.Handles<SArg>(), cells.Handles<SValue>(), &fr) else fault { return .Err(fault) }
         if got return .Ok(fr)
         if f.Strict() {
-            return .Err(ScriptFail(2465, i18n.Fill1(i18n.Tr("The name \"%s\" is not known."), name)))
+            return .Err(ScriptFail(2465, i18n.Fill1(i18n.TrIn("singularity-database", "The name \"%s\" is not known."), name)))
         }
         return .Ok(NewSValueEmpty())
     }
@@ -1526,7 +1526,7 @@ struct ScriptRuntime implements cells.Handle<ScriptRuntime> {
                     return .Ok(got2.Clone())
                 }
                 if args.Size() == 0 return .Ok(v.Value())
-                return .Err(ScriptFail(13, i18n.Fill1(i18n.Tr("\"%s\" is not an array or a function."), name)))
+                return .Err(ScriptFail(13, i18n.Fill1(i18n.TrIn("singularity-database", "\"%s\" is not an array or a function."), name)))
             }
             if !f.Me().IsNull() && f.Me().HasMember(name) {
                 const got = self.EvalArgs(c, f) else fault { return .Err(fault) }
@@ -1595,7 +1595,7 @@ struct ScriptRuntime implements cells.Handle<ScriptRuntime> {
             const got = self.EvalArgs(c, f) else fault { return .Err(fault) }
             const got2 = ScriptFunctionsCall(self, f, name, c.Args(), got, &result) else fault { return .Err(fault) }
             if got2 return .Ok(result)
-            return .Err(ScriptFail(35, i18n.Fill1(i18n.Tr("The function \"%s\" does not exist."), name)))
+            return .Err(ScriptFail(35, i18n.Fill1(i18n.TrIn("singularity-database", "The function \"%s\" does not exist."), name)))
         }
         if c.Target().IsSMember() {
             const m = c.Target().AsSMember()
@@ -1609,10 +1609,10 @@ struct ScriptRuntime implements cells.Handle<ScriptRuntime> {
             }
             const obj = chosen.Clone()
             if obj.Kind() == SKind.Nothing {
-                return .Err(ScriptFail(91, i18n.Tr("Object variable not set")))
+                return .Err(ScriptFail(91, i18n.TrIn("singularity-database", "Object variable not set")))
             }
             if obj.Kind() != SKind.Object {
-                return .Err(ScriptFail(424, i18n.Tr("Object required")))
+                return .Err(ScriptFail(424, i18n.TrIn("singularity-database", "Object required")))
             }
             const got3 = self.EvalArgs(c, f) else fault { return .Err(fault) }
             const args = got3.Clone()
@@ -1641,7 +1641,7 @@ struct ScriptRuntime implements cells.Handle<ScriptRuntime> {
             const got4 = t.Arr().GetAt(got3) else fault { return .Err(fault) }
             return .Ok(got4.Clone())
         }
-        return .Err(ScriptFail(13, i18n.Tr("Type mismatch")))
+        return .Err(ScriptFail(13, i18n.TrIn("singularity-database", "Type mismatch")))
     }
 
     fn Logic(self, op String, l SValue, r SValue) Result<SValue, values.Fault> {
@@ -1755,7 +1755,7 @@ struct ScriptRuntime implements cells.Handle<ScriptRuntime> {
         if op == "+" && l.Kind() == SKind.String && r.Kind() == SKind.String return .Ok(NewSValueStr(l.S() + r.S()))
         if op == "+" && (l.Kind() == SKind.String && !l.LooksNumeric() && r.Kind() != SKind.Date || r.Kind() == SKind.String && !r.LooksNumeric() && l.Kind() != SKind.Date) {
             if l.Kind() == SKind.String && r.Kind() == SKind.String return .Ok(NewSValueStr(l.S() + r.S()))
-            return .Err(ScriptFail(13, i18n.Tr("Type mismatch")))
+            return .Err(ScriptFail(13, i18n.TrIn("singularity-database", "Type mismatch")))
         }
         const dateL = l.Kind() == SKind.Date
         const dateR = r.Kind() == SKind.Date
@@ -1791,7 +1791,7 @@ struct ScriptRuntime implements cells.Handle<ScriptRuntime> {
             const got = r.ToDouble() else fault { return .Err(fault) }
             const den = got
             if den == 0.0 {
-                return .Err(ScriptFail(11, i18n.Tr("Division by zero")))
+                return .Err(ScriptFail(11, i18n.TrIn("singularity-database", "Division by zero")))
             }
             const got2 = l.ToDouble() else fault { return .Err(fault) }
             return .Ok(NewSValueDbl(got2 / den))
@@ -1800,7 +1800,7 @@ struct ScriptRuntime implements cells.Handle<ScriptRuntime> {
             const got = r.ToDouble() else fault { return .Err(fault) }
             const dd = values.LongOfF64(ScriptBankersRound(got))
             if dd == 0 {
-                return .Err(ScriptFail(11, i18n.Tr("Division by zero")))
+                return .Err(ScriptFail(11, i18n.TrIn("singularity-database", "Division by zero")))
             }
             const got2 = l.ToDouble() else fault { return .Err(fault) }
             return .Ok(NewSValueInt(values.LongOfF64(ScriptBankersRound(got2)) / dd))
@@ -1809,7 +1809,7 @@ struct ScriptRuntime implements cells.Handle<ScriptRuntime> {
             const got = r.ToDouble() else fault { return .Err(fault) }
             const md = values.LongOfF64(ScriptBankersRound(got))
             if md == 0 {
-                return .Err(ScriptFail(11, i18n.Tr("Division by zero")))
+                return .Err(ScriptFail(11, i18n.TrIn("singularity-database", "Division by zero")))
             }
             const got2 = l.ToDouble() else fault { return .Err(fault) }
             return .Ok(NewSValueInt(values.LongOfF64(ScriptBankersRound(got2)) % md))
@@ -1819,7 +1819,7 @@ struct ScriptRuntime implements cells.Handle<ScriptRuntime> {
             const got2 = r.ToDouble() else fault { return .Err(fault) }
             return .Ok(NewSValueDbl(numeric.Pow(got, got2)))
         }
-        return .Err(ScriptFail(0, i18n.Fill1(i18n.Tr("Unknown operator \"%s\"."), op)))
+        return .Err(ScriptFail(0, i18n.Fill1(i18n.TrIn("singularity-database", "Unknown operator \"%s\"."), op)))
     }
 }
 
@@ -1993,27 +1993,27 @@ struct scriptHostData {
 
 enum scriptHostSort {
     Plain
-    DbHost(cells.Cell<dbHostData>)
+    ScriptTestHost(cells.Cell<scriptTestHostData>)
 }
 
 methods scriptHostSort {
     fn Clone(self) scriptHostSort {
         match self {
             Plain: .Plain
-            DbHost(held): .DbHost(held.Clone())
+            ScriptTestHost(held): .ScriptTestHost(held.Clone())
         }
     }
 
-    fn asDbHost(self, node ScriptHost) DbHost {
+    fn asScriptTestHost(self, node ScriptHost) ScriptTestHost {
         match self {
-            DbHost(held): DbHost { base = node.Clone() cell = held.Clone() }
-            _: NoDbHost()
+            ScriptTestHost(held): ScriptTestHost { base = node.Clone() cell = held.Clone() }
+            _: NoScriptTestHost()
         }
     }
 
-    fn isDbHost(self) bool {
+    fn isScriptTestHost(self) bool {
         match self {
-            DbHost(_held): true
+            ScriptTestHost(_held): true
             _: false
         }
     }
@@ -2032,41 +2032,41 @@ struct ScriptHost implements cells.Handle<ScriptHost> {
     fn Id(self) u64 { self.cell.Id() }
 
     fn MessageBox(self, prompt String, buttons i32, title String) i32 {
-        if self.IsDbHost() return self.AsDbHost().MessageBox(prompt, buttons, title)
+        if self.IsScriptTestHost() return self.AsScriptTestHost().MessageBox(prompt, buttons, title)
         panic("abstract")
     }
 
     fn InputBox(self, prompt String, title String, defaultValue String) Option<String> {
-        if self.IsDbHost() return self.AsDbHost().InputBox(prompt, title, defaultValue)
+        if self.IsScriptTestHost() return self.AsScriptTestHost().InputBox(prompt, title, defaultValue)
         panic("abstract")
     }
 
     fn RunCommand(self, command String, args cells.List<SValue>, names cells.List<String>) Result<bool, values.Fault> {
-        if self.IsDbHost() return self.AsDbHost().RunCommand(command, args, names)
+        if self.IsScriptTestHost() return self.AsScriptTestHost().RunCommand(command, args, names)
         panic("abstract")
     }
 
     fn FindObject(self, kind String, name String) ScriptObject {
-        if self.IsDbHost() return self.AsDbHost().FindObject(kind, name)
+        if self.IsScriptTestHost() return self.AsScriptTestHost().FindObject(kind, name)
         panic("abstract")
     }
 
     fn OpenObjects(self, kind String) cells.List<String> {
-        if self.IsDbHost() return self.AsDbHost().OpenObjects(kind)
+        if self.IsScriptTestHost() return self.AsScriptTestHost().OpenObjects(kind)
         panic("abstract")
     }
 
     fn DebugPrint(self, text String) void {
-        if self.IsDbHost() {
-            self.AsDbHost().DebugPrint(text)
+        if self.IsScriptTestHost() {
+            self.AsScriptTestHost().DebugPrint(text)
             return
         }
         panic("abstract")
     }
 
-    fn AsDbHost(self) DbHost { self.sort.asDbHost(self) }
+    fn AsScriptTestHost(self) ScriptTestHost { self.sort.asScriptTestHost(self) }
 
-    fn IsDbHost(self) bool { self.sort.isDbHost() }
+    fn IsScriptTestHost(self) bool { self.sort.isScriptTestHost() }
 }
 
 fn NoScriptHost() ScriptHost { ScriptHost { cell = cells.NullCell<scriptHostData>() sort = .Plain } }
@@ -2085,7 +2085,6 @@ struct aggregateProviderData {
 enum aggregateProviderSort {
     Plain
     SpanAggregates(cells.Cell<spanAggregatesData>)
-    FormAggregates(cells.Cell<formAggregatesData>)
 }
 
 methods aggregateProviderSort {
@@ -2093,7 +2092,6 @@ methods aggregateProviderSort {
         match self {
             Plain: .Plain
             SpanAggregates(held): .SpanAggregates(held.Clone())
-            FormAggregates(held): .FormAggregates(held.Clone())
         }
     }
 
@@ -2107,20 +2105,6 @@ methods aggregateProviderSort {
     fn isSpanAggregates(self) bool {
         match self {
             SpanAggregates(_held): true
-            _: false
-        }
-    }
-
-    fn asFormAggregates(self, node AggregateProvider) FormAggregates {
-        match self {
-            FormAggregates(held): FormAggregates { base = node.Clone() cell = held.Clone() }
-            _: NoFormAggregates()
-        }
-    }
-
-    fn isFormAggregates(self) bool {
-        match self {
-            FormAggregates(_held): true
             _: false
         }
     }
@@ -2139,7 +2123,6 @@ struct AggregateProvider implements cells.Handle<AggregateProvider> {
     fn Id(self) u64 { self.cell.Id() }
 
     fn Aggregate(self, function String, argument SExpr, rt ScriptRuntime, frame SFrame, &result SValue) Result<bool, values.Fault> {
-        if self.IsFormAggregates() return self.AsFormAggregates().Aggregate(function, argument, rt, frame, &result)
         if self.IsSpanAggregates() return self.AsSpanAggregates().Aggregate(function, argument, rt, frame, &result)
         panic("abstract")
     }
@@ -2147,10 +2130,6 @@ struct AggregateProvider implements cells.Handle<AggregateProvider> {
     fn AsSpanAggregates(self) SpanAggregates { self.sort.asSpanAggregates(self) }
 
     fn IsSpanAggregates(self) bool { self.sort.isSpanAggregates() }
-
-    fn AsFormAggregates(self) FormAggregates { self.sort.asFormAggregates(self) }
-
-    fn IsFormAggregates(self) bool { self.sort.isFormAggregates() }
 }
 
 fn NoAggregateProvider() AggregateProvider { AggregateProvider { cell = cells.NullCell<aggregateProviderData>() sort = .Plain } }

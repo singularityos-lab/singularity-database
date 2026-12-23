@@ -345,7 +345,7 @@ fn PerformanceAnalyzerRun(db Database) cells.List<AnalyzerItem> {
         }
         if db.IsLinked(t) continue
         if def.PrimaryKey().Size() == 0 {
-            items.Add(NewAnalyzerItem("recommendation", t, i18n.Fill1(i18n.Tr("\"%s\" has no primary key. A key makes records easy to find and relate."), t)))
+            items.Add(NewAnalyzerItem("recommendation", t, i18n.Fill1(i18n.TrIn("singularity-database", "\"%s\" has no primary key. A key makes records easy to find and relate."), t)))
         }
         const indexedFirst = cells.TextSet()
         for ix in def.Indexes().Items() {
@@ -360,7 +360,7 @@ fn PerformanceAnalyzerRun(db Database) cells.List<AnalyzerItem> {
         }
         for r in def.EffectiveRelationships().Items() {
             if r.Columns().Size() == 0 || indexedFirst.Has(platform.CaseFold(r.Columns().At(0))) continue
-            const it = NewAnalyzerItem("recommendation", t, i18n.Fill3(i18n.Tr("Index \"%s\" in \"%s\": it links to \"%s\" and is used in joins."), r.Columns().At(0), t, r.RefTable()))
+            const it = NewAnalyzerItem("recommendation", t, i18n.Fill3(i18n.TrIn("singularity-database", "Index \"%s\" in \"%s\": it links to \"%s\" and is used in joins."), r.Columns().At(0), t, r.RefTable()))
             it.SetFixSql("CREATE INDEX " + SqlQuoteIdent("idx_" + t + "_" + r.Columns().At(0)) + " ON " + SqlQuoteIdent(t) + " (" + SqlQuoteIdent(r.Columns().At(0)) + ")")
             items.Add(it.Clone())
             discard indexedFirst.Add(platform.CaseFold(r.Columns().At(0)))
@@ -376,13 +376,13 @@ fn PerformanceAnalyzerRun(db Database) cells.List<AnalyzerItem> {
                 }
                 const distinct = got
                 if distinct > 0 && distinct <= 12 && rows >= i64.From(20) * distinct {
-                    items.Add(NewAnalyzerItem("idea", t, i18n.Fill2(i18n.Tr("\"%s\" repeats only %lld different values: a lookup table or a choice list would keep them consistent."), f2.Name(), format.I64(distinct))))
+                    items.Add(NewAnalyzerItem("idea", t, i18n.Fill2(i18n.TrIn("singularity-database", "\"%s\" repeats only %lld different values: a lookup table or a choice list would keep them consistent."), f2.Name(), format.I64(distinct))))
                 }
                 break
             }
         }
         if def.Fields().Size() > 60 {
-            items.Add(NewAnalyzerItem("idea", t, i18n.Fill2(i18n.Tr("\"%s\" has %d fields. Splitting it into related tables is usually easier to maintain."), t, format.I32(def.Fields().Size()))))
+            items.Add(NewAnalyzerItem("idea", t, i18n.Fill2(i18n.TrIn("singularity-database", "\"%s\" has %d fields. Splitting it into related tables is usually easier to maintain."), t, format.I32(def.Fields().Size()))))
         }
     }
     for q in db.ViewNames().Items() {
@@ -398,7 +398,7 @@ fn PerformanceAnalyzerRun(db Database) cells.List<AnalyzerItem> {
             for r in plan.Rows().Items() {
                 const detail = r.Get(r.Values().Size() - 1).ToString()
                 if strings.StartsWith(detail, "SCAN ") && !strings.Contains(detail, "USING") && strings.Contains(detail, " ") && plan.Rows().Size() > 1 {
-                    items.Add(NewAnalyzerItem("idea", q, i18n.Fill2(i18n.Tr("The query \"%s\" reads every row of %s. An index on the joined or filtered fields can speed it up."), q, cells.Substring(detail, 5, -1))))
+                    items.Add(NewAnalyzerItem("idea", q, i18n.Fill2(i18n.TrIn("singularity-database", "The query \"%s\" reads every row of %s. An index on the joined or filtered fields can speed it up."), q, cells.Substring(detail, 5, -1))))
                     break
                 }
             }
@@ -406,7 +406,7 @@ fn PerformanceAnalyzerRun(db Database) cells.List<AnalyzerItem> {
         }
         match failure {
             Some(e): {
-                items.Add(NewAnalyzerItem("recommendation", q, i18n.Fill2(i18n.Tr("The query \"%s\" does not run: %s"), q, e.Message)))
+                items.Add(NewAnalyzerItem("recommendation", q, i18n.Fill2(i18n.TrIn("singularity-database", "The query \"%s\" does not run: %s"), q, e.Message)))
             }
             None: {}
         }
@@ -419,7 +419,7 @@ fn PerformanceAnalyzerRun(db Database) cells.List<AnalyzerItem> {
         }
         const fk = got.Clone()
         if fk.Rows().Size() > 0 {
-            items.Add(NewAnalyzerItem("recommendation", "", i18n.Fill1(i18n.TrN("%d record breaks a relationship.", "%d records break relationships.", fk.Rows().Size()), format.I32(fk.Rows().Size()))))
+            items.Add(NewAnalyzerItem("recommendation", "", i18n.Fill1(i18n.TrNIn("singularity-database", "%d record breaks a relationship.", "%d records break relationships.", fk.Rows().Size()), format.I32(fk.Rows().Size()))))
         }
         break
     }
@@ -491,79 +491,79 @@ fn DocumenterBuild(db Database, kinds cells.List<String>, &docDb Database) Resul
         for t in db.TableNames().Items() {
             const got2 = db.LoadTable(t) else fault { return .Err(fault) }
             const def = got2.Clone()
-            const done2 = DocumenterPut(docDb, &seq, i18n.Tr("Table"), t, i18n.Tr("Properties"), i18n.Tr("Records"), format.I64(db.CountRows(t))) else fault { return .Err(fault) }
+            const done2 = DocumenterPut(docDb, &seq, i18n.TrIn("singularity-database", "Table"), t, i18n.TrIn("singularity-database", "Properties"), i18n.TrIn("singularity-database", "Records"), format.I64(db.CountRows(t))) else fault { return .Err(fault) }
             discard done2
             if def.Description() != "" {
-                const done3 = DocumenterPut(docDb, &seq, i18n.Tr("Table"), t, i18n.Tr("Properties"), i18n.Tr("Description"), def.Description()) else fault { return .Err(fault) }
+                const done3 = DocumenterPut(docDb, &seq, i18n.TrIn("singularity-database", "Table"), t, i18n.TrIn("singularity-database", "Properties"), i18n.TrIn("singularity-database", "Description"), def.Description()) else fault { return .Err(fault) }
                 discard done3
             }
             if def.LinkPath() != "" {
-                const done3 = DocumenterPut(docDb, &seq, i18n.Tr("Table"), t, i18n.Tr("Properties"), i18n.Tr("Linked To"), def.LinkPath()) else fault { return .Err(fault) }
+                const done3 = DocumenterPut(docDb, &seq, i18n.TrIn("singularity-database", "Table"), t, i18n.TrIn("singularity-database", "Properties"), i18n.TrIn("singularity-database", "Linked To"), def.LinkPath()) else fault { return .Err(fault) }
                 discard done3
             }
             if def.ValidationRule() != "" {
-                const done3 = DocumenterPut(docDb, &seq, i18n.Tr("Table"), t, i18n.Tr("Properties"), i18n.Tr("Validation Rule"), def.ValidationRule()) else fault { return .Err(fault) }
+                const done3 = DocumenterPut(docDb, &seq, i18n.TrIn("singularity-database", "Table"), t, i18n.TrIn("singularity-database", "Properties"), i18n.TrIn("singularity-database", "Validation Rule"), def.ValidationRule()) else fault { return .Err(fault) }
                 discard done3
             }
             for f in def.Fields().Items() {
-                var props = cells.TextsOf([i18n.Fill1(i18n.Tr("Calculated: %s"), f.Expression()) if f.IsCalculated() else f.FieldType().Label()])
+                var props = cells.TextsOf([i18n.Fill1(i18n.TrIn("singularity-database", "Calculated: %s"), f.Expression()) if f.IsCalculated() else f.FieldType().Label()])
                 if f.PrimaryKey() {
-                    props.Add(i18n.Tr("Primary Key"))
+                    props.Add(i18n.TrIn("singularity-database", "Primary Key"))
                 }
                 if f.Required() {
-                    props.Add(i18n.Tr("Required"))
+                    props.Add(i18n.TrIn("singularity-database", "Required"))
                 }
                 if f.Unique() {
-                    props.Add(i18n.Tr("Unique"))
+                    props.Add(i18n.TrIn("singularity-database", "Unique"))
                 }
                 if f.Indexed() {
-                    props.Add(i18n.Tr("Indexed"))
+                    props.Add(i18n.TrIn("singularity-database", "Indexed"))
                 }
                 if f.MaxLength() > 0 {
-                    props.Add(i18n.Fill1(i18n.Tr("Size %d"), format.I32(f.MaxLength())))
+                    props.Add(i18n.Fill1(i18n.TrIn("singularity-database", "Size %d"), format.I32(f.MaxLength())))
                 }
                 if f.DefaultValue() != "" {
-                    props.Add(i18n.Fill1(i18n.Tr("Default %s"), f.DefaultValue()))
+                    props.Add(i18n.Fill1(i18n.TrIn("singularity-database", "Default %s"), f.DefaultValue()))
                 }
                 if f.Format() != "" {
-                    props.Add(i18n.Fill1(i18n.Tr("Format %s"), f.Format()))
+                    props.Add(i18n.Fill1(i18n.TrIn("singularity-database", "Format %s"), f.Format()))
                 }
                 if f.InputMask() != "" {
-                    props.Add(i18n.Fill1(i18n.Tr("Input Mask %s"), f.InputMask()))
+                    props.Add(i18n.Fill1(i18n.TrIn("singularity-database", "Input Mask %s"), f.InputMask()))
                 }
                 if f.Caption() != "" {
-                    props.Add(i18n.Fill1(i18n.Tr("Caption %s"), f.Caption()))
+                    props.Add(i18n.Fill1(i18n.TrIn("singularity-database", "Caption %s"), f.Caption()))
                 }
                 if f.ValidationRule() != "" || f.Validation() != "" {
-                    props.Add(i18n.Fill1(i18n.Tr("Validation %s"), (f.ValidationRule() if f.ValidationRule() != "" else f.Validation())))
+                    props.Add(i18n.Fill1(i18n.TrIn("singularity-database", "Validation %s"), (f.ValidationRule() if f.ValidationRule() != "" else f.Validation())))
                 }
                 if f.MultiValue() {
-                    props.Add(i18n.Tr("Multiple Values"))
+                    props.Add(i18n.TrIn("singularity-database", "Multiple Values"))
                 }
                 if f.FieldType() == FieldType.Choice {
                     props.Add(cells.Join(", ", f.Choices()))
                 }
                 if f.FieldType() == FieldType.Lookup {
-                    props.Add(i18n.Fill2(i18n.Tr("Lookup %s.%s"), f.LookupTable(), f.LookupField()))
+                    props.Add(i18n.Fill2(i18n.TrIn("singularity-database", "Lookup %s.%s"), f.LookupTable(), f.LookupField()))
                 }
                 if f.Description() != "" {
                     props.Add(f.Description())
                 }
-                const done3 = DocumenterPut(docDb, &seq, i18n.Tr("Table"), t, i18n.Tr("Fields"), f.Name(), cells.Join("; ", props)) else fault { return .Err(fault) }
+                const done3 = DocumenterPut(docDb, &seq, i18n.TrIn("singularity-database", "Table"), t, i18n.TrIn("singularity-database", "Fields"), f.Name(), cells.Join("; ", props)) else fault { return .Err(fault) }
                 discard done3
             }
             for ix in def.Indexes().Items() {
-                const done3 = DocumenterPut(docDb, &seq, i18n.Tr("Table"), t, i18n.Tr("Indexes"), ix.Name(), (i18n.Tr("Unique: ") if ix.Unique() else "") + cells.Join(", ", ix.Columns())) else fault { return .Err(fault) }
+                const done3 = DocumenterPut(docDb, &seq, i18n.TrIn("singularity-database", "Table"), t, i18n.TrIn("singularity-database", "Indexes"), ix.Name(), (i18n.TrIn("singularity-database", "Unique: ") if ix.Unique() else "") + cells.Join(", ", ix.Columns())) else fault { return .Err(fault) }
                 discard done3
             }
             for r in def.EffectiveRelationships().Items() {
-                const done3 = DocumenterPut(docDb, &seq, i18n.Tr("Table"), t, i18n.Tr("Relationships"), cells.Join(", ", r.Columns()) + " > " + r.RefTable(), cells.Join(", ", r.RefColumns()) + ("; " + i18n.Tr("Enforced") if r.Enforce() else "")) else fault { return .Err(fault) }
+                const done3 = DocumenterPut(docDb, &seq, i18n.TrIn("singularity-database", "Table"), t, i18n.TrIn("singularity-database", "Relationships"), cells.Join(", ", r.Columns()) + " > " + r.RefTable(), cells.Join(", ", r.RefColumns()) + ("; " + i18n.TrIn("singularity-database", "Enforced") if r.Enforce() else "")) else fault { return .Err(fault) }
                 discard done3
             }
             const table = DataMacrosLoad(db, t)
             for key in table.Keys().Items() {
                 const entry = table.At(key)
-                const done3 = DocumenterPut(docDb, &seq, i18n.Tr("Table"), t, i18n.Tr("Data Macros"), DataMacrosEventLabel(key), i18n.Fill1(i18n.TrN("%d action", "%d actions", entry.Items().Size()), format.I32(entry.Items().Size()))) else fault { return .Err(fault) }
+                const done3 = DocumenterPut(docDb, &seq, i18n.TrIn("singularity-database", "Table"), t, i18n.TrIn("singularity-database", "Data Macros"), DataMacrosEventLabel(key), i18n.Fill1(i18n.TrNIn("singularity-database", "%d action", "%d actions", entry.Items().Size()), format.I32(entry.Items().Size()))) else fault { return .Err(fault) }
                 discard done3
             }
         }
@@ -574,12 +574,12 @@ fn DocumenterBuild(db Database, kinds cells.List<String>, &docDb Database) Resul
         for q in names.Items() {
             const sq = SavedQueriesLoad(db, q)
             if sq.IsNull() continue
-            const done2 = DocumenterPut(docDb, &seq, i18n.Tr("Query"), q, i18n.Tr("Properties"), i18n.Tr("Type"), sq.Kind()) else fault { return .Err(fault) }
+            const done2 = DocumenterPut(docDb, &seq, i18n.TrIn("singularity-database", "Query"), q, i18n.TrIn("singularity-database", "Properties"), i18n.TrIn("singularity-database", "Type"), sq.Kind()) else fault { return .Err(fault) }
             discard done2
-            const done3 = DocumenterPut(docDb, &seq, i18n.Tr("Query"), q, i18n.Tr("SQL"), "", sq.Sql()) else fault { return .Err(fault) }
+            const done3 = DocumenterPut(docDb, &seq, i18n.TrIn("singularity-database", "Query"), q, i18n.TrIn("singularity-database", "SQL"), "", sq.Sql()) else fault { return .Err(fault) }
             discard done3
             for p in QueryPrepFindParameters(db, sq.Sql(), cells.NullList<QueryParam>()).Items() {
-                const done4 = DocumenterPut(docDb, &seq, i18n.Tr("Query"), q, i18n.Tr("Parameters"), p.Name(), p.TypeName()) else fault { return .Err(fault) }
+                const done4 = DocumenterPut(docDb, &seq, i18n.TrIn("singularity-database", "Query"), q, i18n.TrIn("singularity-database", "Parameters"), p.Name(), p.TypeName()) else fault { return .Err(fault) }
                 discard done4
             }
         }
@@ -588,24 +588,24 @@ fn DocumenterBuild(db Database, kinds cells.List<String>, &docDb Database) Resul
         for f in db.ObjectNames("form:").Items() {
             const fd = FormDefFromJson(f, db.GetMeta("form:" + f))
             if fd.IsNull() continue
-            const done2 = DocumenterPut(docDb, &seq, i18n.Tr("Form"), f, i18n.Tr("Properties"), i18n.Tr("Record Source"), fd.Source()) else fault { return .Err(fault) }
+            const done2 = DocumenterPut(docDb, &seq, i18n.TrIn("singularity-database", "Form"), f, i18n.TrIn("singularity-database", "Properties"), i18n.TrIn("singularity-database", "Record Source"), fd.Source()) else fault { return .Err(fault) }
             discard done2
-            const done3 = DocumenterPut(docDb, &seq, i18n.Tr("Form"), f, i18n.Tr("Properties"), i18n.Tr("Default View"), fd.DefaultView()) else fault { return .Err(fault) }
+            const done3 = DocumenterPut(docDb, &seq, i18n.TrIn("singularity-database", "Form"), f, i18n.TrIn("singularity-database", "Properties"), i18n.TrIn("singularity-database", "Default View"), fd.DefaultView()) else fault { return .Err(fault) }
             discard done3
             for e in fd.Events().Entries().Items() {
-                const done4 = DocumenterPut(docDb, &seq, i18n.Tr("Form"), f, i18n.Tr("Events"), e.Key(), i18n.Tr("[Embedded Macro]") if strings.StartsWith(e.Value(), "{") else e.Value()) else fault { return .Err(fault) }
+                const done4 = DocumenterPut(docDb, &seq, i18n.TrIn("singularity-database", "Form"), f, i18n.TrIn("singularity-database", "Events"), e.Key(), i18n.TrIn("singularity-database", "[Embedded Macro]") if strings.StartsWith(e.Value(), "{") else e.Value()) else fault { return .Err(fault) }
                 discard done4
             }
             for c in fd.Controls().Items() {
-                var detail = c.Kind().Label() + "; " + (c.Field() if c.Field() != "" else i18n.Tr("Unbound"))
+                var detail = c.Kind().Label() + "; " + (c.Field() if c.Field() != "" else i18n.TrIn("singularity-database", "Unbound"))
                 for e2 in c.Events().Entries().Items() {
-                    detail += "; " + e2.Key() + ": " + (i18n.Tr("[Embedded Macro]") if strings.StartsWith(e2.Value(), "{") else e2.Value())
+                    detail += "; " + e2.Key() + ": " + (i18n.TrIn("singularity-database", "[Embedded Macro]") if strings.StartsWith(e2.Value(), "{") else e2.Value())
                 }
-                const done4 = DocumenterPut(docDb, &seq, i18n.Tr("Form"), f, i18n.Tr("Controls"), c.DisplayName(), detail) else fault { return .Err(fault) }
+                const done4 = DocumenterPut(docDb, &seq, i18n.TrIn("singularity-database", "Form"), f, i18n.TrIn("singularity-database", "Controls"), c.DisplayName(), detail) else fault { return .Err(fault) }
                 discard done4
             }
             if cells.Strip(fd.Code()) != "" {
-                const done4 = DocumenterPut(docDb, &seq, i18n.Tr("Form"), f, i18n.Tr("Code"), "", fd.Code()) else fault { return .Err(fault) }
+                const done4 = DocumenterPut(docDb, &seq, i18n.TrIn("singularity-database", "Form"), f, i18n.TrIn("singularity-database", "Code"), "", fd.Code()) else fault { return .Err(fault) }
                 discard done4
             }
         }
@@ -614,18 +614,18 @@ fn DocumenterBuild(db Database, kinds cells.List<String>, &docDb Database) Resul
         for r in db.ObjectNames("report:").Items() {
             const rd = ReportDefFromJson(r, db.GetMeta("report:" + r))
             if rd.IsNull() continue
-            const done2 = DocumenterPut(docDb, &seq, i18n.Tr("Report"), r, i18n.Tr("Properties"), i18n.Tr("Record Source"), rd.Source()) else fault { return .Err(fault) }
+            const done2 = DocumenterPut(docDb, &seq, i18n.TrIn("singularity-database", "Report"), r, i18n.TrIn("singularity-database", "Properties"), i18n.TrIn("singularity-database", "Record Source"), rd.Source()) else fault { return .Err(fault) }
             discard done2
             for g in rd.Groups().Items() {
-                const done3 = DocumenterPut(docDb, &seq, i18n.Tr("Report"), r, i18n.Tr("Grouping"), g.Field(), g.IntervalLabel()) else fault { return .Err(fault) }
+                const done3 = DocumenterPut(docDb, &seq, i18n.TrIn("singularity-database", "Report"), r, i18n.TrIn("singularity-database", "Grouping"), g.Field(), g.IntervalLabel()) else fault { return .Err(fault) }
                 discard done3
             }
             for c in rd.Controls().Items() {
-                const done3 = DocumenterPut(docDb, &seq, i18n.Tr("Report"), r, i18n.Tr("Controls"), c.Name(), c.Kind() + "; " + (c.Caption() if c.Kind() == "label" else c.Source())) else fault { return .Err(fault) }
+                const done3 = DocumenterPut(docDb, &seq, i18n.TrIn("singularity-database", "Report"), r, i18n.TrIn("singularity-database", "Controls"), c.Name(), c.Kind() + "; " + (c.Caption() if c.Kind() == "label" else c.Source())) else fault { return .Err(fault) }
                 discard done3
             }
             for c2 in rd.Columns().Items() {
-                const done3 = DocumenterPut(docDb, &seq, i18n.Tr("Report"), r, i18n.Tr("Columns"), c2.Label(), c2.Field()) else fault { return .Err(fault) }
+                const done3 = DocumenterPut(docDb, &seq, i18n.TrIn("singularity-database", "Report"), r, i18n.TrIn("singularity-database", "Columns"), c2.Label(), c2.Field()) else fault { return .Err(fault) }
                 discard done3
             }
         }
@@ -643,7 +643,7 @@ fn DocumenterBuild(db Database, kinds cells.List<String>, &docDb Database) Resul
                     }
                 }
                 k += 1
-                const done2 = DocumenterPut(docDb, &seq, i18n.Tr("Macro"), m, i18n.Tr("Actions"), format.I32(k) + ". " + (it.Action() if it.Kind() == "action" else it.Kind()), (i18n.Fill1(i18n.Tr("If %s: "), it.Condition()) if it.Condition() != "" else "") + args) else fault { return .Err(fault) }
+                const done2 = DocumenterPut(docDb, &seq, i18n.TrIn("singularity-database", "Macro"), m, i18n.TrIn("singularity-database", "Actions"), format.I32(k) + ". " + (it.Action() if it.Kind() == "action" else it.Kind()), (i18n.Fill1(i18n.TrIn("singularity-database", "If %s: "), it.Condition()) if it.Condition() != "" else "") + args) else fault { return .Err(fault) }
                 discard done2
             }
         }
@@ -660,7 +660,7 @@ fn DocumenterBuild(db Database, kinds cells.List<String>, &docDb Database) Resul
                 }
                 const mod = got2.Clone()
                 for p in mod.Procedures().Items() {
-                    const done2 = DocumenterPut(docDb, &seq, i18n.Tr("Module"), m, i18n.Tr("Procedures"), p.Name(), ("Function" if p.Kind() == "function" else "Sub") + ("" if p.IsPublic() else " (Private)")) else fault {
+                    const done2 = DocumenterPut(docDb, &seq, i18n.TrIn("singularity-database", "Module"), m, i18n.TrIn("singularity-database", "Procedures"), p.Name(), ("Function" if p.Kind() == "function" else "Sub") + ("" if p.IsPublic() else " (Private)")) else fault {
                         failure = .Some(fault)
                         break
                     }
@@ -671,7 +671,7 @@ fn DocumenterBuild(db Database, kinds cells.List<String>, &docDb Database) Resul
             }
             match failure {
                 Some(e): {
-                    const done2 = DocumenterPut(docDb, &seq, i18n.Tr("Module"), m, i18n.Tr("Procedures"), i18n.Tr("Error"), e.Message) else fault { return .Err(fault) }
+                    const done2 = DocumenterPut(docDb, &seq, i18n.TrIn("singularity-database", "Module"), m, i18n.TrIn("singularity-database", "Procedures"), i18n.TrIn("singularity-database", "Error"), e.Message) else fault { return .Err(fault) }
                     discard done2
                 }
                 None: {}
@@ -679,15 +679,15 @@ fn DocumenterBuild(db Database, kinds cells.List<String>, &docDb Database) Resul
         }
     }
     const r = NewReportDef()
-    r.SetName(i18n.Tr("Database Documenter"))
+    r.SetName(i18n.TrIn("singularity-database", "Database Documenter"))
     r.SetSource("Documentation")
-    r.SetTitle(i18n.Tr("Database Documenter"))
+    r.SetTitle(i18n.TrIn("singularity-database", "Database Documenter"))
     r.SetSubtitle(db.DisplayName())
-    const c1 = NewReportColumn("Section", i18n.Tr("Section"))
+    const c1 = NewReportColumn("Section", i18n.TrIn("singularity-database", "Section"))
     c1.SetWidth(1.0)
-    const c2 = NewReportColumn("Item", i18n.Tr("Item"))
+    const c2 = NewReportColumn("Item", i18n.TrIn("singularity-database", "Item"))
     c2.SetWidth(1.3)
-    const c3 = NewReportColumn("Detail", i18n.Tr("Detail"))
+    const c3 = NewReportColumn("Detail", i18n.TrIn("singularity-database", "Detail"))
     c3.SetWidth(3.0)
     r.Columns().Add(c1.Clone())
     r.Columns().Add(c2.Clone())

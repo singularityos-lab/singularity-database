@@ -182,7 +182,7 @@ struct MyReader implements cells.Handle<MyReader> {
 
     fn Need(self, n i32) Result<bool, values.Fault> {
         if n < 0 || i64.From(self.Pos()) + i64.From(n) > i64.From(self.Data().Size()) {
-            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.Tr("The server sent a truncated packet.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.TrIn("singularity-database", "The server sent a truncated packet.")))
         }
         .Ok(true)
     }
@@ -248,7 +248,7 @@ struct MyReader implements cells.Handle<MyReader> {
             const got2 = self.U64() else fault { return .Err(fault) }
             return .Ok(got2)
         }
-        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.Tr("The server sent an invalid length.")))
+        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.TrIn("singularity-database", "The server sent an invalid length.")))
     }
 
     fn Take(self, n i32) Result<values.Octets, values.Fault> {
@@ -264,7 +264,7 @@ struct MyReader implements cells.Handle<MyReader> {
         const n = got
         if self.LastNull() return .Ok(values.NoOctets())
         if n > values.UlongOfI32(2147483647) {
-            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.Tr("The server sent a truncated packet.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.TrIn("singularity-database", "The server sent a truncated packet.")))
         }
         const got2 = self.Take(values.IntOfU64(n)) else fault { return .Err(fault) }
         return .Ok(got2.Clone())
@@ -405,7 +405,7 @@ fn MyCodecFrame(payload values.Octets, &seq u8) values.Octets {
     var pos = 0
     while true {
         const len = numeric.MinInt(MyCodecMaxPayload(), payload.Size() - pos)
-        const hdr = values.OctetsOfInts([i32.From(values.ByteOfI32(len & 0xff)), i32.From(values.ByteOfI32((len >> 8) & 0xff)), i32.From(values.ByteOfI32((len >> 16) & 0xff)), i32.From(seq)])
+        const hdr = values.OctetsOfInts([i32.From(values.ByteOfI32(len & 0xff)), i32.From(values.ByteOfI32((len >> 8) & 0xff)), i32.From(values.ByteOfI32((len >> 16) & 0xff)), i32.From(seq + 0)])
         seq = values.ByteOfI32(i32.From((seq + 0)) + 1)
         outB.AddAll(hdr)
         if len > 0 {
@@ -418,7 +418,7 @@ fn MyCodecFrame(payload values.Octets, &seq u8) values.Octets {
 }
 
 fn MyCodecDeframe(stream values.Octets, &consumed i32) Result<cells.List<values.Octets>, values.Fault> {
-    const list = cells.Handles<values.Octets>()
+    const list = cells.NewList<values.Octets>(fn(value values.Octets) values.Octets { value.Clone() }, fn(left values.Octets, right values.Octets) bool { false })
     var pos = 0
     consumed = 0
     var cur = values.NewOctets(0)
@@ -439,7 +439,7 @@ fn MyCodecDeframe(stream values.Octets, &consumed i32) Result<cells.List<values.
 fn MyCodecDigest(typeValue platform.ChecksumType, data values.Octets) values.Octets {
     const c = platform.NewChecksum(typeValue)
     c.Update(data, data.Size())
-    var len = 20 if typeValue == platform.ChecksumType.Sha1 else 32
+    var len u64 = 20 if typeValue == platform.ChecksumType.Sha1 else 32
     const outB = values.NewOctets(values.IntOfU64(len))
     const digest = c.GetDigest()
     outB.Write(0, digest, 0, digest.Size())
@@ -605,7 +605,7 @@ fn MyCodecDecodeBinary(c MyColumnDef, r MyReader) Result<DbValue, values.Fault> 
     if subject == 8 {
         const got = r.U64() else fault { return .Err(fault) }
         const ll = got
-        if unsigned && ll > values.UlongOfI64(9223372036854775807) return .Ok(NewDbValueText(format.U64(ll)))
+        if unsigned && ll > values.UlongOfI64(values.HighestLong()) return .Ok(NewDbValueText(format.U64(ll)))
         return .Ok(NewDbValueInt(values.LongOfU64(ll)))
     }
     if subject == 4 {
@@ -894,7 +894,7 @@ struct MyBigNum implements cells.Handle<MyBigNum> {
         const outB = values.NewOctets(len)
         for k in range(0, len, 1) {
             const limb = k / 4
-            const v = values.ByteOfU32((self.W().At(limb) >> values.UintOfI32(k % 4 * 8)) & 0xff) if limb < self.W().Size() else 0
+            const v u8 = values.ByteOfU32((self.W().At(limb) >> values.UintOfI32(k % 4 * 8)) & 0xff) if limb < self.W().Size() else 0
             outB.Set(len - 1 - k, v)
         }
         return outB.Copy()
@@ -1071,19 +1071,19 @@ fn NewMyRsa() MyRsa {
 
 fn MyRsaDerLen(d values.Octets, &pos i32) Result<i32, values.Fault> {
     if pos >= d.Size() {
-        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.Tr("The server public key is not valid.")))
+        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.TrIn("singularity-database", "The server public key is not valid.")))
     }
-    const before = pos
+    const before = (pos + 0)
     pos += 1
     const first = i32.From(d.At(before))
     if first < 0x80 return .Ok(first)
     const n = first & 0x7f
     if n > 3 || pos + n > d.Size() {
-        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.Tr("The server public key is not valid.")))
+        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.TrIn("singularity-database", "The server public key is not valid.")))
     }
     var len = 0
     for i in range(0, n, 1) {
-        const before2 = pos
+        const before2 = (pos + 0)
         pos += 1
         len = values.ShlI32(len, 8) | i32.From(d.At(before2))
     }
@@ -1092,13 +1092,13 @@ fn MyRsaDerLen(d values.Octets, &pos i32) Result<i32, values.Fault> {
 
 fn MyRsaDerTake(d values.Octets, &pos i32, tag u8) Result<values.Octets, values.Fault> {
     if pos >= d.Size() || i32.From(d.At(pos)) != i32.From(tag) {
-        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.Tr("The server public key is not valid.")))
+        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.TrIn("singularity-database", "The server public key is not valid.")))
     }
     pos += 1
     const got = MyRsaDerLen(d, &pos) else fault { return .Err(fault) }
     const len = got
-    if i64.From(pos) + i64.From(len) > i64.From(d.Size()) {
-        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.Tr("The server public key is not valid.")))
+    if i64.From(pos + 0) + i64.From(len) > i64.From(d.Size()) {
+        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.TrIn("singularity-database", "The server public key is not valid.")))
     }
     const outB = d.Slice(pos, pos + len)
     pos += len
@@ -1135,7 +1135,7 @@ fn MyRsaParsePublicKey(pem String, &modulus values.Octets, &exponent values.Octe
         const got3 = MyRsaDerTake(spki, &p, 0x03) else fault { return .Err(fault) }
         const bitstr = got3.Clone()
         if bitstr.Size() < 2 {
-            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.Tr("The server public key is not valid.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.TrIn("singularity-database", "The server public key is not valid.")))
         }
         const inner = bitstr.Slice(1, bitstr.Size())
         var q = 0
@@ -1178,7 +1178,7 @@ fn MyRsaRandomBytes(n i32) values.Octets {
 fn MyRsaOaepPad(message values.Octets, k i32, seed values.Octets) Result<values.Octets, values.Fault> {
     const hlen = 20
     if message.Size() > k - 2 * hlen - 2 {
-        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.AUTH", i18n.Tr("The password is too long for the server key.")))
+        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.AUTH", i18n.TrIn("singularity-database", "The password is too long for the server key.")))
     }
     const lhash = MyCodecDigest(platform.ChecksumType.Sha1, values.NewOctets(0))
     const dbLen = k - hlen - 1
@@ -1558,7 +1558,7 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
             const n = got
             if n <= 0 {
                 self.base.SetConnected(false)
-                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Tr("The server closed the connection.")))
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.TrIn("singularity-database", "The server closed the connection.")))
             }
             self.Rbuf().Write(self.Rlen(), tmp, 0, values.IntOfI64(n))
             self.SetRlen(self.Rlen() + values.IntOfI64(n))
@@ -1639,7 +1639,7 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
         }
         match failure {
             Some(e): {
-                return values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.Tr("The server sent an invalid error packet."))
+                return values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.TrIn("singularity-database", "The server sent an invalid error packet."))
             }
             None: {}
         }
@@ -1692,7 +1692,7 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
     fn Open(self, pw Option<String>, cancellable streams.Cancellable) Result<bool, values.Fault> {
         self.SetPassword(cells.Or(pw, ""))
         const client = streams.NewSocketClient()
-        client.Timeout = values.UintOfI32(self.base.Config().ConnectTimeout()) if self.base.Config().ConnectTimeout() > 0 else 10
+        client.SetTimeout(values.UintOfI32(self.base.Config().ConnectTimeout()) if self.base.Config().ConnectTimeout() > 0 else 10)
         var failure Option<values.Fault> = .None
         while true {
             if self.base.Config().SocketPath() != "" {
@@ -1717,7 +1717,7 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
         }
         match failure {
             Some(e): {
-                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill1(i18n.Tr("Can't reach the server: %s"), e.Message)))
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill1(i18n.TrIn("singularity-database", "Can't reach the server: %s"), e.Message)))
             }
             None: {}
         }
@@ -1735,7 +1735,7 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
         const got2 = r.U8() else fault { return .Err(fault) }
         const proto = got2
         if i32.From(proto) != 10 {
-            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.Tr("The server uses an unsupported protocol version.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.TrIn("singularity-database", "The server uses an unsupported protocol version.")))
         }
         const got3 = r.NullStr() else fault { return .Err(fault) }
         self.base.SetServerVersion(strings.Copy(got3))
@@ -1781,7 +1781,7 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
         }
         self.SetCaps(want & scaps)
         if (self.Caps() & MyCodecProtocol41()) == 0 {
-            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.Tr("The server is too old.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.TrIn("singularity-database", "The server is too old.")))
         }
         var useTls = false
         const serverTls = (scaps & MyCodecSsl()) != 0
@@ -1794,7 +1794,7 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
             }
             _: {
                 if !serverTls {
-                    return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.TLS", i18n.Tr("The server does not support encrypted connections.")))
+                    return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.TLS", i18n.TrIn("singularity-database", "The server does not support encrypted connections.")))
                 }
                 useTls = true
             }
@@ -1872,7 +1872,7 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
         }
         match failure {
             Some(e): {
-                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.TLS", i18n.Fill1(i18n.Tr("The encrypted connection failed: %s"), e.Message)))
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.TLS", i18n.Fill1(i18n.TrIn("singularity-database", "The encrypted connection failed: %s"), e.Message)))
             }
             None: {}
         }
@@ -1902,7 +1902,7 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
             const got = self.ReadPacket() else fault { return .Err(fault) }
             const p = got.Clone()
             if p.Size() == 0 {
-                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.Tr("The server sent an empty authentication reply.")))
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.TrIn("singularity-database", "The server sent an empty authentication reply.")))
             }
             const subject = p.At(0)
             if subject == 0x00 {
@@ -1912,7 +1912,7 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
             }
             if subject == 0xff {
                 const err = self.ServerError(p)
-                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.AUTH", i18n.Fill1(i18n.Tr("Authentication failed: %s"), err.Message)))
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.AUTH", i18n.Fill1(i18n.TrIn("singularity-database", "Authentication failed: %s"), err.Message)))
             }
             if subject == 0xfe {
                 const r = NewMyReader(p)
@@ -1957,14 +1957,14 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
                         discard done
                         break
                     }
-                    return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.AUTH", i18n.Tr("The server asked for an unsupported authentication step.")))
+                    return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.AUTH", i18n.TrIn("singularity-database", "The server asked for an unsupported authentication step.")))
                 }
             }
             if subject != 0x00 && subject != 0xff && subject != 0xfe && subject != 0x01 {
-                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.AUTH", i18n.Tr("The server sent an unexpected authentication reply.")))
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.AUTH", i18n.TrIn("singularity-database", "The server sent an unexpected authentication reply.")))
             }
         }
-        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.AUTH", i18n.Tr("Authentication did not finish.")))
+        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.AUTH", i18n.TrIn("singularity-database", "Authentication did not finish.")))
     }
 
     fn CloseAsync(self) void {
@@ -2032,7 +2032,7 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
             const got = self.ReadPacket() else fault { return .Err(fault) }
             const eof = got.Clone()
             if !self.IsEof(eof) {
-                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.Tr("The server sent an unexpected packet after the columns.")))
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.TrIn("singularity-database", "The server sent an unexpected packet after the columns.")))
             }
         }
         return .Ok(defs)
@@ -2080,7 +2080,7 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
         const got = self.ReadPacket() else fault { return .Err(fault) }
         const p = got.Clone()
         if p.Size() == 0 {
-            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.Tr("The server sent an empty reply.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.PROTOCOL", i18n.TrIn("singularity-database", "The server sent an empty reply.")))
         }
         if i32.From(p.At(0)) == 0xff {
             return .Err(self.ServerError(p))
@@ -2091,7 +2091,7 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
             return .Ok(cells.NullList<MyColumnDef>())
         }
         if i32.From(p.At(0)) == 0xfb {
-            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.Tr("Loading local files is not supported.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.TrIn("singularity-database", "Loading local files is not supported.")))
         }
         const r = NewMyReader(p)
         const got2 = r.LenencInt() else fault { return .Err(fault) }
@@ -2270,7 +2270,7 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
 
     fn Execute(self, sql String, params cells.List<DbValue>, cancellable streams.Cancellable, maxRows i32) Result<QueryResult, values.Fault> {
         if !self.base.Connected() {
-            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Tr("Not connected.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.TrIn("singularity-database", "Not connected.")))
         }
         self.Acquire()
         var handler u64 = 0
@@ -2302,7 +2302,7 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
                         break
                     }
                     discard done
-                    left = .Some(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill2(i18n.Tr("The statement expects %d parameters but %d were given."), format.I32(pc), format.I32(params.Size()))))
+                    left = .Some(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill2(i18n.TrIn("singularity-database", "The statement expects %d parameters but %d were given."), format.I32(pc), format.I32(params.Size()))))
                     break
                 }
                 const done = self.StmtExecute(stmt, params) else fault {
@@ -2403,7 +2403,7 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
             }
             if !pending.IsNull() {
                 if !cancellable.IsNull() && cancellable.IsCancelled() {
-                    left = .Some(values.NewFault("Singularity.Apps.Database.RemoteError.CANCELLED", i18n.Tr("The query was cancelled.")))
+                    left = .Some(values.NewFault("Singularity.Apps.Database.RemoteError.CANCELLED", i18n.TrIn("singularity-database", "The query was cancelled.")))
                     break
                 }
                 left = .Some(pending.Clone())
@@ -2432,7 +2432,7 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
 
     fn OpenCursor(self, sql String, params cells.List<DbValue>, cancellable streams.Cancellable) Result<Cursor, values.Fault> {
         if !self.base.Connected() {
-            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Tr("Not connected.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.TrIn("singularity-database", "Not connected.")))
         }
         self.Acquire()
         var failure Option<values.Fault> = .None
@@ -2789,7 +2789,7 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
         const got = self.Execute("SELECT TABLE_COMMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?", items, cancellable, -1) else fault { return .Err(fault) }
         const tr = got.Clone()
         if tr.Rows().Size() == 0 {
-            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill1(i18n.Tr("The table \"%s\" does not exist."), table)))
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill1(i18n.TrIn("singularity-database", "The table \"%s\" does not exist."), table)))
         }
         info.SetComment(tr.Rows().At(0).Get(0).ToString())
         const items2 = cells.Handles<DbValue>()
@@ -2945,10 +2945,10 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
                     const kind = "UNIQUE INDEX" if i.Unique() else ("FULLTEXT INDEX" if i.Method() == "FULLTEXT" else ("SPATIAL INDEX" if i.Method() == "SPATIAL" else "INDEX"))
                     return .Ok("CREATE " + kind + " " + self.QuoteIdent(i.Name()) + " ON " + self.base.Qualified(obj.Schema(), obj.Parent()) + " (" + cells.Join(", ", cols) + ");")
                 }
-                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill1(i18n.Tr("The index \"%s\" does not exist."), obj.Name())))
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill1(i18n.TrIn("singularity-database", "The index \"%s\" does not exist."), obj.Name())))
             }
             _: {
-                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.Tr("This object has no definition.")))
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.TrIn("singularity-database", "This object has no definition.")))
             }
         }
         const got = self.Execute(cells.OrEmpty(sql), cells.NullList<DbValue>(), cancellable, -1) else fault { return .Err(fault) }
@@ -3161,8 +3161,8 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
     fn ListUsers(self, cancellable streams.Cancellable) Result<QueryResult, values.Fault> {
         var failure Option<values.Fault> = .None
         while true {
-            const yes = MyCodecEscapeString(i18n.Tr("Yes"), false)
-            const no = MyCodecEscapeString(i18n.Tr("No"), false)
+            const yes = MyCodecEscapeString(i18n.TrIn("singularity-database", "Yes"), false)
+            const no = MyCodecEscapeString(i18n.TrIn("singularity-database", "No"), false)
             if self.IsMariadb() {
                 const got = self.Execute("SELECT User AS `User`, Host AS `Host`, IFNULL(JSON_VALUE(Priv, '$.plugin'), '') AS `Plugin`, IF(JSON_VALUE(Priv, '$.is_role') = 'true', " + yes + ", " + no + ") AS `Role`, IF(JSON_VALUE(Priv, '$.account_locked') = 'true', " + yes + ", " + no + ") AS `Locked`, IF(JSON_VALUE(Priv, '$.password_last_changed') = '0', " + yes + ", " + no + ") AS `Password Expired` FROM mysql.global_priv ORDER BY User, Host", cells.NullList<DbValue>(), cancellable, -1) else fault {
                     failure = .Some(fault)
@@ -3203,7 +3203,7 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
         const raw = got.Clone()
         const res = NewQueryResult()
         res.SetCommand("SHOW")
-        const names = cells.TextsOf([i18n.Tr("Privileges"), i18n.Tr("Object"), i18n.Tr("Grant Option"), i18n.Tr("Statement")])
+        const names = cells.TextsOf([i18n.TrIn("singularity-database", "Privileges"), i18n.TrIn("singularity-database", "Object"), i18n.TrIn("singularity-database", "Grant Option"), i18n.TrIn("singularity-database", "Statement")])
         for n in names.Items() {
             res.Columns().Add(NewColumnMeta(n))
         }
@@ -3221,7 +3221,7 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
             const items = cells.Handles<DbValue>()
             items.Add(MysqlEngineT(cells.OrEmpty(privs)))
             items.Add(MysqlEngineT(cells.OrEmpty(obj)))
-            items.Add(MysqlEngineT(i18n.Tr("Yes") if go else i18n.Tr("No")))
+            items.Add(MysqlEngineT(i18n.TrIn("singularity-database", "Yes") if go else i18n.TrIn("singularity-database", "No")))
             items.Add(MysqlEngineT(stmt))
             const vals = items.Clone()
             const before = i
@@ -3239,7 +3239,7 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
     fn KillActivity(self, id String, wholeConnection bool, cancellable streams.Cancellable) Result<bool, values.Fault> {
         var n u64 = 0
         if !values.TryUlong(cells.Strip(id), &n) {
-            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill1(i18n.Tr("\"%s\" is not a connection id."), id)))
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill1(i18n.TrIn("singularity-database", "\"%s\" is not a connection id."), id)))
         }
         const got = self.Execute("KILL " + ("CONNECTION" if wholeConnection else "QUERY") + " " + format.U64(n), cells.NullList<DbValue>(), cancellable, -1) else fault { return .Err(fault) }
         .Ok(true)
@@ -3287,7 +3287,7 @@ fn NewMysqlEngine(config ConnectionConfig) MysqlEngine {
 }
 
 fn MysqlEngineUnixAddress(path String) Result<streams.Address, values.Fault> {
-    if cells.Length(path) > 107 return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Tr("The socket path is too long.")))
+    if cells.Length(path) > 107 return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.TrIn("singularity-database", "The socket path is too long.")))
     .Ok(streams.UnixAddress(path))
 }
 
@@ -3377,8 +3377,8 @@ fn MysqlEngineSplitAccount(account String, &user String, &host String) void {
         user = cells.Substring(a, 0, at)
         host = cells.Substring(a, at + 1, -1)
     }
-    user = MysqlEngineUnquote(user)
-    host = MysqlEngineUnquote(host)
+    user = MysqlEngineUnquote(strings.Copy(user))
+    host = MysqlEngineUnquote(strings.Copy(host))
 }
 
 fn MysqlEngineUnquote(s String) String {

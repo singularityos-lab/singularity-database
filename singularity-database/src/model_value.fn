@@ -155,7 +155,7 @@ struct DbValue implements cells.Handle<DbValue> {
                 return cells.OrEmpty(self.TextValue())
             }
             Blob: {
-                return i18n.Fill1(i18n.TrN("%d byte", "%d bytes", values.IntOfU64(values.UlongOfI32(self.BlobValue().Size()))), format.I32(self.BlobValue().Size()))
+                return i18n.Fill1(i18n.TrNIn("singularity-database", "%d byte", "%d bytes", values.IntOfU64(values.UlongOfI32(self.BlobValue().Size()))), format.I32(self.BlobValue().Size()))
             }
         }
         return ""

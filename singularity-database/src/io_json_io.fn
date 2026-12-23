@@ -111,9 +111,9 @@ fn JsonIONodeValue(n jsondoc.Node) DbValue {
     if subject == jsondoc.NodeType.Null return NewDbValueNull()
     if subject == jsondoc.NodeType.Value {
         const t = n.GetValueKind()
-        if t.Same(jsondoc.ValueKind.Int) return NewDbValueInt(n.GetInt())
-        if t.Same(jsondoc.ValueKind.Real) return NewDbValueReal(n.GetDouble())
-        if t.Same(jsondoc.ValueKind.Bool) return NewDbValueBool(n.GetBoolean())
+        if t == jsondoc.ValueKind.Int return NewDbValueInt(n.GetInt())
+        if t == jsondoc.ValueKind.Real return NewDbValueReal(n.GetDouble())
+        if t == jsondoc.ValueKind.Bool return NewDbValueBool(n.GetBoolean())
         return NewDbValueText(cells.Or(n.GetString(), ""))
     }
     return NewDbValueText(jsondoc.ToString(n, false))
@@ -135,7 +135,7 @@ fn JsonIOTableFromArray(name String, arr jsondoc.Array) DataTable {
     })
     const scalars = cols.Size() == 0 && arr.GetLength() > 0
     if scalars {
-        cols.Add(i18n.Tr("Value"))
+        cols.Add(i18n.TrIn("singularity-database", "Value"))
     }
     dt.SetColumns(cols.Copy())
     const items = cells.NewList<FieldType>(fn(value FieldType) FieldType { value }, fn(left FieldType, right FieldType) bool { left == right })
@@ -243,7 +243,7 @@ fn JsonIOParse(text String, name String) Result<cells.List<DataTable>, values.Fa
         list.Add(JsonIOTableFromArray(name, arr))
         return .Ok(list)
     }
-    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("The JSON file does not contain records.")))
+    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "The JSON file does not contain records.")))
 }
 
 fn JsonIONdjson(t String) bool {

@@ -123,7 +123,7 @@ struct RecordLocks implements cells.Handle<RecordLocks> {
                 if !strings.Equal(r.Get(0).ToString(), owner2.Owner()) && !owner2.IsStale(r) {
                     const user = r.Get(1).ToString()
                     const host = r.Get(3).ToString()
-                    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.CONSTRAINT", i18n.Fill2(i18n.Tr("This record is being edited by %s on %s."), (strings.Copy(user) if user != "" else i18n.Tr("another user")), (strings.Copy(host) if host != "" else i18n.Tr("another computer")))))
+                    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.CONSTRAINT", i18n.Fill2(i18n.TrIn("singularity-database", "This record is being edited by %s on %s."), (strings.Copy(user) if user != "" else i18n.TrIn("singularity-database", "another user")), (strings.Copy(host) if host != "" else i18n.TrIn("singularity-database", "another computer")))))
                 }
             }
             const t = RecordLocksNow()

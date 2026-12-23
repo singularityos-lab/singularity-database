@@ -377,7 +377,7 @@ struct Database implements cells.Handle<Database> {
     }
 
     fn DisplayName(self) String {
-        if self.Path() == ":memory:" return i18n.Tr("Untitled Database")
+        if self.Path() == ":memory:" return i18n.TrIn("singularity-database", "Untitled Database")
         const b = values.BaseName(self.Path())
         const dot = values.LastIndexOf(b, ".", 0)
         return cells.Substring(b, 0, dot) if dot > 0 else strings.Copy(b)
@@ -440,7 +440,7 @@ struct Database implements cells.Handle<Database> {
                     const f = def.Find(cells.Substring(rest, dot + 1, -1))
                     if !f.IsNull() {
                         if f.ValidationText() != "" return f.ValidationText()
-                        return i18n.Fill2(i18n.Tr("The value entered for \"%s\" is not allowed by its validation rule %s."), f.Label(), (f.ValidationRule() if f.ValidationRule() != "" else f.Validation()))
+                        return i18n.Fill2(i18n.TrIn("singularity-database", "The value entered for \"%s\" is not allowed by its validation rule %s."), f.Label(), (f.ValidationRule() if f.ValidationRule() != "" else f.Validation()))
                     }
                 }
             } else {
@@ -455,7 +455,7 @@ struct Database implements cells.Handle<Database> {
                     }
                     const def = got.Clone()
                     if def.ValidationText() != "" return def.ValidationText()
-                    return i18n.Fill1(i18n.Tr("The record is not allowed by the table validation rule %s."), def.ValidationRule())
+                    return i18n.Fill1(i18n.TrIn("singularity-database", "The record is not allowed by the table validation rule %s."), def.ValidationRule())
                 }
             }
             break
@@ -827,7 +827,7 @@ struct Database implements cells.Handle<Database> {
         var i = 2
         while true {
             const n = baseName + " " + format.I32(i)
-            if !self.ObjectExists(n, .None) && self.GetMeta("form:" + n).IsNone() && self.GetMeta("report:" + n).IsNone() return n
+            if !self.ObjectExists(n, .None) && self.GetMeta("form:" + n).IsNone() && self.GetMeta("report:" + n).IsNone() return strings.Copy(n)
             i += 1
         }
         panic("not reached")
@@ -872,7 +872,7 @@ struct Database implements cells.Handle<Database> {
         const got = self.Query("SELECT name, sql FROM " + sp + "sqlite_master WHERE type = 'table' AND name = ? COLLATE NOCASE", items, -1) else fault { return .Err(fault) }
         const rs0 = got.Clone()
         if rs0.Rows().Size() == 0 {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.NOT_FOUND", i18n.Fill1(i18n.Tr("The table \"%s\" does not exist."), name)))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.NOT_FOUND", i18n.Fill1(i18n.TrIn("singularity-database", "The table \"%s\" does not exist."), name)))
         }
         const realName = rs0.Rows().At(0).Get(0).ToString()
         const create = rs0.Rows().At(0).Get(1).ToString()
@@ -1171,7 +1171,7 @@ struct Database implements cells.Handle<Database> {
             b.EndObject()
         }
         b.EndArray()
-        const done = self.SaveObjectMeta(i18n.Tr("Change Relationships"), "relationships:", "soft", .Some(jsondoc.ToString(b.GetRoot(), false)) if list.Size() > 0 else .None, .None) else fault { return .Err(fault) }
+        const done = self.SaveObjectMeta(i18n.TrIn("singularity-database", "Change Relationships"), "relationships:", "soft", .Some(jsondoc.ToString(b.GetRoot(), false)) if list.Size() > 0 else .None, .None) else fault { return .Err(fault) }
         discard done
         .Ok(true)
     }
@@ -1371,7 +1371,7 @@ struct Database implements cells.Handle<Database> {
                         }
                     }
                     if related {
-                        failure = .Some(values.NewFault("Singularity.Apps.Database.SchemaError.CONSTRAINT", i18n.Fill1(i18n.TrN("%d record does not match the relationship rules, so the change was not applied.", "%d records do not match the relationship rules, so the change was not applied.", violations.Rows().Size()), format.I32(violations.Rows().Size()))))
+                        failure = .Some(values.NewFault("Singularity.Apps.Database.SchemaError.CONSTRAINT", i18n.Fill1(i18n.TrNIn("singularity-database", "%d record does not match the relationship rules, so the change was not applied.", "%d records do not match the relationship rules, so the change was not applied.", violations.Rows().Size()), format.I32(violations.Rows().Size()))))
                         break
                     }
                 }
@@ -1684,13 +1684,13 @@ struct Database implements cells.Handle<Database> {
         const done = def.Validate() else fault { return .Err(fault) }
         discard done
         if self.ObjectExists(def.Name(), .None) {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("An object named \"%s\" already exists."), def.Name())))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.TrIn("singularity-database", "An object named \"%s\" already exists."), def.Name())))
         }
         const done2 = self.CheckLookups(def) else fault { return .Err(fault) }
         discard done2
         const owner = self.Clone()
         const def2 = def.Clone()
-        const done3 = self.DesignChange(i18n.Tr("Create Table"), cells.TextsOf([def.Name()]), NewDesignOp(fn() Result<bool, values.Fault> capture($owner, $def2) {
+        const done3 = self.DesignChange(i18n.TrIn("singularity-database", "Create Table"), cells.TextsOf([def.Name()]), NewDesignOp(fn() Result<bool, values.Fault> capture($owner, $def2) {
             const done3 = owner.Exec(def2.CreateSql(.None)) else fault { return .Err(fault) }
             discard done3
             for s in def2.IndexSql().Items() {
@@ -1710,27 +1710,27 @@ struct Database implements cells.Handle<Database> {
             if platform.CaseFold(r.RefTable()) == platform.CaseFold(def.Name()) {
                 for c in r.RefColumns().Items() {
                     if def.Find(c).IsNull() {
-                        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("The related field \"%s\" does not exist."), c)))
+                        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.TrIn("singularity-database", "The related field \"%s\" does not exist."), c)))
                     }
                 }
                 continue
             }
             if !self.ObjectExists(r.RefTable(), .Some("table")) {
-                return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("The related table \"%s\" does not exist."), r.RefTable())))
+                return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.TrIn("singularity-database", "The related table \"%s\" does not exist."), r.RefTable())))
             }
             if r.Enforce() && self.IsLinked(r.RefTable()) {
-                return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("Referential integrity cannot be enforced with the linked table \"%s\". Create the relationship in its database."), r.RefTable())))
+                return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.TrIn("singularity-database", "Referential integrity cannot be enforced with the linked table \"%s\". Create the relationship in its database."), r.RefTable())))
             }
             const got = self.LoadTable(r.RefTable()) else fault { return .Err(fault) }
             const other = got.Clone()
             for c in r.RefColumns().Items() {
                 const f = other.Find(c)
                 if f.IsNull() {
-                    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill2(i18n.Tr("The related field \"%s\" does not exist in \"%s\"."), c, r.RefTable())))
+                    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill2(i18n.TrIn("singularity-database", "The related field \"%s\" does not exist in \"%s\"."), c, r.RefTable())))
                 }
             }
             if r.Enforce() && !DatabaseReferencesUnique(other, r.RefColumns()) {
-                return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill2(i18n.Tr("To enforce the relationship, \"%s\" in \"%s\" must be a primary key or unique."), cells.Join(", ", r.RefColumns()), r.RefTable())))
+                return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill2(i18n.TrIn("singularity-database", "To enforce the relationship, \"%s\" in \"%s\" must be a primary key or unique."), cells.Join(", ", r.RefColumns()), r.RefTable())))
             }
         }
         .Ok(true)
@@ -1745,12 +1745,12 @@ struct Database implements cells.Handle<Database> {
 
     fn AlterTable(self, oldName String, def TableDef, renames cells.Map<String, String>, label String) Result<bool, values.Fault> {
         if self.IsLinked(oldName) {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("\"%s\" is a linked table. Open its database to change the design."), oldName)))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.TrIn("singularity-database", "\"%s\" is a linked table. Open its database to change the design."), oldName)))
         }
         const done = def.Validate() else fault { return .Err(fault) }
         discard done
         if platform.CaseFold(def.Name()) != platform.CaseFold(oldName) && self.ObjectExists(def.Name(), .None) {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("An object named \"%s\" already exists."), def.Name())))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.TrIn("singularity-database", "An object named \"%s\" already exists."), def.Name())))
         }
         const done2 = self.CheckLookups(def) else fault { return .Err(fault) }
         discard done2
@@ -1791,7 +1791,7 @@ struct Database implements cells.Handle<Database> {
         const def2 = def.Clone()
         const renames2 = renames.Clone()
         const children2 = children.Clone()
-        const done3 = self.DesignChange(strings.Copy(label) if label != "" else i18n.Tr("Change Table Design"), names, NewDesignOp(fn() Result<bool, values.Fault> capture($owner, $old2, $def2, $renames2, $children2) {
+        const done3 = self.DesignChange(strings.Copy(label) if label != "" else i18n.TrIn("singularity-database", "Change Table Design"), names, NewDesignOp(fn() Result<bool, values.Fault> capture($owner, $old2, $def2, $renames2, $children2) {
             const done3 = owner.Rebuild(old2, def2, renames2) else fault { return .Err(fault) }
             discard done3
             for cdef in children2.Items() {
@@ -1880,7 +1880,7 @@ struct Database implements cells.Handle<Database> {
         }
         const isView = self.ObjectExists(name, .Some("view"))
         if !isView && !self.ObjectExists(name, .Some("table")) {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.NOT_FOUND", i18n.Fill1(i18n.Tr("\"%s\" does not exist."), name)))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.NOT_FOUND", i18n.Fill1(i18n.TrIn("singularity-database", "\"%s\" does not exist."), name)))
         }
         const prefixes = cells.TextsOf(["query:"]) if isView else DatabaseTableMeta().Copy()
         if isView {
@@ -1889,7 +1889,7 @@ struct Database implements cells.Handle<Database> {
         const owner = self.Clone()
         const name2 = strings.Copy(name)
         const prefixes2 = prefixes.Clone()
-        const done = self.DesignChange(i18n.Tr("Delete Query") if isView else i18n.Tr("Delete Table"), cells.TextsOf([strings.Copy(name)]), NewDesignOp(fn() Result<bool, values.Fault> capture($owner, isView, $name2, $prefixes2) {
+        const done = self.DesignChange(i18n.TrIn("singularity-database", "Delete Query") if isView else i18n.TrIn("singularity-database", "Delete Table"), cells.TextsOf([strings.Copy(name)]), NewDesignOp(fn() Result<bool, values.Fault> capture($owner, isView, $name2, $prefixes2) {
             const done = owner.Exec("DROP " + ("VIEW" if isView else "TABLE") + " " + SqlQuoteIdent(name2)) else fault { return .Err(fault) }
             discard done
             for p in prefixes2.Items() {
@@ -1909,28 +1909,28 @@ struct Database implements cells.Handle<Database> {
         const got = self.LoadTable(oldName) else fault { return .Err(fault) }
         const def = got.Clone()
         def.SetName(strings.Copy(newName))
-        const done = self.AlterTable(oldName, def, cells.NullMap<String, String>(), i18n.Tr("Rename Table")) else fault { return .Err(fault) }
+        const done = self.AlterTable(oldName, def, cells.NullMap<String, String>(), i18n.TrIn("singularity-database", "Rename Table")) else fault { return .Err(fault) }
         discard done
         .Ok(true)
     }
 
     fn SaveQuery(self, q QueryDef, oldName Option<String>) Result<bool, values.Fault> {
         if cells.Strip(q.Name()) == "" {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("The query needs a name.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "The query needs a name.")))
         }
         if DatabaseIsInternal(q.Name()) {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("This name is reserved.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "This name is reserved.")))
         }
         const stmt = values.NewTextVar(cells.Strip(q.Sql()))
         while strings.EndsWith(stmt.Get(), ";") {
             stmt.Set(cells.Strip(cells.Substring(stmt.Get(), 0, cells.Length(stmt.Get()) - 1)))
         }
         if !SqlIsReadOnly(stmt.Get()) || strings.StartsWith(values.Up(stmt.Get()), "PRAGMA") || strings.StartsWith(values.Up(stmt.Get()), "EXPLAIN") {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Only SELECT queries can be saved as queries. Run action queries from the SQL view.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "Only SELECT queries can be saved as queries. Run action queries from the SQL view.")))
         }
         const renaming = !oldName.IsNone() && platform.CaseFold(cells.OrEmpty(oldName)) != platform.CaseFold(q.Name())
         if (oldName.IsNone() || renaming) && self.ObjectExists(q.Name(), .None) {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("An object named \"%s\" already exists."), q.Name())))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.TrIn("singularity-database", "An object named \"%s\" already exists."), q.Name())))
         }
         var names = cells.TextsOf([q.Name()])
         if !oldName.IsNone() && renaming {
@@ -1941,7 +1941,7 @@ struct Database implements cells.Handle<Database> {
         const owner = self.Clone()
         const q2 = q.Clone()
         const stmt2 = stmt.Clone()
-        const done = self.DesignChange(i18n.Tr("Save Query") if oldName.IsNone() else i18n.Tr("Change Query"), names, NewDesignOp(fn() Result<bool, values.Fault> capture($oldName2, $owner, $q2, $stmt2) {
+        const done = self.DesignChange(i18n.TrIn("singularity-database", "Save Query") if oldName.IsNone() else i18n.TrIn("singularity-database", "Change Query"), names, NewDesignOp(fn() Result<bool, values.Fault> capture($oldName2, $owner, $q2, $stmt2) {
             if !oldName2.IsNone() {
                 const done = owner.Exec("DROP VIEW IF EXISTS " + SqlQuoteIdent(cells.OrEmpty(oldName2))) else fault { return .Err(fault) }
                 discard done
@@ -2064,7 +2064,7 @@ struct Database implements cells.Handle<Database> {
         const id = self.LastInsertRowid()
         const got2 = self.FullRowInsert(table, id) else fault { return .Err(fault) }
         const redo = strings.Copy(got2)
-        self.RecordData(i18n.Tr("Add Record"), cells.TextsOf(["DELETE FROM " + SqlQuoteIdent(table) + " WHERE rowid = " + format.I64(id)]), cells.TextsOf([strings.Copy(redo)]))
+        self.RecordData(i18n.TrIn("singularity-database", "Add Record"), cells.TextsOf(["DELETE FROM " + SqlQuoteIdent(table) + " WHERE rowid = " + format.I64(id)]), cells.TextsOf([strings.Copy(redo)]))
         self.EmitDataChanged(table)
         return .Ok(id)
     }
@@ -2114,7 +2114,7 @@ struct Database implements cells.Handle<Database> {
         const got = self.Query("SELECT " + SqlQuoteIdent(column) + " FROM " + SqlQuoteIdent(table) + " WHERE rowid = ?", items, -1) else fault { return .Err(fault) }
         const old = got.Clone()
         if old.Rows().Size() == 0 {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.NOT_FOUND", i18n.Tr("Record deleted.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.NOT_FOUND", i18n.TrIn("singularity-database", "Record deleted.")))
         }
         const prev = old.Rows().At(0).Get(0)
         if prev.Kind() == valueValue.Kind() && prev.Equals(valueValue) return .Ok(true)
@@ -2138,7 +2138,7 @@ struct Database implements cells.Handle<Database> {
             }
             break
         }
-        self.RecordData(i18n.Tr("Edit Value"), cells.TextsOf(["UPDATE " + tq + " SET " + cq + " = " + prev.SqlLiteral() + " WHERE rowid = " + format.I64(newRowid)]), cells.TextsOf(["UPDATE " + tq + " SET " + cq + " = " + valueValue.SqlLiteral() + " WHERE rowid = " + format.I64(rowid)]))
+        self.RecordData(i18n.TrIn("singularity-database", "Edit Value"), cells.TextsOf(["UPDATE " + tq + " SET " + cq + " = " + prev.SqlLiteral() + " WHERE rowid = " + format.I64(newRowid)]), cells.TextsOf(["UPDATE " + tq + " SET " + cq + " = " + valueValue.SqlLiteral() + " WHERE rowid = " + format.I64(rowid)]))
         self.EmitDataChanged(table)
         .Ok(true)
     }
@@ -2176,7 +2176,7 @@ struct Database implements cells.Handle<Database> {
             if cascaded > 0 {
                 self.ClearHistory()
             } else {
-                self.RecordData(i18n.TrN("Delete Record", "Delete Records", rowids.Size()), undo, redo)
+                self.RecordData(i18n.TrNIn("singularity-database", "Delete Record", "Delete Records", rowids.Size()), undo, redo)
             }
             break
         }
@@ -2267,7 +2267,7 @@ struct Database implements cells.Handle<Database> {
         const fk = got2.Clone()
         if fk.Rows().Size() > 0 {
             sb.Append("\n")
-            sb.Append(i18n.Fill1(i18n.TrN("%d record breaks a relationship.", "%d records break relationships.", fk.Rows().Size()), format.I32(fk.Rows().Size())))
+            sb.Append(i18n.Fill1(i18n.TrNIn("singularity-database", "%d record breaks a relationship.", "%d records break relationships.", fk.Rows().Size()), format.I32(fk.Rows().Size())))
         }
         return .Ok(sb.Text())
     }
@@ -2306,9 +2306,9 @@ struct Database implements cells.Handle<Database> {
             self.SetDb(sqlite.NilDatabase())
             CryptClearKey(self.Path())
             if (rc & 0xff) == sqlite.NotADb() {
-                return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Wrong password.")))
+                return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "Wrong password.")))
             }
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.Tr("Couldn't open the database.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.TrIn("singularity-database", "Couldn't open the database.")))
         }
         self.SetIsEncrypted(true)
         var failure Option<values.Fault> = .None
@@ -2327,7 +2327,7 @@ struct Database implements cells.Handle<Database> {
                 self.SetIsEncrypted(false)
                 CryptClearKey(self.Path())
                 if wrong {
-                    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Wrong password.")))
+                    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "Wrong password.")))
                 }
                 return .Err(e.Clone())
             }
@@ -2356,7 +2356,7 @@ struct Database implements cells.Handle<Database> {
         }
         if rc != sqlite.Ok() {
             self.SetDb(sqlite.NilDatabase())
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.Tr("Couldn't open the database.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.TrIn("singularity-database", "Couldn't open the database.")))
         }
         const done = self.SetupHandle() else fault { return .Err(fault) }
         discard done
@@ -2380,7 +2380,7 @@ struct Database implements cells.Handle<Database> {
             const code = sqlite.OpenV2(self.Path(), &made, sqlite.OpenReadOnly(), "")
             h = made.Clone()
             if code != sqlite.Ok() {
-                left = .Some(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.Tr("Couldn't open the database.")))
+                left = .Some(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.TrIn("singularity-database", "Couldn't open the database.")))
                 break
             }
             discard h.BusyTimeout(3000)
@@ -2416,13 +2416,13 @@ struct Database implements cells.Handle<Database> {
 
     fn ApplyPassword(self, newPassword Option<String>) Result<bool, values.Fault> {
         if self.Db().IsNull() || self.Path() == ":memory:" {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Save the database to a file before setting a password.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "Save the database to a file before setting a password.")))
         }
         if self.ReadOnly() {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("The database is read-only, so its password cannot be changed.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "The database is read-only, so its password cannot be changed.")))
         }
         if !newPassword.IsNone() && cells.IsText(newPassword, "") {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("The password cannot be empty.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "The password cannot be empty.")))
         }
         if newPassword.IsNone() && !self.IsEncrypted() return .Ok(true)
         const tmp = CryptTempPath(self.Path(), "rekey")
@@ -2457,7 +2457,7 @@ struct Database implements cells.Handle<Database> {
             discard values.RemoveFile(tmp)
             const done = self.Reopen() else fault { return .Err(fault) }
             discard done
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.Tr("The database file could not be replaced.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.TrIn("singularity-database", "The database file could not be replaced.")))
         }
         if self.IsEncrypted() {
             CryptClearKey(self.Path())
@@ -2494,14 +2494,14 @@ struct Database implements cells.Handle<Database> {
         if healthy {
             const done = self.Compact() else fault { return .Err(fault) }
             discard done
-            notes.Add(i18n.Tr("No problems were found. The database was compacted."))
+            notes.Add(i18n.TrIn("singularity-database", "No problems were found. The database was compacted."))
             return .Ok(notes.Copy())
         }
         if self.Path() == ":memory:" {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Only databases saved in a file can be repaired.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "Only databases saved in a file can be repaired.")))
         }
         if self.ReadOnly() {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("The database is read-only, so it cannot be repaired.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "The database is read-only, so it cannot be repaired.")))
         }
         const tmp = CryptTempPath(self.Path(), "repair")
         const watching = !self.Watcher().IsNull() && self.Watcher().Running()
@@ -2538,7 +2538,7 @@ struct Database implements cells.Handle<Database> {
             discard values.RemoveFile(tmp)
             const done = self.Reopen() else fault { return .Err(fault) }
             discard done
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.Tr("The damaged database could not be moved aside.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.TrIn("singularity-database", "The damaged database could not be moved aside.")))
         }
         if values.FileExists(self.Path() + "-journal") {
             discard values.RenameFile(self.Path() + "-journal", backup + "-journal")
@@ -2547,14 +2547,14 @@ struct Database implements cells.Handle<Database> {
             discard values.RenameFile(backup, self.Path())
             const done = self.Reopen() else fault { return .Err(fault) }
             discard done
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.Tr("The repaired database could not be put in place.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.TrIn("singularity-database", "The repaired database could not be put in place.")))
         }
         const done = self.Reopen() else fault { return .Err(fault) }
         discard done
         for n in found.Items() {
             notes.Add(strings.Copy(n))
         }
-        notes.Add(i18n.Fill1(i18n.Tr("The damaged original was kept as \"%s\"."), damaged))
+        notes.Add(i18n.Fill1(i18n.TrIn("singularity-database", "The damaged original was kept as \"%s\"."), damaged))
         if watching {
             self.StartChangeWatch(self.Watcher().IntervalSeconds())
         }
@@ -2646,10 +2646,10 @@ fn DatabaseOpen(path String, create bool) Result<Database, values.Fault> {
     const flags = sqlite.OpenReadWrite() | (sqlite.OpenCreate() if create else 0)
     const exists = values.FileExists(path)
     if !create && !exists {
-        return .Err(values.NewFault("GLib.FileError.NOENT", i18n.Tr("The file does not exist.")))
+        return .Err(values.NewFault("GLib.FileError.NOENT", i18n.TrIn("singularity-database", "The file does not exist.")))
     }
     if !create && CryptIsEncrypted(path) {
-        return .Err(values.NewFault("Singularity.Apps.Database.CryptError.PASSWORD_REQUIRED", i18n.Tr("This database is protected with a password.")))
+        return .Err(values.NewFault("Singularity.Apps.Database.CryptError.PASSWORD_REQUIRED", i18n.TrIn("singularity-database", "This database is protected with a password.")))
     }
     if exists && !create {
         const head = values.NewOctets(16)
@@ -2659,11 +2659,11 @@ fn DatabaseOpen(path String, create bool) Result<Database, values.Fault> {
             if !f.IsNull() {
                 const n = f.Read(head)
                 if n > 0 && n < 16 {
-                    failure = .Some(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("This is not a database file.")))
+                    failure = .Some(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "This is not a database file.")))
                     break
                 }
                 if n == 16 && values.CompareBytes(head, 0, values.OctetsOfText("SQLite format 3\0"), 0, 16) != 0 {
-                    failure = .Some(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("This is not an SQLite database.")))
+                    failure = .Some(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "This is not an SQLite database.")))
                     break
                 }
             }
@@ -2691,7 +2691,7 @@ fn DatabaseOpen(path String, create bool) Result<Database, values.Fault> {
         d.SetDb(made2.Clone())
         rc = code2
         if rc != sqlite.Ok() {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.Tr("Couldn't open the database.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.TrIn("singularity-database", "Couldn't open the database.")))
         }
         d.SetReadOnly(true)
     }
@@ -2715,7 +2715,7 @@ fn DatabaseOpen(path String, create bool) Result<Database, values.Fault> {
     }
     match failure {
         Some(e): {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.Tr("This file is not a database or it is encrypted.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.TrIn("singularity-database", "This file is not a database or it is encrypted.")))
         }
         None: {}
     }
@@ -2758,7 +2758,7 @@ fn DatabaseMemory() Result<Database, values.Fault> {
 }
 
 fn DatabaseColumnDecltype(stmt sqlite.Statement, colValue i32) Option<String> {
-    stmt.ColumnDecltype(col)
+    stmt.ColumnDecltype(colValue)
 }
 
 fn DatabaseBind(stmt sqlite.Statement, index i32, v DbValue) void {
@@ -2802,18 +2802,18 @@ fn DatabaseColumn(stmt sqlite.Statement, i i32) DbValue {
 }
 
 fn DatabaseFriendlyConstraint(msg String) String {
-    if strings.StartsWith(msg, "FOREIGN KEY constraint failed") return i18n.Tr("The change breaks a relationship: a related record is missing or other records still depend on this one.")
+    if strings.StartsWith(msg, "FOREIGN KEY constraint failed") return i18n.TrIn("singularity-database", "The change breaks a relationship: a related record is missing or other records still depend on this one.")
     if strings.StartsWith(msg, "NOT NULL constraint failed: ") {
         const colValue = cells.Substring(msg, cells.Length("NOT NULL constraint failed: "), -1)
         const dot = cells.IndexOf(colValue, ".", 0)
-        return i18n.Fill1(i18n.Tr("\"%s\" is required."), (cells.Substring(colValue, dot + 1, -1) if dot >= 0 else strings.Copy(colValue)))
+        return i18n.Fill1(i18n.TrIn("singularity-database", "\"%s\" is required."), (cells.Substring(colValue, dot + 1, -1) if dot >= 0 else strings.Copy(colValue)))
     }
     if strings.StartsWith(msg, "UNIQUE constraint failed: ") {
         const colValue = cells.Substring(msg, cells.Length("UNIQUE constraint failed: "), -1)
         const dot = cells.IndexOf(colValue, ".", 0)
-        return i18n.Fill1(i18n.Tr("Another record already has this value in \"%s\"."), (cells.Substring(colValue, dot + 1, -1) if dot >= 0 else strings.Copy(colValue)))
+        return i18n.Fill1(i18n.TrIn("singularity-database", "Another record already has this value in \"%s\"."), (cells.Substring(colValue, dot + 1, -1) if dot >= 0 else strings.Copy(colValue)))
     }
-    if strings.StartsWith(msg, "CHECK constraint failed") return i18n.Tr("The value is not allowed by the field rules.")
+    if strings.StartsWith(msg, "CHECK constraint failed") return i18n.TrIn("singularity-database", "The value is not allowed by the field rules.")
     return strings.Copy(msg)
 }
 
@@ -2882,10 +2882,10 @@ fn DatabaseNeedsPassword(path String) bool {
 
 fn DatabaseOpenWithPassword(path String, password String) Result<Database, values.Fault> {
     if !values.FileExists(path) {
-        return .Err(values.NewFault("GLib.FileError.NOENT", i18n.Tr("The file does not exist.")))
+        return .Err(values.NewFault("GLib.FileError.NOENT", i18n.TrIn("singularity-database", "The file does not exist.")))
     }
     if !CryptIsEncrypted(path) {
-        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("This database is not protected with a password.")))
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "This database is not protected with a password.")))
     }
     const d = NewDatabase()
     d.SetPath(strings.Copy(path))
@@ -2908,7 +2908,7 @@ fn DatabaseVerifyCopy(target String, newPassword Option<String>) Result<bool, va
         const code = sqlite.OpenV2(target, &made, sqlite.OpenReadOnly(), "")
         h = made.Clone()
         if code != sqlite.Ok() {
-            left = .Some(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.Tr("Couldn't open the new copy of the database.")))
+            left = .Some(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.TrIn("singularity-database", "Couldn't open the new copy of the database.")))
             break
         }
         var st = sqlite.NilStatement()
@@ -2916,7 +2916,7 @@ fn DatabaseVerifyCopy(target String, newPassword Option<String>) Result<bool, va
         const code2 = h.PrepareV2("PRAGMA integrity_check", &made2)
         st = made2.Clone()
         if code2 != sqlite.Ok() || st.Step() != sqlite.Row() || !cells.IsText(st.ColumnText(0), "ok") {
-            left = .Some(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.Tr("The new copy of the database did not pass the integrity check.")))
+            left = .Some(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.TrIn("singularity-database", "The new copy of the database did not pass the integrity check.")))
             break
         }
         break

@@ -116,16 +116,16 @@ methods SslMode {
     fn Label(self) String {
         match self {
             Disable: {
-                return i18n.Tr("Disabled")
+                return i18n.TrIn("singularity-database", "Disabled")
             }
             Require: {
-                return i18n.Tr("Required")
+                return i18n.TrIn("singularity-database", "Required")
             }
             VerifyFull: {
-                return i18n.Tr("Required and Verified")
+                return i18n.TrIn("singularity-database", "Required and Verified")
             }
             _: {
-                return i18n.Tr("When Available")
+                return i18n.TrIn("singularity-database", "When Available")
             }
         }
     }
@@ -180,37 +180,37 @@ methods ObjectKind {
     fn Label(self) String {
         match self {
             Database: {
-                return i18n.Tr("Database")
+                return i18n.TrIn("singularity-database", "Database")
             }
             Schema: {
-                return i18n.Tr("Schema")
+                return i18n.TrIn("singularity-database", "Schema")
             }
             Table: {
-                return i18n.Tr("Table")
+                return i18n.TrIn("singularity-database", "Table")
             }
             View: {
-                return i18n.Tr("View")
+                return i18n.TrIn("singularity-database", "View")
             }
             MaterializedView: {
-                return i18n.Tr("Materialized View")
+                return i18n.TrIn("singularity-database", "Materialized View")
             }
             Index: {
-                return i18n.Tr("Index")
+                return i18n.TrIn("singularity-database", "Index")
             }
             Function: {
-                return i18n.Tr("Function")
+                return i18n.TrIn("singularity-database", "Function")
             }
             Procedure: {
-                return i18n.Tr("Procedure")
+                return i18n.TrIn("singularity-database", "Procedure")
             }
             Trigger: {
-                return i18n.Tr("Trigger")
+                return i18n.TrIn("singularity-database", "Trigger")
             }
             Sequence: {
-                return i18n.Tr("Sequence")
+                return i18n.TrIn("singularity-database", "Sequence")
             }
             _: {
-                return i18n.Tr("Event")
+                return i18n.TrIn("singularity-database", "Event")
             }
         }
     }
@@ -218,37 +218,37 @@ methods ObjectKind {
     fn Plural(self) String {
         match self {
             Database: {
-                return i18n.Tr("Databases")
+                return i18n.TrIn("singularity-database", "Databases")
             }
             Schema: {
-                return i18n.Tr("Schemas")
+                return i18n.TrIn("singularity-database", "Schemas")
             }
             Table: {
-                return i18n.Tr("Tables")
+                return i18n.TrIn("singularity-database", "Tables")
             }
             View: {
-                return i18n.Tr("Views")
+                return i18n.TrIn("singularity-database", "Views")
             }
             MaterializedView: {
-                return i18n.Tr("Materialized Views")
+                return i18n.TrIn("singularity-database", "Materialized Views")
             }
             Index: {
-                return i18n.Tr("Indexes")
+                return i18n.TrIn("singularity-database", "Indexes")
             }
             Function: {
-                return i18n.Tr("Functions")
+                return i18n.TrIn("singularity-database", "Functions")
             }
             Procedure: {
-                return i18n.Tr("Procedures")
+                return i18n.TrIn("singularity-database", "Procedures")
             }
             Trigger: {
-                return i18n.Tr("Triggers")
+                return i18n.TrIn("singularity-database", "Triggers")
             }
             Sequence: {
-                return i18n.Tr("Sequences")
+                return i18n.TrIn("singularity-database", "Sequences")
             }
             _: {
-                return i18n.Tr("Events")
+                return i18n.TrIn("singularity-database", "Events")
             }
         }
     }
@@ -1164,7 +1164,7 @@ struct TableInfo implements cells.Handle<TableInfo> {
 
     fn Find(self, column String) ColumnInfo {
         for c in self.Columns().Items() {
-            if c.Name() == column return c
+            if c.Name() == column return c.Clone()
         }
         return NoColumnInfo()
     }

@@ -492,16 +492,16 @@ fn AccessObjectImportImportFile(db Database, path String) Result<ImportResult, v
         if strings.StartsWith(mname, "Form_") && !db.GetMeta("form:" + cells.Substring(mname, 5, -1)).IsNone() {
             const f = FormDefFromJson(cells.Substring(mname, 5, -1), db.GetMeta("form:" + cells.Substring(mname, 5, -1)))
             f.SetCode(strings.Copy(code))
-            const done = db.SaveObjectMeta(i18n.Tr("Import Code"), "form:", f.Name(), .Some(f.ToJson()), .None) else fault { return .Err(fault) }
+            const done = db.SaveObjectMeta(i18n.TrIn("singularity-database", "Import Code"), "form:", f.Name(), .Some(f.ToJson()), .None) else fault { return .Err(fault) }
             discard done
             result.SetTable(f.Name())
-            result.Notes().Add(i18n.Fill1(i18n.Tr("The code was attached to the form \"%s\"."), f.Name()))
+            result.Notes().Add(i18n.Fill1(i18n.TrIn("singularity-database", "The code was attached to the form \"%s\"."), f.Name()))
             return .Ok(result)
         }
         if strings.StartsWith(mname, "Report_") && !db.GetMeta("report:" + cells.Substring(mname, 7, -1)).IsNone() {
             const rp = ReportDefFromJson(cells.Substring(mname, 7, -1), db.GetMeta("report:" + cells.Substring(mname, 7, -1)))
             rp.SetCode(strings.Copy(code))
-            const done = db.SaveObjectMeta(i18n.Tr("Import Code"), "report:", rp.Name(), .Some(rp.ToJson()), .None) else fault { return .Err(fault) }
+            const done = db.SaveObjectMeta(i18n.TrIn("singularity-database", "Import Code"), "report:", rp.Name(), .Some(rp.ToJson()), .None) else fault { return .Err(fault) }
             discard done
             result.SetTable(rp.Name())
             return .Ok(result)
@@ -512,7 +512,7 @@ fn AccessObjectImportImportFile(db Database, path String) Result<ImportResult, v
         b.SetMemberName("code")
         b.AddStringValue(code)
         b.EndObject()
-        const done = db.SaveObjectMeta(i18n.Tr("Import Module"), "module:", mname, .Some(jsondoc.ToString(b.GetRoot(), false)), .None) else fault { return .Err(fault) }
+        const done = db.SaveObjectMeta(i18n.TrIn("singularity-database", "Import Module"), "module:", mname, .Some(jsondoc.ToString(b.GetRoot(), false)), .None) else fault { return .Err(fault) }
         discard done
         result.SetTable(strings.Copy(mname))
         return .Ok(result)
@@ -521,7 +521,7 @@ fn AccessObjectImportImportFile(db Database, path String) Result<ImportResult, v
         const got2 = AccessTextParseMacro(text) else fault { return .Err(fault) }
         const steps = got2.Clone()
         const m = AccessObjectImportConvertMacro(steps, name)
-        const done = db.SaveObjectMeta(i18n.Tr("Import Macro"), "macro:", name, .Some(m.ToJson()), .None) else fault { return .Err(fault) }
+        const done = db.SaveObjectMeta(i18n.TrIn("singularity-database", "Import Macro"), "macro:", name, .Some(m.ToJson()), .None) else fault { return .Err(fault) }
         discard done
         result.SetTable(strings.Copy(name))
         var unknown = 0
@@ -531,7 +531,7 @@ fn AccessObjectImportImportFile(db Database, path String) Result<ImportResult, v
             }
         }
         if unknown > 0 {
-            result.Notes().Add(i18n.Fill1(i18n.TrN("%d action has no equivalent and will report an error when it runs.", "%d actions have no equivalent and will report an error when they run.", unknown), format.I32(unknown)))
+            result.Notes().Add(i18n.Fill1(i18n.TrNIn("singularity-database", "%d action has no equivalent and will report an error when it runs.", "%d actions have no equivalent and will report an error when they run.", unknown), format.I32(unknown)))
         }
         return .Ok(result)
     }
@@ -540,7 +540,7 @@ fn AccessObjectImportImportFile(db Database, path String) Result<ImportResult, v
     const oname = obj.Name() if obj.Name() != "" else strings.Copy(name)
     if obj.Kind() == "form" {
         const f = AccessObjectImportConvertForm(obj, oname)
-        const done = db.SaveObjectMeta(i18n.Tr("Import Form"), "form:", oname, .Some(f.ToJson()), .None) else fault { return .Err(fault) }
+        const done = db.SaveObjectMeta(i18n.TrIn("singularity-database", "Import Form"), "form:", oname, .Some(f.ToJson()), .None) else fault { return .Err(fault) }
         discard done
         result.SetTable(strings.Copy(oname))
         result.SetImported(f.Controls().Size())
@@ -555,7 +555,7 @@ fn AccessObjectImportImportFile(db Database, path String) Result<ImportResult, v
             }
             match failure {
                 Some(e): {
-                    result.Notes().Add(i18n.Fill1(i18n.Tr("The form code has parts this database cannot run: %s"), e.Message))
+                    result.Notes().Add(i18n.Fill1(i18n.TrIn("singularity-database", "The form code has parts this database cannot run: %s"), e.Message))
                 }
                 None: {}
             }
@@ -564,7 +564,7 @@ fn AccessObjectImportImportFile(db Database, path String) Result<ImportResult, v
     }
     if obj.Kind() == "report" {
         const r = AccessObjectImportConvertReport(obj, oname)
-        const done = db.SaveObjectMeta(i18n.Tr("Import Report"), "report:", oname, .Some(r.ToJson()), .None) else fault { return .Err(fault) }
+        const done = db.SaveObjectMeta(i18n.TrIn("singularity-database", "Import Report"), "report:", oname, .Some(r.ToJson()), .None) else fault { return .Err(fault) }
         discard done
         result.SetTable(strings.Copy(oname))
         result.SetImported(r.Controls().Size())
@@ -577,5 +577,5 @@ fn AccessObjectImportImportFile(db Database, path String) Result<ImportResult, v
         result.SetTable(strings.Copy(oname))
         return .Ok(result)
     }
-    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("The file is not an exported Access form, report, macro or module.")))
+    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "The file is not an exported Access form, report, macro or module.")))
 }

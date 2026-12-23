@@ -292,15 +292,15 @@ fn AccessSqlFunctionsScalar(ctx sqlite.Context, args cells.List<sqlite.Value>, u
 fn AccessSqlFunctionsState(ctx sqlite.Context, kind String) SqlAggState {
     const slot = ctx.Aggregate(true)
     const states = AccessSqlFunctionsStates()
-    if !states.HasKey(slot) { states.Set(slot, NewSqlAggState(kind)) }
-    states.Get(slot)
+    if !states.Has(slot) { states.Set(slot, NewSqlAggState(kind)) }
+    states.At(slot)
 }
 
 fn AccessSqlFunctionsTakeState(ctx sqlite.Context) SqlAggState {
     const slot = ctx.Aggregate(false)
     const states = AccessSqlFunctionsStates()
-    if slot == 0 || !states.HasKey(slot) return NoSqlAggState()
-    const found = states.Get(slot)
+    if slot == 0 || !states.Has(slot) return NoSqlAggState()
+    const found = states.At(slot)
     discard states.Unset(slot)
     found
 }

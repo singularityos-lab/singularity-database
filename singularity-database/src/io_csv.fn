@@ -255,7 +255,7 @@ fn CsvFromText(text String, name String, sep u8, header bool) DataTable {
         for c in range(0, width, 1) {
             var n = cells.Strip(h.At(c)) if c < h.Size() else ""
             if n == "" {
-                n = i18n.Fill1(i18n.Tr("Field %d"), format.I32(c + 1))
+                n = i18n.Fill1(i18n.TrIn("singularity-database", "Field %d"), format.I32(c + 1))
             }
             const baseN = strings.Copy(n)
             var k = 2
@@ -269,7 +269,7 @@ fn CsvFromText(text String, name String, sep u8, header bool) DataTable {
         start = 1
     } else {
         for c in range(0, width, 1) {
-            cols.Add(i18n.Fill1(i18n.Tr("Field %d"), format.I32(c + 1)))
+            cols.Add(i18n.Fill1(i18n.TrIn("singularity-database", "Field %d"), format.I32(c + 1)))
         }
     }
     dt.SetColumns(cols.Copy())

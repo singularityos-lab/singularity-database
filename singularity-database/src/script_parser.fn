@@ -62,12 +62,12 @@ struct ScriptParser implements cells.Handle<ScriptParser> {
     }
 
     fn Error(self, msg String) values.Fault {
-        return values.NewFault("Singularity.Apps.Database.ScriptError.SYNTAX", i18n.Fill2(i18n.Tr("Line %d: %s"), format.I32(self.Peek(0).Line()), msg))
+        return values.NewFault("Singularity.Apps.Database.ScriptError.SYNTAX", i18n.Fill2(i18n.TrIn("singularity-database", "Line %d: %s"), format.I32(self.Peek(0).Line()), msg))
     }
 
     fn Expect(self, word String) Result<bool, values.Fault> {
         if !self.Accept(word) {
-            return .Err(self.Error(i18n.Fill2(i18n.Tr("Expected \"%s\" but found \"%s\"."), word, (i18n.Tr("end of line") if self.Peek(0).Kind() == STok.Eol else self.Peek(0).Text()))))
+            return .Err(self.Error(i18n.Fill2(i18n.TrIn("singularity-database", "Expected \"%s\" but found \"%s\"."), word, (i18n.TrIn("singularity-database", "end of line") if self.Peek(0).Kind() == STok.Eol else self.Peek(0).Text()))))
         }
         .Ok(true)
     }
@@ -75,7 +75,7 @@ struct ScriptParser implements cells.Handle<ScriptParser> {
     fn Ident(self) Result<String, values.Fault> {
         const t = self.Peek(0)
         if t.Kind() != STok.Ident {
-            return .Err(self.Error(i18n.Fill1(i18n.Tr("Expected a name but found \"%s\"."), t.Text())))
+            return .Err(self.Error(i18n.Fill1(i18n.TrIn("singularity-database", "Expected a name but found \"%s\"."), t.Text())))
         }
         discard self.Next()
         return .Ok(t.Text())
@@ -95,7 +95,7 @@ struct ScriptParser implements cells.Handle<ScriptParser> {
     fn EndStatement(self) Result<bool, values.Fault> {
         if self.Peek(0).Kind() == STok.Eof return .Ok(true)
         if self.Peek(0).Kind() != STok.Eol {
-            return .Err(self.Error(i18n.Fill1(i18n.Tr("Unexpected \"%s\"."), self.Peek(0).Text())))
+            return .Err(self.Error(i18n.Fill1(i18n.TrIn("singularity-database", "Unexpected \"%s\"."), self.Peek(0).Text())))
         }
         self.SkipEol()
         .Ok(true)
@@ -176,7 +176,7 @@ struct ScriptParser implements cells.Handle<ScriptParser> {
                 discard done
                 continue
             }
-            return .Err(self.Error(i18n.Tr("Only declarations and procedures can be written outside a Sub or Function.")))
+            return .Err(self.Error(i18n.TrIn("singularity-database", "Only declarations and procedures can be written outside a Sub or Function.")))
         }
         return .Ok(m)
     }
@@ -320,7 +320,7 @@ struct ScriptParser implements cells.Handle<ScriptParser> {
         const done3 = self.Expect(cells.OrEmpty(closing)) else fault { return .Err(fault) }
         discard done3
         if !self.AtEol() {
-            return .Err(self.Error(i18n.Fill1(i18n.Tr("Unexpected \"%s\"."), self.Peek(0).Text())))
+            return .Err(self.Error(i18n.Fill1(i18n.TrIn("singularity-database", "Unexpected \"%s\"."), self.Peek(0).Text())))
         }
         return .Ok(p)
     }
@@ -360,7 +360,7 @@ struct ScriptParser implements cells.Handle<ScriptParser> {
         self.SkipEol()
         while !self.AtTerminator(terms) {
             if self.At("End", 0) && (self.At("Sub", 1) || self.At("Function", 1) || self.At("Property", 1) || self.At("If", 1) || self.At("Select", 1) || self.At("With", 1)) {
-                return .Err(self.Error(i18n.Fill1(i18n.Tr("\"End %s\" does not match an open block."), self.Peek(1).Text())))
+                return .Err(self.Error(i18n.Fill1(i18n.TrIn("singularity-database", "\"End %s\" does not match an open block."), self.Peek(1).Text())))
             }
             const got = self.Statement() else fault { return .Err(fault) }
             const s = got.Clone()
@@ -538,7 +538,7 @@ struct ScriptParser implements cells.Handle<ScriptParser> {
             return .Ok(a.base.Clone())
         }
         if isSet {
-            return .Err(self.Error(i18n.Tr("Expected \"=\" after Set.")))
+            return .Err(self.Error(i18n.TrIn("singularity-database", "Expected \"=\" after Set.")))
         }
         const st = NewSExprStmt()
         if self.AtEol() || self.At("Else", 0) {
@@ -1228,7 +1228,7 @@ struct ScriptParser implements cells.Handle<ScriptParser> {
                     if outcome {
                         discard ScriptIsoToSerial(cells.OrEmpty(iso), &serial)
                     } else {
-                        return .Err(self.Error(i18n.Fill1(i18n.Tr("\"%s\" is not a date."), t.Text())))
+                        return .Err(self.Error(i18n.Fill1(i18n.TrIn("singularity-database", "\"%s\" is not a date."), t.Text())))
                     }
                 }
                 e = NewSLiteral(NewSValueDate(serial)).base.Clone()
@@ -1249,7 +1249,7 @@ struct ScriptParser implements cells.Handle<ScriptParser> {
                         const name = strings.Copy(got)
                         e = NewSMember(NoSExpr(), name, bang).base.Clone()
                     } else {
-                        return .Err(self.Error(i18n.Fill1(i18n.Tr("Unexpected \"%s\"."), t.Text())))
+                        return .Err(self.Error(i18n.Fill1(i18n.TrIn("singularity-database", "Unexpected \"%s\"."), t.Text())))
                     }
                 }
             }
@@ -1310,7 +1310,7 @@ struct ScriptParser implements cells.Handle<ScriptParser> {
                 }
             }
             _: {
-                return .Err(self.Error(i18n.Tr("An expression is missing.") if self.AtEol() else i18n.Fill1(i18n.Tr("Unexpected \"%s\"."), t.Text())))
+                return .Err(self.Error(i18n.TrIn("singularity-database", "An expression is missing.") if self.AtEol() else i18n.Fill1(i18n.TrIn("singularity-database", "Unexpected \"%s\"."), t.Text())))
             }
         }
         e.SetLine(line)
@@ -1358,7 +1358,7 @@ fn ScriptParserParseExpression(source String) Result<SExpr, values.Fault> {
     const e = got2.Clone()
     p.SkipEol()
     if p.Peek(0).Kind() != STok.Eof {
-        return .Err(p.Error(i18n.Fill1(i18n.Tr("Unexpected \"%s\" after the expression."), p.Peek(0).Text())))
+        return .Err(p.Error(i18n.Fill1(i18n.TrIn("singularity-database", "Unexpected \"%s\" after the expression."), p.Peek(0).Text())))
     }
     return .Ok(e)
 }
@@ -1369,7 +1369,7 @@ fn ScriptParserParseStatements(source String) Result<cells.List<SStmt>, values.F
     const got2 = p.Block(cells.Texts()) else fault { return .Err(fault) }
     const list = got2.Clone()
     if p.Peek(0).Kind() != STok.Eof {
-        return .Err(p.Error(i18n.Fill1(i18n.Tr("Unexpected \"%s\"."), p.Peek(0).Text())))
+        return .Err(p.Error(i18n.Fill1(i18n.TrIn("singularity-database", "Unexpected \"%s\"."), p.Peek(0).Text())))
     }
     return .Ok(list)
 }

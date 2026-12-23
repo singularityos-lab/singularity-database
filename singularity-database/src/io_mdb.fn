@@ -1025,7 +1025,7 @@ struct MdbQueryBuilder implements cells.Handle<MdbQueryBuilder> {
 
     fn TypeRow(self) MdbQueryRow {
         for r in self.Rows().Items() {
-            if r.Attribute() == 1 return r
+            if r.Attribute() == 1 return r.Clone()
         }
         return NewMdbQueryRow()
     }
@@ -1740,7 +1740,7 @@ fn MdbCodecLe32(b values.Octets, p i32) u32 {
 
 fn MdbCodecAttachmentContent(encoded values.Octets) Result<values.Octets, values.Fault> {
     if encoded.Size() < 8 {
-        return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.Tr("An attachment is damaged.")))
+        return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.TrIn("singularity-database", "An attachment is damaged.")))
     }
     const typeFlag = MdbCodecLe32(encoded, 0)
     const dataLen = values.IntOfU32(MdbCodecLe32(encoded, 4))
@@ -1762,15 +1762,15 @@ fn MdbCodecAttachmentContent(encoded values.Octets) Result<values.Octets, values
             }
             content = buf.Clone()
         } else {
-            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.Tr("An attachment uses an unknown storage format.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.TrIn("singularity-database", "An attachment uses an unknown storage format.")))
         }
     }
     if content.Size() < 4 {
-        return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.Tr("An attachment is damaged.")))
+        return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.TrIn("singularity-database", "An attachment is damaged.")))
     }
     const headerLen = values.IntOfU32(MdbCodecLe32(content, 0))
     if headerLen < 4 || headerLen > content.Size() {
-        return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.Tr("An attachment is damaged.")))
+        return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.TrIn("singularity-database", "An attachment is damaged.")))
     }
     const end = dataLen if dataLen > headerLen && dataLen <= content.Size() else content.Size()
     return .Ok(content.Slice(headerLen, end))
@@ -2071,19 +2071,19 @@ struct MdbFile implements cells.Handle<MdbFile> {
     fn Load(self, bytes values.Octets, password Option<String>) Result<bool, values.Fault> {
         self.SetData(bytes.Clone())
         if self.Data().Size() < 2048 || i32.From(self.Data().At(0)) != 0 {
-            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.Tr("This is not an Access database.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.TrIn("singularity-database", "This is not an Access database.")))
         }
         const sig = cells.NewWriter()
         sig.Append(cells.Substring(values.TextFrom(self.Data(), 4), 0, 15))
         if sig.Text() != "Standard Jet DB" && sig.Text() != "Standard ACE DB" {
-            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.Tr("This is not an Access database.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.TrIn("singularity-database", "This is not an Access database.")))
         }
         self.SetVersion(i32.From(self.Data().At(0x14)))
         self.SetJet3(self.Version() == 0)
         self.SetPageSize(2048 if self.Jet3() else 4096)
         self.SetPageCount(self.Data().Size() / self.PageSize())
         if self.PageCount() < 3 {
-            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.Tr("The Access database is truncated.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.TrIn("singularity-database", "The Access database is truncated.")))
         }
         const hlen = 126 if self.Jet3() else 128
         const header = MdbCodecRc4(values.OctetsOfInts([0xC7, 0xDA, 0x39, 0x6B]), self.Data().Slice(0x18, 0x18 + hlen))
@@ -2104,19 +2104,19 @@ struct MdbFile implements cells.Handle<MdbFile> {
             self.SetOfficeEncryption(oc.Kind().Label())
             self.SetHasPassword(true)
             if i32.From(self.Data().At(2 * self.PageSize())) != 0x02 {
-                return .Err(values.NewFault("Singularity.Apps.Database.MdbError.PASSWORD", i18n.Tr("Wrong password.")))
+                return .Err(values.NewFault("Singularity.Apps.Database.MdbError.PASSWORD", i18n.TrIn("singularity-database", "Wrong password.")))
             }
             const done = self.ReadCatalog() else fault { return .Err(fault) }
             discard done
             return .Ok(true)
         }
         if i32.From(self.Data().At(2 * self.PageSize())) != 0x02 {
-            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.UNSUPPORTED", i18n.Tr("This Access database uses an encryption method that is not supported.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.UNSUPPORTED", i18n.TrIn("singularity-database", "This Access database uses an encryption method that is not supported.")))
         }
         const stored = self.StoredPassword()
         self.SetHasPassword(stored != "")
         if self.HasPassword() && (password.IsNone() || !cells.IsText(password, stored)) {
-            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.PASSWORD", i18n.Tr("This Access database is protected with a password.") if password.IsNone() else i18n.Tr("Wrong password.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.PASSWORD", i18n.TrIn("singularity-database", "This Access database is protected with a password.") if password.IsNone() else i18n.TrIn("singularity-database", "Wrong password.")))
         }
         const done = self.ReadCatalog() else fault { return .Err(fault) }
         discard done
@@ -2270,7 +2270,7 @@ struct MdbFile implements cells.Handle<MdbFile> {
             const pg = self.Page(p)
             if pg.IsNull() || i32.From(pg.At(0)) != 0x02 {
                 if buf.Size() == 0 {
-                    return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.Tr("A table definition is damaged.")))
+                    return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.TrIn("singularity-database", "A table definition is damaged.")))
                 }
                 break
             }
@@ -2310,7 +2310,7 @@ struct MdbFile implements cells.Handle<MdbFile> {
             pos = 63 + numRealIdx * 12
         }
         if def.NumCols() > 4096 || numIdx > 1000 || numRealIdx > 1000 {
-            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.Tr("A table definition is damaged.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.TrIn("singularity-database", "A table definition is damaged.")))
         }
         const entry = 18 if self.Jet3() else 25
         const cols = cells.Handles<MdbColumn>()
@@ -2318,7 +2318,7 @@ struct MdbFile implements cells.Handle<MdbFile> {
         while i < def.NumCols() {
             const e = pos + i * entry
             if e + entry > t.Size() {
-                return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.Tr("A table definition is damaged.")))
+                return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.TrIn("singularity-database", "A table definition is damaged.")))
             }
             const c = NewMdbColumn()
             c.SetCode(i32.From(t.At(e)))
@@ -2366,7 +2366,7 @@ struct MdbFile implements cells.Handle<MdbFile> {
                 pos += 2
             }
             if pos + len > t.Size() {
-                return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.Tr("A table definition is damaged.")))
+                return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.TrIn("singularity-database", "A table definition is damaged.")))
             }
             c.SetName(self.NameText(t, pos, len))
             pos += len
@@ -2740,7 +2740,7 @@ struct MdbFile implements cells.Handle<MdbFile> {
             }
         }
         if idI < 0 || nameI < 0 || typeI < 0 {
-            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.Tr("Couldn't read the Access catalog.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.MdbError.FORMAT", i18n.TrIn("singularity-database", "Couldn't read the Access catalog.")))
         }
         var relPage = -1
         const user = cells.Ints()
@@ -2757,7 +2757,7 @@ struct MdbFile implements cells.Handle<MdbFile> {
             const rawType = values.IntOfI64(r.Get(typeI).AsInt())
             const typeValue = rawType & 0x7FFF
             const name = r.Get(nameI).ToString()
-            const flags = r.Get(flagsI).AsInt() if flagsI >= 0 else 0
+            const flags i64 = r.Get(flagsI).AsInt() if flagsI >= 0 else 0
             const tpage = values.IntOfI64(r.Get(idI).AsInt() & 0x00FFFFFF)
             if rawType == -32768 {
                 if !strings.StartsWith(name, "~") {
@@ -2907,7 +2907,7 @@ struct MdbFile implements cells.Handle<MdbFile> {
                     rel.SetName(strings.Copy(n))
                     rel.SetTable(r.Get(obj).ToString())
                     rel.SetRefTable(r.Get(robj).ToString())
-                    const g = r.Get(grbit).AsInt() if grbit >= 0 else 0
+                    const g i64 = r.Get(grbit).AsInt() if grbit >= 0 else 0
                     rel.SetEnforce((g & 0x02) == 0)
                     rel.SetCascadeUpdate((g & 0x100) != 0)
                     rel.SetCascadeDelete((g & 0x1000) != 0)
@@ -3270,7 +3270,7 @@ struct MdbFile implements cells.Handle<MdbFile> {
 
     fn FindTable(self, name String) MdbTable {
         for t in self.Tables().Items() {
-            if platform.CaseFold(t.Name()) == platform.CaseFold(name) return t
+            if platform.CaseFold(t.Name()) == platform.CaseFold(name) return t.Clone()
         }
         return NoMdbTable()
     }

@@ -107,9 +107,9 @@ struct ErrObject implements cells.Handle<ErrObject> {
             } else {
                 chosen = 5
             }
-            const n = chosen
+            const n i64 = chosen
             const src = args.At(1).ToText() if args.Size() > 1 && !args.At(1).IsMissingValue() else ""
-            const desc = args.At(2).ToText() if args.Size() > 2 && !args.At(2).IsMissingValue() else i18n.Tr("Application-defined or object-defined error")
+            const desc = args.At(2).ToText() if args.Size() > 2 && !args.At(2).IsMissingValue() else i18n.TrIn("singularity-database", "Application-defined or object-defined error")
             self.SetSource(strings.Copy(src))
             return .Err(ScriptFail(values.IntOfI64(n), desc))
         }
@@ -185,7 +185,7 @@ struct TempVarsObject implements cells.Handle<TempVarsObject> {
 
     fn GetDefault(self, args cells.List<SValue>) Result<SValue, values.Fault> {
         if args.Size() == 0 {
-            return .Err(ScriptFail(450, i18n.Tr("TempVars needs a name.")))
+            return .Err(ScriptFail(450, i18n.TrIn("singularity-database", "TempVars needs a name.")))
         }
         if args.At(0).Kind() == SKind.Int {
             var k = 0
@@ -194,14 +194,14 @@ struct TempVarsObject implements cells.Handle<TempVarsObject> {
                 k += 1
                 if i64.From(before) == args.At(0).I() return .Ok(e.Value())
             }
-            return .Err(ScriptFail(9, i18n.Tr("Subscript out of range")))
+            return .Err(ScriptFail(9, i18n.TrIn("singularity-database", "Subscript out of range")))
         }
         return .Ok(self.GetVar(args.At(0).ToText()))
     }
 
     fn SetDefault(self, args cells.List<SValue>, valueValue SValue) Result<bool, values.Fault> {
         if args.Size() == 0 {
-            return .Err(ScriptFail(450, i18n.Tr("TempVars needs a name.")))
+            return .Err(ScriptFail(450, i18n.TrIn("singularity-database", "TempVars needs a name.")))
         }
         self.SetVar(args.At(0).ToText(), valueValue)
         .Ok(true)
@@ -231,7 +231,7 @@ struct TempVarsObject implements cells.Handle<TempVarsObject> {
         const subject = values.Down(name)
         if subject == "add" {
             if args.Size() < 2 {
-                return .Err(ScriptFail(450, i18n.Tr("TempVars.Add needs a name and a value.")))
+                return .Err(ScriptFail(450, i18n.TrIn("singularity-database", "TempVars.Add needs a name and a value.")))
             }
             const got = args.At(1).Resolved() else fault { return .Err(fault) }
             self.SetVar(args.At(0).ToText(), got)
@@ -308,19 +308,19 @@ struct CollectionObject implements cells.Handle<CollectionObject> {
             for i in range(0, self.Keys().Size(), 1) {
                 if !self.Keys().At(i).IsNone() && platform.CaseFold(cells.OrEmpty(self.Keys().At(i))) == platform.CaseFold(key.S()) return .Ok(i)
             }
-            return .Err(ScriptFail(5, i18n.Fill1(i18n.Tr("The key \"%s\" is not in the collection."), key.S())))
+            return .Err(ScriptFail(5, i18n.Fill1(i18n.TrIn("singularity-database", "The key \"%s\" is not in the collection."), key.S())))
         }
         const got = key.ToInt() else fault { return .Err(fault) }
         const k = values.IntOfI64(got) - 1
         if k < 0 || k >= self.List().Size() {
-            return .Err(ScriptFail(9, i18n.Tr("Subscript out of range")))
+            return .Err(ScriptFail(9, i18n.TrIn("singularity-database", "Subscript out of range")))
         }
         return .Ok(k)
     }
 
     fn GetDefault(self, args cells.List<SValue>) Result<SValue, values.Fault> {
         if args.Size() == 0 {
-            return .Err(ScriptFail(450, i18n.Tr("Collection needs an index.")))
+            return .Err(ScriptFail(450, i18n.TrIn("singularity-database", "Collection needs an index.")))
         }
         const got = self.IndexOf(args.At(0)) else fault { return .Err(fault) }
         return .Ok(self.List().At(got))
@@ -341,13 +341,13 @@ struct CollectionObject implements cells.Handle<CollectionObject> {
         const subject = values.Down(name)
         if subject == "add" {
             if args.Size() == 0 {
-                return .Err(ScriptFail(450, i18n.Tr("Collection.Add needs an item.")))
+                return .Err(ScriptFail(450, i18n.TrIn("singularity-database", "Collection.Add needs an item.")))
             }
             const key Option<String> = .Some(args.At(1).ToText()) if args.Size() > 1 && !args.At(1).IsMissingValue() else .None
             if !key.IsNone() {
                 for k in self.Keys().Items() {
                     if !k.IsNone() && platform.CaseFold(cells.OrEmpty(k)) == platform.CaseFold(cells.OrEmpty(key)) {
-                        return .Err(ScriptFail(457, i18n.Tr("The key is already used.")))
+                        return .Err(ScriptFail(457, i18n.TrIn("singularity-database", "The key is already used.")))
                     }
                 }
             }
@@ -450,7 +450,7 @@ struct DictionaryObject implements cells.Handle<DictionaryObject> {
 
     fn GetDefault(self, args cells.List<SValue>) Result<SValue, values.Fault> {
         if args.Size() == 0 {
-            return .Err(ScriptFail(450, i18n.Tr("Dictionary needs a key.")))
+            return .Err(ScriptFail(450, i18n.TrIn("singularity-database", "Dictionary needs a key.")))
         }
         const i = self.Find(args.At(0))
         if i < 0 {
@@ -464,7 +464,7 @@ struct DictionaryObject implements cells.Handle<DictionaryObject> {
 
     fn SetDefault(self, args cells.List<SValue>, valueValue SValue) Result<bool, values.Fault> {
         if args.Size() == 0 {
-            return .Err(ScriptFail(450, i18n.Tr("Dictionary needs a key.")))
+            return .Err(ScriptFail(450, i18n.TrIn("singularity-database", "Dictionary needs a key.")))
         }
         const i = self.Find(args.At(0))
         if i < 0 {
@@ -513,10 +513,10 @@ struct DictionaryObject implements cells.Handle<DictionaryObject> {
         const subject = values.Down(name)
         if subject == "add" {
             if args.Size() < 2 {
-                return .Err(ScriptFail(450, i18n.Tr("Dictionary.Add needs a key and an item.")))
+                return .Err(ScriptFail(450, i18n.TrIn("singularity-database", "Dictionary.Add needs a key and an item.")))
             }
             if self.Find(args.At(0)) >= 0 {
-                return .Err(ScriptFail(457, i18n.Tr("The key is already used.")))
+                return .Err(ScriptFail(457, i18n.TrIn("singularity-database", "The key is already used.")))
             }
             self.Keys().Add(args.At(0).ToText())
             self.KeyValues().Add(args.At(0))
@@ -527,7 +527,7 @@ struct DictionaryObject implements cells.Handle<DictionaryObject> {
         if subject == "remove" {
             const i = self.Find(args.At(0)) if args.Size() > 0 else -1
             if i < 0 {
-                return .Err(ScriptFail(32811, i18n.Tr("The key is not in the dictionary.")))
+                return .Err(ScriptFail(32811, i18n.TrIn("singularity-database", "The key is not in the dictionary.")))
             }
             discard self.Keys().RemoveAt(i)
             discard self.KeyValues().RemoveAt(i)
@@ -613,7 +613,7 @@ struct DebugObject implements cells.Handle<DebugObject> {
                 holds = !got
             }
             if holds {
-                return .Err(ScriptFail(0, i18n.Tr("Debug.Assert failed.")))
+                return .Err(ScriptFail(0, i18n.TrIn("singularity-database", "Debug.Assert failed.")))
             }
             return .Ok(NewSValueEmpty())
         }
@@ -674,7 +674,7 @@ struct OpenObjects implements cells.Handle<OpenObjects> {
     fn Find(self, name String) Result<SValue, values.Fault> {
         const o = self.Rt().Host().FindObject(self.Kind(), name) if !self.Rt().Host().IsNull() else NoScriptObject()
         if o.IsNull() {
-            return .Err(ScriptFail(2450, i18n.Fill1(i18n.Tr("The form \"%s\" is not open."), name) if self.Kind() == "form" else i18n.Fill1(i18n.Tr("The report \"%s\" is not open."), name)))
+            return .Err(ScriptFail(2450, i18n.Fill1(i18n.TrIn("singularity-database", "The form \"%s\" is not open."), name) if self.Kind() == "form" else i18n.Fill1(i18n.TrIn("singularity-database", "The report \"%s\" is not open."), name)))
         }
         return .Ok(NewSValueObject(o))
     }
@@ -686,7 +686,7 @@ struct OpenObjects implements cells.Handle<OpenObjects> {
             const got = args.At(0).ToInt() else fault { return .Err(fault) }
             const k = values.IntOfI64(got)
             if k < 0 || k >= open.Size() {
-                return .Err(ScriptFail(2456, i18n.Tr("The number refers to an object that is not open.")))
+                return .Err(ScriptFail(2456, i18n.TrIn("singularity-database", "The number refers to an object that is not open.")))
             }
             const got2 = self.Find(open.At(k)) else fault { return .Err(fault) }
             return .Ok(got2.Clone())
@@ -778,7 +778,7 @@ struct ApplicationObject implements cells.Handle<ApplicationObject> {
     fn GetMember(self, name String, args cells.List<SValue>) Result<SValue, values.Fault> {
         var b = NoSValue()
         const subject = values.Down(name)
-        if subject == "name" return .Ok(NewSValueStr(i18n.Tr("Database")))
+        if subject == "name" return .Ok(NewSValueStr(i18n.TrIn("singularity-database", "Database")))
         if subject == "version" return .Ok(NewSValueStr("16.0"))
         if subject == "currentuser" return .Ok(NewSValueStr(values.UserName()))
         if subject == "path" {
@@ -793,21 +793,21 @@ struct ApplicationObject implements cells.Handle<ApplicationObject> {
         if subject == "activeform" {
             const f = self.Rt().Host().FindObject("active-form", "") if !self.Rt().Host().IsNull() else NoScriptObject()
             if f.IsNull() {
-                return .Err(ScriptFail(2475, i18n.Tr("There is no active form.")))
+                return .Err(ScriptFail(2475, i18n.TrIn("singularity-database", "There is no active form.")))
             }
             return .Ok(NewSValueObject(f))
         }
         if subject == "activecontrol" {
             const c = self.Rt().Host().FindObject("active-control", "") if !self.Rt().Host().IsNull() else NoScriptObject()
             if c.IsNull() {
-                return .Err(ScriptFail(2474, i18n.Tr("There is no active control.")))
+                return .Err(ScriptFail(2474, i18n.TrIn("singularity-database", "There is no active control.")))
             }
             return .Ok(NewSValueObject(c))
         }
         if subject == "activereport" {
             const r = self.Rt().Host().FindObject("active-report", "") if !self.Rt().Host().IsNull() else NoScriptObject()
             if r.IsNull() {
-                return .Err(ScriptFail(2476, i18n.Tr("There is no active report.")))
+                return .Err(ScriptFail(2476, i18n.TrIn("singularity-database", "There is no active report.")))
             }
             return .Ok(NewSValueObject(r))
         }
@@ -826,7 +826,7 @@ struct ApplicationObject implements cells.Handle<ApplicationObject> {
         const subject = values.Down(name)
         if subject == "run" {
             if args.Size() == 0 {
-                return .Err(ScriptFail(450, i18n.Tr("Run needs a procedure name.")))
+                return .Err(ScriptFail(450, i18n.TrIn("singularity-database", "Run needs a procedure name.")))
             }
             var rest = cells.Handles<SValue>()
             for i in range(1, args.Size(), 1) {
@@ -908,10 +908,10 @@ struct DoCmdObject implements cells.Handle<DoCmdObject> {
         const n = values.Down(name)
         if n == "runsql" {
             if args.Size() == 0 {
-                return .Err(ScriptFail(450, i18n.Tr("RunSQL needs a statement.")))
+                return .Err(ScriptFail(450, i18n.TrIn("singularity-database", "RunSQL needs a statement.")))
             }
             if self.Rt().Db().IsNull() {
-                return .Err(ScriptFail(0, i18n.Tr("RunSQL needs a database.")))
+                return .Err(ScriptFail(0, i18n.TrIn("singularity-database", "RunSQL needs a database.")))
             }
             var failure Option<values.Fault> = .None
             while true {
@@ -949,7 +949,7 @@ struct DoCmdObject implements cells.Handle<DoCmdObject> {
         if n == "hourglass" || n == "echo" return .Ok(NewSValueEmpty())
         if n == "runcode" {
             if args.Size() == 0 {
-                return .Err(ScriptFail(450, i18n.Tr("RunCode needs a function.")))
+                return .Err(ScriptFail(450, i18n.TrIn("singularity-database", "RunCode needs a function.")))
             }
             var fnValue = cells.Strip(args.At(0).ToText())
             if strings.StartsWith(fnValue, "=") {
@@ -963,7 +963,7 @@ struct DoCmdObject implements cells.Handle<DoCmdObject> {
         }
         if n == "runmacro" {
             if args.Size() == 0 {
-                return .Err(ScriptFail(450, i18n.Tr("RunMacro needs a macro name.")))
+                return .Err(ScriptFail(450, i18n.TrIn("singularity-database", "RunMacro needs a macro name.")))
             }
             var chosen i32 = 0
             if args.Size() > 1 && !args.At(1).IsMissingValue() {
@@ -984,7 +984,7 @@ struct DoCmdObject implements cells.Handle<DoCmdObject> {
                 }
                 if holds break
                 if self.Rt().MacroRunner().IsNull() {
-                    return .Err(ScriptFail(2485, i18n.Tr("Macros cannot run here.")))
+                    return .Err(ScriptFail(2485, i18n.TrIn("singularity-database", "Macros cannot run here.")))
                 }
                 const done = self.Rt().MacroRunner().Call(args.At(0).ToText()) else fault { return .Err(fault) }
                 discard done
@@ -993,7 +993,7 @@ struct DoCmdObject implements cells.Handle<DoCmdObject> {
             return .Ok(NewSValueEmpty())
         }
         if self.Rt().Host().IsNull() {
-            return .Err(ScriptFail(2046, i18n.Fill1(i18n.Tr("The command \"%s\" is not available now."), name)))
+            return .Err(ScriptFail(2046, i18n.Fill1(i18n.TrIn("singularity-database", "The command \"%s\" is not available now."), name)))
         }
         var resolved = cells.Handles<SValue>()
         for a in args.Items() {

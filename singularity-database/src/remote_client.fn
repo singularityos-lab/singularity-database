@@ -377,7 +377,7 @@ fn SqlScriptStatementAt(sql String, offset i32, kind EngineKind) ScriptStatement
     const list = SqlScriptSplit(sql, kind)
     var best = NoScriptStatement()
     for s in list.Items() {
-        if offset >= s.Start() && offset <= s.End() + 1 return s
+        if offset >= s.Start() && offset <= s.End() + 1 return s.Clone()
         if s.End() < offset {
             best = s.Clone()
         }
@@ -647,7 +647,7 @@ struct PendingChanges implements cells.Handle<PendingChanges> {
         for k in self.KeyColumns().Items() {
             const ci = self.ColIndex(k)
             if ci < 0 {
-                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.Fill1(i18n.Tr("The key column %s is not part of the loaded data."), k)))
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.Fill1(i18n.TrIn("singularity-database", "The key column %s is not part of the loaded data."), k)))
             }
             const v = row.Get(ci)
             if v.IsNullValue() {
@@ -663,7 +663,7 @@ struct PendingChanges implements cells.Handle<PendingChanges> {
 
     fn Statements(self, e Engine, rows cells.List<Row>) Result<cells.List<EditStatement>, values.Fault> {
         if !self.Editable() {
-            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.Fill1(i18n.Tr("%s has no primary key, so rows cannot be changed safely."), self.Table())))
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.Fill1(i18n.TrIn("singularity-database", "%s has no primary key, so rows cannot be changed safely."), self.Table())))
         }
         const list = cells.Handles<EditStatement>()
         const target = e.Qualified(self.Schema(), self.Table())
@@ -759,7 +759,7 @@ struct PendingChanges implements cells.Handle<PendingChanges> {
             const got2 = e.Execute("SELECT " + cells.Join(", ", sel) + " FROM " + e.Qualified(self.Schema(), self.Table()) + " WHERE " + w + lockClause, params.Copy(), cancellable, -1) else fault { return .Err(fault) }
             const res = got2.Clone()
             if res.Rows().Size() == 0 {
-                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONFLICT", i18n.Fill1(i18n.Tr("The row with %s was deleted on the server after you loaded it. Nothing was saved. Reload the data and apply your changes again."), self.DescribeKey(row))))
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONFLICT", i18n.Fill1(i18n.TrIn("singularity-database", "The row with %s was deleted on the server after you loaded it. Nothing was saved. Reload the data and apply your changes again."), self.DescribeKey(row))))
             }
             const now = res.Rows().At(0)
             var c2 = 0
@@ -767,7 +767,7 @@ struct PendingChanges implements cells.Handle<PendingChanges> {
                 const before = row.Get(c2)
                 const current = now.Get(c2)
                 if !before.Equals(current) {
-                    return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONFLICT", i18n.Fill(i18n.Tr("Someone changed the row with %s on the server after you loaded it: %s is now %s, you loaded %s. Nothing was saved. Reload the data and apply your changes again."), values.TextList([self.DescribeKey(row), self.Columns().At(c2), PendingChangesShortValue(current), PendingChangesShortValue(before)]))))
+                    return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONFLICT", i18n.Fill(i18n.TrIn("singularity-database", "Someone changed the row with %s on the server after you loaded it: %s is now %s, you loaded %s. Nothing was saved. Reload the data and apply your changes again."), values.PlainTexts(values.TextList([self.DescribeKey(row), self.Columns().At(c2), PendingChangesShortValue(current), PendingChangesShortValue(before)])))))
                 }
                 c2 += 1
             }
@@ -795,11 +795,11 @@ struct PendingChanges implements cells.Handle<PendingChanges> {
                 }
                 const r = got2.Clone()
                 if r.Affected() == 0 && !strings.StartsWith(st.Sql(), "INSERT") {
-                    failure = .Some(values.NewFault("Singularity.Apps.Database.RemoteError.CONFLICT", i18n.Tr("A row changed or disappeared on the server before it could be saved. Reload the data and try again.")))
+                    failure = .Some(values.NewFault("Singularity.Apps.Database.RemoteError.CONFLICT", i18n.TrIn("singularity-database", "A row changed or disappeared on the server before it could be saved. Reload the data and try again.")))
                     break
                 }
                 if r.Affected() > 1 && !strings.StartsWith(st.Sql(), "INSERT") {
-                    failure = .Some(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill1(i18n.Tr("The change would affect %lld rows instead of one, so it was not saved."), format.I64(r.Affected()))))
+                    failure = .Some(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill1(i18n.TrIn("singularity-database", "The change would affect %lld rows instead of one, so it was not saved."), format.I64(r.Affected()))))
                     break
                 }
             }
@@ -864,7 +864,7 @@ fn NewPendingChanges(schema String, table String, columns cells.List<String>, ke
 
 fn PendingChangesShortValue(v DbValue) String {
     if v.IsNullValue() return "NULL"
-    if v.Kind() == ValueKind.Blob return i18n.Tr("binary data")
+    if v.Kind() == ValueKind.Blob return i18n.TrIn("singularity-database", "binary data")
     var t = values.Replaced(v.ToString(), "\n", " ")
     if cells.CharCount(t) > 40 {
         t = cells.Substring(t, 0, cells.CharOffset(t, 40)) + "..."
@@ -1226,7 +1226,7 @@ fn RemoteTransferExportTable(e Engine, schema String, table String, dest platfor
         w = values.UlongOfI64(count)
         const got5 = streams.OpenFile(cells.OrEmpty(tmp.GetPath())) else fault { return .Err(fault) }
         const input = got5.Clone()
-        const got6 = stream.Splice(input, 1 | 2 % 2 == 1, 1 | 2 / 2 % 2 == 1, cancellable) else fault { return .Err(fault) }
+        const got6 = stream.Splice(input, true, true, cancellable) else fault { return .Err(fault) }
         const got7 = tmp.Delete() else fault { return .Err(fault) }
         return .Ok(n)
     }
@@ -1365,7 +1365,7 @@ fn RemoteTransferImportRows(e Engine, schema String, table String, data DataTabl
         i += 1
     }
     if names.Size() == 0 {
-        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.Tr("Choose at least one column to import.")))
+        return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.UNSUPPORTED", i18n.TrIn("singularity-database", "Choose at least one column to import.")))
     }
     const useDefault = values.FlagsFilled(names.Size(), false)
     var failure Option<values.Fault> = .None
@@ -1444,7 +1444,7 @@ fn RemoteTransferImportRows(e Engine, schema String, table String, data DataTabl
                 discard done2
                 break
             }
-            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill2(i18n.Tr("Row %lld could not be imported: %s"), format.I64(n + 1), err.Message)))
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill2(i18n.TrIn("singularity-database", "Row %lld could not be imported: %s"), format.I64(n + 1), err.Message)))
         }
         None: {}
     }
@@ -1634,7 +1634,7 @@ struct ConnectionStore implements cells.Handle<ConnectionStore> {
         for c in self.Items().Items() {
             arr.AddElement(ConnectionStoreToJson(c))
         }
-        const root = jsondoc.NewNode(jsondoc.NodeType.Array)
+        var root = jsondoc.NewNode(jsondoc.NodeType.Array)
         root.SetArray(arr)
         const done = ClientStoreSave("connections.json", root) else fault { return .Err(fault) }
         discard done
@@ -1644,7 +1644,7 @@ struct ConnectionStore implements cells.Handle<ConnectionStore> {
 
     fn Find(self, id String) ConnectionConfig {
         for c in self.Items().Items() {
-            if c.IdValue() == id return c
+            if c.IdValue() == id return c.Clone()
         }
         return NoConnectionConfig()
     }
@@ -1937,7 +1937,7 @@ struct QueryHistory implements cells.Handle<QueryHistory> {
             o.SetStringMember("db", e.Database())
             arr.AddObjectElement(o)
         }
-        const root = jsondoc.NewNode(jsondoc.NodeType.Array)
+        var root = jsondoc.NewNode(jsondoc.NodeType.Array)
         root.SetArray(arr)
         var failure Option<values.Fault> = .None
         while true {
@@ -1976,7 +1976,7 @@ fn NewQueryHistory(connectionId String) QueryHistory {
     const made = freshQueryHistory()
     made.SetConnectionId(strings.Copy(connectionId))
     const root = ClientStoreLoad(made.FileName())
-    if root.IsNull() || root.GetNodeType() != jsondoc.NodeType.Array return
+    if root.IsNull() || root.GetNodeType() != jsondoc.NodeType.Array return made
     for n in root.GetArray().GetElements().Items() {
         const o = n.GetObject()
         if o.IsNull() continue
@@ -2104,7 +2104,7 @@ struct SnippetStore implements cells.Handle<SnippetStore> {
             o.SetStringMember("sql", s.Sql())
             arr.AddObjectElement(o)
         }
-        const root = jsondoc.NewNode(jsondoc.NodeType.Array)
+        var root = jsondoc.NewNode(jsondoc.NodeType.Array)
         root.SetArray(arr)
         const done = ClientStoreSave("snippets.json", root) else fault { return .Err(fault) }
         discard done
@@ -2131,7 +2131,7 @@ fn freshSnippetStore() SnippetStore {
 fn NewSnippetStore() SnippetStore {
     const made = freshSnippetStore()
     const root = ClientStoreLoad("snippets.json")
-    if root.IsNull() || root.GetNodeType() != jsondoc.NodeType.Array return
+    if root.IsNull() || root.GetNodeType() != jsondoc.NodeType.Array return made
     for n in root.GetArray().GetElements().Items() {
         const o = n.GetObject()
         if o.IsNull() continue
@@ -2241,7 +2241,7 @@ struct SshTunnel implements cells.Handle<SshTunnel> {
 
     fn Start(self, c ConnectionConfig, password Option<String>, cancellable streams.Cancellable) Result<bool, values.Fault> {
         if c.SshHost() == "" {
-            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Tr("Enter the SSH server.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.TrIn("singularity-database", "Enter the SSH server.")))
         }
         const got = SshTunnelFreePort() else fault { return .Err(fault) }
         self.SetLocalPort(got)
@@ -2273,16 +2273,16 @@ struct SshTunnel implements cells.Handle<SshTunnel> {
         while true {
             if !cancellable.IsNull() && cancellable.IsCancelled() {
                 self.Stop()
-                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CANCELLED", i18n.Tr("Connecting was cancelled.")))
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CANCELLED", i18n.TrIn("singularity-database", "Connecting was cancelled.")))
             }
             if self.Process().Identifier().IsNone() {
                 self.WaitStderr()
-                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill1(i18n.Tr("The SSH tunnel could not be opened: %s"), self.SshError())))
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill1(i18n.TrIn("singularity-database", "The SSH tunnel could not be opened: %s"), self.SshError())))
             }
             if SshTunnelPortOpen(self.LocalPort()) return .Ok(true)
             if values.MonotonicMicros() > deadline {
                 self.Stop()
-                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill1(i18n.Tr("The SSH tunnel did not open in time: %s"), self.SshError())))
+                return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill1(i18n.TrIn("singularity-database", "The SSH tunnel did not open in time: %s"), self.SshError())))
             }
             SshTunnelSleep(100)
         }
@@ -2297,7 +2297,7 @@ struct SshTunnel implements cells.Handle<SshTunnel> {
             if s == "" || strings.StartsWith(s, "Warning: Permanently added") continue
             lines.Add(strings.Copy(s))
         }
-        if lines.Size() == 0 return i18n.Tr("ssh exited without a message")
+        if lines.Size() == 0 return i18n.TrIn("singularity-database", "ssh exited without a message")
         return cells.Join(" ", lines)
     }
 
@@ -2381,7 +2381,7 @@ fn SshTunnelPortOpen(port i32) bool {
     var failure Option<values.Fault> = .None
     while true {
         const client = streams.NewSocketClient()
-        client.Timeout = 1
+        client.SetTimeout(1)
         const got = client.Connect(streams.HostAddress("127.0.0.1", values.UshortOfI32(port)), streams.NoCancellable()) else fault {
             failure = .Some(fault)
             break
@@ -2501,7 +2501,7 @@ struct ClientSession implements cells.Handle<ClientSession> {
                 self.SetTunnel(NoSshTunnel())
                 self.SetEngine(NoEngine())
                 if throughTunnel && e.Matches("GLib.IOError") && !e.Matches("GLib.IOError.CANCELLED") {
-                    return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill1(i18n.Tr("The database server could not be reached through the SSH tunnel: %s"), e.Message)))
+                    return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.Fill1(i18n.TrIn("singularity-database", "The database server could not be reached through the SSH tunnel: %s"), e.Message)))
                 }
                 return .Err(e.Clone())
             }
@@ -2565,8 +2565,8 @@ fn ClientSessionTest(config ConnectionConfig, password Option<String>, sshPasswo
         tls = my.TlsActive()
     }
     s.Disconnect()
-    const where = i18n.Fill1(i18n.Tr("database %s"), db) if db != "" else ""
-    const secure = "" if config.Kind() == EngineKind.Sqlite else (i18n.Tr("encrypted") if tls else i18n.Tr("not encrypted"))
+    const where = i18n.Fill1(i18n.TrIn("singularity-database", "database %s"), db) if db != "" else ""
+    const secure = "" if config.Kind() == EngineKind.Sqlite else (i18n.TrIn("singularity-database", "encrypted") if tls else i18n.TrIn("singularity-database", "not encrypted"))
     var bits = cells.TextsOf([strings.Copy(version)])
     if where != "" {
         bits.Add(strings.Copy(where))
@@ -2575,8 +2575,8 @@ fn ClientSessionTest(config ConnectionConfig, password Option<String>, sshPasswo
         bits.Add(strings.Copy(secure))
     }
     if config.SshEnabled() {
-        bits.Add(i18n.Tr("through SSH"))
+        bits.Add(i18n.TrIn("singularity-database", "through SSH"))
     }
-    bits.Add(i18n.Fill1(i18n.Tr("%.0f ms"), values.Fixed(secondsSince(timer) * 1000.0, 0)))
+    bits.Add(i18n.Fill1(i18n.TrIn("singularity-database", "%.0f ms"), values.Fixed(secondsSince(timer) * 1000.0, 0)))
     return .Ok(cells.Join(", ", bits))
 }

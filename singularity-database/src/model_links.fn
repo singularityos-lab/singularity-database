@@ -339,7 +339,7 @@ fn LinksAttachAll(db Database) void {
         if l.Kind() == "server" {
             const snap = values.ValueOr<ServerSnapshot>(db.ServerData().Get(platform.CaseFold(l.Name())), NoServerSnapshot())
             if snap.IsNull() {
-                l.SetError(i18n.Tr("Connecting to the server"))
+                l.SetError(i18n.TrIn("singularity-database", "Connecting to the server"))
             } else {
                 if snap.Error() != "" {
                     l.SetError(snap.Error())
@@ -394,7 +394,7 @@ fn LinksAttachAll(db Database) void {
             var failure2 Option<values.Fault> = .None
             while true {
                 if !values.FileExists(full) {
-                    failure2 = .Some(values.NewFault("GLib.FileError.NOENT", i18n.Fill1(i18n.Tr("The file \"%s\" was not found."), full)))
+                    failure2 = .Some(values.NewFault("GLib.FileError.NOENT", i18n.Fill1(i18n.TrIn("singularity-database", "The file \"%s\" was not found."), full)))
                     break
                 }
                 const items = cells.Handles<DbValue>()
@@ -426,7 +426,7 @@ fn LinksAttachAll(db Database) void {
             }
             l.SetAvailable(got > 0)
             if !l.Available() {
-                l.SetError(i18n.Fill1(i18n.Tr("The table \"%s\" is not in the linked file."), l.Table()))
+                l.SetError(i18n.Fill1(i18n.TrIn("singularity-database", "The table \"%s\" is not in the linked file."), l.Table()))
             }
             break
         }
@@ -655,7 +655,7 @@ fn LinksLoadServerLink(db Database, l LinkDef, snap ServerSnapshot) Result<bool,
 
 fn LinksAddServer(db Database, connection String, remoteSchema String, table String, localName String, snap ServerSnapshot) Result<bool, values.Fault> {
     if db.ObjectExists(localName, .None) || !db.GetMeta("action:" + localName).IsNone() {
-        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("An object named \"%s\" already exists."), localName)))
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.TrIn("singularity-database", "An object named \"%s\" already exists."), localName)))
     }
     db.ServerData().Set(platform.CaseFold(localName), snap.Clone())
     const links = LinksList(db)
@@ -669,13 +669,13 @@ fn LinksAddServer(db Database, connection String, remoteSchema String, table Str
         discard links.RemoveAt(links.Size() - 1)
         const done2 = LinksSave(db, links) else fault { return .Err(fault) }
         discard done2
-        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", l.Error() if !l.IsNull() && l.Error() != "" else i18n.Tr("The table could not be linked.")))
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", l.Error() if !l.IsNull() && l.Error() != "" else i18n.TrIn("singularity-database", "The table could not be linked.")))
     }
     .Ok(true)
 }
 
 fn LinksSave(db Database, links cells.List<LinkDef>) Result<bool, values.Fault> {
-    const done = db.SaveObjectMeta(i18n.Tr("Change Linked Tables"), "", LinksMetaKey(), .Some(LinksToJson(links)) if links.Size() > 0 else .None, .None) else fault { return .Err(fault) }
+    const done = db.SaveObjectMeta(i18n.TrIn("singularity-database", "Change Linked Tables"), "", LinksMetaKey(), .Some(LinksToJson(links)) if links.Size() > 0 else .None, .None) else fault { return .Err(fault) }
     discard done
     LinksAttachAll(db)
     db.Invalidate()
@@ -686,10 +686,10 @@ fn LinksSave(db Database, links cells.List<LinkDef>) Result<bool, values.Fault> 
 fn LinksAdd(db Database, path String, table String, localName Option<String>, kind String) Result<bool, values.Fault> {
     const name = cells.Or(localName, table)
     if db.ObjectExists(name, .None) || !db.GetMeta("action:" + name).IsNone() {
-        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("An object named \"%s\" already exists."), name)))
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.TrIn("singularity-database", "An object named \"%s\" already exists."), name)))
     }
     if kind == "database" && platform.CaseFold(name) != platform.CaseFold(table) {
-        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("A linked table keeps the name it has in its database.")))
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "A linked table keeps the name it has in its database.")))
     }
     const links = LinksList(db)
     links.Add(NewLinkDef(name, LinksRelative(db, path), table, kind))
@@ -700,7 +700,7 @@ fn LinksAdd(db Database, path String, table String, localName Option<String>, ki
         discard links.RemoveAt(links.Size() - 1)
         const done2 = LinksSave(db, links) else fault { return .Err(fault) }
         discard done2
-        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", l.Error() if !l.IsNull() && l.Error() != "" else i18n.Tr("The table could not be linked.")))
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", l.Error() if !l.IsNull() && l.Error() != "" else i18n.TrIn("singularity-database", "The table could not be linked.")))
     }
     .Ok(true)
 }
@@ -741,7 +741,7 @@ fn LinksTablesIn(path String) Result<cells.List<String>, values.Fault> {
 
 fn LinksSplit(db Database, backendPath String) Result<String, values.Fault> {
     if db.Path() == ":memory:" {
-        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Save the database before splitting it.")))
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "Save the database before splitting it.")))
     }
     if values.FileExists(backendPath) {
         discard values.RemoveFile(backendPath)
@@ -753,7 +753,7 @@ fn LinksSplit(db Database, backendPath String) Result<String, values.Fault> {
         }
     }
     if tables.Size() == 0 {
-        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("There are no local tables to move.")))
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "There are no local tables to move.")))
     }
     const got = DatabaseCreate(backendPath) else fault { return .Err(fault) }
     const be = got.Clone()

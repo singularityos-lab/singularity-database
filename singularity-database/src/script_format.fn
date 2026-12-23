@@ -43,11 +43,11 @@ fn NewAccessFormat() AccessFormat {
 }
 
 fn AccessFormatMonths() cells.List<String> {
-    return cells.TextsOf([i18n.Tr("January"), i18n.Tr("February"), i18n.Tr("March"), i18n.Tr("April"), i18n.Tr("May"), i18n.Tr("June"), i18n.Tr("July"), i18n.Tr("August"), i18n.Tr("September"), i18n.Tr("October"), i18n.Tr("November"), i18n.Tr("December")])
+    return cells.TextsOf([i18n.TrIn("singularity-database", "January"), i18n.TrIn("singularity-database", "February"), i18n.TrIn("singularity-database", "March"), i18n.TrIn("singularity-database", "April"), i18n.TrIn("singularity-database", "May"), i18n.TrIn("singularity-database", "June"), i18n.TrIn("singularity-database", "July"), i18n.TrIn("singularity-database", "August"), i18n.TrIn("singularity-database", "September"), i18n.TrIn("singularity-database", "October"), i18n.TrIn("singularity-database", "November"), i18n.TrIn("singularity-database", "December")])
 }
 
 fn AccessFormatDays() cells.List<String> {
-    return cells.TextsOf([i18n.Tr("Sunday"), i18n.Tr("Monday"), i18n.Tr("Tuesday"), i18n.Tr("Wednesday"), i18n.Tr("Thursday"), i18n.Tr("Friday"), i18n.Tr("Saturday")])
+    return cells.TextsOf([i18n.TrIn("singularity-database", "Sunday"), i18n.TrIn("singularity-database", "Monday"), i18n.TrIn("singularity-database", "Tuesday"), i18n.TrIn("singularity-database", "Wednesday"), i18n.TrIn("singularity-database", "Thursday"), i18n.TrIn("singularity-database", "Friday"), i18n.TrIn("singularity-database", "Saturday")])
 }
 
 fn AccessFormatMonthName(m i32, abbrev bool) String {
@@ -144,13 +144,13 @@ fn AccessFormatFormat(valueValue SValue, fmt String) Result<String, values.Fault
         return .Ok(AccessFormatScientific(got2, 2))
     }
     if low == "yes/no" {
-        return .Ok(i18n.Tr("Yes") if AccessFormatTruthy(v) else i18n.Tr("No"))
+        return .Ok(i18n.TrIn("singularity-database", "Yes") if AccessFormatTruthy(v) else i18n.TrIn("singularity-database", "No"))
     }
     if low == "true/false" {
-        return .Ok(i18n.Tr("True") if AccessFormatTruthy(v) else i18n.Tr("False"))
+        return .Ok(i18n.TrIn("singularity-database", "True") if AccessFormatTruthy(v) else i18n.TrIn("singularity-database", "False"))
     }
     if low == "on/off" {
-        return .Ok(i18n.Tr("On") if AccessFormatTruthy(v) else i18n.Tr("Off"))
+        return .Ok(i18n.TrIn("singularity-database", "On") if AccessFormatTruthy(v) else i18n.TrIn("singularity-database", "Off"))
     }
     if low == "general date" {
         const got2 = v.ToDate() else fault { return .Err(fault) }
@@ -463,7 +463,7 @@ fn AccessFormatTextPattern(text String, pattern String) String {
             const before = slot
             slot += 1
             const ch = outChars.At(before)
-            if !values.IsGap(ch) {
+            if ch != 0 {
                 sb.AppendChar(ch)
             } else {
                 if c == 64 {

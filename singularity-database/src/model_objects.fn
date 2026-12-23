@@ -63,7 +63,7 @@ methods ControlKind {
     }
 
     fn IsBoundKind(self) bool {
-        return self != ControlKind.Label && self != ControlKind.Button && self != ControlKind.Tab && self != ControlKind.Image && self != ControlKind.Line && self != ControlKind.Rectangle && self != ControlKind.Subform && self != ControlKind.Chart
+        return self.Value() != ControlKind.Label.Value() && self.Value() != ControlKind.Button.Value() && self.Value() != ControlKind.Tab.Value() && self.Value() != ControlKind.Image.Value() && self.Value() != ControlKind.Line.Value() && self.Value() != ControlKind.Rectangle.Value() && self.Value() != ControlKind.Subform.Value() && self.Value() != ControlKind.Chart.Value()
     }
 
     fn IdValue(self) String {
@@ -140,70 +140,70 @@ methods ControlKind {
     fn Label(self) String {
         match self {
             Text: {
-                return i18n.Tr("Text Box")
+                return i18n.TrIn("singularity-database", "Text Box")
             }
             Multiline: {
-                return i18n.Tr("Text Area")
+                return i18n.TrIn("singularity-database", "Text Area")
             }
             Check: {
-                return i18n.Tr("Check Box")
+                return i18n.TrIn("singularity-database", "Check Box")
             }
             Choice: {
-                return i18n.Tr("Choice List")
+                return i18n.TrIn("singularity-database", "Choice List")
             }
             Lookup: {
-                return i18n.Tr("Lookup List")
+                return i18n.TrIn("singularity-database", "Lookup List")
             }
             Date: {
-                return i18n.Tr("Date Picker")
+                return i18n.TrIn("singularity-database", "Date Picker")
             }
             Attachment: {
-                return i18n.Tr("Attachment")
+                return i18n.TrIn("singularity-database", "Attachment")
             }
             Label: {
-                return i18n.Tr("Label")
+                return i18n.TrIn("singularity-database", "Label")
             }
             Button: {
-                return i18n.Tr("Button")
+                return i18n.TrIn("singularity-database", "Button")
             }
             Tab: {
-                return i18n.Tr("Tab Control")
+                return i18n.TrIn("singularity-database", "Tab Control")
             }
             Image: {
-                return i18n.Tr("Image")
+                return i18n.TrIn("singularity-database", "Image")
             }
             Combo: {
-                return i18n.Tr("Combo Box")
+                return i18n.TrIn("singularity-database", "Combo Box")
             }
             List: {
-                return i18n.Tr("List Box")
+                return i18n.TrIn("singularity-database", "List Box")
             }
             OptionGroup: {
-                return i18n.Tr("Option Group")
+                return i18n.TrIn("singularity-database", "Option Group")
             }
             Toggle: {
-                return i18n.Tr("Toggle Button")
+                return i18n.TrIn("singularity-database", "Toggle Button")
             }
             Line: {
-                return i18n.Tr("Line")
+                return i18n.TrIn("singularity-database", "Line")
             }
             Rectangle: {
-                return i18n.Tr("Rectangle")
+                return i18n.TrIn("singularity-database", "Rectangle")
             }
             Subform: {
-                return i18n.Tr("Subform")
+                return i18n.TrIn("singularity-database", "Subform")
             }
             Chart: {
-                return i18n.Tr("Chart")
+                return i18n.TrIn("singularity-database", "Chart")
             }
             RichText: {
-                return i18n.Tr("Rich Text Box")
+                return i18n.TrIn("singularity-database", "Rich Text Box")
             }
             CheckList: {
-                return i18n.Tr("Check List")
+                return i18n.TrIn("singularity-database", "Check List")
             }
             _: {
-                return i18n.Tr("Automatic")
+                return i18n.TrIn("singularity-database", "Automatic")
             }
         }
     }
@@ -385,16 +385,16 @@ methods ViewKind {
     fn Label(self) String {
         match self {
             Gallery: {
-                return i18n.Tr("Gallery")
+                return i18n.TrIn("singularity-database", "Gallery")
             }
             Kanban: {
-                return i18n.Tr("Kanban")
+                return i18n.TrIn("singularity-database", "Kanban")
             }
             Calendar: {
-                return i18n.Tr("Calendar")
+                return i18n.TrIn("singularity-database", "Calendar")
             }
             _: {
-                return i18n.Tr("Grid")
+                return i18n.TrIn("singularity-database", "Grid")
             }
         }
     }
@@ -1389,7 +1389,7 @@ struct FormDef implements cells.Handle<FormDef> {
 
     fn FindControl(self, name String) FormControl {
         for c in self.Controls().Items() {
-            if platform.CaseFold(c.DisplayName()) == platform.CaseFold(name) return c
+            if platform.CaseFold(c.DisplayName()) == platform.CaseFold(name) return c.Clone()
         }
         return NoFormControl()
     }
@@ -1943,7 +1943,7 @@ fn ViewDefLoadAll(db Database, table String) cells.List<ViewDef> {
             const list2 = list.Clone()
             arr.ForeachElement(fn(a jsondoc.Array, i u32, n jsondoc.Node) void capture($list2) {
                 const o = n.GetObject()
-                const v = NewViewDef(o.GetStringMemberWithDefault("name", i18n.Tr("Grid")), ViewKindFromId(o.GetStringMemberWithDefault("kind", "grid")))
+                const v = NewViewDef(o.GetStringMemberWithDefault("name", i18n.TrIn("singularity-database", "Grid")), ViewKindFromId(o.GetStringMemberWithDefault("kind", "grid")))
                 if o.HasMember("state") {
                     v.SetState(ViewStateRead(o.GetObjectMember("state")))
                 }
@@ -1958,7 +1958,7 @@ fn ViewDefLoadAll(db Database, table String) cells.List<ViewDef> {
         }
     }
     if list.Size() == 0 || list.At(0).Kind() != ViewKind.Grid {
-        list.Insert(0, NewViewDef(i18n.Tr("Grid"), ViewKind.Grid))
+        list.Insert(0, NewViewDef(i18n.TrIn("singularity-database", "Grid"), ViewKind.Grid))
     }
     return list
 }
@@ -2056,7 +2056,7 @@ struct StartupOptions implements cells.Handle<StartupOptions> {
         b.SetMemberName("record-locking")
         b.AddBooleanValue(self.RecordLocking())
         b.EndObject()
-        const done = db.SaveObjectMeta(i18n.Tr("Change Startup Options"), "options:", "startup", .Some(jsondoc.ToString(b.GetRoot(), false)), .None) else fault { return .Err(fault) }
+        const done = db.SaveObjectMeta(i18n.TrIn("singularity-database", "Change Startup Options"), "options:", "startup", .Some(jsondoc.ToString(b.GetRoot(), false)), .None) else fault { return .Err(fault) }
         discard done
         .Ok(true)
     }

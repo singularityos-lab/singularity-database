@@ -43,13 +43,13 @@ methods ReportLayoutKind {
     fn Label(self) String {
         match self {
             Stacked: {
-                return i18n.Tr("Stacked")
+                return i18n.TrIn("singularity-database", "Stacked")
             }
             Labels: {
-                return i18n.Tr("Labels")
+                return i18n.TrIn("singularity-database", "Labels")
             }
             _: {
-                return i18n.Tr("Tabular")
+                return i18n.TrIn("singularity-database", "Tabular")
             }
         }
     }
@@ -115,22 +115,22 @@ methods ReportTotal {
     fn Label(self) String {
         match self {
             Sum: {
-                return i18n.Tr("Sum")
+                return i18n.TrIn("singularity-database", "Sum")
             }
             Avg: {
-                return i18n.Tr("Average")
+                return i18n.TrIn("singularity-database", "Average")
             }
             Count: {
-                return i18n.Tr("Count")
+                return i18n.TrIn("singularity-database", "Count")
             }
             Min: {
-                return i18n.Tr("Minimum")
+                return i18n.TrIn("singularity-database", "Minimum")
             }
             Max: {
-                return i18n.Tr("Maximum")
+                return i18n.TrIn("singularity-database", "Maximum")
             }
             _: {
-                return i18n.Tr("None")
+                return i18n.TrIn("singularity-database", "None")
             }
         }
     }
@@ -255,7 +255,7 @@ methods TextRole {
     }
 
     fn Bold(self) bool {
-        return self == TextRole.Title || self == TextRole.ColumnHeader || self == TextRole.GroupHeader || self == TextRole.Subtotal || self == TextRole.GrandTotal
+        return self.Value() == TextRole.Title.Value() || self.Value() == TextRole.ColumnHeader.Value() || self.Value() == TextRole.GroupHeader.Value() || self.Value() == TextRole.Subtotal.Value() || self.Value() == TextRole.GrandTotal.Value()
     }
 }
 
@@ -477,18 +477,18 @@ struct ReportGroup implements cells.Handle<ReportGroup> {
     fn IntervalLabel(self) String {
         const subject = self.Interval()
         if subject == "prefix" {
-            return i18n.Fill1(i18n.TrN("By first %d character", "By first %d characters", self.IntervalSize()), format.I32(self.IntervalSize()))
+            return i18n.Fill1(i18n.TrNIn("singularity-database", "By first %d character", "By first %d characters", self.IntervalSize()), format.I32(self.IntervalSize()))
         }
-        if subject == "year" return i18n.Tr("By year")
-        if subject == "quarter" return i18n.Tr("By quarter")
-        if subject == "month" return i18n.Tr("By month")
-        if subject == "week" return i18n.Tr("By week")
-        if subject == "day" return i18n.Tr("By day")
-        if subject == "hour" return i18n.Tr("By hour")
+        if subject == "year" return i18n.TrIn("singularity-database", "By year")
+        if subject == "quarter" return i18n.TrIn("singularity-database", "By quarter")
+        if subject == "month" return i18n.TrIn("singularity-database", "By month")
+        if subject == "week" return i18n.TrIn("singularity-database", "By week")
+        if subject == "day" return i18n.TrIn("singularity-database", "By day")
+        if subject == "hour" return i18n.TrIn("singularity-database", "By hour")
         if subject == "interval" {
-            return i18n.Fill1(i18n.Tr("By intervals of %d"), format.I32(self.IntervalSize()))
+            return i18n.Fill1(i18n.TrIn("singularity-database", "By intervals of %d"), format.I32(self.IntervalSize()))
         }
-        return i18n.Tr("By entire value")
+        return i18n.TrIn("singularity-database", "By entire value")
     }
 
     fn KeyOf(self, v DbValue) DbValue {
@@ -535,7 +535,7 @@ struct ReportGroup implements cells.Handle<ReportGroup> {
     }
 
     fn KeyLabel(self, key DbValue) String {
-        if key.IsNullValue() return i18n.Tr("(Empty)")
+        if key.IsNullValue() return i18n.TrIn("singularity-database", "(Empty)")
         const subject = self.Interval()
         if subject == "year" return key.ToString()
         if subject == "month" {
@@ -543,7 +543,7 @@ struct ReportGroup implements cells.Handle<ReportGroup> {
             if cells.Length(t) == 7 return AccessFormatMonthName(numeric.ParseInt(cells.Substring(t, 5, 2)), false) + " " + cells.Substring(t, 0, 4)
             return t
         }
-        if subject == "week" return i18n.Fill1(i18n.Tr("Week of %s"), CodecDisplayDate(key.ToString()))
+        if subject == "week" return i18n.Fill1(i18n.TrIn("singularity-database", "Week of %s"), CodecDisplayDate(key.ToString()))
         if subject == "day" return CodecDisplayDate(key.ToString())
         if subject == "interval" {
             const a = key.AsDouble()
@@ -641,13 +641,13 @@ struct ReportSection implements cells.Handle<ReportSection> {
 
     fn Label(self) String {
         const subject = self.Kind()
-        if subject == "report-header" return i18n.Tr("Report Header")
-        if subject == "page-header" return i18n.Tr("Page Header")
-        if subject == "detail" return i18n.Tr("Detail")
-        if subject == "page-footer" return i18n.Tr("Page Footer")
-        if subject == "report-footer" return i18n.Tr("Report Footer")
-        if strings.StartsWith(self.Kind(), "group-header:") return i18n.Fill1(i18n.Tr("Group Header %s"), format.I32(numeric.ParseInt(cells.Substring(self.Kind(), 13, -1)) + 1))
-        if strings.StartsWith(self.Kind(), "group-footer:") return i18n.Fill1(i18n.Tr("Group Footer %s"), format.I32(numeric.ParseInt(cells.Substring(self.Kind(), 13, -1)) + 1))
+        if subject == "report-header" return i18n.TrIn("singularity-database", "Report Header")
+        if subject == "page-header" return i18n.TrIn("singularity-database", "Page Header")
+        if subject == "detail" return i18n.TrIn("singularity-database", "Detail")
+        if subject == "page-footer" return i18n.TrIn("singularity-database", "Page Footer")
+        if subject == "report-footer" return i18n.TrIn("singularity-database", "Report Footer")
+        if strings.StartsWith(self.Kind(), "group-header:") return i18n.Fill1(i18n.TrIn("singularity-database", "Group Header %s"), format.I32(numeric.ParseInt(cells.Substring(self.Kind(), 13, -1)) + 1))
+        if strings.StartsWith(self.Kind(), "group-footer:") return i18n.Fill1(i18n.TrIn("singularity-database", "Group Footer %s"), format.I32(numeric.ParseInt(cells.Substring(self.Kind(), 13, -1)) + 1))
         return self.Kind()
     }
 }
@@ -1173,7 +1173,7 @@ struct ReportDef implements cells.Handle<ReportDef> {
 
     fn Section(self, kind String) ReportSection {
         for s in self.Sections().Items() {
-            if s.Kind() == kind return s
+            if s.Kind() == kind return s.Clone()
         }
         return NoReportSection()
     }
@@ -1188,7 +1188,7 @@ struct ReportDef implements cells.Handle<ReportDef> {
 
     fn FindControl(self, name String) ReportControl {
         for c in self.Controls().Items() {
-            if platform.CaseFold(c.Name()) == platform.CaseFold(name) return c
+            if platform.CaseFold(c.Name()) == platform.CaseFold(name) return c.Clone()
         }
         return NoReportControl()
     }
@@ -2253,8 +2253,8 @@ struct ReportEngine implements cells.Handle<ReportEngine> {
             self.GrandTotals()
         }
         if n == 0 {
-            const h = self.TextH(i18n.Tr("No records to show."), TextRole.Body, self.Right() - self.Left())
-            self.Page().Items().Add(NewPageItemLabel(self.Left(), self.Y() + 8.0, self.Right() - self.Left(), h, i18n.Tr("No records to show."), TextRole.Body, ReportAlign.Left))
+            const h = self.TextH(i18n.TrIn("singularity-database", "No records to show."), TextRole.Body, self.Right() - self.Left())
+            self.Page().Items().Add(NewPageItemLabel(self.Left(), self.Y() + 8.0, self.Right() - self.Left(), h, i18n.TrIn("singularity-database", "No records to show."), TextRole.Body, ReportAlign.Left))
         }
         self.PageFooters()
         return self.Pages()
@@ -2276,7 +2276,7 @@ struct ReportEngine implements cells.Handle<ReportEngine> {
         }
         if !gd.Header() return
         const f = self.GroupField().At(g)
-        const label = i18n.Tr("(Empty)") if self.GroupKeys().At(g).IsNullValue() else self.Fmt(f, self.GroupKeys().At(g))
+        const label = i18n.TrIn("singularity-database", "(Empty)") if self.GroupKeys().At(g).IsNullValue() else self.Fmt(f, self.GroupKeys().At(g))
         const text = (f.Name() if !f.IsNull() else gd.Field()) + ": " + label
         const indent = f64.From(g * 12)
         const h = self.TextH(text, TextRole.GroupHeader, self.Right() - self.Left() - indent) + ReportEngineRowPad() * 2.0 + 4.0
@@ -2299,8 +2299,8 @@ struct ReportEngine implements cells.Handle<ReportEngine> {
             }
         }
         const f = self.GroupField().At(g)
-        const label = i18n.Tr("(Empty)") if self.GroupKeys().At(g).IsNull() || self.GroupKeys().At(g).IsNullValue() else self.Fmt(f, self.GroupKeys().At(g))
-        const caption = i18n.Fill2(i18n.Tr("Total for %s (%d)"), label, format.I32(self.GroupCounts().At(g))) if self.Def().ShowCount() else i18n.Fill1(i18n.Tr("Total for %s"), label)
+        const label = i18n.TrIn("singularity-database", "(Empty)") if self.GroupKeys().At(g).IsNull() || self.GroupKeys().At(g).IsNullValue() else self.Fmt(f, self.GroupKeys().At(g))
+        const caption = i18n.Fill2(i18n.TrIn("singularity-database", "Total for %s (%d)"), label, format.I32(self.GroupCounts().At(g))) if self.Def().ShowCount() else i18n.Fill1(i18n.TrIn("singularity-database", "Total for %s"), label)
         self.TotalsRow(caption, g, TextRole.Subtotal, anyTotal)
     }
 
@@ -2386,9 +2386,9 @@ struct ReportEngine implements cells.Handle<ReportEngine> {
             anyTotal = false
         }
         if !anyTotal && !self.Def().ShowCount() return
-        var caption = i18n.Fill1(i18n.TrN("Grand Total (%d record)", "Grand Total (%d records)", self.TotalCount()), format.I32(self.TotalCount())) if self.Def().ShowCount() else i18n.Tr("Grand Total")
+        var caption = i18n.Fill1(i18n.TrNIn("singularity-database", "Grand Total (%d record)", "Grand Total (%d records)", self.TotalCount()), format.I32(self.TotalCount())) if self.Def().ShowCount() else i18n.TrIn("singularity-database", "Grand Total")
         if !anyTotal {
-            caption = i18n.Fill1(i18n.TrN("%d record", "%d records", self.TotalCount()), format.I32(self.TotalCount()))
+            caption = i18n.Fill1(i18n.TrNIn("singularity-database", "%d record", "%d records", self.TotalCount()), format.I32(self.TotalCount()))
         }
         self.SetY(self.Y() + 4.0)
         self.TotalsRow(caption, self.Def().Groups().Size(), TextRole.GrandTotal, anyTotal)
@@ -2529,7 +2529,7 @@ struct ReportEngine implements cells.Handle<ReportEngine> {
                 p.Items().Add(NewPageItemLabel(self.Left(), fy, (self.Right() - self.Left()) / 2.0, 12.0, self.DateText(), TextRole.Footer, ReportAlign.Left))
             }
             if self.Def().PageNumbers() {
-                p.Items().Add(NewPageItemLabel(self.Left() + (self.Right() - self.Left()) / 2.0, fy, (self.Right() - self.Left()) / 2.0, 12.0, i18n.Fill2(i18n.Tr("Page %d of %d"), format.I32(i + 1), format.I32(total)), TextRole.Footer, ReportAlign.Right))
+                p.Items().Add(NewPageItemLabel(self.Left() + (self.Right() - self.Left()) / 2.0, fy, (self.Right() - self.Left()) / 2.0, 12.0, i18n.Fill2(i18n.TrIn("singularity-database", "Page %d of %d"), format.I32(i + 1), format.I32(total)), TextRole.Footer, ReportAlign.Right))
             }
         }
     }
@@ -2947,7 +2947,7 @@ fn ReportRendererDrawPage(cr sit.Canvas, page LayoutPage, scale f64) void {
 
 fn ReportRendererExportPdf(pages cells.List<LayoutPage>, path String, title String) Result<bool, values.Fault> {
     if pages.Size() == 0 {
-        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("The report has no pages.")))
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "The report has no pages.")))
     }
     const surface = drawing.NewPdfPicture(path, pages.At(0).Width(), pages.At(0).Height())
     surface.Surface().RestrictToVersion(sit.PdfVersion.Version14)
@@ -2963,7 +2963,7 @@ fn ReportRendererExportPdf(pages cells.List<LayoutPage>, path String, title Stri
     }
     surface.Surface().Finish()
     if surface.Surface().Status() != 0 {
-        return .Err(values.NewFault("GLib.IOError.FAILED", i18n.Tr("Couldn't write the PDF.")))
+        return .Err(values.NewFault("GLib.IOError.FAILED", i18n.TrIn("singularity-database", "Couldn't write the PDF.")))
     }
     .Ok(true)
 }

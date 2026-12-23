@@ -72,19 +72,19 @@ struct MacroItem implements cells.Handle<MacroItem> {
             line = .Some("' " + self.Comment())
         }
         if subject == "submacro" {
-            line = .Some(i18n.Fill1(i18n.Tr("Submacro: %s"), self.Name()))
+            line = .Some(i18n.Fill1(i18n.TrIn("singularity-database", "Submacro: %s"), self.Name()))
         }
         if subject == "group" {
-            line = .Some(i18n.Fill1(i18n.Tr("Group: %s"), self.Name()))
+            line = .Some(i18n.Fill1(i18n.TrIn("singularity-database", "Group: %s"), self.Name()))
         }
         if subject == "if" {
-            line = .Some(i18n.Fill1(i18n.Tr("If %s Then"), self.Condition()))
+            line = .Some(i18n.Fill1(i18n.TrIn("singularity-database", "If %s Then"), self.Condition()))
         }
         if subject == "elseif" {
-            line = .Some(i18n.Fill1(i18n.Tr("Else If %s Then"), self.Condition()))
+            line = .Some(i18n.Fill1(i18n.TrIn("singularity-database", "Else If %s Then"), self.Condition()))
         }
         if subject == "else" {
-            line = .Some(i18n.Tr("Else"))
+            line = .Some(i18n.TrIn("singularity-database", "Else"))
         }
         if subject != "comment" && subject != "submacro" && subject != "group" && subject != "if" && subject != "elseif" && subject != "else" {
             var parts = cells.Texts()
@@ -95,7 +95,7 @@ struct MacroItem implements cells.Handle<MacroItem> {
             }
             line = .Some(self.Action() + "  (" + cells.Join(", ", parts) + ")") if parts.Size() > 0 else .Some(self.Action())
             if self.Condition() != "" {
-                line = .Some(i18n.Fill1(i18n.Tr("If %s Then"), self.Condition()) + " " + cells.OrEmpty(line))
+                line = .Some(i18n.Fill1(i18n.TrIn("singularity-database", "If %s Then"), self.Condition()) + " " + cells.OrEmpty(line))
             }
         }
         sb.Append(pad)
@@ -112,12 +112,12 @@ struct MacroItem implements cells.Handle<MacroItem> {
         }
         if self.Kind() == "submacro" {
             sb.Append(pad)
-            sb.Append(i18n.Tr("End Submacro"))
+            sb.Append(i18n.TrIn("singularity-database", "End Submacro"))
             sb.AppendChar(10)
         }
         if self.Kind() == "group" {
             sb.Append(pad)
-            sb.Append(i18n.Tr("End Group"))
+            sb.Append(i18n.TrIn("singularity-database", "End Group"))
             sb.AppendChar(10)
         }
     }
@@ -287,7 +287,7 @@ struct MacroDef implements cells.Handle<MacroDef> {
 
     fn Submacro(self, sub String) MacroItem {
         for i in self.Items().Items() {
-            if i.Kind() == "submacro" && platform.CaseFold(i.Name()) == platform.CaseFold(sub) return i
+            if i.Kind() == "submacro" && platform.CaseFold(i.Name()) == platform.CaseFold(sub) return i.Clone()
         }
         return NoMacroItem()
     }
@@ -444,63 +444,63 @@ fn SetMacroCatalogActions(fresh cells.List<MacroAction>) void {
 fn MacroCatalogAll() cells.List<MacroAction> {
     if !MacroCatalogActions().IsNull() return MacroCatalogActions()
     SetMacroCatalogActions(cells.Handles<MacroAction>())
-    const win = i18n.Tr("Windows and Objects")
-    const data = i18n.Tr("Records and Data")
-    const flow = i18n.Tr("Macro Commands")
-    const ui = i18n.Tr("User Interface")
-    const io = i18n.Tr("Data Import and Export")
-    MacroCatalogActions().Add(NewMacroAction("OpenForm", i18n.Tr("Open Form"), win, cells.TextsOf(["FormName", "View", "FilterName", "WhereCondition", "DataMode", "WindowMode", "OpenArgs"]), false))
-    MacroCatalogActions().Add(NewMacroAction("OpenReport", i18n.Tr("Open Report"), win, cells.TextsOf(["ReportName", "View", "FilterName", "WhereCondition", "WindowMode", "OpenArgs"]), false))
-    MacroCatalogActions().Add(NewMacroAction("OpenTable", i18n.Tr("Open Table"), win, cells.TextsOf(["TableName", "View", "DataMode"]), false))
-    MacroCatalogActions().Add(NewMacroAction("OpenQuery", i18n.Tr("Open Query"), win, cells.TextsOf(["QueryName", "View", "DataMode"]), false))
-    MacroCatalogActions().Add(NewMacroAction("CloseWindow", i18n.Tr("Close Window"), win, cells.TextsOf(["ObjectType", "ObjectName", "Save"]), false))
-    MacroCatalogActions().Add(NewMacroAction("SelectObject", i18n.Tr("Select Object"), win, cells.TextsOf(["ObjectType", "ObjectName", "InDatabaseWindow"]), false))
-    MacroCatalogActions().Add(NewMacroAction("BrowseTo", i18n.Tr("Browse To"), win, cells.TextsOf(["ObjectType", "ObjectName", "PathToSubformControl", "WhereCondition", "Page", "DataMode"]), false))
-    MacroCatalogActions().Add(NewMacroAction("GoToRecord", i18n.Tr("Go to Record"), data, cells.TextsOf(["ObjectType", "ObjectName", "Record", "Offset"]), false))
-    MacroCatalogActions().Add(NewMacroAction("GoToControl", i18n.Tr("Go to Control"), data, cells.TextsOf(["ControlName"]), false))
-    MacroCatalogActions().Add(NewMacroAction("FindRecord", i18n.Tr("Find Record"), data, cells.TextsOf(["FindWhat", "Match", "MatchCase", "Search", "SearchAsFormatted", "OnlyCurrentField", "FindFirst"]), false))
-    MacroCatalogActions().Add(NewMacroAction("ApplyFilter", i18n.Tr("Apply Filter"), data, cells.TextsOf(["FilterName", "WhereCondition", "ControlName"]), false))
-    MacroCatalogActions().Add(NewMacroAction("ShowAllRecords", i18n.Tr("Show All Records"), data, cells.Texts(), false))
-    MacroCatalogActions().Add(NewMacroAction("Requery", i18n.Tr("Requery"), data, cells.TextsOf(["ControlName"]), false))
-    MacroCatalogActions().Add(NewMacroAction("RefreshRecord", i18n.Tr("Refresh Record"), data, cells.Texts(), false))
-    MacroCatalogActions().Add(NewMacroAction("SaveRecord", i18n.Tr("Save Record"), data, cells.Texts(), false))
-    MacroCatalogActions().Add(NewMacroAction("DeleteRecord", i18n.Tr("Delete Record"), data, cells.Texts(), false))
-    MacroCatalogActions().Add(NewMacroAction("UndoRecord", i18n.Tr("Undo Record"), data, cells.Texts(), false))
-    MacroCatalogActions().Add(NewMacroAction("SetValue", i18n.Tr("Set Value"), data, cells.TextsOf(["Item", "Expression"]), false))
-    MacroCatalogActions().Add(NewMacroAction("SetProperty", i18n.Tr("Set Property"), ui, cells.TextsOf(["ControlName", "Property", "Value"]), false))
-    MacroCatalogActions().Add(NewMacroAction("MessageBox", i18n.Tr("Message Box"), ui, cells.TextsOf(["Message", "Beep", "Type", "Title"]), false))
-    MacroCatalogActions().Add(NewMacroAction("Beep", i18n.Tr("Beep"), ui, cells.Texts(), false))
-    MacroCatalogActions().Add(NewMacroAction("RunSQL", i18n.Tr("Run SQL"), data, cells.TextsOf(["SQLStatement", "UseTransaction"]), false))
-    MacroCatalogActions().Add(NewMacroAction("OpenQueryAction", i18n.Tr("Run Action Query"), data, cells.TextsOf(["QueryName"]), false))
-    MacroCatalogActions().Add(NewMacroAction("RunCode", i18n.Tr("Run Code"), flow, cells.TextsOf(["FunctionName"]), false))
-    MacroCatalogActions().Add(NewMacroAction("RunMacro", i18n.Tr("Run Macro"), flow, cells.TextsOf(["MacroName", "RepeatCount", "RepeatExpression"]), false))
-    MacroCatalogActions().Add(NewMacroAction("StopMacro", i18n.Tr("Stop Macro"), flow, cells.Texts(), false))
-    MacroCatalogActions().Add(NewMacroAction("StopAllMacros", i18n.Tr("Stop All Macros"), flow, cells.Texts(), false))
-    MacroCatalogActions().Add(NewMacroAction("CancelEvent", i18n.Tr("Cancel Event"), flow, cells.Texts(), false))
-    MacroCatalogActions().Add(NewMacroAction("OnError", i18n.Tr("On Error"), flow, cells.TextsOf(["Goto", "MacroName"]), false))
-    MacroCatalogActions().Add(NewMacroAction("ClearMacroError", i18n.Tr("Clear Macro Error"), flow, cells.Texts(), false))
-    MacroCatalogActions().Add(NewMacroAction("SetTempVar", i18n.Tr("Set Temporary Variable"), flow, cells.TextsOf(["Name", "Expression"]), false))
-    MacroCatalogActions().Add(NewMacroAction("RemoveTempVar", i18n.Tr("Remove Temporary Variable"), flow, cells.TextsOf(["Name"]), false))
-    MacroCatalogActions().Add(NewMacroAction("RemoveAllTempVars", i18n.Tr("Remove All Temporary Variables"), flow, cells.Texts(), false))
-    MacroCatalogActions().Add(NewMacroAction("SetLocalVar", i18n.Tr("Set Local Variable"), flow, cells.TextsOf(["Name", "Expression"]), false))
-    MacroCatalogActions().Add(NewMacroAction("SetWarnings", i18n.Tr("Set Warnings"), flow, cells.TextsOf(["WarningsOn"]), false))
-    MacroCatalogActions().Add(NewMacroAction("ExportWithFormatting", i18n.Tr("Export With Formatting"), io, cells.TextsOf(["ObjectType", "ObjectName", "OutputFormat", "OutputFile", "AutoStart"]), false))
-    MacroCatalogActions().Add(NewMacroAction("EMailDatabaseObject", i18n.Tr("Email Database Object"), io, cells.TextsOf(["ObjectType", "ObjectName", "OutputFormat", "To", "Subject", "MessageText"]), false))
-    MacroCatalogActions().Add(NewMacroAction("PrintObject", i18n.Tr("Print Object"), io, cells.Texts(), false))
-    MacroCatalogActions().Add(NewMacroAction("QuitAccess", i18n.Tr("Close Database"), win, cells.TextsOf(["Options"]), false))
-    MacroCatalogActions().Add(NewMacroAction("SetField", i18n.Tr("Set Field"), data, cells.TextsOf(["Name", "Value"]), true))
-    MacroCatalogActions().Add(NewMacroAction("RaiseError", i18n.Tr("Raise Error"), flow, cells.TextsOf(["ErrorNumber", "ErrorDescription"]), true))
-    MacroCatalogActions().Add(NewMacroAction("CreateRecord", i18n.Tr("Create Record"), data, cells.TextsOf(["CreateARecordIn", "Alias"]), true))
-    MacroCatalogActions().Add(NewMacroAction("EditRecord", i18n.Tr("Edit Record"), data, cells.TextsOf(["Alias"]), true))
-    MacroCatalogActions().Add(NewMacroAction("DeleteRecord", i18n.Tr("Delete Record"), data, cells.TextsOf(["Alias"]), true))
-    MacroCatalogActions().Add(NewMacroAction("LookupRecord", i18n.Tr("Look Up Record"), data, cells.TextsOf(["LookUpARecordIn", "WhereCondition", "Alias"]), true))
-    MacroCatalogActions().Add(NewMacroAction("ForEachRecord", i18n.Tr("For Each Record"), data, cells.TextsOf(["ForEachRecordIn", "WhereCondition", "Alias"]), true))
+    const win = i18n.TrIn("singularity-database", "Windows and Objects")
+    const data = i18n.TrIn("singularity-database", "Records and Data")
+    const flow = i18n.TrIn("singularity-database", "Macro Commands")
+    const ui = i18n.TrIn("singularity-database", "User Interface")
+    const io = i18n.TrIn("singularity-database", "Data Import and Export")
+    MacroCatalogActions().Add(NewMacroAction("OpenForm", i18n.TrIn("singularity-database", "Open Form"), win, cells.TextsOf(["FormName", "View", "FilterName", "WhereCondition", "DataMode", "WindowMode", "OpenArgs"]), false))
+    MacroCatalogActions().Add(NewMacroAction("OpenReport", i18n.TrIn("singularity-database", "Open Report"), win, cells.TextsOf(["ReportName", "View", "FilterName", "WhereCondition", "WindowMode", "OpenArgs"]), false))
+    MacroCatalogActions().Add(NewMacroAction("OpenTable", i18n.TrIn("singularity-database", "Open Table"), win, cells.TextsOf(["TableName", "View", "DataMode"]), false))
+    MacroCatalogActions().Add(NewMacroAction("OpenQuery", i18n.TrIn("singularity-database", "Open Query"), win, cells.TextsOf(["QueryName", "View", "DataMode"]), false))
+    MacroCatalogActions().Add(NewMacroAction("CloseWindow", i18n.TrIn("singularity-database", "Close Window"), win, cells.TextsOf(["ObjectType", "ObjectName", "Save"]), false))
+    MacroCatalogActions().Add(NewMacroAction("SelectObject", i18n.TrIn("singularity-database", "Select Object"), win, cells.TextsOf(["ObjectType", "ObjectName", "InDatabaseWindow"]), false))
+    MacroCatalogActions().Add(NewMacroAction("BrowseTo", i18n.TrIn("singularity-database", "Browse To"), win, cells.TextsOf(["ObjectType", "ObjectName", "PathToSubformControl", "WhereCondition", "Page", "DataMode"]), false))
+    MacroCatalogActions().Add(NewMacroAction("GoToRecord", i18n.TrIn("singularity-database", "Go to Record"), data, cells.TextsOf(["ObjectType", "ObjectName", "Record", "Offset"]), false))
+    MacroCatalogActions().Add(NewMacroAction("GoToControl", i18n.TrIn("singularity-database", "Go to Control"), data, cells.TextsOf(["ControlName"]), false))
+    MacroCatalogActions().Add(NewMacroAction("FindRecord", i18n.TrIn("singularity-database", "Find Record"), data, cells.TextsOf(["FindWhat", "Match", "MatchCase", "Search", "SearchAsFormatted", "OnlyCurrentField", "FindFirst"]), false))
+    MacroCatalogActions().Add(NewMacroAction("ApplyFilter", i18n.TrIn("singularity-database", "Apply Filter"), data, cells.TextsOf(["FilterName", "WhereCondition", "ControlName"]), false))
+    MacroCatalogActions().Add(NewMacroAction("ShowAllRecords", i18n.TrIn("singularity-database", "Show All Records"), data, cells.Texts(), false))
+    MacroCatalogActions().Add(NewMacroAction("Requery", i18n.TrIn("singularity-database", "Requery"), data, cells.TextsOf(["ControlName"]), false))
+    MacroCatalogActions().Add(NewMacroAction("RefreshRecord", i18n.TrIn("singularity-database", "Refresh Record"), data, cells.Texts(), false))
+    MacroCatalogActions().Add(NewMacroAction("SaveRecord", i18n.TrIn("singularity-database", "Save Record"), data, cells.Texts(), false))
+    MacroCatalogActions().Add(NewMacroAction("DeleteRecord", i18n.TrIn("singularity-database", "Delete Record"), data, cells.Texts(), false))
+    MacroCatalogActions().Add(NewMacroAction("UndoRecord", i18n.TrIn("singularity-database", "Undo Record"), data, cells.Texts(), false))
+    MacroCatalogActions().Add(NewMacroAction("SetValue", i18n.TrIn("singularity-database", "Set Value"), data, cells.TextsOf(["Item", "Expression"]), false))
+    MacroCatalogActions().Add(NewMacroAction("SetProperty", i18n.TrIn("singularity-database", "Set Property"), ui, cells.TextsOf(["ControlName", "Property", "Value"]), false))
+    MacroCatalogActions().Add(NewMacroAction("MessageBox", i18n.TrIn("singularity-database", "Message Box"), ui, cells.TextsOf(["Message", "Beep", "Type", "Title"]), false))
+    MacroCatalogActions().Add(NewMacroAction("Beep", i18n.TrIn("singularity-database", "Beep"), ui, cells.Texts(), false))
+    MacroCatalogActions().Add(NewMacroAction("RunSQL", i18n.TrIn("singularity-database", "Run SQL"), data, cells.TextsOf(["SQLStatement", "UseTransaction"]), false))
+    MacroCatalogActions().Add(NewMacroAction("OpenQueryAction", i18n.TrIn("singularity-database", "Run Action Query"), data, cells.TextsOf(["QueryName"]), false))
+    MacroCatalogActions().Add(NewMacroAction("RunCode", i18n.TrIn("singularity-database", "Run Code"), flow, cells.TextsOf(["FunctionName"]), false))
+    MacroCatalogActions().Add(NewMacroAction("RunMacro", i18n.TrIn("singularity-database", "Run Macro"), flow, cells.TextsOf(["MacroName", "RepeatCount", "RepeatExpression"]), false))
+    MacroCatalogActions().Add(NewMacroAction("StopMacro", i18n.TrIn("singularity-database", "Stop Macro"), flow, cells.Texts(), false))
+    MacroCatalogActions().Add(NewMacroAction("StopAllMacros", i18n.TrIn("singularity-database", "Stop All Macros"), flow, cells.Texts(), false))
+    MacroCatalogActions().Add(NewMacroAction("CancelEvent", i18n.TrIn("singularity-database", "Cancel Event"), flow, cells.Texts(), false))
+    MacroCatalogActions().Add(NewMacroAction("OnError", i18n.TrIn("singularity-database", "On Error"), flow, cells.TextsOf(["Goto", "MacroName"]), false))
+    MacroCatalogActions().Add(NewMacroAction("ClearMacroError", i18n.TrIn("singularity-database", "Clear Macro Error"), flow, cells.Texts(), false))
+    MacroCatalogActions().Add(NewMacroAction("SetTempVar", i18n.TrIn("singularity-database", "Set Temporary Variable"), flow, cells.TextsOf(["Name", "Expression"]), false))
+    MacroCatalogActions().Add(NewMacroAction("RemoveTempVar", i18n.TrIn("singularity-database", "Remove Temporary Variable"), flow, cells.TextsOf(["Name"]), false))
+    MacroCatalogActions().Add(NewMacroAction("RemoveAllTempVars", i18n.TrIn("singularity-database", "Remove All Temporary Variables"), flow, cells.Texts(), false))
+    MacroCatalogActions().Add(NewMacroAction("SetLocalVar", i18n.TrIn("singularity-database", "Set Local Variable"), flow, cells.TextsOf(["Name", "Expression"]), false))
+    MacroCatalogActions().Add(NewMacroAction("SetWarnings", i18n.TrIn("singularity-database", "Set Warnings"), flow, cells.TextsOf(["WarningsOn"]), false))
+    MacroCatalogActions().Add(NewMacroAction("ExportWithFormatting", i18n.TrIn("singularity-database", "Export With Formatting"), io, cells.TextsOf(["ObjectType", "ObjectName", "OutputFormat", "OutputFile", "AutoStart"]), false))
+    MacroCatalogActions().Add(NewMacroAction("EMailDatabaseObject", i18n.TrIn("singularity-database", "Email Database Object"), io, cells.TextsOf(["ObjectType", "ObjectName", "OutputFormat", "To", "Subject", "MessageText"]), false))
+    MacroCatalogActions().Add(NewMacroAction("PrintObject", i18n.TrIn("singularity-database", "Print Object"), io, cells.Texts(), false))
+    MacroCatalogActions().Add(NewMacroAction("QuitAccess", i18n.TrIn("singularity-database", "Close Database"), win, cells.TextsOf(["Options"]), false))
+    MacroCatalogActions().Add(NewMacroAction("SetField", i18n.TrIn("singularity-database", "Set Field"), data, cells.TextsOf(["Name", "Value"]), true))
+    MacroCatalogActions().Add(NewMacroAction("RaiseError", i18n.TrIn("singularity-database", "Raise Error"), flow, cells.TextsOf(["ErrorNumber", "ErrorDescription"]), true))
+    MacroCatalogActions().Add(NewMacroAction("CreateRecord", i18n.TrIn("singularity-database", "Create Record"), data, cells.TextsOf(["CreateARecordIn", "Alias"]), true))
+    MacroCatalogActions().Add(NewMacroAction("EditRecord", i18n.TrIn("singularity-database", "Edit Record"), data, cells.TextsOf(["Alias"]), true))
+    MacroCatalogActions().Add(NewMacroAction("DeleteRecord", i18n.TrIn("singularity-database", "Delete Record"), data, cells.TextsOf(["Alias"]), true))
+    MacroCatalogActions().Add(NewMacroAction("LookupRecord", i18n.TrIn("singularity-database", "Look Up Record"), data, cells.TextsOf(["LookUpARecordIn", "WhereCondition", "Alias"]), true))
+    MacroCatalogActions().Add(NewMacroAction("ForEachRecord", i18n.TrIn("singularity-database", "For Each Record"), data, cells.TextsOf(["ForEachRecordIn", "WhereCondition", "Alias"]), true))
     return MacroCatalogActions()
 }
 
 fn MacroCatalogFind(name String) MacroAction {
     for a in MacroCatalogAll().Items() {
-        if platform.CaseFold(a.Name()) == platform.CaseFold(name) return a
+        if platform.CaseFold(a.Name()) == platform.CaseFold(name) return a.Clone()
     }
     return NoMacroAction()
 }
@@ -609,12 +609,12 @@ struct MacroRunner implements cells.Handle<MacroRunner> {
         }
         const m = MacroRunnerLoad(self.Db(), name)
         if m.IsNull() {
-            return .Err(ScriptFail(2485, i18n.Fill1(i18n.Tr("The macro \"%s\" does not exist."), name)))
+            return .Err(ScriptFail(2485, i18n.Fill1(i18n.TrIn("singularity-database", "The macro \"%s\" does not exist."), name)))
         }
         if sub != "" {
             const s = m.Submacro(sub)
             if s.IsNull() {
-                return .Err(ScriptFail(2485, i18n.Fill1(i18n.Tr("The macro \"%s\" does not exist."), full)))
+                return .Err(ScriptFail(2485, i18n.Fill1(i18n.TrIn("singularity-database", "The macro \"%s\" does not exist."), full)))
             }
             const done = self.RunItems(s.Children()) else fault { return .Err(fault) }
             discard done
@@ -629,7 +629,7 @@ struct MacroRunner implements cells.Handle<MacroRunner> {
         self.SetDepth(self.Depth() + 1)
         if self.Depth() > 20 {
             self.SetDepth(self.Depth() - 1)
-            return .Err(ScriptFail(2485, i18n.Tr("Macros call each other too deeply.")))
+            return .Err(ScriptFail(2485, i18n.TrIn("singularity-database", "Macros call each other too deeply.")))
         }
         var left Option<values.Fault> = .None
         while true {
@@ -900,7 +900,7 @@ struct MacroRunner implements cells.Handle<MacroRunner> {
                 text = got.ToText()
             }
             if !self.Rt().Host().IsNull() {
-                discard self.Rt().Host().MessageBox(text, typeValue, it.Arg("Title") if it.Arg("Title") != "" else i18n.Tr("Database"))
+                discard self.Rt().Host().MessageBox(text, typeValue, it.Arg("Title") if it.Arg("Title") != "" else i18n.TrIn("singularity-database", "Database"))
             }
             return .Ok(true)
         }
@@ -976,10 +976,10 @@ struct MacroRunner implements cells.Handle<MacroRunner> {
             return .Ok(true)
         }
         if !spec.IsNull() && spec.Data() {
-            return .Err(ScriptFail(2950, i18n.Fill1(i18n.Tr("\"%s\" can be used only in data macros."), it.Action())))
+            return .Err(ScriptFail(2950, i18n.Fill1(i18n.TrIn("singularity-database", "\"%s\" can be used only in data macros."), it.Action())))
         }
         if self.Rt().Host().IsNull() {
-            return .Err(ScriptFail(2950, i18n.Fill1(i18n.Tr("The action \"%s\" is not available here."), it.Action())))
+            return .Err(ScriptFail(2950, i18n.Fill1(i18n.TrIn("singularity-database", "The action \"%s\" is not available here."), it.Action())))
         }
         var names = cells.Texts()
         if !spec.IsNull() {
@@ -1282,11 +1282,11 @@ var dataMacrosEventsKept cells.List<String> = cells.TextsOf(["BeforeChange", "Be
 fn DataMacrosEvents() cells.List<String> { dataMacrosEventsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
 
 fn DataMacrosEventLabel(e String) String {
-    if e == "BeforeChange" return i18n.Tr("Before Change")
-    if e == "BeforeDelete" return i18n.Tr("Before Delete")
-    if e == "AfterInsert" return i18n.Tr("After Insert")
-    if e == "AfterUpdate" return i18n.Tr("After Update")
-    return i18n.Tr("After Delete")
+    if e == "BeforeChange" return i18n.TrIn("singularity-database", "Before Change")
+    if e == "BeforeDelete" return i18n.TrIn("singularity-database", "Before Delete")
+    if e == "AfterInsert" return i18n.TrIn("singularity-database", "After Insert")
+    if e == "AfterUpdate" return i18n.TrIn("singularity-database", "After Update")
+    return i18n.TrIn("singularity-database", "After Delete")
 }
 
 fn DataMacrosLoad(db Database, table String) cells.Map<String, MacroDef> {
@@ -1353,7 +1353,7 @@ fn DataMacrosSave(db Database, table String, macros cells.Map<String, MacroDef>)
     const statements2 = statements.Clone()
     const macros2 = macros.Clone()
     const jsonValue2 = strings.Copy(jsonValue)
-    const done = db.DesignChange(i18n.Tr("Change Data Macros"), cells.TextsOf([strings.Copy(table)]), NewDesignOp(fn() Result<bool, values.Fault> capture($db2, $table2, $statements2, $macros2, $jsonValue2) {
+    const done = db.DesignChange(i18n.TrIn("singularity-database", "Change Data Macros"), cells.TextsOf([strings.Copy(table)]), NewDesignOp(fn() Result<bool, values.Fault> capture($db2, $table2, $statements2, $macros2, $jsonValue2) {
         const items = cells.Handles<DbValue>()
         items.Add(NewDbValueText(table2))
         const got2 = db2.Query("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ? COLLATE NOCASE AND name LIKE 'sdb_dm_%'", items, -1) else fault { return .Err(fault) }
@@ -1573,7 +1573,7 @@ fn DataMacrosCompileAction(it MacroItem, ctx Ctx, ev String, body cells.List<Str
     if a == "raiseerror" {
         var msg = it.Arg("ErrorDescription")
         if msg == "" {
-            msg = i18n.Tr("The change was refused by a data macro.")
+            msg = i18n.TrIn("singularity-database", "The change was refused by a data macro.")
         }
         body.Add("SELECT RAISE(ABORT, " + SqlQuoteString(msg) + ") WHERE " + DataMacrosWhereOf(ctx) + ";")
         return .Ok(true)
@@ -1594,7 +1594,7 @@ fn DataMacrosCompileAction(it MacroItem, ctx Ctx, ev String, body cells.List<Str
             return .Ok(true)
         }
         if ev != "BeforeChange" {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Tr("Set Field changes the current record only in Before Change.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.TrIn("singularity-database", "Set Field changes the current record only in Before Change.")))
         }
         body.Add((cells.CharText(1) + "UPDATE ") + SqlQuoteIdent(ctx.Table()) + " SET " + SqlQuoteIdent(field) + " = " + valueValue + " WHERE rowid = NEW.rowid AND " + DataMacrosWhereOf(ctx) + ";")
         return .Ok(true)
@@ -1665,7 +1665,7 @@ fn DataMacrosCompileAction(it MacroItem, ctx Ctx, ev String, body cells.List<Str
         return .Ok(true)
     }
     if a == "setlocalvar" || a == "stopmacro" return .Ok(true)
-    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.Tr("The action \"%s\" cannot be used in a data macro."), it.Action())))
+    return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.INVALID", i18n.Fill1(i18n.TrIn("singularity-database", "The action \"%s\" cannot be used in a data macro."), it.Action())))
 }
 
 fn DataMacrosStripBrackets(s String) String {

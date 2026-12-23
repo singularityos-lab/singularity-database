@@ -66,7 +66,7 @@ fn CryptCSetReserve(db sqlite.Database, n i32) i32 {
 
 fn CryptRegister() Result<bool, values.Fault> {
     if CryptCRegister() != sqlite.Ok() {
-        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.Tr("Encryption is not available.")))
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.TrIn("singularity-database", "Encryption is not available.")))
     }
     .Ok(true)
 }
@@ -77,7 +77,7 @@ fn CryptIsEncrypted(path String) bool {
 
 fn CryptSetKey(path String, password String) Result<bool, values.Fault> {
     if CryptCSetKey(path, password) != sqlite.Ok() {
-        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.Tr("Encryption is not available.")))
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.TrIn("singularity-database", "Encryption is not available.")))
     }
     .Ok(true)
 }

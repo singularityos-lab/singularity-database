@@ -109,7 +109,7 @@ struct Repair implements cells.Handle<Repair> {
         const code = self.Src().PrepareV2("SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY rowid", &made)
         st = made.Clone()
         if code != sqlite.Ok() {
-            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.Tr("The database is too damaged to repair: its list of tables cannot be read.")))
+            return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.TrIn("singularity-database", "The database is too damaged to repair: its list of tables cannot be read.")))
         }
         var rc = 0
         while true {
@@ -122,7 +122,7 @@ struct Repair implements cells.Handle<Repair> {
             list.Add(e.Clone())
         }
         if rc != sqlite.Done() {
-            self.Notes().Add(i18n.Tr("Part of the list of tables could not be read; some objects may be missing."))
+            self.Notes().Add(i18n.TrIn("singularity-database", "Part of the list of tables could not be read; some objects may be missing."))
         }
         return .Ok(list)
     }
@@ -165,7 +165,7 @@ struct Repair implements cells.Handle<Repair> {
             }
             match failure2 {
                 Some(err): {
-                    self.Notes().Add(i18n.Fill2(i18n.Tr("The table \"%s\" could not be recreated: %s"), e.Name(), err.Message))
+                    self.Notes().Add(i18n.Fill2(i18n.TrIn("singularity-database", "The table \"%s\" could not be recreated: %s"), e.Name(), err.Message))
                 }
                 None: {}
             }
@@ -189,7 +189,7 @@ struct Repair implements cells.Handle<Repair> {
                 }
                 match failure2 {
                     Some(err): {
-                        self.Notes().Add(i18n.Fill3(i18n.Tr("The %s \"%s\" could not be recreated: %s"), kind, e3.Name(), err.Message))
+                        self.Notes().Add(i18n.Fill3(i18n.TrIn("singularity-database", "The %s \"%s\" could not be recreated: %s"), kind, e3.Name(), err.Message))
                     }
                     None: {}
                 }
@@ -214,20 +214,20 @@ struct Repair implements cells.Handle<Repair> {
         discard done3
         const done4 = RepairRunSql(self.Dst(), "REINDEX") else fault { return .Err(fault) }
         discard done4
-        self.Notes().Add(i18n.Fill1(i18n.TrN("%d table was recovered.", "%d tables were recovered.", tables), format.I32(tables)))
+        self.Notes().Add(i18n.Fill1(i18n.TrNIn("singularity-database", "%d table was recovered.", "%d tables were recovered.", tables), format.I32(tables)))
         if self.Lost() > 0 {
-            self.Notes().Add(i18n.Fill1(i18n.TrN("%lld record could not be read and was lost.", "%lld records could not be read and were lost.", values.IntOfU64(values.UlongOfI64(self.Lost()))), format.I64(self.Lost())))
+            self.Notes().Add(i18n.Fill1(i18n.TrNIn("singularity-database", "%lld record could not be read and was lost.", "%lld records could not be read and were lost.", values.IntOfU64(values.UlongOfI64(self.Lost()))), format.I64(self.Lost())))
         }
         if self.Rejected() > 0 {
-            self.Notes().Add(i18n.Fill1(i18n.TrN("%lld damaged record was left out because it broke the table rules.", "%lld damaged records were left out because they broke the table rules.", values.IntOfU64(values.UlongOfI64(self.Rejected()))), format.I64(self.Rejected())))
+            self.Notes().Add(i18n.Fill1(i18n.TrNIn("singularity-database", "%lld damaged record was left out because it broke the table rules.", "%lld damaged records were left out because they broke the table rules.", values.IntOfU64(values.UlongOfI64(self.Rejected()))), format.I64(self.Rejected())))
         }
         const check = RepairIntegrity(self.Dst())
         if check != "ok" {
-            self.Notes().Add(i18n.Fill1(i18n.Tr("The repaired database still reports problems: %s"), check))
+            self.Notes().Add(i18n.Fill1(i18n.TrIn("singularity-database", "The repaired database still reports problems: %s"), check))
         }
         const fk = RepairCountRows(self.Dst(), "PRAGMA foreign_key_check")
         if fk > 0 {
-            self.Notes().Add(i18n.Fill1(i18n.TrN("%lld record no longer matches its relationship.", "%lld records no longer match their relationships.", values.IntOfU64(values.UlongOfI64(fk))), format.I64(fk)))
+            self.Notes().Add(i18n.Fill1(i18n.TrNIn("singularity-database", "%lld record no longer matches its relationship.", "%lld records no longer match their relationships.", values.IntOfU64(values.UlongOfI64(fk))), format.I64(fk)))
         }
         .Ok(true)
     }
@@ -273,8 +273,8 @@ struct Repair implements cells.Handle<Repair> {
         }
         const selectValue = "SELECT rowid, " + list + " FROM " + t + " WHERE rowid >= ?1 AND rowid <= ?2 ORDER BY rowid"
         const insert = "INSERT INTO " + t + " (rowid, " + list + ") VALUES (?, " + cells.Join(", ", marks) + ")"
-        var lo = (-9223372036854775807 - 1)
-        var hi i64 = 9223372036854775807
+        var lo = values.LowestLong()
+        var hi = values.HighestLong()
         var failure Option<values.Fault> = .None
         while true {
             const got = RepairScalar(self.Src(), "SELECT min(rowid) FROM " + t) else fault {
@@ -291,15 +291,15 @@ struct Repair implements cells.Handle<Repair> {
         }
         match failure {
             Some(e): {
-                lo = (-9223372036854775807 - 1)
-                hi = 9223372036854775807
+                lo = values.LowestLong()
+                hi = values.HighestLong()
             }
             None: {}
         }
         const beforeLost = self.Lost()
         self.CopyRange(table, selectValue, insert, lo, hi)
         if self.Lost() > beforeLost {
-            self.Notes().Add(i18n.Fill2(i18n.TrN("%s: %lld record could not be read.", "%s: %lld records could not be read.", values.IntOfU64(values.UlongOfI64(self.Lost() - beforeLost))), table, format.I64(self.Lost() - beforeLost)))
+            self.Notes().Add(i18n.Fill2(i18n.TrNIn("singularity-database", "%s: %lld record could not be read.", "%s: %lld records could not be read.", values.IntOfU64(values.UlongOfI64(self.Lost() - beforeLost))), table, format.I64(self.Lost() - beforeLost)))
         }
     }
 
@@ -330,7 +330,7 @@ struct Repair implements cells.Handle<Repair> {
         rd = made.Clone()
         if code != sqlite.Ok() {
             if !ranged {
-                self.Notes().Add(i18n.Fill1(i18n.Tr("The records of \"%s\" could not be read."), table))
+                self.Notes().Add(i18n.Fill1(i18n.TrIn("singularity-database", "The records of \"%s\" could not be read."), table))
             }
             return false
         }
@@ -392,7 +392,7 @@ struct Repair implements cells.Handle<Repair> {
                 break
             }
             if !ranged {
-                self.Notes().Add(i18n.Fill1(i18n.Tr("Some records of \"%s\" could not be read."), table))
+                self.Notes().Add(i18n.Fill1(i18n.TrIn("singularity-database", "Some records of \"%s\" could not be read."), table))
             }
             return false
         }
@@ -516,7 +516,7 @@ fn RepairOpenHandle(path String, flags i32, password Option<String>) Result<sqli
     h = made.Clone()
     const rc = code
     if rc != sqlite.Ok() {
-        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.Tr("Couldn't open the database.")))
+        return .Err(values.NewFault("Singularity.Apps.Database.SchemaError.SQL", i18n.TrIn("singularity-database", "Couldn't open the database.")))
     }
     discard h.BusyTimeout(3000)
     return .Ok(h)

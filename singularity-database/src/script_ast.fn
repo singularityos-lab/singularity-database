@@ -2116,7 +2116,7 @@ struct SModule implements cells.Handle<SModule> {
 
     fn Find(self, name String, kind Option<String>) SProcedure {
         for p in self.Procedures().Items() {
-            if strings.Compare(values.AsciiDown(p.Name()), values.AsciiDown(name)) == 0 && (kind.IsNone() || cells.IsText(kind, p.Kind()) || cells.IsText(kind, "get") && (p.Kind() == "function" || p.Kind() == "get")) return p
+            if strings.Compare(values.AsciiDown(p.Name()), values.AsciiDown(name)) == 0 && (kind.IsNone() || cells.IsText(kind, p.Kind()) || cells.IsText(kind, "get") && (p.Kind() == "function" || p.Kind() == "get")) return p.Clone()
         }
         return NoSProcedure()
     }
