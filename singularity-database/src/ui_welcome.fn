@@ -1,6 +1,7 @@
 package main
 
 import sinty
+import sinty.appcore
 import sinty.cells
 import sinty.fibers
 import sinty.i18n
@@ -64,10 +65,14 @@ struct WelcomeView implements cells.Handle<WelcomeView> {
         filters.Apply(dialog)
         const owner = self.Clone()
         fibers.Start(fn() void capture(dialog, $owner) {
-            const outcome = dialog.Open(.Some(owner.Win()), .None)
             var failure Option<values.Fault> = .None
             while true {
-                const file = outcome
+                const outcome = appcore.ChooseOpen(.Some(owner.Win().base().Window), dialog)
+                const got = outcome else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const file = got.Clone()
                 if file.IsNull() return
                 const p = file.GetPath()
                 if DatabaseAppIsAccessFile(cells.OrEmpty(p)) {
@@ -216,7 +221,7 @@ struct WelcomeView implements cells.Handle<WelcomeView> {
 
     fn ConnectionMenu(self, c ConnectionConfig, anchor sit.WidgetRef, x f64, y f64) void {
         const menu = sinty.NewContextMenu(anchor)
-        const r = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
+        var r = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
         r.X = values.IntOfF64(x)
         r.Y = values.IntOfF64(y)
         r.Height = 1
@@ -296,23 +301,18 @@ struct WelcomeView implements cells.Handle<WelcomeView> {
             if !(!child.IsNone()) break
             self.RecentList().Remove(values.Must(child))
         }
-        const items = cells.NewList<sit.RecentInfo>(fn(value sit.RecentInfo) sit.RecentInfo { value }, fn(left sit.RecentInfo, right sit.RecentInfo) bool { false })
-        const found = values.Must(sit.RecentManagerGetDefault()).GetItems()
-        const each = cells.NewList<sit.RecentInfo>(fn(value sit.RecentInfo) sit.RecentInfo { value })
-        for at in range(0, found.Len()) {
-            const taken = found.At(at, fn(value sit.RecentInfo) sit.RecentInfo { value }) else { break }
-            each.Add(taken)
-        }
+        const items = newRecentPlaces()
+        const each = recentPlaces()
         for info in each.Items() {
             const uri = info.GetUri()
             if !strings.StartsWith(uri, "file:") continue
             const path = platform.FileForUri(uri).GetPath()
             if path.IsNone() continue
             if DatabaseAppIsDatabaseFile(cells.OrEmpty(path)) && info.Exists() {
-                items.Add(info)
+                items.Add(info.Clone())
             }
         }
-        items.Sort(fn(a sit.RecentInfo, b sit.RecentInfo) i32 {
+        items.Sort(fn(a recentPlace, b recentPlace) i32 {
             platform.DateTimeFromUnixLocal(b.Modified).Compare(platform.DateTimeFromUnixLocal(a.Modified))
         })
         var count = 0
@@ -380,7 +380,7 @@ fn NewWelcomeView(win DatabaseWindow) WelcomeView {
     made.SetWin(win.Clone())
     const wp = sinty.NewWelcomePage("", "", "")
     wp.Root.SetVexpand(true)
-    wp.SetAppIconName("dev.sinty.database")
+    wp.SetIconName("dev.sinty.database")
     wp.SetTitle(i18n.TrIn("singularity-database", "Database"))
     wp.SetSubtitle(i18n.TrIn("singularity-database", "Organize records in tables, ask questions, enter data with forms and print reports"))
     const win2 = win.Clone()

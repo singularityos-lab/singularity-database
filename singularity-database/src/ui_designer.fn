@@ -1064,12 +1064,12 @@ struct TableDesigner implements cells.Handle<TableDesigner> {
             discard done
             if lost.Size() > 0 {
                 const names = cells.Join(", ", lost)
-                const dlg = sinty.NewConfirmDialog(self.Page().base.Win().App(), i18n.TrIn("singularity-database", "Delete Fields and Their Data?"), "user-trash", i18n.Fill1(i18n.TrIn("singularity-database", "Deletes the data in %s. Ctrl+Z undoes it."), names), i18n.TrIn("singularity-database", "Delete"), sinty.ConfirmActionStyle.Destructive)
-                dlg.Dialog.Window.SetTransientFor(self.Page().base.Win())
+                const dlg = sinty.NewApplicationConfirmDialog(values.Must(sinty.DefaultApplication()), i18n.TrIn("singularity-database", "Delete Fields and Their Data?"), "user-trash", i18n.Fill1(i18n.TrIn("singularity-database", "Deletes the data in %s. Ctrl+Z undoes it."), names), i18n.TrIn("singularity-database", "Delete"), sinty.ConfirmActionStyle.Destructive)
+                dlg.Dialog.Window.SetTransientFor(self.Page().base.Win().base().Window)
                 const owner = self.Clone()
                 const renames2 = renames.Clone()
                 discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($owner, $renames2) {
-                    if r.Same(sinty.ConfirmResponse.Primary) {
+                    if r == sinty.ConfirmResponse.Primary {
                         discard owner.Commit(renames2)
                     }
                 })
@@ -1129,7 +1129,7 @@ fn tableDesignerFields() tableDesignerData {
         redoDefs = cells.Handles<TableDef>()
         redoOrigins = cells.Handles<cells.List<Option<String>>>()
         fieldRows = .None
-        columnsSg = cells.NewList<sit.SizeGroup>(fn(value sit.SizeGroup) sit.SizeGroup { value.Clone() }, fn(left sit.SizeGroup, right sit.SizeGroup) bool { false })
+        columnsSg = cells.NewList<sit.SizeGroup>(fn(value sit.SizeGroup) sit.SizeGroup { value }, fn(left sit.SizeGroup, right sit.SizeGroup) bool { false })
         inspector = .None
         selected = 0
         building = false

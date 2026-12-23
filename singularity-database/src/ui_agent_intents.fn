@@ -62,12 +62,7 @@ fn DatabaseIntentsObj(o jsondoc.Object) jsondoc.Node {
 fn DatabaseIntentsFindWindow(app DatabaseApp) DatabaseWindow {
     const active = DatabaseWindowOf(app.base().Native.GetActiveWindow())
     if !active.IsNull() && !active.Db().IsNull() return active
-    const found = app.base().Native.GetWindows()
-    const each = cells.NewList<sit.Window>(fn(value sit.Window) sit.Window { value })
-    for at in range(0, found.Len()) {
-        const taken = found.At(at, fn(value sit.Window) sit.Window { value }) else { break }
-        each.Add(taken)
-    }
+    const each = app.windows()
     for w in each.Items() {
         const dw = DatabaseWindowOf(.Some(w))
         if !dw.IsNull() && !dw.Db().IsNull() return dw.Clone()
@@ -283,7 +278,7 @@ fn DatabaseIntentsInstall(app DatabaseApp) void {
         }
         var w = DatabaseIntentsFindWindow(app2)
         if w.IsNull() {
-            app.ShowWindow()
+            app2.ShowWindow()
             w = DatabaseWindowOf(app2.base().Native.GetActiveWindow())
             if w.IsNull() {
                 w = NewDatabaseWindow(app2)
@@ -468,5 +463,5 @@ fn DatabaseIntentsInstall(app DatabaseApp) void {
 }
 
 fn StatementReadonly(stmt sqlite.Statement) i32 {
-    stmt.Readonly()
+    1 if stmt.ReadsOnly() else 0
 }

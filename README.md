@@ -8,17 +8,29 @@ Database for the [Singularity Desktop Environment](https://github.com/singularit
 
 ## Requirements
 
-- [Meson](https://mesonbuild.com/) ≥ 1.0
-- [Vala](https://vala.dev/) compiler
-- libgee-0.8, json-glib-1.0, sqlite3, libxml-2.0, zlib, libsecret-1, cairo, pangocairo, gdk-pixbuf-2.0, nettle, GTK4, gtksourceview-5
-- [libsingularity](https://github.com/singularityos-lab/libsingularity)
+- Foundation SDK
+- Meson and Ninja
+- SIT and libsinty
+- sqlite3 and nettle
 
-## Build & Install
+## Build and install
 
 ```sh
 meson setup build
 meson compile -C build
 meson install -C build
+```
+
+The Foundation workspace is at the repository root. Meson builds the
+`singularity-database` member by default. Distributors can pass an existing executable
+with `-Dfoundation_binary=/absolute/path/to/singularity-database`.
+
+## Tests
+
+The tests of the engine, the file formats and the server clients run without a display:
+
+```sh
+foundationc test singularity-database
 ```
 
 ## License

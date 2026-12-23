@@ -668,8 +668,8 @@ fn NewMacroPage(win DatabaseWindow, name String) Result<MacroPage, values.Fault>
     const win2 = win.Clone()
     const kind = "macro"
     const name2 = strings.Copy(name)
-    made.base().SetOrientation(sit.Orientation.Vertical)
-    made.base().SetSpacing(0)
+    made.base.base().SetOrientation(sit.Orientation.Vertical)
+    made.base.base().SetSpacing(0)
     made.base.SetWin(win2.Clone())
     made.base.SetKind(strings.Copy(kind))
     made.base.SetObjectName(strings.Copy(name2))
@@ -687,8 +687,8 @@ fn NewMacroPageUntitled(win DatabaseWindow) MacroPage {
     const kind = "macro"
     SetMacroPageCounter(MacroPageCounter() + 1)
     const name = "\n" + format.I32(MacroPageCounter())
-    made.base().SetOrientation(sit.Orientation.Vertical)
-    made.base().SetSpacing(0)
+    made.base.base().SetOrientation(sit.Orientation.Vertical)
+    made.base.base().SetSpacing(0)
     made.base.SetWin(win2.Clone())
     made.base.SetKind(strings.Copy(kind))
     made.base.SetObjectName(strings.Copy(name))
@@ -1084,8 +1084,8 @@ fn NewModulePage(win DatabaseWindow, name String) Result<ModulePage, values.Faul
     const win2 = win.Clone()
     const kind = "module"
     const name2 = strings.Copy(name)
-    made.base().SetOrientation(sit.Orientation.Vertical)
-    made.base().SetSpacing(0)
+    made.base.base().SetOrientation(sit.Orientation.Vertical)
+    made.base.base().SetSpacing(0)
     made.base.SetWin(win2.Clone())
     made.base.SetKind(strings.Copy(kind))
     made.base.SetObjectName(strings.Copy(name2))
@@ -1104,8 +1104,8 @@ fn NewModulePageUntitled(win DatabaseWindow) ModulePage {
     const kind = "module"
     SetModulePageCounter(ModulePageCounter() + 1)
     const name = "\n" + format.I32(ModulePageCounter())
-    made.base().SetOrientation(sit.Orientation.Vertical)
-    made.base().SetSpacing(0)
+    made.base.base().SetOrientation(sit.Orientation.Vertical)
+    made.base.base().SetSpacing(0)
     made.base.SetWin(win2.Clone())
     made.base.SetKind(strings.Copy(kind))
     made.base.SetObjectName(strings.Copy(name))
@@ -1218,6 +1218,7 @@ fn DataMacroDialogShow(win DatabaseWindow, table String) void {
             }
             None: {}
         }
+        false
     }), false)
     dlg.OpenDialog()
 }

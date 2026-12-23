@@ -250,6 +250,8 @@ struct DatasheetView implements cells.Handle<DatasheetView> {
 
     fn Editor(self) sit.Entry { cells.Read(self.cell, fn(data datasheetViewData) sit.Entry { values.Must(data.editor) }) }
 
+    fn HasEditor(self) bool { cells.Read(self.cell, fn(data datasheetViewData) bool { data.editor.IsSome() }) }
+
     fn SetEditor(self, value sit.Entry) void { self.cell.Edit(fn(&data datasheetViewData) void capture(value) { data.editor = .Some(value) }) }
 
     fn Editing(self) bool { cells.Read(self.cell, fn(data datasheetViewData) bool { data.editing }) }
@@ -451,9 +453,9 @@ struct DatasheetView implements cells.Handle<DatasheetView> {
     }
 
     fn Dispose(self) void {
-        if !self.Editor().IsNull() {
+        if self.HasEditor() {
             self.Editor().Unparent()
-            self.SetEditor(.None)
+            self.cell.Edit(fn(&data datasheetViewData) void { data.editor = .None })
         }
     }
 
@@ -836,8 +838,7 @@ struct DatasheetView implements cells.Handle<DatasheetView> {
         const size = self.Layout().PixelSize()
         lw = size.Width
         lh = size.Height
-        const found = color
-        DatasheetViewRgba(cr, values.Must(found if !found.IsNone() else .Some(self.Fg())), alpha)
+        DatasheetViewRgba(cr, values.ValueOr<sit.Rgba>(color, self.Fg()), alpha)
         cr.MoveTo(x + 6.0, y + (h - f64.From(lh)) / 2.0)
         self.Layout().Show(cr)
     }
@@ -845,7 +846,7 @@ struct DatasheetView implements cells.Handle<DatasheetView> {
     fn Snapshot(self, snapshot sit.Snapshot) void {
         self.LoadColors()
         if self.Layout().IsNull() {
-            self.SetLayout(self.base.CreatePangoLayout(""))
+            self.SetLayout(drawing.WidgetTextLayout(self.base, ""))
         }
         const w = f64.From(self.base.GetWidth())
         const h = f64.From(self.base.GetHeight())
@@ -1026,7 +1027,7 @@ struct DatasheetView implements cells.Handle<DatasheetView> {
         }
         const hit = NewCondEval().FirstMatch(set.Rules(), f.Name(), f, v, self.FormatRt(), NewRowScope(self.Src(), row).base)
         if !hit.IsNull() && hit.Back() != "" {
-            const c = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+            var c = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
             const parsed = sit.ParseRgba(hit.Back())
             match parsed {
                 Some(color): { c = color }
@@ -1108,7 +1109,7 @@ struct DatasheetView implements cells.Handle<DatasheetView> {
             cr.SetSourceRgba(r, g, b, (0.32 if self.Dark() else 0.18) * alpha)
             DatasheetViewRounded(cr, x + 5.0, y + f64.From(self.RowH() - 22) / 2.0, pw, 22.0, 11.0)
             cr.Fill()
-            const c = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+            var c = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
             c.Red = values.Single(numeric.Min(1.0, r + 0.35) if self.Dark() else r * 0.7)
             c.Green = values.Single(numeric.Min(1.0, g + 0.35) if self.Dark() else g * 0.7)
             c.Blue = values.Single(numeric.Min(1.0, b + 0.35) if self.Dark() else b * 0.7)
@@ -1139,7 +1140,7 @@ struct DatasheetView implements cells.Handle<DatasheetView> {
             color = .Some(self.Accent())
         }
         if !hit.IsNull() && hit.Fore() != "" {
-            const hc = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+            var hc = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
             const parsed = sit.ParseRgba(hit.Fore())
             match parsed {
                 Some(color2): { hc = color2 }
@@ -1842,7 +1843,7 @@ struct DatasheetView implements cells.Handle<DatasheetView> {
         natH = found2.Natural
         mb = found2.MinimumBaseline
         nb = found2.NaturalBaseline
-        self.Editor().SizeAllocate(values.IntOfF64(x) + 1, values.IntOfF64(y) + 1, numeric.MaxInt(values.IntOfF64(wv) - 2, mw), numeric.MaxInt(self.RowH() - 2, mh), -1)
+        self.Editor().SizeAllocate(values.IntOfF64(x), values.IntOfF64(y) + 1, numeric.MaxInt(w, minW), numeric.MaxInt(self.RowH() - 2, minH), -1)
     }
 
     fn OnEditorKey(self, keyval u32, code u32, stateValue u32) bool {
@@ -2120,7 +2121,7 @@ struct DatasheetView implements cells.Handle<DatasheetView> {
     }
 
     fn CellRect(self, r i32, c i32) sit.Rectangle {
-        const rect = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
+        var rect = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
         rect.X = values.IntOfF64(numeric.Max(f64.From(self.SelW()), self.ColX(c)))
         rect.Y = values.IntOfF64(self.RowY(r))
         rect.Width = self.Widths().At(c) if c < self.Widths().Size() else 100
@@ -2623,7 +2624,7 @@ struct DatasheetView implements cells.Handle<DatasheetView> {
 
     fn Autofit(self, c i32) void {
         if self.Layout().IsNull() {
-            self.SetLayout(self.base.CreatePangoLayout(""))
+            self.SetLayout(drawing.WidgetTextLayout(self.base, ""))
         }
         const f = self.Cols().At(c)
         self.Layout().SetWidth(-1)

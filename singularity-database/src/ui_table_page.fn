@@ -1046,12 +1046,12 @@ struct TablePage implements cells.Handle<TablePage> {
             }
         }
         const msg = i18n.TrIn("singularity-database", "Also deletes related records in other tables.") if cascade else i18n.TrIn("singularity-database", "You can undo this with Ctrl+Z.")
-        const dlg = sinty.NewConfirmDialog(self.base.Win().App(), i18n.Fill1(i18n.TrNIn("singularity-database", "Delete %d Record?", "Delete %d Records?", ids.Size()), format.I32(ids.Size())), "user-trash", msg, i18n.TrIn("singularity-database", "Delete"), sinty.ConfirmActionStyle.Destructive)
-        dlg.Dialog.Window.SetTransientFor(self.base.Win())
+        const dlg = sinty.NewApplicationConfirmDialog(values.Must(sinty.DefaultApplication()), i18n.Fill1(i18n.TrNIn("singularity-database", "Delete %d Record?", "Delete %d Records?", ids.Size()), format.I32(ids.Size())), "user-trash", msg, i18n.TrIn("singularity-database", "Delete"), sinty.ConfirmActionStyle.Destructive)
+        dlg.Dialog.Window.SetTransientFor(self.base.Win().base().Window)
         const owner = self.Clone()
         const copy2 = copy.Clone()
         discard dlg.OnResponse(fn(r2 sinty.ConfirmResponse) void capture($owner, $copy2) {
-            if r2.Same(sinty.ConfirmResponse.Primary) {
+            if r2 == sinty.ConfirmResponse.Primary {
                 owner.DoDelete(copy2)
             }
         })
@@ -1102,7 +1102,7 @@ struct TablePage implements cells.Handle<TablePage> {
     }
 
     fn Point(self, x f64, y f64) sit.Rectangle {
-        const r = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
+        var r = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
         r.X = values.IntOfF64(x)
         r.Y = values.IntOfF64(y)
         r.Width = 1
@@ -1177,7 +1177,7 @@ struct TablePage implements cells.Handle<TablePage> {
             menu.AddSeparator()
             const n = self.Sheet().SelectedRowids().Size()
             const owner2 = self.Clone()
-            menu.AddStyledItem(i18n.Fill(i18n.TrNIn("singularity-database", "Delete Record", "Delete %d Records", n), values.PlainTexts(values.PlainTexts(values.TextList([])))), "user-trash-symbolic", "destructive", fn() void capture($owner2) {
+            menu.AddStyledItem(i18n.Fill(i18n.TrNIn("singularity-database", "Delete Record", "Delete %d Records", n), values.PlainTexts(values.TextList([]))), "user-trash-symbolic", "destructive", fn() void capture($owner2) {
                 owner2.DeleteRecords()
             })
         }
@@ -1523,8 +1523,8 @@ fn NewTablePage(win DatabaseWindow, name String) Result<TablePage, values.Fault>
     const win2 = win.Clone()
     const kind = "table"
     const name2 = strings.Copy(name)
-    made.base().SetOrientation(sit.Orientation.Vertical)
-    made.base().SetSpacing(0)
+    made.base.base().SetOrientation(sit.Orientation.Vertical)
+    made.base.base().SetSpacing(0)
     made.base.SetWin(win2.Clone())
     made.base.SetKind(strings.Copy(kind))
     made.base.SetObjectName(strings.Copy(name2))
@@ -1542,8 +1542,8 @@ fn NewTablePageResults(win DatabaseWindow, source RecordSource) TablePage {
     const win2 = win.Clone()
     const kind = "results"
     const name = source.Def().Name()
-    made.base().SetOrientation(sit.Orientation.Vertical)
-    made.base().SetSpacing(0)
+    made.base.base().SetOrientation(sit.Orientation.Vertical)
+    made.base.base().SetSpacing(0)
     made.base.SetWin(win2.Clone())
     made.base.SetKind(strings.Copy(kind))
     made.base.SetObjectName(strings.Copy(name))
@@ -1664,7 +1664,7 @@ struct FilterPopover implements cells.Handle<FilterPopover> {
                 }
             }
             updating2.Set(true)
-            opDd.SetModel(.Some(sit.NewStringList(values.PlainTexts(labels))))
+            opDd.SetModel(.Some(stringModel(labels)))
             opDd.SetSelected(values.UintOfI32(sel))
             spec2.SetOp(currentOps2.Get().At(sel))
             updating2.Set(false)

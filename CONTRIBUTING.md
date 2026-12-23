@@ -14,20 +14,18 @@ meson setup build
 ninja -C build
 ```
 
-To enable GObject Introspection:
+Run the tests of the engine and the file formats:
 
 ```bash
-meson setup build -Dintrospection=true
-ninja -C build
+foundationc test singularity-database
 ```
 
 ## Code style
 
-- Language: **Vala** or **C/C++** only.
+- Language: **Foundation**, with **C** only for the native parts in `singularity-database/native`.
 - Indentation: **4 spaces** no tabs, no trailing whitespace.
-- Keep files focused: one primary class per `.vala` file, named after the class
-  (e.g. `ScreenshotPortal` -> `screenshot.vala`). Redundant suffixes in the 
-  filename (like `_portal` or `_manager`) should be avoided.
+- Keep files focused: `model_*.fn` holds the engine, `io_*.fn` the file formats, `remote_*.fn` the server
+  clients, `script_*.fn` the Basic interpreter and `ui_*.fn` the interface.
 
 ## License
 

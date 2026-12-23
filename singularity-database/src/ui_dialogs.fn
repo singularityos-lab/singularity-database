@@ -1,6 +1,7 @@
 package main
 
 import sinty
+import sinty.appcore
 import sinty.cells
 import sinty.fibers
 import sinty.i18n
@@ -146,7 +147,7 @@ fn NewDialogs() Dialogs {
 fn DialogsMake(win DatabaseWindow, title String, width i32, height i32) sinty.AppDialog {
     const dlg = sinty.NewApplicationDialog(sinty.DefaultApplication(), "", -1, true)
     dlg.Window.SetTitle(title)
-    dlg.Window.SetTransientFor(win.Clone())
+    dlg.Window.SetTransientFor(win.base().Window)
     dlg.Window.SetDefaultSize(width, -1)
     sinty.SetWidgetData(dlg.Window, "db-max-height", format.I32(numeric.MaxInt(220, height - 110)))
     return dlg
@@ -501,13 +502,13 @@ fn DialogsRenameField(win DatabaseWindow, table String, field String) void {
 }
 
 fn DialogsDeleteField(win DatabaseWindow, table String, field String) void {
-    const dlg = sinty.NewConfirmDialog(win.App(), i18n.Fill1(i18n.TrIn("singularity-database", "Delete Field \"%s\"?"), field), "user-trash", i18n.TrIn("singularity-database", "Removes the field and its data from every record. Ctrl+Z undoes it."), i18n.TrIn("singularity-database", "Delete"), sinty.ConfirmActionStyle.Destructive)
-    dlg.Dialog.Window.SetTransientFor(win.Clone())
+    const dlg = sinty.NewApplicationConfirmDialog(values.Must(sinty.DefaultApplication()), i18n.Fill1(i18n.TrIn("singularity-database", "Delete Field \"%s\"?"), field), "user-trash", i18n.TrIn("singularity-database", "Removes the field and its data from every record. Ctrl+Z undoes it."), i18n.TrIn("singularity-database", "Delete"), sinty.ConfirmActionStyle.Destructive)
+    dlg.Dialog.Window.SetTransientFor(win.base().Window)
     const win2 = win.Clone()
     const table2 = strings.Copy(table)
     const field2 = strings.Copy(field)
     discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($win2, $table2, $field2) {
-        if !r.Same(sinty.ConfirmResponse.Primary) return
+        if r != sinty.ConfirmResponse.Primary return
         var failure Option<values.Fault> = .None
         while true {
             const got = win2.Db().LoadTable(table2) else fault {
@@ -657,14 +658,14 @@ fn DialogsDeleteObject(win DatabaseWindow, kind String, name String) void {
     } else {
         msg = .Some(i18n.TrIn("singularity-database", "You can undo this with Ctrl+Z."))
     }
-    const dlg = sinty.NewConfirmDialog(win.App(), i18n.Fill2(i18n.TrIn("singularity-database", "Delete %s \"%s\"?"), DialogsKindLabel(kind), name), "user-trash", cells.OrEmpty(msg), i18n.TrIn("singularity-database", "Delete"), sinty.ConfirmActionStyle.Destructive)
-    dlg.Dialog.Window.SetTransientFor(win.Clone())
+    const dlg = sinty.NewApplicationConfirmDialog(values.Must(sinty.DefaultApplication()), i18n.Fill2(i18n.TrIn("singularity-database", "Delete %s \"%s\"?"), DialogsKindLabel(kind), name), "user-trash", cells.OrEmpty(msg), i18n.TrIn("singularity-database", "Delete"), sinty.ConfirmActionStyle.Destructive)
+    dlg.Dialog.Window.SetTransientFor(win.base().Window)
     const kind2 = strings.Copy(kind)
     const db2 = db.Clone()
     const name2 = strings.Copy(name)
     const win3 = win.Clone()
     discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($kind2, $db2, $name2, $win3) {
-        if !r.Same(sinty.ConfirmResponse.Primary) return
+        if r != sinty.ConfirmResponse.Primary return
         var failure Option<values.Fault> = .None
         while true {
             if kind2 == "query" && !db2.ObjectExists(name2, .Some("view")) {
@@ -1212,7 +1213,7 @@ fn DialogsAttachment(win DatabaseWindow, src RecordSource, rowid i64, field Fiel
                 const p2 = strings.Copy(p)
                 const win2 = win3.Clone()
                 fibers.Start(fn() void capture($p2, $win2) {
-                    discard sit.NewFileLauncher(.Some(platform.FileForPath(p2))).Launch(.Some(win2.Clone()), .None)
+                    discard sit.NewFileLauncher(.Some(p2 + "")).Launch(.Some(win2.base().Window), .None)
                 })
                 break
             }
@@ -1237,10 +1238,14 @@ fn DialogsAttachment(win DatabaseWindow, src RecordSource, rowid i64, field Fiel
             const f33 = f34.Clone()
             const win4 = win5.Clone()
             fibers.Start(fn() void capture(fd, dlg, $f33, $win4) {
-                const outcome = fd.Save(.Some(dlg), .None)
                 var failure2 Option<values.Fault> = .None
                 while true {
-                    const file = outcome
+                    const outcome = appcore.ChooseSave(.Some(dlg.Window), fd)
+                    const got = outcome else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    const file = got.Clone()
                     if file.IsNull() return
                     const done = values.WriteFile(cells.OrEmpty(file.GetPath()), f33.Content()) else fault {
                         failure2 = .Some(fault)
@@ -1313,29 +1318,32 @@ fn DialogsAttachment(win DatabaseWindow, src RecordSource, rowid i64, field Fiel
         const field2 = field3.Clone()
         const win2 = win3.Clone()
         fibers.Start(fn() void capture(fd, dlg, $files2, $src2, rowid, $field2, $win2) {
-            const outcome = fd.OpenMultiple(.Some(dlg), .None)
             var failure2 Option<values.Fault> = .None
             while true {
-                const chosen Option<sit.ListModel> = .Some(outcome)
-                if chosen.IsNone() return
+                const outcome = appcore.ChooseSeveral(.Some(dlg.Window), fd)
+                const got = outcome else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                const chosen = got.Clone()
                 var k u32 = 0
-                while k < values.Must(chosen).GetNItems() {
-                    const file = fileOfItem(values.Must(chosen).GetItem(k))
+                while k < values.UintOfI32(chosen.Size()) {
+                    const file = chosen.At(values.IntOfU32(k))
                     var data = values.NoOctets()
-                    const got = values.ReadFile(cells.OrEmpty(file.GetPath())) else fault {
+                    const got2 = values.ReadFile(cells.OrEmpty(file.GetPath())) else fault {
                         failure2 = .Some(fault)
                         break
                     }
-                    data = got.Clone()
+                    data = got2.Clone()
                     if data.Size() > 64 * 1024 * 1024 {
                         failure2 = .Some(values.NewFault("GLib.IOError.FAILED", i18n.TrIn("singularity-database", "The file is larger than 64 MB.")))
                         break
                     }
-                    const got2 = platform.QueryInfo(file, true) else fault {
+                    const got3 = platform.QueryInfo(file, true) else fault {
                         failure2 = .Some(fault)
                         break
                     }
-                    const info = got2.Clone()
+                    const info = got3.Clone()
                     const found = gio.ContentTypeGetMimeType(cells.OrEmpty(info.GetContentType()))
                     const m = strings.Copy(found) if !false else "application/octet-stream"
                     files2.Add(NewAttachmentFile(cells.OrEmpty(file.GetBasename()), m, data.Copy()))

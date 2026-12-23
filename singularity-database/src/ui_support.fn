@@ -1,5 +1,6 @@
 package main
 
+import gvariant
 import sinty.keychain
 import sinty
 import sinty.appcore
@@ -15,48 +16,54 @@ import std.format
 import std.text as strings
 import texts
 
-struct wireEnd {
+struct wireEndData {
     cut fn() void
 }
 
-struct wiresData {
-    items col.Map<wireEnd>
+/// How to end a connection, or something to run again.
+struct wireEnd {
+    cell cells.Cell<wireEndData>
+
+    fn Clone(self) wireEnd { wireEnd { cell = self.cell.Clone() } }
+
+    fn Same(self, other wireEnd) bool { self.cell.Same(other.cell) }
+
+    fn Run(self) void { cells.Read(self.cell, fn(data wireEndData) void { runWireEnd(data.cut) }) }
 }
+
+fn newWireEnd($cut fn() void) wireEnd { wireEnd { cell = cells.NewCell<wireEndData>(wireEndData { cut = cut }) } }
 
 /// The connections of a view that a later one with the same name replaces.
 struct Wires {
-    cell cells.Cell<wiresData>
+    items cells.Map<String, wireEnd>
 
-    fn Clone(self) Wires { Wires { cell = self.cell.Clone() } }
+    fn Clone(self) Wires { Wires { items = self.items.Clone() } }
 
     /// Keeps how to end a connection and ends the former one with the same name.
     fn Set(self, name String, $cut fn() void) void {
         self.Cut(name)
-        self.cell.Edit(fn(&data wiresData) void capture(name, $cut) { data.items.Set(name, wireEnd { cut = cut }) })
+        self.items.Set(strings.Copy(name), newWireEnd($cut))
     }
 
     /// Keeps something to run later in place of the former one with the same name.
-    fn Keep(self, name String, $run fn() void) void {
-        self.cell.Edit(fn(&data wiresData) void capture(name, $run) { data.items.Set(name, wireEnd { cut = run }) })
-    }
+    fn Keep(self, name String, $run fn() void) void { self.items.Set(strings.Copy(name), newWireEnd($run)) }
 
-    /// Runs what is kept under this name and keeps it.
+    /// Runs what is kept under this name.
     fn Run(self, name String) void {
-        const held = self.cell.Edit(fn(&data wiresData) Option<wireEnd> capture(name) { data.items.Remove(name) }) else { return }
-        runWireEnd(held.cut)
-        self.cell.Edit(fn(&data wiresData) void capture(name, $held) {
-            if !data.items.Has(name) { data.items.Set(name, held) }
-        })
+        if !self.items.Has(name) return
+        self.items.At(name).Run()
     }
 
     /// Ends the connection with this name.
     fn Cut(self, name String) void {
-        const held = self.cell.Edit(fn(&data wiresData) Option<wireEnd> capture(name) { data.items.Remove(name) }) else { return }
-        runWireEnd(held.cut)
+        if !self.items.Has(name) return
+        const held = self.items.At(name)
+        discard self.items.Unset(name)
+        held.Run()
     }
 }
 
-fn newWires() Wires { Wires { cell = cells.NewCell(wiresData { items = col.NewMap<wireEnd>() }) } }
+fn newWires() Wires { Wires { items = cells.TextMap<wireEnd>(fn(value wireEnd) wireEnd { value.Clone() }) } }
 
 fn runWireEnd(cut fn() void) void { cut() }
 
@@ -216,19 +223,18 @@ fn writeMarkup(buffer sit.TextBuffer, markup String, bold sit.TextTag, italic si
         index += 1
         const start = sit.TextBufferIterAtOffset(buffer, charsBefore(parsed.Text, run.Start))
         const end = sit.TextBufferIterAtOffset(buffer, charsBefore(parsed.Text, run.End))
-        match run.Value {
-            Weight(weight): {
-                if weight >= 600 { sit.TextBufferApplyTag(buffer, bold, start, end) }
-            }
-            Style(style): {
-                if style == "italic" { sit.TextBufferApplyTag(buffer, italic, start, end) }
-            }
-            Underline(line): {
-                if line != "none" { sit.TextBufferApplyTag(buffer, underline, start, end) }
-            }
-            Foreground(_): { sit.TextBufferApplyTag(buffer, red, start, end) }
-            _: {}
-        }
+        const tag = tagOfRun(run.Value, bold, italic, underline, red) else { continue }
+        sit.TextBufferApplyTag(buffer, tag, start, end)
+    }
+}
+
+fn tagOfRun(value sit.TextAttr, bold sit.TextTag, italic sit.TextTag, underline sit.TextTag, red sit.TextTag) Option<sit.TextTag> {
+    match value {
+        Weight(weight): .Some(bold) if weight >= 600 else .None
+        Style(style): .Some(italic) if style == "italic" else .None
+        Underline(line): .Some(underline) if line != "none" else .None
+        Foreground(_): .Some(red)
+        _: .None
     }
 }
 
@@ -259,7 +265,13 @@ fn keyringFault(problem String) values.Fault {
 fn fetchPassword(id String, purpose String) Result<Option<String>, values.Fault> {
     const key = connectionKey(id, purpose)
     const answer = fibers.Await<Result<Option<String>, String>>(fn(done fibers.Answer<Result<Option<String>, String>>) void capture(key) {
-        keychain.FetchSecret(key, fn(result Result<Option<String>, String>) void capture($done) { done.Give($result) })
+        const reply = done.Clone()
+        keychain.FetchSecret(key, fn(result Result<Option<String>, String>) void capture($reply) {
+            match result {
+                Ok(found): { reply.Give(.Ok(cells.CopyOption(found))) }
+                Err(problem): { reply.Give(.Err(strings.Copy(problem))) }
+            }
+        })
     })
     const found = answer else problem { return .Err(keyringFault(problem)) }
     .Ok(found)
@@ -269,7 +281,13 @@ fn fetchPassword(id String, purpose String) Result<Option<String>, values.Fault>
 fn savePassword(id String, purpose String, label String, password String) Result<bool, values.Fault> {
     const key = connectionKey(id, purpose)
     const answer = fibers.Await<Result<void, String>>(fn(done fibers.Answer<Result<void, String>>) void capture(key, label, password) {
-        keychain.SaveSecret(key, label, password, fn(result Result<void, String>) void capture($done) { done.Give($result) })
+        const reply = done.Clone()
+        keychain.SaveSecret(key, label, password, fn(result Result<void, String>) void capture($reply) {
+            match result {
+                Ok: { reply.Give(.Ok) }
+                Err(problem): { reply.Give(.Err(strings.Copy(problem))) }
+            }
+        })
     })
     match answer {
         Ok: .Ok(true)
@@ -281,7 +299,13 @@ fn savePassword(id String, purpose String, label String, password String) Result
 fn forgetPassword(id String, purpose String) void {
     const key = connectionKey(id, purpose)
     const answer = fibers.Await<Result<bool, String>>(fn(done fibers.Answer<Result<bool, String>>) void capture(key) {
-        keychain.RemoveSecret(key, fn(result Result<bool, String>) void capture($done) { done.Give($result) })
+        const reply = done.Clone()
+        keychain.RemoveSecret(key, fn(result Result<bool, String>) void capture($reply) {
+            match result {
+                Ok(done2): { reply.Give(.Ok(done2)) }
+                Err(problem): { reply.Give(.Err(strings.Copy(problem))) }
+            }
+        })
     })
     discard answer
 }
@@ -296,17 +320,8 @@ fn sharedFile(file platform.File) Option<services.ShareContent> {
 
 /// The media type of a file by its name and content.
 fn mimeOf(name String, content values.Octets) String {
-    const guess = gio.ContentTypeGuess(.Some(strings.Copy(name)), .Some(content.ToBytes()), values.UlongOfI32(content.Size()))
+    const guess = gio.ContentTypeGuessData(.Some(strings.Copy(name)), content.ToBytes(), values.UlongOfI32(content.Size()))
     strings.Copy(guess.Mime)
-}
-
-/// The file behind an item of the list that a file dialog returns.
-fn fileOfItem(item Option<sit.ModelItem>) platform.File {
-    const known = item else { return platform.NoFile() }
-    match known {
-        Text(place): platform.FileForPath(place)
-        _: platform.NoFile()
-    }
 }
 
 /// The texture of an encoded image.
@@ -327,4 +342,58 @@ fn schemeNamed(id String) Option<String> {
 fn filled(value String) Option<String> {
     if value == "" return .None
     .Some(strings.Copy(value))
+}
+
+/// The value given to an action.
+fn givenVariant(value Option<gvariant.Variant>) appcore.Variant {
+    match value {
+        Some(found): appcore.VariantOf(gvariant.Wrap(found).Child(0))
+        None: appcore.NoVariant()
+    }
+}
+
+/// A list of texts for a drop down.
+fn stringModel(items cells.List<String>) sit.ListModel {
+    const made = sit.NewStringList([])
+    for item in items.Items() { made.Append(item) }
+    made.AsListModel()
+}
+
+fn heldSwitcher(held Option<sinty.Switcher>) sinty.Switcher {
+    match held {
+        Some(switcher): switcher.Clone()
+        None: panic("the switcher is not built yet")
+    }
+}
+
+fn isWidget(found Option<sit.WidgetRef>, other sit.Widget) bool {
+    const known = found else { return false }
+    known.Id().Slot == other.Id().Slot && known.Id().Generation == other.Id().Generation
+}
+
+/// A file of the list of recent files.
+struct recentPlace {
+    uri String
+    Modified i64
+    exists bool
+
+    fn Clone(self) recentPlace { recentPlace { uri = strings.Copy(self.uri) Modified = self.Modified exists = self.exists } }
+
+    fn GetUri(self) String { strings.Copy(self.uri) }
+
+    fn Exists(self) bool { self.exists }
+}
+
+fn newRecentPlaces() cells.List<recentPlace> {
+    cells.NewList<recentPlace>(fn(value recentPlace) recentPlace { value.Clone() }, fn(left recentPlace, right recentPlace) bool { left.uri == right.uri })
+}
+
+/// The recent files of this session.
+fn recentPlaces() cells.List<recentPlace> {
+    const all = newRecentPlaces()
+    const manager = sit.RecentManagerGetDefault() else { return all }
+    manager.GetItems().Each(fn(_index i32, info sit.RecentInfo) void capture(all) {
+        all.Add(recentPlace { uri = info.GetUri() Modified = info.Modified exists = info.Exists() })
+    })
+    all
 }

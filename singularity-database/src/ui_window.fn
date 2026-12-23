@@ -868,7 +868,7 @@ struct DatabaseWindow implements cells.Handle<DatabaseWindow> {
     fn BuildHome(self) sinty.WelcomePage {
         const wp = sinty.NewWelcomePage("", "", "")
         wp.SetSection(true)
-        wp.SetAppIconName("x-office-database")
+        wp.SetIconName("x-office-database")
         const owner = self.Clone()
         wp.AddAction("x-office-database", i18n.TrIn("singularity-database", "New Table"), i18n.TrIn("singularity-database", "Design fields, types and keys"), fn() void capture($owner) {
             owner.Run("new-table")
@@ -903,7 +903,7 @@ struct DatabaseWindow implements cells.Handle<DatabaseWindow> {
         const f = self.Db().ObjectNames("form:").Size()
         const r = self.Db().ObjectNames("report:").Size()
         self.Home().SetTitle(self.Db().DisplayName())
-        self.Home().SetSubtitle(i18n.Fill(i18n.TrIn("singularity-database", "%s, %s, %s and %s"), values.PlainTexts(values.PlainTexts(values.TextList([i18n.Fill1(i18n.TrNIn("singularity-database", "%d table", "%d tables", t), format.I32(t)), i18n.Fill1(i18n.TrNIn("singularity-database", "%d query", "%d queries", q), format.I32(q)), i18n.Fill1(i18n.TrNIn("singularity-database", "%d form", "%d forms", f), format.I32(f)), i18n.Fill1(i18n.TrNIn("singularity-database", "%d report", "%d reports", r), format.I32(r))])))))
+        self.Home().SetSubtitle(i18n.Fill(i18n.TrIn("singularity-database", "%s, %s, %s and %s"), values.PlainTexts(values.TextList([i18n.Fill1(i18n.TrNIn("singularity-database", "%d table", "%d tables", t), format.I32(t)), i18n.Fill1(i18n.TrNIn("singularity-database", "%d query", "%d queries", q), format.I32(q)), i18n.Fill1(i18n.TrNIn("singularity-database", "%d form", "%d forms", f), format.I32(f)), i18n.Fill1(i18n.TrNIn("singularity-database", "%d report", "%d reports", r), format.I32(r))]))))
     }
 
     fn Track(self, name String, w sit.WidgetRef) sit.WidgetRef {
@@ -917,15 +917,15 @@ struct DatabaseWindow implements cells.Handle<DatabaseWindow> {
         discard self.Track("back", self.base().AddBubbleIcon("go-previous-symbolic", i18n.TrIn("singularity-database", "Close Database (Ctrl+W)"), fn() void capture($owner) {
             owner.Run("close-db")
         }).AsWidget())
-        self.Ribbon().Attach(self.Clone())
-        discard self.Track("tabs", self.Ribbon().Tabs())
+        self.Ribbon().Attach(self.base())
+        discard self.Track("tabs", self.Ribbon().Tabs().Root)
         const owner2 = self.Clone()
         self.SetSearchBubble(self.base().AddBubbleSearch(i18n.TrIn("singularity-database", "Search Records"), fn(text String) void capture($owner2) {
             if !owner2.Current().IsNull() {
                 owner2.Current().Search(text)
             }
         }))
-        discard self.Track("search", self.SearchBubble().AsWidget())
+        discard self.Track("search", self.SearchBubble().Root.AsWidget())
         const save = self.base().AddBubbleSuggested(i18n.TrIn("singularity-database", "Save"), self.App().Host().Emitter(), 0)
         const saver = self.Clone()
         discard save.OnClicked(fn() void capture($saver) { saver.Run("save") })
@@ -979,7 +979,7 @@ struct DatabaseWindow implements cells.Handle<DatabaseWindow> {
         b.Item.SetLabelInCompact(withLabel)
         self.Anchors().Set(strings.Copy(bubbleName), b.Item.Widget)
         self.CallbackItems().Set(strings.Copy(name), strings.Copy(bubbleName))
-        self.GatedItems().Set(strings.Copy(name), b)
+        self.GatedItems().Set(strings.Copy(name), b.Item)
         const owner = self.Clone()
         const name2 = strings.Copy(name)
         discard b.Item.OnActivated(fn() void capture($owner, $name2) {
@@ -992,7 +992,7 @@ struct DatabaseWindow implements cells.Handle<DatabaseWindow> {
         const b = c.AddButton(icon, label, "", "", .None)
         b.Item.SetLabelInCompact(withLabel)
         const key = actionValue + ":" + param.Print(false) if !param.IsNull() else strings.Copy(actionValue)
-        self.GatedItems().Set(strings.Copy(key), b)
+        self.GatedItems().Set(strings.Copy(key), b.Item)
         self.CallbackItems().Set(strings.Copy(key), "")
         const owner = self.Clone()
         const actionValue2 = strings.Copy(actionValue)
@@ -1050,7 +1050,7 @@ struct DatabaseWindow implements cells.Handle<DatabaseWindow> {
         discard self.Anchored(c, "sort", "db-sort-symbolic", i18n.TrIn("singularity-database", "Sort…"), .Some("sort"), false)
         discard self.Anchored(c, "filter", "db-filter-symbolic", i18n.TrIn("singularity-database", "Filter…"), .Some("filter"), true)
         const adv = c.AddMenu("db-filter-symbolic", i18n.TrIn("singularity-database", "Advanced Filter"), i18n.TrIn("singularity-database", "Advanced Filter Options"))
-        self.GatedItems().Set("filter", adv)
+        self.GatedItems().Set("filter", adv.Item)
         self.CallbackItems().Set("filter", "")
         const owner7 = self.Clone()
         adv.SetBuilder(fn(m sinty.ContextMenu) void capture($owner7) {
@@ -1398,14 +1398,14 @@ struct DatabaseWindow implements cells.Handle<DatabaseWindow> {
             holds = !found.IsNone()
         }
         if holds {
-            const rect = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
+            var rect = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
             rect.X = values.IntOfF64(bounds.X)
             rect.Y = values.IntOfF64(bounds.Y)
             rect.Width = values.IntOfF64(bounds.Width)
             rect.Height = values.IntOfF64(bounds.Height)
             pop.SetPointingTo(.Some(rect))
         } else {
-            const rect = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
+            var rect = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
             rect.X = self.ContentStack().GetWidth() / 2
             rect.Y = 48
             rect.Width = 1
@@ -1529,8 +1529,8 @@ struct DatabaseWindow implements cells.Handle<DatabaseWindow> {
     }
 
     fn ShowError(self, title String, message String) void {
-        const dlg = sinty.NewConfirmDialog(self.App(), title, "dialog-error", message, i18n.TrIn("singularity-database", "OK"), sinty.ConfirmActionStyle.Suggested)
-        dlg.Dialog.Window.SetTransientFor(self.Clone())
+        const dlg = sinty.NewApplicationConfirmDialog(values.Must(sinty.DefaultApplication()), title, "dialog-error", message, i18n.TrIn("singularity-database", "OK"), sinty.ConfirmActionStyle.Suggested)
+        dlg.Dialog.Window.SetTransientFor(self.base().Window)
         dlg.Present()
     }
 
@@ -1891,7 +1891,7 @@ struct DatabaseWindow implements cells.Handle<DatabaseWindow> {
             const owner3 = owner4.Clone()
             const source2 = source.Clone()
             fibers.Start(fn() void capture($owner3, $source2) {
-                discard printing.RunSource(.Some(owner3.base().Window), source2.base, printing.NoJobOptions())
+                discard printing.RunSource(.Some(owner3.base().Window), source2.Base(), printing.NoJobOptions())
             })
         })
         bar.Append(pdf)
@@ -1905,7 +1905,11 @@ struct DatabaseWindow implements cells.Handle<DatabaseWindow> {
         fd.SetInitialName(title + ".pdf")
         var failure Option<values.Fault> = .None
         while true {
-            const file = fd.Save(.Some(self.Clone()), .None)
+            const got = appcore.ChooseSave(.Some(self.base().Window), fd) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const file = got.Clone()
             if file.IsNull() return
             const path = file.GetPath()
             if strings.EndsWith(values.Down(cells.OrEmpty(path)), ".pdf") {
@@ -2051,7 +2055,7 @@ struct DatabaseWindow implements cells.Handle<DatabaseWindow> {
         const owner = self.Clone()
         const k2 = strings.Copy(k)
         discard click.OnPressed(fn(n i32, x f64, y f64) void capture($owner, $k2, row) {
-            owner.ObjectMenu(k2, row.AsWidget(), x, y)
+            owner.ObjectMenu(k2, row.Button.AsWidget(), x, y)
         })
         row.Button.AddController(click)
         self.Rows().Set(strings.Copy(key), row)
@@ -2153,7 +2157,7 @@ struct DatabaseWindow implements cells.Handle<DatabaseWindow> {
         const name = cells.Substring(key, colon + 1, -1)
         if kind == "home" || kind == "relationships" return
         const menu = sinty.NewContextMenu(anchor)
-        const r = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
+        var r = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
         r.X = values.IntOfF64(x)
         r.Y = values.IntOfF64(y)
         r.Width = 1
@@ -2769,21 +2773,21 @@ struct DatabaseWindow implements cells.Handle<DatabaseWindow> {
     }
 
     fn ConfirmSaveDesign(self, page ObjectPage, then DatabaseWindowCallback, cancelled DatabaseWindowCallback) void {
-        const dlg = sinty.NewConfirmDialog(self.App(), i18n.Fill1(i18n.TrIn("singularity-database", "Save Changes to \"%s\"?"), page.Title()), "dialog-warning", i18n.TrIn("singularity-database", "The design has changes that are not saved yet."), i18n.TrIn("singularity-database", "Discard"), sinty.ConfirmActionStyle.Destructive)
+        const dlg = sinty.NewApplicationConfirmDialog(values.Must(sinty.DefaultApplication()), i18n.Fill1(i18n.TrIn("singularity-database", "Save Changes to \"%s\"?"), page.Title()), "dialog-warning", i18n.TrIn("singularity-database", "The design has changes that are not saved yet."), i18n.TrIn("singularity-database", "Discard"), sinty.ConfirmActionStyle.Destructive)
         dlg.SetSecondary(i18n.TrIn("singularity-database", "Save"), sinty.ConfirmActionStyle.Suggested)
-        dlg.Dialog.Window.SetTransientFor(self.Clone())
+        dlg.Dialog.Window.SetTransientFor(self.base().Window)
         const cancelled2 = cancelled.Clone()
         const page2 = page.Clone()
         const owner = self.Clone()
         const then2 = then.Clone()
         discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($cancelled2, $page2, $owner, $then2) {
-            if r.Same(sinty.ConfirmResponse.Cancel) {
+            if r == sinty.ConfirmResponse.Cancel {
                 if !cancelled2.IsNull() {
                     cancelled2.Call()
                 }
                 return
             }
-            if r.Same(sinty.ConfirmResponse.Secondary) {
+            if r == sinty.ConfirmResponse.Secondary {
                 if !page2.Save() {
                     if !cancelled2.IsNull() {
                         cancelled2.Call()
@@ -3057,9 +3061,9 @@ struct DatabaseWindow implements cells.Handle<DatabaseWindow> {
         const sql2 = strings.Copy(sql)
         const onError2 = onError.Clone()
         fibers.Start(fn() void capture($owner, $cfg2, $sql2, into, $onError2) {
-            const outcome = owner.PassThroughAsync(cfg2, sql2, into)
             var failure Option<values.Fault> = .None
             while true {
+                const outcome = owner.PassThroughAsync(cfg2, sql2, into)
                 const done = outcome else fault {
                     failure = .Some(fault)
                     break
@@ -3300,7 +3304,11 @@ struct DatabaseWindow implements cells.Handle<DatabaseWindow> {
         dialog.SetInitialName(self.Db().DisplayName() + " " + i18n.TrIn("singularity-database", "copy") + (".sdb" if self.Db().IsSdb() else ".sqlite"))
         var failure Option<values.Fault> = .None
         while true {
-            const file = dialog.Save(.Some(self.Clone()), .None)
+            const got = appcore.ChooseSave(.Some(self.base().Window), dialog) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const file = got.Clone()
             if file.IsNull() return
             const target = file.GetPath()
             if cells.IsText(target, self.Db().Path()) return
@@ -3379,7 +3387,7 @@ struct DatabaseWindow implements cells.Handle<DatabaseWindow> {
     }
 
     fn Act(self, name String, handler Act, needsDb bool, param String) void {
-        const a = sit.NewSimpleAction(name, .Some(param))
+        const a = sit.NewSimpleAction(name, filled(param))
         if needsDb {
             self.DocActions().Add(strings.Copy(name))
         }
@@ -3401,12 +3409,12 @@ struct DatabaseWindow implements cells.Handle<DatabaseWindow> {
             }
             handler2.Call()
         }
-        discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+        discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(givenVariant(value)) })
         values.Must(self.base().Window.AsApplicationWindow()).AddAction(a)
     }
 
     fn PageOnly(self, name String, param String) void {
-        const a = sit.NewSimpleAction(name, .Some(param))
+        const a = sit.NewSimpleAction(name, filled(param))
         self.PageActions().Add(strings.Copy(name))
         const owner = self.Clone()
         const name2 = strings.Copy(name)
@@ -3416,7 +3424,7 @@ struct DatabaseWindow implements cells.Handle<DatabaseWindow> {
                 owner.SyncBubbles()
             }
         }
-        discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+        discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(givenVariant(value)) })
         values.Must(self.base().Window.AsApplicationWindow()).AddAction(a)
     }
 
@@ -3676,7 +3684,7 @@ struct DatabaseWindow implements cells.Handle<DatabaseWindow> {
             }
             owner45.OpenObject(kind, rest, mode)
         }
-        discard openObj.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+        discard openObj.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(givenVariant(value)) })
         values.Must(self.base().Window.AsApplicationWindow()).AddAction(openObj)
     }
 
@@ -3864,8 +3872,7 @@ fn NewDatabaseWindow(app DatabaseApp) DatabaseWindow {
     const owner4 = made.Clone()
     const app2 = app.Clone()
     discard drop.OnDrop(fn(valueValue sit.ContentValue, x f64, y f64) bool capture($owner4, $app2) {
-        const list = valueValue
-        for file in appcore.FilesOf(list).Items() {
+        for file in appcore.FilesOf(valueValue).Items() {
             const p = file.GetPath()
             if p.IsNone() continue
             if !owner4.Db().IsNull() && !DatabaseAppIsDatabaseFile(cells.OrEmpty(p)) && !DatabaseAppIsAccessFile(cells.OrEmpty(p)) {

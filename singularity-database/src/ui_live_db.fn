@@ -304,9 +304,9 @@ fn DatabaseLiveHost(win DatabaseWindow, anchor sit.WidgetRef, person collab.Pers
         const st2 = st.Clone()
         const win2 = win.Clone()
         fibers.Start(fn() void capture($liveValue2, $st2, $win2, anchor, fresh) {
-            const outcome = liveValue2.Get().Session().CollabLink(st2, "Database", win2.Db().DisplayName())
             var failure Option<values.Fault> = .None
             while true {
+                const outcome = liveValue2.Get().Session().CollabLink(st2, "Database", win2.Db().DisplayName())
                 const got = outcome else fault {
                     failure = .Some(fault)
                     break
@@ -334,9 +334,9 @@ fn DatabaseLiveHost(win DatabaseWindow, anchor sit.WidgetRef, person collab.Pers
     const person2 = person.Clone()
     const win2 = win.Clone()
     fibers.Start(fn() void capture($liveValue2, $st2, $person2, $win2, fresh) {
-        const outcome = liveValue2.Get().Session().HostCollab(st2, person2, "Database", win2.Db().DisplayName())
         var failure Option<values.Fault> = .None
         while true {
+            const outcome = liveValue2.Get().Session().HostCollab(st2, person2, "Database", win2.Db().DisplayName())
             const done = outcome else fault {
                 failure = .Some(fault)
                 break

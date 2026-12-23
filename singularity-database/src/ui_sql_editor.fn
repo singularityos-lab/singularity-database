@@ -1,6 +1,7 @@
 package main
 
 import sinty
+import sinty.i18n
 import sinty.appcore
 import sinty.cells
 import sinty.values
@@ -11,7 +12,6 @@ struct sqlEditorData {
     buffer Option<sit.TextBuffer>
     viewValue Option<sit.TextView>
     words Option<sit.TextBuffer>
-    provider Unported_GtkSource_CompletionWords_
     message Option<sit.Label>
     db Database
     runRequestedEvent cells.Signal<String>
@@ -42,10 +42,6 @@ struct SqlEditor implements cells.Handle<SqlEditor> {
     fn Words(self) sit.TextBuffer { cells.Read(self.cell, fn(data sqlEditorData) sit.TextBuffer { values.Must(data.words) }) }
 
     fn SetWords(self, value sit.TextBuffer) void { self.cell.Edit(fn(&data sqlEditorData) void capture(value) { data.words = .Some(value) }) }
-
-    fn Provider(self) Unported_GtkSource_CompletionWords_ { cells.Read(self.cell, fn(data sqlEditorData) Unported_GtkSource_CompletionWords_ { data.provider }) }
-
-    fn SetProvider(self, value Unported_GtkSource_CompletionWords_) void { self.cell.Edit(fn(&data sqlEditorData) void capture(value) { data.provider = value }) }
 
     fn Message(self) sit.Label { cells.Read(self.cell, fn(data sqlEditorData) sit.Label { values.Must(data.message) }) }
 
@@ -153,7 +149,6 @@ fn sqlEditorFields() sqlEditorData {
         buffer = .None
         viewValue = .None
         words = .None
-        provider = .None
         message = .None
         db = NoDatabase()
         runRequestedEvent = cells.NewSignal<String>()
@@ -171,7 +166,6 @@ fn NewSqlEditor(db Database, settings appcore.Settings) SqlEditor {
     made.base().SetSpacing(8)
     made.SetDb(db.Clone())
     made.SetBuffer(sit.NewTextBuffer(.None))
-    const lm bool = 0
     const lang Option<String> = .Some("sql")
     if !lang.IsNone() {
         sinty.SetSourceBufferLanguage(made.Buffer(), cells.OrEmpty(cells.CopyOption(lang)))

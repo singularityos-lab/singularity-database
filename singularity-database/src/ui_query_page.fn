@@ -99,7 +99,7 @@ struct QueryDesigner implements cells.Handle<QueryDesigner> {
     }
 
     fn Point(self, x f64, y f64) sit.Rectangle {
-        const r = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
+        var r = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
         r.X = values.IntOfF64(x)
         r.Y = values.IntOfF64(y)
         r.Height = 1
@@ -161,7 +161,7 @@ struct QueryDesigner implements cells.Handle<QueryDesigner> {
                     owner.Design().Params().Add(NewQueryParam(n, kinds2.At(i).CurrentValue()))
                 }
             }
-            owner.EmitChanged()
+            owner.RaiseChanged()
             return true
         }), false)
         dlg.OpenDialog()
@@ -176,7 +176,7 @@ struct QueryDesigner implements cells.Handle<QueryDesigner> {
         self.Limit().SetSensitive(sel)
     }
 
-    fn EmitChanged(self) void {
+    fn RaiseChanged(self) void {
         if !self.Building() {
             self.EmitChanged()
         }
@@ -258,7 +258,7 @@ struct QueryDesigner implements cells.Handle<QueryDesigner> {
                 }
             }
             owner.RefreshCanvas()
-            owner.EmitChanged()
+            owner.RaiseChanged()
             return true
         }), false)
         dlg.OpenDialog()
@@ -326,7 +326,7 @@ struct QueryDesigner implements cells.Handle<QueryDesigner> {
         t.SetY(24.0)
         self.Design().AutoJoin(self.Page().base.Db())
         self.RefreshCanvas()
-        self.EmitChanged()
+        self.RaiseChanged()
     }
 
     fn FieldChoices(self, &tablesOf cells.List<String>, &fieldsOf cells.List<String>) cells.List<String> {
@@ -448,7 +448,7 @@ struct QueryDesigner implements cells.Handle<QueryDesigner> {
                 menu.AddStyledItem(i18n.TrIn("singularity-database", "Remove Column"), "list-remove-symbolic", "destructive", fn() void capture($owner, index) {
                     discard owner.Design().Columns().RemoveAt(index)
                     owner.RebuildGrid()
-                    owner.EmitChanged()
+                    owner.RaiseChanged()
                 })
                 DatabaseWindowPopupMenu(menu)
             })
@@ -467,7 +467,7 @@ struct QueryDesigner implements cells.Handle<QueryDesigner> {
             discard alias.OnChanged(fn() void capture($owner3, $colValue2, alias) {
                 if owner3.Building() return
                 colValue2.SetAlias(cells.Strip(alias.GetText()))
-                owner3.EmitChanged()
+                owner3.RaiseChanged()
             })
             const abox = sit.NewBox(sit.Orientation.Vertical, 2)
             if colValue.Expression() != "" || sel == values.UintOfI32(choices.Size() - 1) {
@@ -476,7 +476,7 @@ struct QueryDesigner implements cells.Handle<QueryDesigner> {
                 discard expr.OnChanged(fn() void capture($owner4, $colValue3, expr) {
                     if owner4.Building() return
                     colValue3.SetExpression(cells.Strip(expr.GetText()))
-                    owner4.EmitChanged()
+                    owner4.RaiseChanged()
                 })
                 abox.Append(expr)
             }
@@ -508,7 +508,7 @@ struct QueryDesigner implements cells.Handle<QueryDesigner> {
                     owner4.RebuildGrid()
                     return false
                 })
-                owner5.EmitChanged()
+                owner5.RaiseChanged()
             })
             if (self.Design().Totals() || xtab) && !upd && !del && !app {
                 var aggs = cells.Texts()
@@ -526,7 +526,7 @@ struct QueryDesigner implements cells.Handle<QueryDesigner> {
                 discard total.Button.OnNotify("selected", fn() void capture($owner6, $colValue4, total) {
                     if owner6.Building() return
                     colValue4.SetTotal(AggregateAll().At(values.IntOfU32(total.Selected())))
-                    owner6.EmitChanged()
+                    owner6.RaiseChanged()
                 })
                 const before3 = r
                 r += 1
@@ -558,7 +558,7 @@ struct QueryDesigner implements cells.Handle<QueryDesigner> {
                         owner6.RebuildGrid()
                         return false
                     })
-                    owner7.EmitChanged()
+                    owner7.RaiseChanged()
                 })
                 const before3 = r
                 r += 1
@@ -572,7 +572,7 @@ struct QueryDesigner implements cells.Handle<QueryDesigner> {
                 discard sort.Button.OnNotify("selected", fn() void capture($owner6, $colValue4, sort) {
                     if owner6.Building() return
                     colValue4.SetSort(SortOrderOf(values.IntOfU32(sort.Selected())))
-                    owner6.EmitChanged()
+                    owner6.RaiseChanged()
                 })
                 const before3 = r
                 r += 1
@@ -585,7 +585,7 @@ struct QueryDesigner implements cells.Handle<QueryDesigner> {
                 discard show.OnToggled(fn() void capture($owner7, $colValue5, show) {
                     if owner7.Building() return
                     colValue5.SetShow(show.GetActive())
-                    owner7.EmitChanged()
+                    owner7.RaiseChanged()
                 })
                 const before4 = r
                 r += 1
@@ -600,7 +600,7 @@ struct QueryDesigner implements cells.Handle<QueryDesigner> {
                 discard to.OnChanged(fn() void capture($owner6, $colValue4, to) {
                     if owner6.Building() return
                     colValue4.SetUpdateTo(to.GetText())
-                    owner6.EmitChanged()
+                    owner6.RaiseChanged()
                 })
                 const before3 = r
                 r += 1
@@ -623,7 +623,7 @@ struct QueryDesigner implements cells.Handle<QueryDesigner> {
                 discard to.Button.OnNotify("selected", fn() void capture($owner6, $colValue4, to, $opts2) {
                     if owner6.Building() return
                     colValue4.SetAppendTo("" if to.Selected() == 0 else opts2.Get().At(values.IntOfU32(to.Selected())))
-                    owner6.EmitChanged()
+                    owner6.RaiseChanged()
                 })
                 const before3 = r
                 r += 1
@@ -639,7 +639,7 @@ struct QueryDesigner implements cells.Handle<QueryDesigner> {
                 discard e.OnChanged(fn() void capture($owner6, $colValue4, rowIndex, e) {
                     if owner6.Building() return
                     colValue4.SetCriterion(rowIndex, e.GetText())
-                    owner6.EmitChanged()
+                    owner6.RaiseChanged()
                 })
                 const owner7 = self.Clone()
                 discard e.OnActivate(fn() void capture($owner7) {
@@ -670,7 +670,7 @@ struct QueryDesigner implements cells.Handle<QueryDesigner> {
             }
             discard owner.Design().AddColumn(owner.Design().Tables().At(0).Alias(), "*")
             owner.RebuildGrid()
-            owner.EmitChanged()
+            owner.RaiseChanged()
         })
         self.Grid().Attach(add, self.Design().Columns().Size() + 1, 0, 1, 1)
         self.SetBuilding(false)
@@ -680,7 +680,7 @@ struct QueryDesigner implements cells.Handle<QueryDesigner> {
         const c = self.Design().Columns().RemoveAt(i)
         self.Design().Columns().Insert(i + delta, c.Clone())
         self.RebuildGrid()
-        self.EmitChanged()
+        self.RaiseChanged()
     }
 }
 
@@ -731,7 +731,7 @@ fn NewQueryDesigner(page QueryPage, d QueryDesign) QueryDesigner {
     discard made.Banner().OnSecondaryClicked(fn() void capture($owner, $page3) {
         owner.Banner().Root.SetVisible(false)
         page3.SetSqlEdited(false)
-        owner.EmitChanged()
+        owner.RaiseChanged()
     })
     made.base().Append(made.Banner().AsWidget())
     const bar = sit.NewBox(sit.Orientation.Horizontal, 8)
@@ -752,7 +752,7 @@ fn NewQueryDesigner(page QueryPage, d QueryDesign) QueryDesigner {
         }
         owner2.SyncOptions()
         owner2.RebuildGrid()
-        owner2.EmitChanged()
+        owner2.RaiseChanged()
     })
     bar.Append(made.TypeDd().AsWidget())
     made.SetTarget(sit.NewEntry())
@@ -762,7 +762,7 @@ fn NewQueryDesigner(page QueryPage, d QueryDesign) QueryDesigner {
     discard made.Target().OnChanged(fn() void capture($owner3) {
         if owner3.Building() return
         owner3.Design().SetTarget(cells.Strip(owner3.Target().GetText()))
-        owner3.EmitChanged()
+        owner3.RaiseChanged()
     })
     bar.Append(made.Target())
     made.SetTotals(sit.NewCheckButtonWithLabel(i18n.TrIn("singularity-database", "Totals")))
@@ -772,7 +772,7 @@ fn NewQueryDesigner(page QueryPage, d QueryDesign) QueryDesigner {
         if owner4.Building() return
         owner4.Design().SetTotals(owner4.Totals().GetActive())
         owner4.RebuildGrid()
-        owner4.EmitChanged()
+        owner4.RaiseChanged()
     })
     bar.Append(made.Totals())
     made.SetDistinct(sit.NewCheckButtonWithLabel(i18n.TrIn("singularity-database", "Unique Values")))
@@ -780,7 +780,7 @@ fn NewQueryDesigner(page QueryPage, d QueryDesign) QueryDesigner {
     discard made.Distinct().OnToggled(fn() void capture($owner5) {
         if owner5.Building() return
         owner5.Design().SetDistinct(owner5.Distinct().GetActive())
-        owner5.EmitChanged()
+        owner5.RaiseChanged()
     })
     bar.Append(made.Distinct())
     const ll = sit.NewLabel(i18n.TrIn("singularity-database", "Top"))
@@ -793,7 +793,7 @@ fn NewQueryDesigner(page QueryPage, d QueryDesign) QueryDesigner {
     discard made.Limit().OnValueChanged(fn() void capture($owner6) {
         if owner6.Building() return
         owner6.Design().SetLimit(values.IntOfF64(owner6.Limit().GetValue()))
-        owner6.EmitChanged()
+        owner6.RaiseChanged()
     })
     bar.Append(made.Limit())
     const paramsB = sit.NewButtonWithLabel(i18n.TrIn("singularity-database", "Parameters…"))
@@ -846,7 +846,7 @@ fn NewQueryDesigner(page QueryPage, d QueryDesign) QueryDesigner {
     discard made.Canvas().OnLinkCreated(fn(a String, af String, b String, bf String) void capture($owner9) {
         owner9.Design().Joins().Add(NewQueryJoin(a, af, b, bf, JoinKind.Inner))
         owner9.RefreshCanvas()
-        owner9.EmitChanged()
+        owner9.RaiseChanged()
     })
     const owner10 = made.Clone()
     discard made.Canvas().OnLinkActivated(fn(i i32) void capture($owner10) {
@@ -856,7 +856,7 @@ fn NewQueryDesigner(page QueryPage, d QueryDesign) QueryDesigner {
     discard made.Canvas().OnLinkDelete(fn(i i32) void capture($owner11) {
         discard owner11.Design().Joins().RemoveAt(i)
         owner11.RefreshCanvas()
-        owner11.EmitChanged()
+        owner11.RaiseChanged()
     })
     const owner14 = made.Clone()
     discard made.Canvas().OnLinkMenu(fn(i i32, x f64, y f64) void capture($owner14) {
@@ -871,7 +871,7 @@ fn NewQueryDesigner(page QueryPage, d QueryDesign) QueryDesigner {
         menu.AddStyledItem(i18n.TrIn("singularity-database", "Delete Join"), "user-trash-symbolic", "destructive", fn() void capture($owner13, i) {
             discard owner13.Design().Joins().RemoveAt(i)
             owner13.RefreshCanvas()
-            owner13.EmitChanged()
+            owner13.RaiseChanged()
         })
         DatabaseWindowPopupMenu(menu)
     })
@@ -884,7 +884,7 @@ fn NewQueryDesigner(page QueryPage, d QueryDesign) QueryDesigner {
         menu.AddItem(i18n.TrIn("singularity-database", "Add All Fields"), "list-add-symbolic", fn() void capture($owner15, $id2) {
             discard owner15.Design().AddColumn(id2, "*")
             owner15.RebuildGrid()
-            owner15.EmitChanged()
+            owner15.RaiseChanged()
         })
         menu.AddSeparator()
         const owner16 = owner17.Clone()
@@ -893,7 +893,7 @@ fn NewQueryDesigner(page QueryPage, d QueryDesign) QueryDesigner {
             owner16.Design().RemoveTable(id3)
             owner16.RefreshCanvas()
             owner16.RebuildGrid()
-            owner16.EmitChanged()
+            owner16.RaiseChanged()
         })
         DatabaseWindowPopupMenu(menu)
     })
@@ -901,7 +901,7 @@ fn NewQueryDesigner(page QueryPage, d QueryDesign) QueryDesigner {
     discard made.Canvas().OnFieldActivated(fn(id String, f String) void capture($owner18) {
         discard owner18.Design().AddColumn(id, f)
         owner18.RebuildGrid()
-        owner18.EmitChanged()
+        owner18.RaiseChanged()
     })
     const owner19 = made.Clone()
     discard made.Canvas().OnBoxMoved(fn(id String) void capture($owner19) {
@@ -910,7 +910,7 @@ fn NewQueryDesigner(page QueryPage, d QueryDesign) QueryDesigner {
         if !b.IsNull() && !t.IsNull() {
             t.SetX(b.X())
             t.SetY(b.Y())
-            owner19.EmitChanged()
+            owner19.RaiseChanged()
         }
     })
     made.Load(d)
@@ -1254,7 +1254,7 @@ struct QueryPage implements cells.Handle<QueryPage> {
                     owner.ResultsBox().Remove(values.Must(c))
                 }
                 owner.ResultsBox().Append(page.base.base())
-                page.base().SetVexpand(true)
+                page.base.base().SetVexpand(true)
                 owner.SetResults(page.Clone())
                 if owner.base.Mode() != "results" {
                     owner.Stack().SetVisibleChildName("results")
@@ -1315,14 +1315,14 @@ struct QueryPage implements cells.Handle<QueryPage> {
         const d = self.Designer().Design()
         const fromDesign = !self.SqlEdited() && self.base.Mode() != "sql"
         const label = d.QueryType().Label() if fromDesign else i18n.TrIn("singularity-database", "Run SQL")
-        const dlg = sinty.NewConfirmDialog(self.base.Win().App(), i18n.TrIn("singularity-database", "Run This Action Query?"), "dialog-warning", i18n.TrIn("singularity-database", "The query changes data. Ctrl+Z undoes it.") if fromDesign else i18n.TrIn("singularity-database", "Statements change the database directly and cannot be undone."), i18n.TrIn("singularity-database", "Run"), sinty.ConfirmActionStyle.Suggested if fromDesign else sinty.ConfirmActionStyle.Destructive)
-        dlg.Dialog.Window.SetTransientFor(self.base.Win())
+        const dlg = sinty.NewApplicationConfirmDialog(values.Must(sinty.DefaultApplication()), i18n.TrIn("singularity-database", "Run This Action Query?"), "dialog-warning", i18n.TrIn("singularity-database", "The query changes data. Ctrl+Z undoes it.") if fromDesign else i18n.TrIn("singularity-database", "Statements change the database directly and cannot be undone."), i18n.TrIn("singularity-database", "Run"), sinty.ConfirmActionStyle.Suggested if fromDesign else sinty.ConfirmActionStyle.Destructive)
+        dlg.Dialog.Window.SetTransientFor(self.base.Win().base().Window)
         const d2 = d.Clone()
         const owner2 = self.Clone()
         const label2 = strings.Copy(label)
         const s3 = s.Clone()
         discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture(fromDesign, $d2, $owner2, $label2, $s3) {
-            if !r.Same(sinty.ConfirmResponse.Primary) return
+            if r != sinty.ConfirmResponse.Primary return
             var failure Option<values.Fault> = .None
             while true {
                 const changed = values.NewIntVar(0)
@@ -1467,8 +1467,8 @@ fn NewQueryPage(win DatabaseWindow, name String) Result<QueryPage, values.Fault>
     const win2 = win.Clone()
     const kind = "query"
     const name2 = strings.Copy(name)
-    made.base().SetOrientation(sit.Orientation.Vertical)
-    made.base().SetSpacing(0)
+    made.base.base().SetOrientation(sit.Orientation.Vertical)
+    made.base.base().SetSpacing(0)
     made.base.SetWin(win2.Clone())
     made.base.SetKind(strings.Copy(kind))
     made.base.SetObjectName(strings.Copy(name2))
@@ -1523,8 +1523,8 @@ fn NewQueryPageUntitled(win DatabaseWindow, sql bool) QueryPage {
     const kind = "query"
     SetQueryPageCounter(QueryPageCounter() + 1)
     const name = "\n" + format.I32(QueryPageCounter())
-    made.base().SetOrientation(sit.Orientation.Vertical)
-    made.base().SetSpacing(0)
+    made.base.base().SetOrientation(sit.Orientation.Vertical)
+    made.base.base().SetSpacing(0)
     made.base.SetWin(win2.Clone())
     made.base.SetKind(strings.Copy(kind))
     made.base.SetObjectName(strings.Copy(name))

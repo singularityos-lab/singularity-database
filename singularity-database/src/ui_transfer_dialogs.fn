@@ -1,6 +1,7 @@
 package main
 
 import sinty
+import sinty.appcore
 import sinty.cells
 import sinty.fibers
 import sinty.i18n
@@ -93,10 +94,14 @@ fn TransferDialogsImport(win DatabaseWindow) void {
     filters.Apply(dialog)
     const win2 = win.Clone()
     fibers.Start(fn() void capture(dialog, $win2) {
-        const outcome = dialog.Open(.Some(win2.Clone()), .None)
         var failure Option<values.Fault> = .None
         while true {
-            const file = outcome
+            const outcome = appcore.ChooseOpen(.Some(win2.base().Window), dialog)
+            const got = outcome else fault {
+                failure = .Some(fault)
+                break
+            }
+            const file = got.Clone()
             if !file.IsNull() {
                 TransferDialogsImportFile(win2, cells.OrEmpty(file.GetPath()))
             }
@@ -267,12 +272,12 @@ fn TransferDialogsReport(win DatabaseWindow, results cells.List<ImportResult>, f
 }
 
 fn TransferDialogsConfirmSql(win DatabaseWindow, path String) void {
-    const dlg = sinty.NewConfirmDialog(win.App(), i18n.TrIn("singularity-database", "Run the SQL Script?"), "dialog-warning", i18n.Fill1(i18n.TrIn("singularity-database", "Runs \"%s\" on this database. Scripts can create, change and delete tables, irreversibly."), values.BaseName(path)), i18n.TrIn("singularity-database", "Run Script"), sinty.ConfirmActionStyle.Destructive)
-    dlg.Dialog.Window.SetTransientFor(win.Clone())
+    const dlg = sinty.NewApplicationConfirmDialog(values.Must(sinty.DefaultApplication()), i18n.TrIn("singularity-database", "Run the SQL Script?"), "dialog-warning", i18n.Fill1(i18n.TrIn("singularity-database", "Runs \"%s\" on this database. Scripts can create, change and delete tables, irreversibly."), values.BaseName(path)), i18n.TrIn("singularity-database", "Run Script"), sinty.ConfirmActionStyle.Destructive)
+    dlg.Dialog.Window.SetTransientFor(win.base().Window)
     const path2 = strings.Copy(path)
     const win2 = win.Clone()
     discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($path2, $win2) {
-        if !r.Same(sinty.ConfirmResponse.Primary) return
+        if r != sinty.ConfirmResponse.Primary return
         var failure Option<values.Fault> = .None
         while true {
             var text Option<String> = .None
@@ -714,37 +719,41 @@ fn TransferDialogsSaveExport(win DatabaseWindow, rs RecordSource, ext String, fo
     dialog.SetInitialName(baseName + "." + ext)
     var failure Option<values.Fault> = .None
     while true {
-        const file = dialog.Save(.Some(win.Clone()), .None)
+        const got = appcore.ChooseSave(.Some(win.base().Window), dialog) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const file = got.Clone()
         if file.IsNull() return
         var path = file.GetPath()
         if !strings.EndsWith(values.Down(cells.OrEmpty(path)), "." + ext) {
             path = .Some(cells.OrEmpty(path) + ("." + ext))
         }
         if ext == "pdf" {
-            const got = ReportDefGenerate(win.Db(), rs.Source()) else fault {
+            const got2 = ReportDefGenerate(win.Db(), rs.Source()) else fault {
                 failure = .Some(fault)
                 break
             }
-            const r = got.Clone()
+            const r = got2.Clone()
             r.SetTitle(rs.Source())
             r.SetState(rs.State().Copy())
             const renderer = NewReportRenderer()
-            const got2 = ReportEngineOpenSource(win.Db(), r) else fault {
+            const got3 = ReportEngineOpenSource(win.Db(), r) else fault {
                 failure = .Some(fault)
                 break
             }
-            const done = ReportRendererExportPdf(renderer.Layout(r, got2), cells.OrEmpty(path), r.Title()) else fault {
+            const done = ReportRendererExportPdf(renderer.Layout(r, got3), cells.OrEmpty(path), r.Title()) else fault {
                 failure = .Some(fault)
                 break
             }
             discard done
         }
         if ext == "sql" {
-            const got = TransferFromSource(rs, false, visibleOnly) else fault {
+            const got2 = TransferFromSource(rs, false, visibleOnly) else fault {
                 failure = .Some(fault)
                 break
             }
-            const dt = got.Clone()
+            const dt = got2.Clone()
             const sb = cells.NewWriter()
             const tq = SqlQuoteIdent(rs.Source())
             var cols = cells.Texts()
@@ -767,11 +776,11 @@ fn TransferDialogsSaveExport(win DatabaseWindow, rs RecordSource, ext String, fo
             discard done
         }
         if ext != "pdf" && ext != "sql" {
-            const got = TransferFromSource(rs, formatted, visibleOnly) else fault {
+            const got2 = TransferFromSource(rs, formatted, visibleOnly) else fault {
                 failure = .Some(fault)
                 break
             }
-            const dt = got.Clone()
+            const dt = got2.Clone()
             if ext == "xlsx" {
                 const list = cells.Handles<DataTable>()
                 list.Add(dt.Clone())
@@ -836,40 +845,44 @@ fn TransferDialogsSaveDatabase(win DatabaseWindow, kind String, dialect SqlDiale
     dialog.SetInitialName(win.Db().DisplayName() + "." + kind)
     var failure Option<values.Fault> = .None
     while true {
-        const file = dialog.Save(.Some(win.Clone()), .None)
+        const got = appcore.ChooseSave(.Some(win.base().Window), dialog) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const file = got.Clone()
         if file.IsNull() return
         var path = file.GetPath()
         if !strings.EndsWith(values.Down(cells.OrEmpty(path)), "." + kind) {
             path = .Some(cells.OrEmpty(path) + ("." + kind))
         }
         if kind == "xlsx" {
-            const got = TransferAllTables(win.Db()) else fault {
+            const got2 = TransferAllTables(win.Db()) else fault {
                 failure = .Some(fault)
                 break
             }
-            const done = XlsxSave(got, cells.OrEmpty(path)) else fault {
+            const done = XlsxSave(got2, cells.OrEmpty(path)) else fault {
                 failure = .Some(fault)
                 break
             }
             discard done
         }
         if kind == "json" {
-            const got = TransferAllTables(win.Db()) else fault {
+            const got2 = TransferAllTables(win.Db()) else fault {
                 failure = .Some(fault)
                 break
             }
-            const done = values.WriteFile(cells.OrEmpty(path), values.OctetsOfText(JsonIOExportMany(got, true))) else fault {
+            const done = values.WriteFile(cells.OrEmpty(path), values.OctetsOfText(JsonIOExportMany(got2, true))) else fault {
                 failure = .Some(fault)
                 break
             }
             discard done
         }
         if kind != "xlsx" && kind != "json" {
-            const got = SqlDumpDump(win.Db(), dialect) else fault {
+            const got2 = SqlDumpDump(win.Db(), dialect) else fault {
                 failure = .Some(fault)
                 break
             }
-            const done = values.WriteFile(cells.OrEmpty(path), values.OctetsOfText(got)) else fault {
+            const done = values.WriteFile(cells.OrEmpty(path), values.OctetsOfText(got2)) else fault {
                 failure = .Some(fault)
                 break
             }

@@ -116,7 +116,7 @@ fn CodeDialogShow(win DatabaseWindow, title String, code String, jumpTo Option<S
         sit.TextBufferPlaceCursor(buffer, it.Get())
         const it2 = it.Clone()
         discard sit.AddIdle(200, fn() bool capture(viewValue, $it2) {
-            discard viewValue.ScrollToIter(it2.Get(), 0.2, false, 0.0, 0.0)
+            discard sit.TextViewScrollToIter(viewValue, it2.Get(), 0.2, false, 0.0, 0.0)
             discard viewValue.GrabFocus()
             return false
         })
@@ -140,6 +140,7 @@ fn CodeDialogShow(win DatabaseWindow, title String, code String, jumpTo Option<S
             }
             None: {}
         }
+        return false
     }), false)
     dlg.OpenDialog()
 }
@@ -678,7 +679,7 @@ struct FormDesigner implements cells.Handle<FormDesigner> {
             const click = sit.NewGestureClick()
             const owner = self.Clone()
             discard click.OnPressed(fn(n i32, x f64, y f64) void capture(fixed, $owner) {
-                if fixed.Pick(x, y, sit.PickFlagsDefault()).Same(fixed) {
+                if isWidget(fixed.Pick(x, y, sit.PickFlagsDefault()), fixed) {
                     owner.SetSelected(-1)
                     owner.RefreshFrames()
                     owner.BuildInspector()
@@ -1042,8 +1043,8 @@ struct FormDesigner implements cells.Handle<FormDesigner> {
                 return false
             })
         })
-        switcher.Root.SetMarginTop(8)
-        self.Inspector().Append(switcher)
+        switcher.Switcher.Root.SetMarginTop(8)
+        self.Inspector().Append(switcher.Switcher.Root)
         self.SetSheet(NewPropertySheet())
         self.Inspector().Append(self.Sheet().base())
         if self.Selected() >= 0 && self.Selected() < self.Def().Controls().Size() {
@@ -1620,17 +1621,21 @@ struct FormDesigner implements cells.Handle<FormDesigner> {
         const owner = self.Clone()
         const c2 = c.Clone()
         fibers.Start(fn() void capture(fd, $owner, $c2) {
-            const outcome = fd.Open(.Some(owner.Page().base.Win()), .None)
             var failure Option<values.Fault> = .None
             while true {
-                const file = outcome
-                if file.IsNull() return
-                var data = values.NoOctets()
-                const got = values.ReadFile(cells.OrEmpty(file.GetPath())) else fault {
+                const outcome = appcore.ChooseOpen(.Some(owner.Page().base.Win().base().Window), fd)
+                const got = outcome else fault {
                     failure = .Some(fault)
                     break
                 }
-                data = got.Clone()
+                const file = got.Clone()
+                if file.IsNull() return
+                var data = values.NoOctets()
+                const got2 = values.ReadFile(cells.OrEmpty(file.GetPath())) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                data = got2.Clone()
                 if data.Size() > 4 * 1024 * 1024 {
                     failure = .Some(values.NewFault("GLib.IOError.FAILED", i18n.TrIn("singularity-database", "The picture is larger than 4 MB.")))
                     break

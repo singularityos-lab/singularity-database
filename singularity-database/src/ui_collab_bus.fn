@@ -16,7 +16,7 @@ fn AnswerCollab(app DatabaseApp, $call sinty.Call) void {
     if call.Invocation.Method == "Join" {
         const given = call.Parameters.Copy()
         const window = NewDatabaseWindow(app)
-        window.Present()
+        window.base().Present()
         DatabaseLiveJoin(window, given.At(0).Text(), given.At(1).Text(), given.At(2).Text(), given.At(4).Text())
         call.Invocation.ReturnEmpty()
         return

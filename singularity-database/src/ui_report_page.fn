@@ -75,7 +75,7 @@ fn ReportPrinterPrintSource(win DatabaseWindow, def ReportDef, src RecordSource)
     const win2 = win.Clone()
     const source2 = source.Clone()
     fibers.Start(fn() void capture($win2, $source2) {
-        discard printing.RunSource(.Some(win2.base().Window), source2.base, printing.NoJobOptions())
+        discard printing.RunSource(.Some(win2.base().Window), source2.Base(), printing.NoJobOptions())
     })
 }
 
@@ -113,15 +113,20 @@ fn ReportPrinterExportReport(win DatabaseWindow, def ReportDef) void {
     const names = cells.TextsOf([i18n.TrIn("singularity-database", "PDF Document"), i18n.TrIn("singularity-database", "OpenDocument Text"), i18n.TrIn("singularity-database", "Word Document"), i18n.TrIn("singularity-database", "Web Page"), i18n.TrIn("singularity-database", "Excel Workbook"), i18n.TrIn("singularity-database", "Comma-Separated Values")])
     const exts = cells.TextsOf(["pdf", "odt", "docx", "html", "xlsx", "csv"])
     for i in range(0, names.Size(), 1) {
-        filters.Add(ReportPrinterFilter(names.At(i) + " (." + exts.At(i) + ")", "*." + exts.At(i)))
+        const filter = ReportPrinterFilter(names.At(i) + " (." + exts.At(i) + ")", "*." + exts.At(i))
+        filters.Add(filter)
+        if i == 0 { dialog.SetDefaultFilter(filter) }
     }
     filters.Apply(dialog)
-    dialog.SetDefaultFilter(first)
     const baseName = values.Replaced(def.Title() if def.Title() != "" else (def.Name() if def.Name() != "" else i18n.TrIn("singularity-database", "Report")), "/", "-")
     dialog.SetInitialName(baseName + ".pdf")
     var failure Option<values.Fault> = .None
     while true {
-        const file = dialog.Save(.Some(win.Clone()), .None)
+        const got = appcore.ChooseSave(.Some(win.base().Window), dialog) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const file = got.Clone()
         if file.IsNull() return
         const path = values.NewVar<Option<String>>(file.GetPath(), fn(value Option<String>) Option<String> { cells.CopyOption(value) })
         const low = values.Down(cells.OrEmpty(path.Get()))
@@ -155,7 +160,7 @@ fn ReportPrinterExportReport(win DatabaseWindow, def ReportDef) void {
             const path2 = path3.Clone()
             const win2 = win3.Clone()
             fibers.Start(fn() void capture($path2, $win2) {
-                discard sit.NewFileLauncher(.Some(platform.FileForPath(cells.OrEmpty(path2.Get())))).Launch(.Some(win2.Clone()), .None)
+                discard sit.NewFileLauncher(.Some(cells.OrEmpty(path2.Get()) + "")).Launch(.Some(win2.base().Window), .None)
             })
         }))
         break
@@ -308,7 +313,7 @@ fn TextPrinterPrint(win DatabaseWindow, title String, text String, mono bool) vo
     const win2 = win.Clone()
     const source2 = source.Clone()
     fibers.Start(fn() void capture($win2, $source2) {
-        discard printing.RunSource(.Some(win2.base().Window), source2.base, printing.NoJobOptions())
+        discard printing.RunSource(.Some(win2.base().Window), source2.Base(), printing.NoJobOptions())
     })
 }
 
@@ -321,6 +326,8 @@ struct reportPageSourceData {
 struct ReportPageSource implements cells.Handle<ReportPageSource> {
     base printing.PageSource
     cell cells.Cell<reportPageSourceData>
+
+    fn Base(self) printing.PageSource { self.base.Clone() }
 
     fn Clone(self) ReportPageSource { ReportPageSource { base = self.base.Clone() cell = self.cell.Clone() } }
 
@@ -382,7 +389,20 @@ fn reportPageSourceFields() reportPageSourceData {
 
 fn freshReportPageSource() ReportPageSource {
     const cell0 = cells.NewCell(reportPageSourceFields())
-    ReportPageSource { base = printing.FreshPageSource() cell = cell0 }
+    const base = printing.FreshPageSource()
+    const layer = cell0.Clone()
+    base.RoutePaginate(fn(node printing.PageSource, layout printing.PageFormat) Result<i32, values.Fault> capture($layer) {
+        ReportPageSource { base = node.Clone() cell = layer.Clone() }.Paginate(layout)
+    })
+    const painter = cell0.Clone()
+    base.RouteRenderPage(fn(node printing.PageSource, canvas sit.Canvas, index i32) void capture($painter) {
+        ReportPageSource { base = node.Clone() cell = painter.Clone() }.RenderPage(canvas, index)
+    })
+    const flow = cell0.Clone()
+    base.RouteCanReflow(fn(node printing.PageSource) bool capture($flow) {
+        ReportPageSource { base = node.Clone() cell = flow.Clone() }.CanReflow()
+    })
+    ReportPageSource { base = base cell = cell0 }
 }
 
 fn NewReportPageSource(db Database, def ReportDef) ReportPageSource {
@@ -1454,8 +1474,8 @@ fn NewReportPage(win DatabaseWindow, name String) Result<ReportPage, values.Faul
     const win2 = win.Clone()
     const kind = "report"
     const name2 = strings.Copy(name)
-    made.base().SetOrientation(sit.Orientation.Vertical)
-    made.base().SetSpacing(0)
+    made.base.base().SetOrientation(sit.Orientation.Vertical)
+    made.base.base().SetSpacing(0)
     made.base.SetWin(win2.Clone())
     made.base.SetKind(strings.Copy(kind))
     made.base.SetObjectName(strings.Copy(name2))

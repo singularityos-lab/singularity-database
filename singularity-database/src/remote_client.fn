@@ -767,7 +767,7 @@ struct PendingChanges implements cells.Handle<PendingChanges> {
                 const before = row.Get(c2)
                 const current = now.Get(c2)
                 if !before.Equals(current) {
-                    return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONFLICT", i18n.Fill(i18n.TrIn("singularity-database", "Someone changed the row with %s on the server after you loaded it: %s is now %s, you loaded %s. Nothing was saved. Reload the data and apply your changes again."), values.PlainTexts(values.PlainTexts(values.TextList([self.DescribeKey(row), self.Columns().At(c2), PendingChangesShortValue(current), PendingChangesShortValue(before)]))))))
+                    return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONFLICT", i18n.Fill(i18n.TrIn("singularity-database", "Someone changed the row with %s on the server after you loaded it: %s is now %s, you loaded %s. Nothing was saved. Reload the data and apply your changes again."), values.PlainTexts(values.TextList([self.DescribeKey(row), self.Columns().At(c2), PendingChangesShortValue(current), PendingChangesShortValue(before)])))))
                 }
                 c2 += 1
             }

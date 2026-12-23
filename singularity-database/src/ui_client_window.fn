@@ -715,7 +715,7 @@ struct ClientWindow implements cells.Handle<ClientWindow> {
                 owner.OpenSql(.None)
             }
         }
-        discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+        discard a.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(givenVariant(value)) })
         values.Must(self.base().Window.AsApplicationWindow()).AddAction(a)
         const r = sit.NewSimpleAction("refresh-objects", .None)
         const owner3 = self.Clone()
@@ -727,7 +727,7 @@ struct ClientWindow implements cells.Handle<ClientWindow> {
                 })
             }
         }
-        discard r.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen2) { chosen2(appcore.VariantFrom(value)) })
+        discard r.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen2) { chosen2(givenVariant(value)) })
         values.Must(self.base().Window.AsApplicationWindow()).AddAction(r)
         const c = sit.NewSimpleAction("close-tab", .None)
         const owner4 = self.Clone()
@@ -736,14 +736,14 @@ struct ClientWindow implements cells.Handle<ClientWindow> {
                 owner4.RequestCloseTab(owner4.CurrentTab())
             }
         }
-        discard c.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen3) { chosen3(appcore.VariantFrom(value)) })
+        discard c.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen3) { chosen3(givenVariant(value)) })
         values.Must(self.base().Window.AsApplicationWindow()).AddAction(c)
         const o = sit.NewSimpleAction("open-tab", .Some("s"))
         const owner5 = self.Clone()
         const chosen4 = fn(p appcore.Variant) void capture($owner5) {
             owner5.OpenByKey(p.GetString())
         }
-        discard o.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen4) { chosen4(appcore.VariantFrom(value)) })
+        discard o.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen4) { chosen4(givenVariant(value)) })
         values.Must(self.base().Window.AsApplicationWindow()).AddAction(o)
         self.App().base().SetAccels("win.new-sql", ["<Control>t"])
         self.App().base().SetAccels("win.refresh-objects", ["F5"])
@@ -782,17 +782,17 @@ struct ClientWindow implements cells.Handle<ClientWindow> {
     }
 
     fn ShowError(self, title String, message String) void {
-        const dlg = sinty.NewConfirmDialog(self.App(), title, "dialog-error", message, i18n.TrIn("singularity-database", "OK"), sinty.ConfirmActionStyle.Suggested)
-        dlg.Dialog.Window.SetTransientFor(self.Clone())
+        const dlg = sinty.NewApplicationConfirmDialog(values.Must(sinty.DefaultApplication()), title, "dialog-error", message, i18n.TrIn("singularity-database", "OK"), sinty.ConfirmActionStyle.Suggested)
+        dlg.Dialog.Window.SetTransientFor(self.base().Window)
         dlg.Present()
     }
 
     fn Confirm(self, title String, message String, actionValue String, cb ClientWindowCallback, destructive bool) void {
-        const dlg = sinty.NewConfirmDialog(self.App(), title, cells.OrEmpty(.Some("dialog-warning") if destructive else .None), message, actionValue, sinty.ConfirmActionStyle.Destructive if destructive else sinty.ConfirmActionStyle.Suggested)
-        dlg.Dialog.Window.SetTransientFor(self.Clone())
+        const dlg = sinty.NewApplicationConfirmDialog(values.Must(sinty.DefaultApplication()), title, cells.OrEmpty(.Some("dialog-warning") if destructive else .None), message, actionValue, sinty.ConfirmActionStyle.Destructive if destructive else sinty.ConfirmActionStyle.Suggested)
+        dlg.Dialog.Window.SetTransientFor(self.base().Window)
         const cb2 = cb.Clone()
         discard dlg.OnResponse(fn(resp sinty.ConfirmResponse) void capture($cb2) {
-            if resp.Same(sinty.ConfirmResponse.Primary) {
+            if resp == sinty.ConfirmResponse.Primary {
                 cb2.Call()
             }
         })
@@ -925,7 +925,7 @@ struct ClientWindow implements cells.Handle<ClientWindow> {
     fn AskPassword(self, problem Option<String>) void {
         const dlg = sinty.NewApplicationDialog(sinty.DefaultApplication(), "", -1, true)
         dlg.Window.SetTitle(i18n.TrIn("singularity-database", "Password Required"))
-        dlg.Window.SetTransientFor(self.Clone())
+        dlg.Window.SetTransientFor(self.base().Window)
         dlg.Window.SetDefaultSize(420, -1)
         const box = sit.NewBox(sit.Orientation.Vertical, 12)
         box.SetMarginEnd(18)
@@ -973,9 +973,9 @@ struct ClientWindow implements cells.Handle<ClientWindow> {
                 const p2 = strings.Copy(p)
                 const owner2 = owner3.Clone()
                 fibers.Start(fn() void capture($c2, $p2, $owner2) {
-                    const outcome = ConnectionSecretsStore(c2, "db", .Some(strings.Copy(p2)))
                     var failure Option<values.Fault> = .None
                     while true {
+                        const outcome = ConnectionSecretsStore(c2, "db", .Some(strings.Copy(p2)))
                         const done = outcome else fault {
                             failure = .Some(fault)
                             break
@@ -1076,7 +1076,7 @@ struct ClientWindow implements cells.Handle<ClientWindow> {
             for d in self.DbNames().Items() {
                 dsafe.Add(strings.Copy(d))
             }
-            self.DbDrop().SetModel(.Some(sit.NewStringList(values.PlainTexts(dsafe))))
+            self.DbDrop().SetModel(.Some(stringModel(dsafe)))
             for i in range(0, self.DbNames().Size(), 1) {
                 if self.DbNames().At(i) == cur {
                     self.DbDrop().SetSelected(values.UintOfI32(i))
@@ -1095,7 +1095,7 @@ struct ClientWindow implements cells.Handle<ClientWindow> {
             for s in self.SchemaNames().Items() {
                 ssafe.Add(strings.Copy(s))
             }
-            self.SchemaDrop().SetModel(.Some(sit.NewStringList(values.PlainTexts(ssafe))))
+            self.SchemaDrop().SetModel(.Some(stringModel(ssafe)))
             var sel = 0
             for i in range(0, self.SchemaNames().Size(), 1) {
                 if cells.IsText(want, self.SchemaNames().At(i)) {
@@ -1333,7 +1333,7 @@ struct ClientWindow implements cells.Handle<ClientWindow> {
                 const owner3 = self.Clone()
                 const obj3 = obj.Clone()
                 discard click.OnPressed(fn(n i32, x f64, y f64) void capture($owner3, $obj3, row) {
-                    owner3.ObjectMenu(obj3, row.AsWidget(), x, y)
+                    owner3.ObjectMenu(obj3, row.Button.AsWidget(), x, y)
                 })
                 row.Button.AddController(click)
                 const key = ClientWindowObjectKey(o2)
@@ -1354,7 +1354,7 @@ struct ClientWindow implements cells.Handle<ClientWindow> {
 
     fn ObjectMenu(self, o CatalogObject, anchor sit.WidgetRef, x f64, y f64) void {
         const menu = sinty.NewContextMenu(anchor)
-        const r = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
+        var r = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
         r.X = values.IntOfF64(x)
         r.Y = values.IntOfF64(y)
         r.Height = 1
@@ -2205,8 +2205,8 @@ fn NewOverviewTab(win ClientWindow) OverviewTab {
     const made = freshOverviewTab()
     const win2 = win.Clone()
     const key = "overview"
-    made.base().SetOrientation(sit.Orientation.Vertical)
-    made.base().SetSpacing(0)
+    made.base.base().SetOrientation(sit.Orientation.Vertical)
+    made.base.base().SetSpacing(0)
     made.base.SetWin(win2.Clone())
     made.base.SetKey(strings.Copy(key))
     made.base.SetTabTitle(i18n.TrIn("singularity-database", "Overview"))
@@ -2316,8 +2316,8 @@ fn NewDefinitionTab(win ClientWindow, obj CatalogObject) DefinitionTab {
     const made = freshDefinitionTab()
     const win2 = win.Clone()
     const key = ClientWindowObjectKey(obj)
-    made.base().SetOrientation(sit.Orientation.Vertical)
-    made.base().SetSpacing(0)
+    made.base.base().SetOrientation(sit.Orientation.Vertical)
+    made.base.base().SetSpacing(0)
     made.base.SetWin(win2.Clone())
     made.base.SetKey(strings.Copy(key))
     made.SetObj(obj.Clone())

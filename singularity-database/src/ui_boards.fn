@@ -46,9 +46,7 @@ struct CoverPicture implements cells.Handle<CoverPicture> {
         const scale = values.Single(numeric.Max(values.Single(w / tw), values.Single(h / th)))
         const dw = values.Single(tw * scale)
         const dh = values.Single(th * scale)
-        const rect Option<sit.WidgetBounds> = .Some(sit.WidgetBounds { X = 0.0 Y = 0.0 Width = w Height = h })
-        const rr = sit.WidgetBounds { X = 0.0 Y = 0.0 Width = 0.0 Height = 0.0 }
-        const outline = rect
+        const outline = sit.WidgetBounds { X = 0.0 Y = 0.0 Width = w Height = h }
         const radius = 10.0
         snap.PushRoundedClip(outline.X, outline.Y, outline.Width, outline.Height, radius)
         const area = sit.WidgetBounds { X = values.Single(values.Single(w - dw) / 2.0) Y = values.Single(values.Single(h - dh) / 2.0) Width = dw Height = dh }
@@ -510,7 +508,7 @@ struct KanbanBoard implements cells.Handle<KanbanBoard> {
             scroll.SetVexpand(true)
             scroll.SetChild(cards)
             lane.Append(scroll)
-            const drop = sit.NewDropTarget(jsondoc.ValueKind.Int, sit.DragActionMove())
+            const drop = sit.NewDropTarget("gint64", sit.DragActionMove())
             discard drop.OnEnter(fn(valueValue f64, valueValue2 f64) u32 capture(lane) {
                 lane.AddCssClass("drop-target")
                 return sit.DragActionMove()
@@ -585,14 +583,14 @@ struct KanbanBoard implements cells.Handle<KanbanBoard> {
                 const ds = sit.NewDragSource()
                 ds.SetActions(sit.DragActionMove())
                 const rid = row.Rowid()
-                discard ds.OnPrepare(fn(x f64, y f64) Option<sit.ContentProvider> {
+                discard ds.OnPrepare(fn(x f64, y f64) Option<sit.ContentProvider> capture(rid) {
                     const gv = sit.ContentValueOfObject("gint64", values.UlongOfI64(rid))
                     return .Some(sit.NewContentProviderForValue(gv))
                 })
                 const card2 = card.Clone()
                 discard ds.OnDragBegin(fn(d sit.Drag) void capture($card2, ds) {
                     const paint = sit.NewWidgetPaintable(card2.base())
-                    ds.SetIcon(.Some(paint), 20, 20)
+                    ds.SetIcon(.Some(paint.AsPaintable()), 20, 20)
                 })
                 card.base().AddController(ds)
             }

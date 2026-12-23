@@ -1,6 +1,7 @@
 package main
 
 import sinty
+import sinty.appcore
 import sinty.cells
 import sinty.fibers
 import sinty.i18n
@@ -73,7 +74,7 @@ fn NewClientDialogs() ClientDialogs {
 fn ClientDialogsMake(win ClientWindow, title String, width i32) sinty.AppDialog {
     const dlg = sinty.NewApplicationDialog(sinty.DefaultApplication(), "", -1, true)
     dlg.Window.SetTitle(title)
-    dlg.Window.SetTransientFor(win.Clone())
+    dlg.Window.SetTransientFor(win.base().Window)
     dlg.Window.SetDefaultSize(width, -1)
     return dlg
 }
@@ -181,10 +182,14 @@ fn ClientDialogsExportTable(win ClientWindow, o CatalogObject) void {
     const win3 = win.Clone()
     const o3 = o.Clone()
     fibers.Start(fn() void capture(fd, $win3, $o3) {
-        const outcome = fd.Save(.Some(win3.Clone()), .None)
         var failure Option<values.Fault> = .None
         while true {
-            const f = outcome
+            const outcome = appcore.ChooseSave(.Some(win3.base().Window), fd)
+            const got = outcome else fault {
+                failure = .Some(fault)
+                break
+            }
+            const f = got.Clone()
             if f.IsNull() return
             const win2 = win3.Clone()
             const o2 = o3.Clone()
@@ -235,10 +240,14 @@ fn ClientDialogsExportQuery(win ClientWindow, sql String, name String) void {
     const win3 = win.Clone()
     const sql3 = strings.Copy(sql)
     fibers.Start(fn() void capture(fd, $win3, $sql3) {
-        const outcome = fd.Save(.Some(win3.Clone()), .None)
         var failure Option<values.Fault> = .None
         while true {
-            const f = outcome
+            const outcome = appcore.ChooseSave(.Some(win3.base().Window), fd)
+            const got = outcome else fault {
+                failure = .Some(fault)
+                break
+            }
+            const f = got.Clone()
             if f.IsNull() return
             const win2 = win3.Clone()
             const sql2 = strings.Copy(sql3)
@@ -306,10 +315,14 @@ fn ClientDialogsImportInto(win ClientWindow, o CatalogObject) void {
     const win3 = win.Clone()
     const o3 = o.Clone()
     fibers.Start(fn() void capture(fd, $win3, $o3) {
-        const outcome = fd.Open(.Some(win3.Clone()), .None)
         var failure Option<values.Fault> = .None
         while true {
-            const f = outcome
+            const outcome = appcore.ChooseOpen(.Some(win3.base().Window), fd)
+            const got = outcome else fault {
+                failure = .Some(fault)
+                break
+            }
+            const f = got.Clone()
             if f.IsNull() || f.GetPath().IsNone() return
             const win2 = win3.Clone()
             const o2 = o3.Clone()
@@ -549,17 +562,21 @@ fn ClientDialogsRunFile(win ClientWindow) void {
     filters.Apply(fd)
     const win4 = win.Clone()
     fibers.Start(fn() void capture(fd, $win4) {
-        const outcome = fd.Open(.Some(win4.Clone()), .None)
         var failure Option<values.Fault> = .None
         while true {
-            const f = outcome
-            if f.IsNull() || f.GetPath().IsNone() return
-            const text = values.NewVar<Option<String>>(.None, fn(value Option<String>) Option<String> { cells.CopyOption(value) })
-            const got = values.ReadFile(cells.OrEmpty(f.GetPath())) else fault {
+            const outcome = appcore.ChooseOpen(.Some(win4.base().Window), fd)
+            const got = outcome else fault {
                 failure = .Some(fault)
                 break
             }
-            text.Set(.Some(got.Text()))
+            const f = got.Clone()
+            if f.IsNull() || f.GetPath().IsNone() return
+            const text = values.NewVar<Option<String>>(.None, fn(value Option<String>) Option<String> { cells.CopyOption(value) })
+            const got2 = values.ReadFile(cells.OrEmpty(f.GetPath())) else fault {
+                failure = .Some(fault)
+                break
+            }
+            text.Set(.Some(got2.Text()))
             const n = SqlScriptSplit(cells.OrEmpty(text.Get()), win4.Config().Kind()).Size()
             const win3 = win4.Clone()
             const text3 = text.Clone()
@@ -637,10 +654,14 @@ fn ClientDialogsDumpSchema(win ClientWindow) void {
         fd.SetInitialName((win4.Schema() if win4.Schema() != "" && win4.Schema() != "main" else win4.Config().Name()) + ".sql")
         const win3 = win4.Clone()
         fibers.Start(fn() void capture(fd, $win3, withData) {
-            const outcome = fd.Save(.Some(win3.Clone()), .None)
             var failure Option<values.Fault> = .None
             while true {
-                const f = outcome
+                const outcome = appcore.ChooseSave(.Some(win3.base().Window), fd)
+                const got = outcome else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const f = got.Clone()
                 if f.IsNull() return
                 const win2 = win3.Clone()
                 const f2 = f.Clone()

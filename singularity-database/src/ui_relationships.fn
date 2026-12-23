@@ -456,7 +456,10 @@ struct DiagramCanvas implements cells.Handle<DiagramCanvas> {
     fn Colors(self) void {
         self.SetFg(self.base.GetColor())
         self.SetDark((self.Fg().Red + self.Fg().Green + self.Fg().Blue) / 3.0 > 0.5)
-        if !self.base {
+        const accent = self.base.LookupColor("accent_bg_color")
+        if !accent.IsNone() {
+            self.SetAccent(values.Must(accent))
+        } else {
             self.SetAccent(sit.Rgba { Red = 0.20999999344348907 Green = 0.5199999809265137 Blue = 0.8899999856948853 Alpha = 1.0 })
         }
     }
@@ -470,8 +473,7 @@ struct DiagramCanvas implements cells.Handle<DiagramCanvas> {
             attrs.Insert(drawing.WeightAttribute(sit.FontWeight.Bold))
         }
         self.Layout().SetAttributes(attrs)
-        const found = color
-        DiagramCanvasRgba(cr, values.Must(found if !found.IsNone() else .Some(self.Fg())), alpha)
+        DiagramCanvasRgba(cr, values.ValueOr<sit.Rgba>(color, self.Fg()), alpha)
         cr.MoveTo(x, y)
         self.Layout().Show(cr)
     }
@@ -508,7 +510,7 @@ struct DiagramCanvas implements cells.Handle<DiagramCanvas> {
     fn Snapshot(self, snapshot sit.Snapshot) void {
         self.Colors()
         if self.Layout().IsNull() {
-            self.SetLayout(self.base.CreatePangoLayout(""))
+            self.SetLayout(drawing.WidgetTextLayout(self.base, ""))
         }
         const w = f64.From(self.base.GetWidth())
         const h = f64.From(self.base.GetHeight())
@@ -537,7 +539,10 @@ struct DiagramCanvas implements cells.Handle<DiagramCanvas> {
         self.SetSelectedBox("")
         self.SetSelectedLink(-1)
         self.SetLinking(false)
-        if !self.base {
+        const accent = self.base.LookupColor("accent_bg_color")
+        if !accent.IsNone() {
+            self.SetAccent(values.Must(accent))
+        } else {
             self.SetAccent(sit.Rgba { Red = 0.20999999344348907 Green = 0.5199999809265137 Blue = 0.8899999856948853 Alpha = 1.0 })
         }
         self.SetLayout(drawing.NewTextLayout(cr))
@@ -973,7 +978,7 @@ struct RelationshipsPage implements cells.Handle<RelationshipsPage> {
         const owner2 = self.Clone()
         const source2 = source.Clone()
         fibers.Start(fn() void capture($owner2, $source2) {
-            discard printing.RunSource(.Some(owner2.base.Win().base().Window), source2.base, printing.NoJobOptions())
+            discard printing.RunSource(.Some(owner2.base.Win().base().Window), source2.Base(), printing.NoJobOptions())
         })
     }
 
@@ -1165,8 +1170,8 @@ fn NewRelationshipsPage(win DatabaseWindow) RelationshipsPage {
     const win2 = win.Clone()
     const kind = "relationships"
     const name = ""
-    made.base().SetOrientation(sit.Orientation.Vertical)
-    made.base().SetSpacing(0)
+    made.base.base().SetOrientation(sit.Orientation.Vertical)
+    made.base.base().SetSpacing(0)
     made.base.SetWin(win2.Clone())
     made.base.SetKind(strings.Copy(kind))
     made.base.SetObjectName(strings.Copy(name))
@@ -1214,7 +1219,7 @@ fn NewRelationshipsPage(win DatabaseWindow) RelationshipsPage {
     const owner6 = made.Clone()
     discard made.Canvas().OnLinkMenu(fn(i i32, x f64, y f64) void capture($owner6) {
         const menu = sinty.NewContextMenu(owner6.Canvas().base)
-        const r = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
+        var r = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
         r.X = values.IntOfF64(x)
         r.Y = values.IntOfF64(y)
         r.Height = 1
@@ -1235,7 +1240,7 @@ fn NewRelationshipsPage(win DatabaseWindow) RelationshipsPage {
     const win6 = win.Clone()
     discard made.Canvas().OnBoxMenu(fn(id String, x f64, y f64) void capture($owner7, $win6) {
         const menu = sinty.NewContextMenu(owner7.Canvas().base)
-        const r = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
+        var r = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
         r.X = values.IntOfF64(x)
         r.Y = values.IntOfF64(y)
         r.Height = 1
@@ -1264,7 +1269,7 @@ fn NewRelationshipsPage(win DatabaseWindow) RelationshipsPage {
     const owner10 = made.Clone()
     discard made.Canvas().OnBackgroundMenu(fn(x f64, y f64) void capture($owner10) {
         const menu = sinty.NewContextMenu(owner10.Canvas().base)
-        const r = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
+        var r = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
         r.X = values.IntOfF64(x)
         r.Y = values.IntOfF64(y)
         r.Height = 1
@@ -1479,12 +1484,12 @@ fn RelationshipDialogApply(db Database, oldKey String, old Relationship, nr Rela
 }
 
 fn RelationshipDialogRemove(win DatabaseWindow, rel Relationship) void {
-    const dlg = sinty.NewConfirmDialog(win.App(), i18n.TrIn("singularity-database", "Delete the Relationship?"), "user-trash", i18n.Fill2(i18n.TrIn("singularity-database", "\"%s\" and \"%s\" stay as they are, but the link between them is removed."), rel.Table(), rel.RefTable()), i18n.TrIn("singularity-database", "Delete"), sinty.ConfirmActionStyle.Destructive)
-    dlg.Dialog.Window.SetTransientFor(win.Clone())
+    const dlg = sinty.NewApplicationConfirmDialog(values.Must(sinty.DefaultApplication()), i18n.TrIn("singularity-database", "Delete the Relationship?"), "user-trash", i18n.Fill2(i18n.TrIn("singularity-database", "\"%s\" and \"%s\" stay as they are, but the link between them is removed."), rel.Table(), rel.RefTable()), i18n.TrIn("singularity-database", "Delete"), sinty.ConfirmActionStyle.Destructive)
+    dlg.Dialog.Window.SetTransientFor(win.base().Window)
     const win2 = win.Clone()
     const rel2 = rel.Clone()
     discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($win2, $rel2) {
-        if !r.Same(sinty.ConfirmResponse.Primary) return
+        if r != sinty.ConfirmResponse.Primary return
         var failure Option<values.Fault> = .None
         while true {
             const db = win2.Db()

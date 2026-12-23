@@ -1,6 +1,7 @@
 package main
 
 import sinty
+import sinty.appcore
 import sinty.cells
 import sinty.fibers
 import sinty.i18n
@@ -270,7 +271,7 @@ struct ReportDesigner implements cells.Handle<ReportDesigner> {
             const owner2 = self.Clone()
             const kind3 = strings.Copy(kind)
             discard fclick.OnPressed(fn(n i32, x f64, y f64) void capture(fixed, $owner2, $kind3) {
-                if !fixed.Pick(x, y, sit.PickFlagsDefault()).Same(fixed) return
+                if !isWidget(fixed.Pick(x, y, sit.PickFlagsDefault()), fixed) return
                 owner2.SetSelected(-1)
                 owner2.SetSelectedSection(strings.Copy(kind3))
                 owner2.RefreshFrames()
@@ -508,8 +509,8 @@ struct ReportDesigner implements cells.Handle<ReportDesigner> {
                 return false
             })
         })
-        switcher.Root.SetMarginTop(8)
-        self.Inspector().Append(switcher)
+        switcher.Switcher.Root.SetMarginTop(8)
+        self.Inspector().Append(switcher.Switcher.Root)
         self.SetSheet(NewPropertySheet())
         self.Inspector().Append(self.Sheet().base())
         if self.Selected() >= 0 && self.Selected() < self.Def().Controls().Size() {
@@ -667,17 +668,21 @@ struct ReportDesigner implements cells.Handle<ReportDesigner> {
                     const owner9 = owner10.Clone()
                     const c10 = c11.Clone()
                     fibers.Start(fn() void capture(fd, $owner9, $c10) {
-                        const outcome = fd.Open(.Some(owner9.Page().base.Win()), .None)
                         var failure Option<values.Fault> = .None
                         while true {
-                            const file = outcome
-                            if file.IsNull() return
-                            var data = values.NoOctets()
-                            const got = values.ReadFile(cells.OrEmpty(file.GetPath())) else fault {
+                            const outcome = appcore.ChooseOpen(.Some(owner9.Page().base.Win().base().Window), fd)
+                            const got = outcome else fault {
                                 failure = .Some(fault)
                                 break
                             }
-                            data = got.Clone()
+                            const file = got.Clone()
+                            if file.IsNull() return
+                            var data = values.NoOctets()
+                            const got2 = values.ReadFile(cells.OrEmpty(file.GetPath())) else fault {
+                                failure = .Some(fault)
+                                break
+                            }
+                            data = got2.Clone()
                             owner9.Snapshot()
                             c10.SetImage(values.EncodeBase64(data))
                             owner9.Touched()

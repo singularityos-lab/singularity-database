@@ -68,7 +68,7 @@ struct DatabaseApp implements cells.Handle<DatabaseApp> {
 
 
     fn windows(self) cells.List<sit.Window> {
-        const all = cells.NewList<sit.Window>(fn(value sit.Window) sit.Window { value }, fn(left sit.Window, right sit.Window) bool { left.Id() == right.Id() })
+        const all = cells.NewList<sit.Window>(fn(value sit.Window) sit.Window { value }, fn(left sit.Window, right sit.Window) bool { windowKey(left) == windowKey(right) })
         sinty.ApplicationWindows(self.base().Native).Each(fn(index i32, window sit.Window) void capture(all) {
             discard index
             all.Add(window)
@@ -203,7 +203,7 @@ struct DatabaseApp implements cells.Handle<DatabaseApp> {
     fn ConnectionWindowClosed(self, win ClientWindow) void {
         var others = 0
         for w in self.windows().Items() {
-            if w.Id() != win.base().Window.Id() {
+            if windowKey(w) != windowKey(win.base().Window) {
                 others += 1
             }
         }
@@ -279,22 +279,15 @@ struct DatabaseApp implements cells.Handle<DatabaseApp> {
         access.SetName(i18n.TrIn("singularity-database", "Access Databases"))
         access.AddSuffix("mdb")
         access.AddSuffix("accdb")
-        filters.Append(all)
-        filters.Append(dbs)
-        filters.Append(access)
-        dialog.SetFilters(filters)
+        filters.Add(all)
+        filters.Add(dbs)
+        filters.Add(access)
+        filters.Apply(dialog)
         const parent2 = parent.Clone()
         const owner = self.Clone()
         fibers.Start(fn() void capture(dialog, $parent2, $owner) {
-            const outcome = dialog.Open(.Some(parent2.Clone()), .None)
-            var failure Option<values.Fault> = .None
-            while true {
-                const file = outcome
-                if !file.IsNull() {
-                    owner.OpenFile(file, parent2)
-                }
-                break
-            }
+            const file = appcore.ChooseOpen(.Some(parent2.base().Window), dialog) else { return }
+            if !file.IsNull() { owner.OpenFile(file, parent2) }
         })
     }
 
@@ -404,7 +397,7 @@ struct databaseState implements sinty.AppState<databaseState> {
         const folder = sinty.FindData("singularity-database/language-specs")
         if folder != "" {
             var folders = sinty.SourceLanguageFolders()
-            folders.Append(folder)
+            folders.Append(strings.Copy(folder))
             sinty.SetSourceLanguageFolders(folders)
         }
         sinty.LoadCss(DatabaseAppCss())
@@ -547,7 +540,7 @@ fn emptyModel() sinty.Variant {
 }
 
 fn filesOf(uris texts.List) cells.List<platform.File> {
-    const files = cells.Handles<platform.File>()
+    const files = cells.NewList<platform.File>(fn(value platform.File) platform.File { value.Clone() }, fn(left platform.File, right platform.File) bool { left.GetUri() == right.GetUri() })
     for i in range(0, uris.Len(), 1) { files.Add(platform.FileForUri(uris.At(i))) }
     files
 }

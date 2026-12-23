@@ -394,7 +394,7 @@ struct FieldControl implements cells.Handle<FieldControl> {
         self.WidgetValue().SetSensitive(on)
     }
 
-    fn EmitChanged(self) void {
+    fn RaiseChanged(self) void {
         if !self.Loading() {
             self.EmitChanged()
         }
@@ -563,7 +563,7 @@ fn NewTextControl(f Field) TextControl {
     }
     const owner = made.Clone()
     discard made.Entry().OnChanged(fn() void capture($owner) {
-        owner.base.EmitChanged()
+        owner.base.RaiseChanged()
     })
     made.base.SetWidgetValue(made.Entry().AsWidget())
     made
@@ -699,7 +699,7 @@ fn NewMultilineControl(f Field) MultilineControl {
     made.View().SetTopMargin(made.View().GetBottomMargin())
     const owner = made.Clone()
     discard made.View().GetBuffer().OnChanged(fn() void capture($owner) {
-        owner.base.EmitChanged()
+        owner.base.RaiseChanged()
     })
     const scroll = sit.NewScrolledWindow()
     const policy = scroll.GetPolicy()
@@ -762,7 +762,7 @@ fn NewCheckControl(f Field) CheckControl {
     made.SetCheck(sit.NewCheckButtonWithLabel(i18n.TrIn("singularity-database", "Yes")))
     const owner = made.Clone()
     discard made.Check().OnToggled(fn() void capture($owner) {
-        owner.base.EmitChanged()
+        owner.base.RaiseChanged()
     })
     made.base.SetWidgetValue(made.Check().AsWidget())
     made
@@ -854,7 +854,7 @@ fn NewChoiceControl(f Field, src RecordSource) ChoiceControl {
     made.Dd().Button.SetHexpand(true)
     const owner = made.Clone()
     discard made.Dd().Button.OnNotify("selected", fn() void capture($owner) {
-        owner.base.EmitChanged()
+        owner.base.RaiseChanged()
     })
     made.base.SetWidgetValue(made.Dd().AsWidget())
     made
@@ -931,7 +931,7 @@ fn NewDateControl(f Field) DateControl {
     made.Entry().SetPlaceholderText(i18n.TrIn("singularity-database", "DD/MM/YYYY") if LocaleGet().DayFirst() else i18n.TrIn("singularity-database", "MM/DD/YYYY"))
     const owner = made.Clone()
     discard made.Entry().OnChanged(fn() void capture($owner) {
-        owner.base.EmitChanged()
+        owner.base.RaiseChanged()
     })
     box.Append(made.Entry())
     const btn = sit.NewButtonFromIconName("x-office-calendar-symbolic")
@@ -1389,7 +1389,7 @@ struct FormPage implements cells.Handle<FormPage> {
         if self.View().IsNull() return NoScriptObject()
         const focus = self.base.Win().base().Window.GetFocus()
         for b in self.View().Bindings().Items() {
-            if !focus.IsNone() && (focus.Same(b.WidgetValue()) || values.Must(focus).IsAncestor(b.WidgetValue())) return NewControlObject(self.View(), b).base.Clone()
+            if !focus.IsNone() && (isWidget(focus, b.WidgetValue()) || values.Must(focus).IsAncestor(b.WidgetValue())) return NewControlObject(self.View(), b).base.Clone()
         }
         return NoScriptObject()
     }
@@ -1706,7 +1706,7 @@ struct FormPage implements cells.Handle<FormPage> {
         if actionValue == "sort-asc" || actionValue == "sort-desc" {
             const focus = self.base.Win().base().Window.GetFocus()
             for b in self.View().Bindings().Items() {
-                if !b.Fc().IsNull() && b.C().IsBound() && !focus.IsNone() && (focus.Same(b.Fc().WidgetValue()) || values.Must(focus).IsAncestor(b.Fc().WidgetValue())) {
+                if !b.Fc().IsNull() && b.C().IsBound() && !focus.IsNone() && (isWidget(focus, b.Fc().WidgetValue()) || values.Must(focus).IsAncestor(b.Fc().WidgetValue())) {
                     self.View().SetOrderBy("[" + b.C().Field() + "]" + (" DESC" if actionValue == "sort-desc" else ""))
                     self.View().ApplyFilter()
                     break
@@ -1723,7 +1723,7 @@ struct FormPage implements cells.Handle<FormPage> {
         if actionValue == "filter-selection" {
             const focus = self.base.Win().base().Window.GetFocus()
             for b in self.View().Bindings().Items() {
-                if !b.Fc().IsNull() && b.C().IsBound() && !focus.IsNone() && (focus.Same(b.Fc().WidgetValue()) || values.Must(focus).IsAncestor(b.Fc().WidgetValue())) {
+                if !b.Fc().IsNull() && b.C().IsBound() && !focus.IsNone() && (isWidget(focus, b.Fc().WidgetValue()) || values.Must(focus).IsAncestor(b.Fc().WidgetValue())) {
                     var failure Option<values.Fault> = .None
                     while true {
                         const got = b.Fc().GetValue() else fault {
@@ -1834,8 +1834,8 @@ fn NewFormPage(win DatabaseWindow, name String) Result<FormPage, values.Fault> {
     const win2 = win.Clone()
     const kind = "form"
     const name2 = strings.Copy(name)
-    made.base().SetOrientation(sit.Orientation.Vertical)
-    made.base().SetSpacing(0)
+    made.base.base().SetOrientation(sit.Orientation.Vertical)
+    made.base.base().SetSpacing(0)
     made.base.SetWin(win2.Clone())
     made.base.SetKind(strings.Copy(kind))
     made.base.SetObjectName(strings.Copy(name2))

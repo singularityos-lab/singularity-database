@@ -216,22 +216,17 @@ fn DatabaseSearchProviderAllIn(hay String, needles cells.List<String>) bool {
 
 fn DatabaseSearchProviderRecentDatabases() cells.List<String> {
     const list = cells.Texts()
-    const items = cells.NewList<sit.RecentInfo>(fn(value sit.RecentInfo) sit.RecentInfo { value }, fn(left sit.RecentInfo, right sit.RecentInfo) bool { false })
-    const found = values.Must(sit.RecentManagerGetDefault()).GetItems()
-    const each = cells.NewList<sit.RecentInfo>(fn(value sit.RecentInfo) sit.RecentInfo { value })
-    for at in range(0, found.Len()) {
-        const taken = found.At(at, fn(value sit.RecentInfo) sit.RecentInfo { value }) else { break }
-        each.Add(taken)
-    }
+    const items = newRecentPlaces()
+    const each = recentPlaces()
     for info in each.Items() {
         const uri = info.GetUri()
         if !strings.StartsWith(uri, "file:") continue
         const p = platform.FileForUri(uri).GetPath()
         if !p.IsNone() && DatabaseAppIsDatabaseFile(cells.OrEmpty(p)) && values.FileExists(cells.OrEmpty(p)) {
-            items.Add(info)
+            items.Add(info.Clone())
         }
     }
-    items.Sort(fn(a sit.RecentInfo, b sit.RecentInfo) i32 {
+    items.Sort(fn(a recentPlace, b recentPlace) i32 {
         platform.DateTimeFromUnixLocal(b.Modified).Compare(platform.DateTimeFromUnixLocal(a.Modified))
     })
     for i in items.Items() {

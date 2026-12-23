@@ -93,7 +93,7 @@ fn StylingVbaColor(c i64) String {
 }
 
 fn StylingColorToVba(hex String) i64 {
-    const rgba = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+    var rgba = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
     const parsed = sit.ParseRgba(hex)
     match parsed {
         Some(color): { rgba = color }
@@ -893,10 +893,10 @@ fn NewRichTextControl(f Field) RichTextControl {
     tag.SetNumberProperty("weight", 700.0)
     made.SetBoldTag(tag)
     const tag2 = made.View().GetBuffer().CreateTag("i")
-    tag2.SetNumberProperty("style", sit.FontStyle.Italic)
+    tag2.SetNumberProperty("style", 2.0)
     made.SetItalicTag(tag2)
     const tag3 = made.View().GetBuffer().CreateTag("u")
-    tag3.SetNumberProperty("underline", "single")
+    tag3.SetNumberProperty("underline", 1.0)
     made.SetUnderlineTag(tag3)
     const tag4 = made.View().GetBuffer().CreateTag("red")
     tag4.SetStringProperty("foreground", "#c01c28")
@@ -3176,11 +3176,11 @@ struct FormView implements cells.Handle<FormView> {
         if row.IsNull() || !self.Def().AllowDelete() return
         if self.FireForm("Delete") return
         const id = row.Rowid()
-        const dlg = sinty.NewConfirmDialog(self.Win().App(), i18n.TrIn("singularity-database", "Delete This Record?"), "user-trash", i18n.TrIn("singularity-database", "You can undo this with Ctrl+Z."), i18n.TrIn("singularity-database", "Delete"), sinty.ConfirmActionStyle.Destructive)
-        dlg.Dialog.Window.SetTransientFor(self.Win())
+        const dlg = sinty.NewApplicationConfirmDialog(values.Must(sinty.DefaultApplication()), i18n.TrIn("singularity-database", "Delete This Record?"), "user-trash", i18n.TrIn("singularity-database", "You can undo this with Ctrl+Z."), i18n.TrIn("singularity-database", "Delete"), sinty.ConfirmActionStyle.Destructive)
+        dlg.Dialog.Window.SetTransientFor(self.Win().base().Window)
         const owner = self.Clone()
         discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($owner, id) {
-            if !r.Same(sinty.ConfirmResponse.Primary) return
+            if r != sinty.ConfirmResponse.Primary return
             var failure Option<values.Fault> = .None
             while true {
                 const items = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })

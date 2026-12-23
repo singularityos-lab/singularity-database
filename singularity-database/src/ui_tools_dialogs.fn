@@ -1,6 +1,7 @@
 package main
 
 import sinty
+import sinty.appcore
 import sinty.cells
 import sinty.fibers
 import sinty.i18n
@@ -151,7 +152,7 @@ fn ExpressionBuilderShow(win DatabaseWindow, fieldsOf TableDef, current String, 
             if !(!ch.IsNone()) break
             items.Remove(values.Must(ch))
         }
-        if row.IsNull() return
+        if !row.IsAlive() return
         const cat = categories2.At(row.GetIndex())
         var valuesValue = cells.Texts()
         if strings.Equal(cat, i18n.TrIn("singularity-database", "Fields")) && !fieldsOf2.IsNull() {
@@ -184,7 +185,7 @@ fn ExpressionBuilderShow(win DatabaseWindow, fieldsOf TableDef, current String, 
         buffer.InsertAtCursor(values.Must(l).GetLabel(), -1)
         discard viewValue.GrabFocus()
     })
-    discard buffer.OnChanged(fn() void capture(buffer, status) {
+    const validate = fn() void capture(buffer, status) {
         var failure Option<values.Fault> = .None
         while true {
             const got = ScriptParserParseExpression("Null" if cells.Strip(sit.TextBufferText(buffer)) == "" else sit.TextBufferText(buffer)) else fault {
@@ -202,8 +203,9 @@ fn ExpressionBuilderShow(win DatabaseWindow, fieldsOf TableDef, current String, 
             }
             None: {}
         }
-    })
-    buffer.EmitChanged()
+    }
+    validate()
+    discard buffer.OnChanged($validate)
     const done2 = done.Clone()
     discard DialogsFooter(dlg, i18n.TrIn("singularity-database", "OK"), NewApply(fn() bool capture(buffer, $done2) {
         done2.Call(cells.Strip(sit.TextBufferText(buffer)))
@@ -329,6 +331,7 @@ fn ToolDialogsStartupOptions(win DatabaseWindow) void {
             }
             None: {}
         }
+        return false
     }), false)
     dlg.OpenDialog()
 }
@@ -380,9 +383,9 @@ fn ToolDialogsChooseServerTables(win DatabaseWindow, cfg ConnectionConfig) void 
     const win2 = win.Clone()
     const cfg2 = cfg.Clone()
     fibers.Start(fn() void capture($win2, $cfg2) {
-        const outcome = ToolDialogsServerTablesAsync(win2, cfg2)
         var failure Option<values.Fault> = .None
         while true {
+            const outcome = ToolDialogsServerTablesAsync(win2, cfg2)
             const done = outcome else fault {
                 failure = .Some(fault)
                 break
@@ -505,10 +508,14 @@ fn ToolDialogsLinkFile(win DatabaseWindow) void {
     filters.Apply(fd)
     const win2 = win.Clone()
     fibers.Start(fn() void capture(fd, $win2) {
-        const outcome = fd.Open(.Some(win2.Clone()), .None)
         var failure Option<values.Fault> = .None
         while true {
-            const file = outcome
+            const outcome = appcore.ChooseOpen(.Some(win2.base().Window), fd)
+            const got = outcome else fault {
+                failure = .Some(fault)
+                break
+            }
+            const file = got.Clone()
             if file.IsNull() return
             const done = ToolDialogsChooseLinkTables(win2, cells.OrEmpty(file.GetPath())) else fault {
                 failure = .Some(fault)
@@ -674,10 +681,14 @@ fn ToolDialogsLinkedTableManager(win DatabaseWindow) void {
             const win2 = win3.Clone()
             const path2 = strings.Copy(path3)
             fibers.Start(fn() void capture(fd, dlg, $win2, $path2) {
-                const outcome = fd.Open(.Some(dlg), .None)
                 var failure Option<values.Fault> = .None
                 while true {
-                    const file = outcome
+                    const outcome = appcore.ChooseOpen(.Some(dlg.Window), fd)
+                    const got = outcome else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    const file = got.Clone()
                     if file.IsNull() return
                     const done = LinksRelink(win2.Db(), path2, cells.OrEmpty(file.GetPath())) else fault {
                         failure = .Some(fault)
@@ -726,26 +737,30 @@ fn ToolDialogsSplitDatabase(win DatabaseWindow) void {
         win.ShowError(i18n.TrIn("singularity-database", "Can't Split"), i18n.TrIn("singularity-database", "Save the database before splitting it."))
         return
     }
-    const dlg = sinty.NewConfirmDialog(win.App(), i18n.TrIn("singularity-database", "Split the Database?"), "dialog-question", i18n.TrIn("singularity-database", "The tables move to a new back end file and this file keeps queries, forms, reports, macros and modules, linked to those tables. Share the back end and give everyone a copy of this front end."), i18n.TrIn("singularity-database", "Split…"), sinty.ConfirmActionStyle.Suggested)
-    dlg.Dialog.Window.SetTransientFor(win.Clone())
+    const dlg = sinty.NewApplicationConfirmDialog(values.Must(sinty.DefaultApplication()), i18n.TrIn("singularity-database", "Split the Database?"), "dialog-question", i18n.TrIn("singularity-database", "The tables move to a new back end file and this file keeps queries, forms, reports, macros and modules, linked to those tables. Share the back end and give everyone a copy of this front end."), i18n.TrIn("singularity-database", "Split…"), sinty.ConfirmActionStyle.Suggested)
+    dlg.Dialog.Window.SetTransientFor(win.base().Window)
     const win3 = win.Clone()
     discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($win3) {
-        if !r.Same(sinty.ConfirmResponse.Primary) return
+        if r != sinty.ConfirmResponse.Primary return
         const fd = sit.NewFileDialog()
         fd.SetTitle(i18n.TrIn("singularity-database", "Save the Back End"))
         fd.SetInitialName(win3.Db().DisplayName() + "_be.sdb")
         const win2 = win3.Clone()
         fibers.Start(fn() void capture(fd, $win2) {
-            const outcome = fd.Save(.Some(win2.Clone()), .None)
             var failure Option<values.Fault> = .None
             while true {
-                const file = outcome
+                const outcome = appcore.ChooseSave(.Some(win2.base().Window), fd)
+                const got = outcome else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const file = got.Clone()
                 if file.IsNull() return
                 var path = file.GetPath()
                 if !strings.EndsWith(values.Down(cells.OrEmpty(path)), ".sdb") {
                     path = .Some(cells.OrEmpty(path) + ".sdb")
                 }
-                const got = LinksSplit(win2.Db(), cells.OrEmpty(path)) else fault {
+                const got2 = LinksSplit(win2.Db(), cells.OrEmpty(path)) else fault {
                     failure = .Some(fault)
                     break
                 }
@@ -800,6 +815,7 @@ fn ToolDialogsPassword(win DatabaseWindow) void {
             }
             None: {}
         }
+        return false
     }), false)
     dlg.OpenDialog()
 }
@@ -873,6 +889,7 @@ fn ToolDialogsDocumenter(win DatabaseWindow) void {
             }
             None: {}
         }
+        return false
     }), false)
     dlg.OpenDialog()
 }

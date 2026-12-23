@@ -141,6 +141,8 @@ struct ResultGrid implements cells.Handle<ResultGrid> {
 
     fn Editor(self) sit.Entry { cells.Read(self.cell, fn(data resultGridData) sit.Entry { values.Must(data.editor) }) }
 
+    fn HasEditor(self) bool { cells.Read(self.cell, fn(data resultGridData) bool { data.editor.IsSome() }) }
+
     fn SetEditor(self, value sit.Entry) void { self.cell.Edit(fn(&data resultGridData) void capture(value) { data.editor = .Some(value) }) }
 
     fn Editing(self) bool { cells.Read(self.cell, fn(data resultGridData) bool { data.editing }) }
@@ -296,9 +298,9 @@ struct ResultGrid implements cells.Handle<ResultGrid> {
     }
 
     fn Dispose(self) void {
-        if !self.Editor().IsNull() {
+        if self.HasEditor() {
             self.Editor().Unparent()
-            self.SetEditor(.None)
+            self.cell.Edit(fn(&data resultGridData) void { data.editor = .None })
         }
     }
 
@@ -377,7 +379,7 @@ struct ResultGrid implements cells.Handle<ResultGrid> {
 
     fn Autosize(self) void {
         if self.Layout().IsNull() {
-            self.SetLayout(self.base.CreatePangoLayout(""))
+            self.SetLayout(drawing.WidgetTextLayout(self.base, ""))
         }
         const growOnly = self.Sampled() >= 0
         const sample = numeric.MinInt(self.Rows().Size(), 200)
@@ -568,8 +570,7 @@ struct ResultGrid implements cells.Handle<ResultGrid> {
         const size = self.Layout().PixelSize()
         lw = size.Width
         lh = size.Height
-        const found = color
-        ResultGridRgba(cr, values.Must(found if !found.IsNone() else .Some(self.Fg())), alpha)
+        ResultGridRgba(cr, values.ValueOr<sit.Rgba>(color, self.Fg()), alpha)
         cr.MoveTo(x + 6.0, y + (h - f64.From(lh)) / 2.0)
         self.Layout().Show(cr)
     }
@@ -584,7 +585,7 @@ struct ResultGrid implements cells.Handle<ResultGrid> {
             self.SetAccent(sit.Rgba { Red = 0.20999999344348907 Green = 0.5199999809265137 Blue = 0.8899999856948853 Alpha = 1.0 })
         }
         if self.Layout().IsNull() {
-            self.SetLayout(self.base.CreatePangoLayout(""))
+            self.SetLayout(drawing.WidgetTextLayout(self.base, ""))
         }
         if self.NeedsSize() {
             self.Autosize()

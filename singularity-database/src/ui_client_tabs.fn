@@ -72,7 +72,7 @@ struct tableTabData {
     obj CatalogObject
     info TableInfo
     mode String
-    modes sinty.Switcher
+    modes Option<sinty.Switcher>
     stack Option<sit.Stack>
     pane GridPane
     whereEntry Option<sit.Entry>
@@ -126,9 +126,9 @@ struct TableTab implements cells.Handle<TableTab> {
 
     fn SetMode(self, value String) void { self.cell.Edit(fn(&data tableTabData) void capture(value) { data.mode = strings.Copy(value) }) }
 
-    fn Modes(self) sinty.Switcher { cells.Read(self.cell, fn(data tableTabData) sinty.Switcher { data.modes.Clone() }) }
+    fn Modes(self) sinty.Switcher { cells.Read(self.cell, fn(data tableTabData) sinty.Switcher { heldSwitcher(data.modes) }) }
 
-    fn SetModes(self, value sinty.Switcher) void { self.cell.Edit(fn(&data tableTabData) void capture(value) { data.modes = value.Clone() }) }
+    fn SetModes(self, value sinty.Switcher) void { self.cell.Edit(fn(&data tableTabData) void capture(value) { data.modes = .Some(value.Clone()) }) }
 
     fn Stack(self) sit.Stack { cells.Read(self.cell, fn(data tableTabData) sit.Stack { values.Must(data.stack) }) }
 
@@ -410,7 +410,7 @@ struct TableTab implements cells.Handle<TableTab> {
 
     fn CellMenu(self, x f64, y f64) void {
         const menu = sinty.NewContextMenu(self.Pane().Grid().base)
-        const r = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
+        var r = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
         r.X = values.IntOfF64(x)
         r.Y = values.IntOfF64(y)
         r.Height = 1
@@ -754,11 +754,11 @@ struct TableTab implements cells.Handle<TableTab> {
                 Some(raised): {
                     if raised.Matches("Singularity.Apps.Database.RemoteError.CONFLICT") {
                         const e = raised.Clone()
-                        const dlg = sinty.NewConfirmDialog(self.base.Win().App(), i18n.TrIn("singularity-database", "Changed on the Server"), "dialog-warning", e.Message, i18n.TrIn("singularity-database", "Reload"), sinty.ConfirmActionStyle.Suggested)
-                        dlg.Dialog.Window.SetTransientFor(self.base.Win())
+                        const dlg = sinty.NewApplicationConfirmDialog(values.Must(sinty.DefaultApplication()), i18n.TrIn("singularity-database", "Changed on the Server"), "dialog-warning", e.Message, i18n.TrIn("singularity-database", "Reload"), sinty.ConfirmActionStyle.Suggested)
+                        dlg.Dialog.Window.SetTransientFor(self.base.Win().base().Window)
                         const owner2 = self.Clone()
                         discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($owner2) {
-                            if r.Same(sinty.ConfirmResponse.Primary) {
+                            if r == sinty.ConfirmResponse.Primary {
                                 owner2.Pending().Discard()
                                 const owner = owner2.Clone()
                                 fibers.Start(fn() void capture($owner) {
@@ -853,7 +853,7 @@ fn tableTabFields() tableTabData {
         obj = NoCatalogObject()
         info = NoTableInfo()
         mode = "data"
-        modes = sinty.Switcher { Root = sit.NoWidget() }
+        modes = .None
         stack = .None
         pane = NoGridPane()
         whereEntry = .None
@@ -894,8 +894,8 @@ fn NewTableTab(win ClientWindow, obj CatalogObject, mode String) TableTab {
     const made = freshTableTab()
     const win2 = win.Clone()
     const key = ClientWindowObjectKey(obj)
-    made.base().SetOrientation(sit.Orientation.Vertical)
-    made.base().SetSpacing(0)
+    made.base.base().SetOrientation(sit.Orientation.Vertical)
+    made.base.base().SetSpacing(0)
     made.base.SetWin(win2.Clone())
     made.base.SetKey(strings.Copy(key))
     made.SetObj(obj.Clone())
@@ -1928,7 +1928,6 @@ struct sqlTabData {
     buffer Option<sit.TextBuffer>
     viewValue Option<sit.TextView>
     words Option<sit.TextBuffer>
-    provider Option<Unported_GtkSource_CompletionWords>
     resultStrip Option<sit.Box>
     resultStack Option<sit.Stack>
     messages Option<sit.TextView>
@@ -1971,10 +1970,6 @@ struct SqlTab implements cells.Handle<SqlTab> {
     fn Words(self) sit.TextBuffer { cells.Read(self.cell, fn(data sqlTabData) sit.TextBuffer { values.Must(data.words) }) }
 
     fn SetWords(self, value sit.TextBuffer) void { self.cell.Edit(fn(&data sqlTabData) void capture(value) { data.words = .Some(value) }) }
-
-    fn Provider(self) Unported_GtkSource_CompletionWords { cells.Read(self.cell, fn(data sqlTabData) Unported_GtkSource_CompletionWords { values.Must(data.provider) }) }
-
-    fn SetProvider(self, value Unported_GtkSource_CompletionWords) void { self.cell.Edit(fn(&data sqlTabData) void capture(value) { data.provider = .Some(value) }) }
 
     fn ResultStrip(self) sit.Box { cells.Read(self.cell, fn(data sqlTabData) sit.Box { values.Must(data.resultStrip) }) }
 
@@ -2178,7 +2173,7 @@ struct SqlTab implements cells.Handle<SqlTab> {
             const offset = sit.TextIterOffset(end)
             const inserted = text + "\n"
             sit.TextBufferInsertAt(self.Messages().GetBuffer(), end, inserted)
-            sit.TextBufferApplyTag(self.Messages().GetBuffer(), tag, sit.TextBufferIterAtOffset(self.Messages().GetBuffer(), offset), sit.TextBufferIterAtOffset(self.Messages().GetBuffer(), offset + cells.CharCount(inserted)))
+            sit.TextBufferApplyTag(self.Messages().GetBuffer(), values.Must(tag), sit.TextBufferIterAtOffset(self.Messages().GetBuffer(), offset), sit.TextBufferIterAtOffset(self.Messages().GetBuffer(), offset + cells.CharCount(inserted)))
             end = sit.TextBufferIterAtOffset(self.Messages().GetBuffer(), offset + cells.CharCount(inserted))
         } else {
             const offset = sit.TextIterOffset(end)
@@ -2439,7 +2434,7 @@ struct SqlTab implements cells.Handle<SqlTab> {
 
     fn ResultMenu(self, grid ResultGrid, x f64, y f64) void {
         const menu = sinty.NewContextMenu(grid.base)
-        const r = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
+        var r = sit.Rectangle { X = 0 Y = 0 Width = 0 Height = 0 }
         r.X = values.IntOfF64(x)
         r.Y = values.IntOfF64(y)
         r.Height = 1
@@ -2833,7 +2828,6 @@ fn sqlTabFields() sqlTabData {
         buffer = .None
         viewValue = .None
         words = .None
-        provider = .None
         resultStrip = .None
         resultStack = .None
         messages = .None
@@ -2862,8 +2856,8 @@ fn NewSqlTab(win ClientWindow, n i32) SqlTab {
     const made = freshSqlTab()
     const win2 = win.Clone()
     const key = "sql:" + format.I32(n) + ":" + format.I64(values.MonotonicMicros())
-    made.base().SetOrientation(sit.Orientation.Vertical)
-    made.base().SetSpacing(0)
+    made.base.base().SetOrientation(sit.Orientation.Vertical)
+    made.base.base().SetSpacing(0)
     made.base.SetWin(win2.Clone())
     made.base.SetKey(strings.Copy(key))
     made.base.SetTabTitle(i18n.TrIn("singularity-database", "SQL") if n == 1 else i18n.Fill1(i18n.TrIn("singularity-database", "SQL %d"), format.I32(n)))
@@ -2898,7 +2892,7 @@ fn NewSqlTab(win ClientWindow, n i32) SqlTab {
     em.AddItem(i18n.TrIn("singularity-database", "Explain and Measure"), "db-activity-symbolic", fn() void capture($owner5) {
         owner5.ExplainCurrent(true)
     })
-    explain.SetPopover(em)
+    explain.SetPopover(em.Popover)
     bar.Append(explain)
     const owner6 = made.Clone()
     discard ClientTabTool(bar, "format-justify-left-symbolic", i18n.TrIn("singularity-database", "Format SQL"), NewClientWindowCallback(fn() void capture($owner6) {
@@ -3217,8 +3211,8 @@ fn NewUsersTab(win ClientWindow) UsersTab {
     const made = freshUsersTab()
     const win2 = win.Clone()
     const key = "users"
-    made.base().SetOrientation(sit.Orientation.Vertical)
-    made.base().SetSpacing(0)
+    made.base.base().SetOrientation(sit.Orientation.Vertical)
+    made.base.base().SetSpacing(0)
     made.base.SetWin(win2.Clone())
     made.base.SetKey(strings.Copy(key))
     made.base.SetTabTitle(i18n.TrIn("singularity-database", "Users"))
@@ -3443,8 +3437,8 @@ fn NewActivityTab(win ClientWindow) ActivityTab {
     const made = freshActivityTab()
     const win2 = win.Clone()
     const key = "activity"
-    made.base().SetOrientation(sit.Orientation.Vertical)
-    made.base().SetSpacing(0)
+    made.base.base().SetOrientation(sit.Orientation.Vertical)
+    made.base.base().SetSpacing(0)
     made.base.SetWin(win2.Clone())
     made.base.SetKey(strings.Copy(key))
     made.base.SetTabTitle(i18n.TrIn("singularity-database", "Activity"))

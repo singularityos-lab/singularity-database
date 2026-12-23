@@ -58,14 +58,14 @@ struct DbHost implements cells.Handle<DbHost> {
         })
         dlg.OpenDialog()
         loop.Run()
-        return result
+        return result + 0
     }
 
     fn MessageBox(self, prompt String, buttons i32, title String) i32 {
         if self.Win().IsNull() return 1
         const dlg = sinty.NewApplicationDialog(sinty.DefaultApplication(), "", -1, true)
         dlg.Window.SetTitle(strings.Copy(title) if title != "" else i18n.TrIn("singularity-database", "Database"))
-        dlg.Window.SetTransientFor(self.Win())
+        dlg.Window.SetTransientFor(self.Win().base().Window)
         dlg.Window.SetDefaultSize(420, -1)
         const body = sit.NewBox(sit.Orientation.Horizontal, 14)
         body.SetMarginEnd(20)

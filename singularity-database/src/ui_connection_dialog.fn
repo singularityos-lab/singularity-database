@@ -1,6 +1,7 @@
 package main
 
 import sinty
+import sinty.appcore
 import sinty.cells
 import sinty.fibers
 import sinty.i18n
@@ -312,10 +313,14 @@ struct ConnectionDialog implements cells.Handle<ConnectionDialog> {
         const owner = self.Clone()
         const cb2 = cb.Clone()
         fibers.Start(fn() void capture(fd, $owner, $cb2) {
-            const outcome = fd.Open(.Some(owner.Dlg()), .None)
             var failure Option<values.Fault> = .None
             while true {
-                const f = outcome
+                const outcome = appcore.ChooseOpen(.Some(owner.Dlg().Window), fd)
+                const got = outcome else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const f = got.Clone()
                 if !f.IsNull() && !f.GetPath().IsNone() {
                     cb2.Call(cells.OrEmpty(f.GetPath()))
                 }
@@ -341,10 +346,14 @@ struct ConnectionDialog implements cells.Handle<ConnectionDialog> {
         filters.Apply(fd)
         const owner = self.Clone()
         fibers.Start(fn() void capture(fd, $owner) {
-            const outcome = fd.Open(.Some(owner.Dlg()), .None)
             var failure Option<values.Fault> = .None
             while true {
-                const f = outcome
+                const outcome = appcore.ChooseOpen(.Some(owner.Dlg().Window), fd)
+                const got = outcome else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const f = got.Clone()
                 if f.IsNull() || f.GetPath().IsNone() return
                 owner.SetFilePath(cells.OrEmpty(f.GetPath()))
                 owner.FileRow().SetSubtitle(owner.FilePath())
@@ -471,13 +480,16 @@ struct ConnectionDialog implements cells.Handle<ConnectionDialog> {
         const cancel2 = cancel.Clone()
         const owner = self.Clone()
         fibers.Start(fn() void capture($c2, $pw2, $spw2, $cancel2, $owner) {
-            const outcome2 = ClientSessionTest(c2, .Some(strings.Copy(pw2)) if pw2 != "" else .None, .Some(strings.Copy(spw2)) if spw2 != "" else .None, cancel2)
-            if cancel2.IsCancelled() return
-            owner.Spinner().SetSpinning(false)
-            owner.Spinner().SetVisible(false)
-            owner.TestButton().SetSensitive(true)
             var failure Option<values.Fault> = .None
             while true {
+                const outcome2 = ClientSessionTest(c2, .Some(strings.Copy(pw2)) if pw2 != "" else .None, .Some(strings.Copy(spw2)) if spw2 != "" else .None, cancel2)
+                if cancel2.IsCancelled() {
+                    discard outcome2
+                    return
+                }
+                owner.Spinner().SetSpinning(false)
+                owner.Spinner().SetVisible(false)
+                owner.TestButton().SetSensitive(true)
                 const got = outcome2 else fault {
                     failure = .Some(fault)
                     break
@@ -528,9 +540,9 @@ struct ConnectionDialog implements cells.Handle<ConnectionDialog> {
             const c2 = c.Clone()
             const pw2 = strings.Copy(pw)
             fibers.Start(fn() void capture($c2, $pw2, win) {
-                const outcome2 = ConnectionSecretsStore(c2, "db", .Some(strings.Copy(pw2)))
                 var failure2 Option<values.Fault> = .None
                 while true {
+                    const outcome2 = ConnectionSecretsStore(c2, "db", .Some(strings.Copy(pw2)))
                     const done = outcome2 else fault {
                         failure2 = .Some(fault)
                         break
@@ -551,9 +563,9 @@ struct ConnectionDialog implements cells.Handle<ConnectionDialog> {
             const c3 = c.Clone()
             const spw2 = strings.Copy(spw)
             fibers.Start(fn() void capture($c3, $spw2) {
-                const outcome2 = ConnectionSecretsStore(c3, "ssh", .Some(strings.Copy(spw2)))
                 var failure2 Option<values.Fault> = .None
                 while true {
+                    const outcome2 = ConnectionSecretsStore(c3, "ssh", .Some(strings.Copy(spw2)))
                     const done = outcome2 else fault {
                         failure2 = .Some(fault)
                         break
