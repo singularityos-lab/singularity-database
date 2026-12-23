@@ -370,7 +370,7 @@ fn IoTestMdb() Result<bool, values.Fault> {
             Some(raised): {
                 if raised.Matches("Singularity.Apps.Database.MdbError.PASSWORD") {
                     const e = raised.Clone()
-                    wrong = e.Message == "The password is not correct."
+                    wrong = e.Message == "Wrong password."
                 } else {
                     return .Err(raised.Clone())
                 }

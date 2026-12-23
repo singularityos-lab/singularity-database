@@ -554,7 +554,7 @@ fn MdbTestOfficeEncrypted(path String, password String, table String, expected c
         Some(raised): {
             if raised.Matches("Singularity.Apps.Database.MdbError.PASSWORD") {
                 const e = raised.Clone()
-                values.Assert(e.Message == "The password is not correct.")
+                values.Assert(e.Message == "Wrong password.")
             } else {
                 return .Err(raised.Clone())
             }

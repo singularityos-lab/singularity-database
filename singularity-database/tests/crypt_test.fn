@@ -162,7 +162,7 @@ fn CryptTestEncryption() Result<bool, values.Fault> {
         }
         None: {}
     }
-    CryptOk(msg == "The password is not correct.", "wrong password message: " + msg)
+    CryptOk(msg == "Wrong password.", "wrong password message: " + msg)
     const got3 = DatabaseOpenWithPassword(path, "correct horse") else fault { return .Err(fault) }
     var a = got3.Clone()
     const got4 = a.QueryInt("SELECT count(*) FROM people", cells.NullList<DbValue>()) else fault { return .Err(fault) }
@@ -224,7 +224,7 @@ fn CryptTestEncryption() Result<bool, values.Fault> {
         }
         None: {}
     }
-    CryptOk(msg == "The password is not correct.", "old password rejected after change")
+    CryptOk(msg == "Wrong password.", "old password rejected after change")
     const got17 = DatabaseOpenWithPassword(path, "battery staple") else fault { return .Err(fault) }
     a = got17.Clone()
     const got18 = a.QueryInt("SELECT count(*) FROM people", cells.NullList<DbValue>()) else fault { return .Err(fault) }

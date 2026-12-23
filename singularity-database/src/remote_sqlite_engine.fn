@@ -188,15 +188,15 @@ struct SqliteEngine implements cells.Handle<SqliteEngine> {
             return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.TrIn("singularity-database", "Not connected.")))
         }
         var stmt = sqlite.NilStatement()
-        var rest Option<String> = .None
+        var used u64 = 0
         var made = sqlite.NilStatement()
-        const code = self.Db().PrepareV2(sql, &made)
+        const code = self.Db().PrepareNext(sql, &made, &used)
         stmt = made.Clone()
         const rc = code
         if rc != sqlite.Ok() {
             return .Err(self.ErrorFor(rc, self.Db().Errmsg()))
         }
-        tail = cells.OrEmpty(rest)
+        tail = cells.Substring(sql, values.IntOfU64(used), -1)
         if !params.IsNull() {
             for i in range(0, params.Size(), 1) {
                 DatabaseBind(stmt, i + 1, params.At(i))
