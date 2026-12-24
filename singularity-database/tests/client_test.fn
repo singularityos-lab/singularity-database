@@ -16,6 +16,7 @@ extern c fn sleepMicros(amount u32) i32 as usleep
 
 struct clientCancellerData {
     e SqliteEngine
+    stopped bool
 }
 
 struct ClientCanceller implements cells.Handle<ClientCanceller> {
@@ -40,7 +41,11 @@ struct ClientCanceller implements cells.Handle<ClientCanceller> {
             running.Interrupt()
             true
         })
-        discard stopped
+        self.cell.Edit(fn(&data clientCancellerData) void capture(stopped) { data.stopped = stopped })
+    }
+
+    fn Join(self) void {
+        while !cells.Read(self.cell, fn(data clientCancellerData) bool { data.stopped }) { fibers.Sleep(1) }
     }
 }
 
@@ -50,6 +55,7 @@ fn clientCancellerFields() clientCancellerData {
 
     clientCancellerData {
         e = NoSqliteEngine()
+        stopped = false
     }
 }
 
@@ -670,6 +676,7 @@ fn ClientTestSqlite() Result<bool, values.Fault> {
         }
         None: {}
     }
+    canceller.Join()
     ClientOk(cancelled && secondsSince(timer) < 5.0, "cancel running query")
     const got13 = e.Execute("SELECT 1", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
     r = got13.Clone()

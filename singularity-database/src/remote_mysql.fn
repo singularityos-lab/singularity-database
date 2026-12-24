@@ -393,9 +393,7 @@ fn MyCodecStatusNoBackslashEscapes() u32 { 0x0200 }
 fn MyCodecMaxPayload() i32 { 0xffffff }
 
 fn MyCodecToStr(b values.Octets) String {
-    const sb = cells.NewWriter()
-    sb.Append(cells.Substring(b.Text(), 0, b.Size()))
-    const s = sb.Text()
+    const s = values.RawText(b, 0, b.Size())
     if !values.IsUtf8(s) return values.ValidText(s)
     return s
 }

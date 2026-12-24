@@ -73,7 +73,6 @@ fn NewCoverPicture(texture sit.Texture) CoverPicture {
     const made = freshCoverPicture()
     wireCoverPicture(made)
     made.SetTexture(texture)
-    discard made.base.OnDestroy(fn() void capture(texture) { sit.ReleasePaintable(texture) })
     made.base.SetOverflow(sit.Overflow.Hidden)
     made.base.SetHexpand(true)
     made

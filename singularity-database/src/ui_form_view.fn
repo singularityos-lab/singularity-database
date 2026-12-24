@@ -2508,7 +2508,6 @@ struct FormView implements cells.Handle<FormView> {
                         break
                     }
                     pic.SetPaintable(got)
-                    sit.ReleasePaintable(got)
                     break
                 }
             }

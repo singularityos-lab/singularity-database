@@ -1182,7 +1182,6 @@ fn DialogsAttachment(win DatabaseWindow, src RecordSource, rowid i64, field Fiel
             pic.SetCanShrink(true)
             pic.SetContentFit(sit.ContentFit.Contain)
             box.Append(pic)
-            sit.ReleasePaintable(got)
             break
         }
         break

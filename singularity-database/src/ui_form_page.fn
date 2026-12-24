@@ -1044,7 +1044,6 @@ struct AttachmentControl implements cells.Handle<AttachmentControl> {
                         break
                     }
                     self.Image().SetFromPaintable(got)
-                    sit.ReleasePaintable(got)
                     self.Image().SetPixelSize(64)
                     return
                 }
