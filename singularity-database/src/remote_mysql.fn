@@ -899,70 +899,6 @@ struct MyBigNum implements cells.Handle<MyBigNum> {
         }
         return outB.Copy()
     }
-
-    fn Cmp(self, o MyBigNum) i32 {
-        for i in range(self.W().Size() - 1, 0 - 1, -1) {
-            if self.W().At(i) != o.W().At(i) {
-                return 1 if self.W().At(i) > o.W().At(i) else -1
-            }
-        }
-        return 0
-    }
-
-    fn Sub(self, o MyBigNum) void {
-        var borrow i64 = 0
-        for i in range(0, self.W().Size(), 1) {
-            var v = i64.From(self.W().At(i)) - i64.From(o.W().At(i)) - borrow
-            if v < 0 {
-                v += 0x100000000
-                borrow = 1
-            } else {
-                borrow = 0
-            }
-            self.W().Set(i, values.UintOfI64(v))
-        }
-    }
-
-    fn Add(self, o MyBigNum) void {
-        var carry u64 = 0
-        for i in range(0, self.W().Size(), 1) {
-            const v = values.AddU64(values.AddU64(u64.From(self.W().At(i)), u64.From(o.W().At(i))), carry)
-            self.W().Set(i, values.UintOfU64(v & 0xffffffff))
-            carry = v >> 32
-        }
-    }
-
-    fn Shl1(self) void {
-        var carry u32 = 0
-        for i in range(0, self.W().Size(), 1) {
-            const next = self.W().At(i) >> 31
-            self.W().Set(i, values.ShlU32(self.W().At(i), 1) | carry)
-            carry = next
-        }
-    }
-
-    fn Bit(self, i i32) bool {
-        return ((self.W().At(i / 32) >> values.UintOfI32(i % 32)) & 1) != 0
-    }
-
-    fn Bitlen(self) i32 {
-        for i in range(self.W().Size() - 1, 0 - 1, -1) {
-            if self.W().At(i) != 0 {
-                var b = 31
-                while ((self.W().At(i) >> values.UintOfI32(b)) & 1) == 0 {
-                    b -= 1
-                }
-                return i * 32 + b + 1
-            }
-        }
-        return 0
-    }
-
-    fn Duplicate(self) MyBigNum {
-        const n = NewMyBigNum(self.W().Size())
-        n.SetW(self.W().Copy())
-        return n
-    }
 }
 
 fn NoMyBigNum() MyBigNum { MyBigNum { cell = cells.NullCell<myBigNumData>() } }
@@ -1001,37 +937,169 @@ fn MyBigNumFromBytes(be values.Octets, limbs i32) MyBigNum {
     return n
 }
 
-fn MyBigNumMulmod(a MyBigNum, b MyBigNum, m MyBigNum) MyBigNum {
-    const r = NewMyBigNum(m.W().Size())
-    for i in range(b.Bitlen() - 1, 0 - 1, -1) {
-        r.Shl1()
-        if r.Cmp(m) >= 0 {
-            r.Sub(m)
+fn MyBigNumModpow(b MyBigNum, e MyBigNum, m MyBigNum) MyBigNum {
+    const modulus = limbsOf(m)
+    const exponent = limbsOf(e)
+    var baseR = limbsOf(b)
+    var result = newLimbs(modulus.Len())
+    result.Set(0, 1)
+    while compareLimbs(baseR, modulus) >= 0 {
+        subtractLimbs(&baseR, modulus)
+    }
+    var bit = bitLengthLimbs(exponent)
+    while bit > 0 {
+        bit -= 1
+        result = mulmodLimbs(result, result, modulus)
+        if bitOfLimbs(exponent, bit) {
+            result = mulmodLimbs(result, baseR, modulus)
         }
-        if b.Bit(i) {
-            r.Add(a)
-            if r.Cmp(m) >= 0 {
-                r.Sub(m)
+    }
+    return limbsNumber(result)
+}
+
+/// The limbs of a number in memory of their own, where the arithmetic reads and writes them directly.
+struct limbBlock {
+    words *u32
+    size usize
+
+    fn Len(self) usize { self.size }
+
+    fn At(self, index usize) u32 {
+        if index >= self.size return 0
+        // SAFETY: the index is inside the allocation, which lives as long as the block.
+        unsafe { return *(self.words + index) }
+    }
+
+    fn Set(&self, index usize, value u32) void {
+        if index >= self.size return
+        // SAFETY: the index is inside the allocation, which only this block writes.
+        unsafe { *(self.words + index) = value }
+    }
+
+    fn drop(&self) void {
+        // SAFETY: the words were allocated by calloc and nothing else frees them.
+        unsafe { releaseLimbs(pointerCast<*void>(self.words)) }
+    }
+}
+
+extern c fn allocateLimbs(count usize, width usize) *void as calloc
+
+extern c fn releaseLimbs(words *void) void as free
+
+fn newLimbs(size usize) limbBlock {
+    // SAFETY: calloc gives zeroed memory for the limbs; one more keeps an empty number valid.
+    unsafe {
+        const words = allocateLimbs(size + 1, 4)
+        if isNull(words) { panic("out of memory") }
+        return limbBlock { words = pointerCast<*u32>(words) size = size }
+    }
+}
+
+fn limbsOf(number MyBigNum) limbBlock {
+    const w = number.W()
+    const size = usize.From(w.Size()) else { 0 }
+    var limbs = newLimbs(size)
+    var index usize = 0
+    for value in w.Items() {
+        limbs.Set(index, value)
+        index += 1
+    }
+    limbs
+}
+
+fn limbsNumber(limbs limbBlock) MyBigNum {
+    const made = NewMyBigNum(0)
+    const w = made.W()
+    var index usize = 0
+    while index < limbs.Len() {
+        w.Add(limbs.At(index))
+        index += 1
+    }
+    made
+}
+
+fn compareLimbs(left limbBlock, right limbBlock) i32 {
+    var index = left.Len()
+    while index > 0 {
+        index -= 1
+        const one = left.At(index)
+        const other = right.At(index)
+        if one > other return 1
+        if one < other return -1
+    }
+    0
+}
+
+fn subtractLimbs(&left limbBlock, right limbBlock) void {
+    var borrow u64 = 0
+    var index usize = 0
+    while index < left.Len() {
+        const taken = u64.From(right.At(index)) + borrow
+        var value = u64.From(left.At(index))
+        borrow = 0
+        if value < taken {
+            value += 0x100000000
+            borrow = 1
+        }
+        const limb = u32.From(value - taken) else { 0 }
+        left.Set(index, limb)
+        index += 1
+    }
+}
+
+fn addLimbs(&left limbBlock, right limbBlock) void {
+    var carry u64 = 0
+    var index usize = 0
+    while index < left.Len() {
+        const sum = u64.From(left.At(index)) + u64.From(right.At(index)) + carry
+        const limb = u32.From(sum & 0xffffffff) else { 0 }
+        left.Set(index, limb)
+        carry = sum >> 32
+        index += 1
+    }
+}
+
+fn doubleLimbs(&limbs limbBlock) void {
+    var carry u32 = 0
+    var index usize = 0
+    while index < limbs.Len() {
+        const value = limbs.At(index)
+        limbs.Set(index, ((value & 0x7fffffff) << 1) | carry)
+        carry = value >> 31
+        index += 1
+    }
+}
+
+fn bitOfLimbs(limbs limbBlock, bit usize) bool {
+    const place = u32.From(bit % 32) else { 0 }
+    ((limbs.At(bit / 32) >> place) & 1) != 0
+}
+
+fn bitLengthLimbs(limbs limbBlock) usize {
+    var length = limbs.Len() * 32
+    while length > 0 && !bitOfLimbs(limbs, length - 1) {
+        length -= 1
+    }
+    length
+}
+
+fn mulmodLimbs(left limbBlock, right limbBlock, modulus limbBlock) limbBlock {
+    var product = newLimbs(modulus.Len())
+    var bit = bitLengthLimbs(right)
+    while bit > 0 {
+        bit -= 1
+        doubleLimbs(&product)
+        if compareLimbs(product, modulus) >= 0 {
+            subtractLimbs(&product, modulus)
+        }
+        if bitOfLimbs(right, bit) {
+            addLimbs(&product, left)
+            if compareLimbs(product, modulus) >= 0 {
+                subtractLimbs(&product, modulus)
             }
         }
     }
-    return r
-}
-
-fn MyBigNumModpow(b MyBigNum, e MyBigNum, m MyBigNum) MyBigNum {
-    var result = NewMyBigNum(m.W().Size())
-    result.W().Set(0, 1)
-    const baseR = b.Duplicate()
-    while baseR.Cmp(m) >= 0 {
-        baseR.Sub(m)
-    }
-    for i in range(e.Bitlen() - 1, 0 - 1, -1) {
-        result = MyBigNumMulmod(result, result, m)
-        if e.Bit(i) {
-            result = MyBigNumMulmod(result, baseR, m)
-        }
-    }
-    return result
+    product
 }
 
 struct myRsaData {
@@ -1311,6 +1379,10 @@ struct MysqlCursor implements cells.Handle<MysqlCursor> {
     fn SetIndex(self, value i64) void { self.cell.Edit(fn(&data mysqlCursorData) void capture(value) { data.index = value }) }
 
     fn Fetch(self, maxRows i32, cancellable streams.Cancellable) Result<cells.List<Row>, values.Fault> {
+        streams.Settled<cells.List<Row>>(cancellable, self.fetchWork(maxRows, cancellable))
+    }
+
+    fn fetchWork(self, maxRows i32, cancellable streams.Cancellable) Result<cells.List<Row>, values.Fault> {
         const rows = cells.Handles<Row>()
         if self.base.Done() return .Ok(rows)
         var failure Option<values.Fault> = .None
@@ -1585,6 +1657,10 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
     }
 
     fn WritePacket(self, payload values.Octets, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        streams.Settled<bool>(cancellable, self.writePacketWork(payload, cancellable))
+    }
+
+    fn writePacketWork(self, payload values.Octets, cancellable streams.Cancellable) Result<bool, values.Fault> {
         var result u8 = self.Seq()
         const outcome = MyCodecFrame(payload, &result)
         self.SetSeq(result)
@@ -1689,6 +1765,10 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
     }
 
     fn Open(self, pw Option<String>, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        streams.Settled<bool>(cancellable, self.openWork(pw, cancellable))
+    }
+
+    fn openWork(self, pw Option<String>, cancellable streams.Cancellable) Result<bool, values.Fault> {
         self.SetPassword(cells.Or(pw, ""))
         const client = streams.NewSocketClient()
         client.SetTimeout(values.UintOfI32(self.base.Config().ConnectTimeout()) if self.base.Config().ConnectTimeout() > 0 else 10)
@@ -1839,6 +1919,10 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
     }
 
     fn StartTls(self, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        streams.Settled<bool>(cancellable, self.startTlsWork(cancellable))
+    }
+
+    fn startTlsWork(self, cancellable streams.Cancellable) Result<bool, values.Fault> {
         var failure Option<values.Fault> = .None
         while true {
             const identity = streams.HostAddress(self.base.Config().TlsHost(), values.UshortOfI32(self.base.Config().EffectivePort()))
@@ -1894,6 +1978,10 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
     }
 
     fn AuthLoop(self, firstPlugin String, firstNonce values.Octets, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        streams.Settled<bool>(cancellable, self.authLoopWork(firstPlugin, firstNonce, cancellable))
+    }
+
+    fn authLoopWork(self, firstPlugin String, firstNonce values.Octets, cancellable streams.Cancellable) Result<bool, values.Fault> {
         var plugin = strings.Copy(firstPlugin)
         var nonce = firstNonce.Copy()
         self.SetAuthPath("fast" if plugin == "caching_sha2_password" else ("native" if plugin == "mysql_native_password" else strings.Copy(plugin)))
@@ -2266,6 +2354,10 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
     }
 
     fn Execute(self, sql String, params cells.List<DbValue>, cancellable streams.Cancellable, maxRows i32) Result<QueryResult, values.Fault> {
+        streams.Settled<QueryResult>(cancellable, self.executeWork(sql, params, cancellable, maxRows))
+    }
+
+    fn executeWork(self, sql String, params cells.List<DbValue>, cancellable streams.Cancellable, maxRows i32) Result<QueryResult, values.Fault> {
         if !self.base.Connected() {
             return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.TrIn("singularity-database", "Not connected.")))
         }
@@ -2428,6 +2520,10 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
     }
 
     fn OpenCursor(self, sql String, params cells.List<DbValue>, cancellable streams.Cancellable) Result<Cursor, values.Fault> {
+        streams.Settled<Cursor>(cancellable, self.openCursorWork(sql, params, cancellable))
+    }
+
+    fn openCursorWork(self, sql String, params cells.List<DbValue>, cancellable streams.Cancellable) Result<Cursor, values.Fault> {
         if !self.base.Connected() {
             return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.TrIn("singularity-database", "Not connected.")))
         }
@@ -2580,6 +2676,10 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
     }
 
     fn UseDatabase(self, database String, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        streams.Settled<bool>(cancellable, self.useDatabaseWork(database, cancellable))
+    }
+
+    fn useDatabaseWork(self, database String, cancellable streams.Cancellable) Result<bool, values.Fault> {
         self.Acquire()
         var left Option<values.Fault> = .None
         while true {
@@ -2661,6 +2761,10 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
     }
 
     fn ListDatabases(self, cancellable streams.Cancellable) Result<cells.List<String>, values.Fault> {
+        streams.Settled<cells.List<String>>(cancellable, self.listDatabasesWork(cancellable))
+    }
+
+    fn listDatabasesWork(self, cancellable streams.Cancellable) Result<cells.List<String>, values.Fault> {
         const got = self.Execute("SHOW DATABASES", cells.NullList<DbValue>(), cancellable, -1) else fault { return .Err(fault) }
         const res = got.Clone()
         const list = cells.Texts()
@@ -2671,11 +2775,19 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
     }
 
     fn ListSchemas(self, cancellable streams.Cancellable) Result<cells.List<String>, values.Fault> {
+        streams.Settled<cells.List<String>>(cancellable, self.listSchemasWork(cancellable))
+    }
+
+    fn listSchemasWork(self, cancellable streams.Cancellable) Result<cells.List<String>, values.Fault> {
         const got = self.ListDatabases(cancellable) else fault { return .Err(fault) }
         return .Ok(got.Clone())
     }
 
     fn ListObjects(self, schema String, cancellable streams.Cancellable) Result<cells.List<CatalogObject>, values.Fault> {
+        streams.Settled<cells.List<CatalogObject>>(cancellable, self.listObjectsWork(schema, cancellable))
+    }
+
+    fn listObjectsWork(self, schema String, cancellable streams.Cancellable) Result<cells.List<CatalogObject>, values.Fault> {
         const list = cells.Handles<CatalogObject>()
         const items = cells.Handles<DbValue>()
         items.Add(MysqlEngineT(schema))
@@ -2777,6 +2889,10 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
     }
 
     fn DescribeTable(self, schema String, table String, cancellable streams.Cancellable) Result<TableInfo, values.Fault> {
+        streams.Settled<TableInfo>(cancellable, self.describeTableWork(schema, table, cancellable))
+    }
+
+    fn describeTableWork(self, schema String, table String, cancellable streams.Cancellable) Result<TableInfo, values.Fault> {
         const info = NewTableInfo()
         info.SetSchema(strings.Copy(schema))
         info.SetName(strings.Copy(table))
@@ -2896,6 +3012,10 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
     }
 
     fn ObjectDefinition(self, obj CatalogObject, cancellable streams.Cancellable) Result<String, values.Fault> {
+        streams.Settled<String>(cancellable, self.objectDefinitionWork(obj, cancellable))
+    }
+
+    fn objectDefinitionWork(self, obj CatalogObject, cancellable streams.Cancellable) Result<String, values.Fault> {
         const q = self.base.Qualified(obj.Schema(), obj.Name())
         var sql Option<String> = .None
         var colValue Option<String> = .None
@@ -3156,6 +3276,10 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
     }
 
     fn ListUsers(self, cancellable streams.Cancellable) Result<QueryResult, values.Fault> {
+        streams.Settled<QueryResult>(cancellable, self.listUsersWork(cancellable))
+    }
+
+    fn listUsersWork(self, cancellable streams.Cancellable) Result<QueryResult, values.Fault> {
         var failure Option<values.Fault> = .None
         while true {
             const yes = MyCodecEscapeString(i18n.TrIn("singularity-database", "Yes"), false)
@@ -3189,6 +3313,10 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
     }
 
     fn ListPrivileges(self, user String, cancellable streams.Cancellable) Result<QueryResult, values.Fault> {
+        streams.Settled<QueryResult>(cancellable, self.listPrivilegesWork(user, cancellable))
+    }
+
+    fn listPrivilegesWork(self, user String, cancellable streams.Cancellable) Result<QueryResult, values.Fault> {
         var u Option<String> = .None
         var h Option<String> = .None
         var result String = ""
@@ -3229,11 +3357,19 @@ struct MysqlEngine implements cells.Handle<MysqlEngine> {
     }
 
     fn ListActivity(self, cancellable streams.Cancellable) Result<QueryResult, values.Fault> {
+        streams.Settled<QueryResult>(cancellable, self.listActivityWork(cancellable))
+    }
+
+    fn listActivityWork(self, cancellable streams.Cancellable) Result<QueryResult, values.Fault> {
         const got = self.Execute("SELECT ID AS `Id`, USER AS `User`, HOST AS `Host`, DB AS `Database`, COMMAND AS `Command`, TIME AS `Time`, STATE AS `State`, INFO AS `Query` FROM information_schema.PROCESSLIST ORDER BY ID", cells.NullList<DbValue>(), cancellable, -1) else fault { return .Err(fault) }
         return .Ok(got.Clone())
     }
 
     fn KillActivity(self, id String, wholeConnection bool, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        streams.Settled<bool>(cancellable, self.killActivityWork(id, wholeConnection, cancellable))
+    }
+
+    fn killActivityWork(self, id String, wholeConnection bool, cancellable streams.Cancellable) Result<bool, values.Fault> {
         var n u64 = 0
         if !values.TryUlong(cells.Strip(id), &n) {
             return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill1(i18n.TrIn("singularity-database", "\"%s\" is not a connection id."), id)))

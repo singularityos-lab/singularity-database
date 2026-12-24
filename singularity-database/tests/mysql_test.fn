@@ -981,7 +981,7 @@ fn MysqlRunServerTests() Result<bool, values.Fault> {
         }
         total = total + i64.From(batch.Size())
     }
-    MysqlOk(total == 100000 && sum == i64.From(values.MulI32(100000, 100001) / 2), "cursor streams 100000 rows")
+    MysqlOk(total == 100000 && sum == i64.From(100000) * 100001 / 2, "cursor streams 100000 rows")
     values.Print("stream: 100000 rows in " + values.Fixed(secondsSince(timer), 2) + " s\n")
     const got16 = admin.Execute("SELECT 7", cells.NullList<DbValue>(), streams.NoCancellable(), -1) else fault { return .Err(fault) }
     const afterStream = got16.Clone()

@@ -698,6 +698,10 @@ struct PgCursor implements cells.Handle<PgCursor> {
     fn SetFetching(self, value bool) void { self.cell.Edit(fn(&data pgCursorData) void capture(value) { data.fetching = value }) }
 
     fn Fetch(self, maxRows i32, cancellable streams.Cancellable) Result<cells.List<Row>, values.Fault> {
+        streams.Settled<cells.List<Row>>(cancellable, self.fetchWork(maxRows, cancellable))
+    }
+
+    fn fetchWork(self, maxRows i32, cancellable streams.Cancellable) Result<cells.List<Row>, values.Fault> {
         const rows = cells.Handles<Row>()
         if self.base.Done() || !self.OpenOnServer() {
             self.base.SetDone(true)
@@ -982,6 +986,10 @@ struct PgEngine implements cells.Handle<PgEngine> {
     }
 
     fn ConnectStream(self, addr streams.Address, cancellable streams.Cancellable) Result<streams.IOStream, values.Fault> {
+        streams.Settled<streams.IOStream>(cancellable, self.connectStreamWork(addr, cancellable))
+    }
+
+    fn connectStreamWork(self, addr streams.Address, cancellable streams.Cancellable) Result<streams.IOStream, values.Fault> {
         const client = streams.NewSocketClient()
         client.SetTimeout(values.UintOfI32(numeric.MaxInt(1, self.base.Config().ConnectTimeout())))
         var failure Option<values.Fault> = .None
@@ -1026,6 +1034,10 @@ struct PgEngine implements cells.Handle<PgEngine> {
     }
 
     fn Open(self, password Option<String>, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        streams.Settled<bool>(cancellable, self.openWork(password, cancellable))
+    }
+
+    fn openWork(self, password Option<String>, cancellable streams.Cancellable) Result<bool, values.Fault> {
         var failure Option<values.Fault> = .None
         while true {
             const done = self.OpenInner(password, cancellable) else fault {
@@ -1045,6 +1057,10 @@ struct PgEngine implements cells.Handle<PgEngine> {
     }
 
     fn OpenInner(self, password Option<String>, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        streams.Settled<bool>(cancellable, self.openInnerWork(password, cancellable))
+    }
+
+    fn openInnerWork(self, password Option<String>, cancellable streams.Cancellable) Result<bool, values.Fault> {
         self.SetPassword(cells.Or(password, ""))
         self.SetAddress(self.MakeAddress())
         const got = self.ConnectStream(self.Address(), cancellable) else fault { return .Err(fault) }
@@ -1109,6 +1125,10 @@ struct PgEngine implements cells.Handle<PgEngine> {
     }
 
     fn StartTls(self, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        streams.Settled<bool>(cancellable, self.startTlsWork(cancellable))
+    }
+
+    fn startTlsWork(self, cancellable streams.Cancellable) Result<bool, values.Fault> {
         const identity = streams.HostAddress(self.base.Config().TlsHost(), values.UshortOfI32(self.base.Config().EffectivePort()))
         const ca = values.NewVar<streams.Certificate>(streams.NoCertificate(), fn(value streams.Certificate) streams.Certificate { value.Clone() })
         if self.base.Config().SslMode() == SslMode.VerifyFull && self.base.Config().SslCaFile() != "" {
@@ -1157,6 +1177,10 @@ struct PgEngine implements cells.Handle<PgEngine> {
     }
 
     fn Startup(self, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        streams.Settled<bool>(cancellable, self.startupWork(cancellable))
+    }
+
+    fn startupWork(self, cancellable streams.Cancellable) Result<bool, values.Fault> {
         const db = self.base.Config().Database() if self.base.Config().Database() != "" else "postgres"
         const w = NewPgWriter()
         w.PutInt32(196608)
@@ -1357,6 +1381,10 @@ struct PgEngine implements cells.Handle<PgEngine> {
     }
 
     fn Execute(self, sql String, params cells.List<DbValue>, cancellable streams.Cancellable, maxRows i32) Result<QueryResult, values.Fault> {
+        streams.Settled<QueryResult>(cancellable, self.executeWork(sql, params, cancellable, maxRows))
+    }
+
+    fn executeWork(self, sql String, params cells.List<DbValue>, cancellable streams.Cancellable, maxRows i32) Result<QueryResult, values.Fault> {
         const done = self.CheckCancelled(cancellable) else fault { return .Err(fault) }
         discard done
         if !self.base.Connected() {
@@ -1576,6 +1604,10 @@ struct PgEngine implements cells.Handle<PgEngine> {
     }
 
     fn OpenCursor(self, sql String, params cells.List<DbValue>, cancellable streams.Cancellable) Result<Cursor, values.Fault> {
+        streams.Settled<Cursor>(cancellable, self.openCursorWork(sql, params, cancellable))
+    }
+
+    fn openCursorWork(self, sql String, params cells.List<DbValue>, cancellable streams.Cancellable) Result<Cursor, values.Fault> {
         const done = self.CheckCancelled(cancellable) else fault { return .Err(fault) }
         discard done
         if !self.base.Connected() {
@@ -1662,6 +1694,10 @@ struct PgEngine implements cells.Handle<PgEngine> {
     }
 
     fn CursorFetch(self, cursor PgCursor, rows cells.List<Row>, maxRows i32, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        streams.Settled<bool>(cancellable, self.cursorFetchWork(cursor, rows, maxRows, cancellable))
+    }
+
+    fn cursorFetchWork(self, cursor PgCursor, rows cells.List<Row>, maxRows i32, cancellable streams.Cancellable) Result<bool, values.Fault> {
         var handler u64 = 0
         if !cancellable.IsNull() {
             const owner = self.Clone()
@@ -1783,6 +1819,10 @@ struct PgEngine implements cells.Handle<PgEngine> {
     }
 
     fn UseDatabase(self, database String, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        streams.Settled<bool>(cancellable, self.useDatabaseWork(database, cancellable))
+    }
+
+    fn useDatabaseWork(self, database String, cancellable streams.Cancellable) Result<bool, values.Fault> {
         if database == self.base.CurrentDatabase() && self.base.Connected() return .Ok(true)
         self.CloseAsync()
         const old = self.base.Config().Database()
@@ -1872,6 +1912,10 @@ struct PgEngine implements cells.Handle<PgEngine> {
     }
 
     fn ListDatabases(self, cancellable streams.Cancellable) Result<cells.List<String>, values.Fault> {
+        streams.Settled<cells.List<String>>(cancellable, self.listDatabasesWork(cancellable))
+    }
+
+    fn listDatabasesWork(self, cancellable streams.Cancellable) Result<cells.List<String>, values.Fault> {
         const list = cells.Texts()
         const got = self.Execute("SELECT datname FROM pg_database WHERE NOT datistemplate AND datallowconn ORDER BY datname", cells.NullList<DbValue>(), cancellable, -1) else fault { return .Err(fault) }
         const r = got.Clone()
@@ -1882,6 +1926,10 @@ struct PgEngine implements cells.Handle<PgEngine> {
     }
 
     fn ListSchemas(self, cancellable streams.Cancellable) Result<cells.List<String>, values.Fault> {
+        streams.Settled<cells.List<String>>(cancellable, self.listSchemasWork(cancellable))
+    }
+
+    fn listSchemasWork(self, cancellable streams.Cancellable) Result<cells.List<String>, values.Fault> {
         const list = cells.Texts()
         const got = self.Execute("SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg\\_toast%' AND nspname NOT LIKE 'pg\\_temp%' ORDER BY nspname IN ('pg_catalog', 'information_schema'), nspname", cells.NullList<DbValue>(), cancellable, -1) else fault { return .Err(fault) }
         const r = got.Clone()
@@ -1892,6 +1940,10 @@ struct PgEngine implements cells.Handle<PgEngine> {
     }
 
     fn ListObjects(self, schema String, cancellable streams.Cancellable) Result<cells.List<CatalogObject>, values.Fault> {
+        streams.Settled<cells.List<CatalogObject>>(cancellable, self.listObjectsWork(schema, cancellable))
+    }
+
+    fn listObjectsWork(self, schema String, cancellable streams.Cancellable) Result<cells.List<CatalogObject>, values.Fault> {
         const list = cells.Handles<CatalogObject>()
         const items = cells.Handles<DbValue>()
         items.Add(NewDbValueText(schema))
@@ -1962,6 +2014,10 @@ struct PgEngine implements cells.Handle<PgEngine> {
     }
 
     fn RelationOid(self, schema String, name String, cancellable streams.Cancellable) Result<i64, values.Fault> {
+        streams.Settled<i64>(cancellable, self.relationOidWork(schema, name, cancellable))
+    }
+
+    fn relationOidWork(self, schema String, name String, cancellable streams.Cancellable) Result<i64, values.Fault> {
         const items = cells.Handles<DbValue>()
         items.Add(NewDbValueText(schema))
         items.Add(NewDbValueText(name))
@@ -1974,6 +2030,10 @@ struct PgEngine implements cells.Handle<PgEngine> {
     }
 
     fn DescribeTable(self, schema String, table String, cancellable streams.Cancellable) Result<TableInfo, values.Fault> {
+        streams.Settled<TableInfo>(cancellable, self.describeTableWork(schema, table, cancellable))
+    }
+
+    fn describeTableWork(self, schema String, table String, cancellable streams.Cancellable) Result<TableInfo, values.Fault> {
         const got = self.RelationOid(schema, table, cancellable) else fault { return .Err(fault) }
         const oid = got
         const items = cells.Handles<DbValue>()
@@ -2037,6 +2097,10 @@ struct PgEngine implements cells.Handle<PgEngine> {
     }
 
     fn ObjectDefinition(self, obj CatalogObject, cancellable streams.Cancellable) Result<String, values.Fault> {
+        streams.Settled<String>(cancellable, self.objectDefinitionWork(obj, cancellable))
+    }
+
+    fn objectDefinitionWork(self, obj CatalogObject, cancellable streams.Cancellable) Result<String, values.Fault> {
         const items = cells.Handles<DbValue>()
         items.Add(NewDbValueText(obj.Schema()))
         items.Add(NewDbValueText(obj.Name()))
@@ -2376,12 +2440,20 @@ struct PgEngine implements cells.Handle<PgEngine> {
     }
 
     fn ListUsers(self, cancellable streams.Cancellable) Result<QueryResult, values.Fault> {
+        streams.Settled<QueryResult>(cancellable, self.listUsersWork(cancellable))
+    }
+
+    fn listUsersWork(self, cancellable streams.Cancellable) Result<QueryResult, values.Fault> {
         const sql = "SELECT r.rolname AS " + self.Alias(i18n.TrIn("singularity-database", "Role")) + ", r.rolsuper AS " + self.Alias(i18n.TrIn("singularity-database", "Superuser")) + ", r.rolcreaterole AS " + self.Alias(i18n.TrIn("singularity-database", "Create Roles")) + ", r.rolcreatedb AS " + self.Alias(i18n.TrIn("singularity-database", "Create Databases")) + ", r.rolcanlogin AS " + self.Alias(i18n.TrIn("singularity-database", "Login")) + ", r.rolconnlimit AS " + self.Alias(i18n.TrIn("singularity-database", "Connection Limit")) + ", r.rolvaliduntil::text AS " + self.Alias(i18n.TrIn("singularity-database", "Valid Until")) + ", COALESCE((SELECT string_agg(b.rolname, ', ' ORDER BY b.rolname) FROM pg_auth_members m JOIN pg_roles b ON b.oid = m.roleid WHERE m.member = r.oid), '') AS " + self.Alias(i18n.TrIn("singularity-database", "Member Of")) + " FROM pg_roles r WHERE r.rolname NOT LIKE 'pg\\_%' ORDER BY r.rolname"
         const got = self.Execute(sql, cells.NullList<DbValue>(), cancellable, -1) else fault { return .Err(fault) }
         return .Ok(got.Clone())
     }
 
     fn ListPrivileges(self, user String, cancellable streams.Cancellable) Result<QueryResult, values.Fault> {
+        streams.Settled<QueryResult>(cancellable, self.listPrivilegesWork(user, cancellable))
+    }
+
+    fn listPrivilegesWork(self, user String, cancellable streams.Cancellable) Result<QueryResult, values.Fault> {
         const sql = "SELECT " + ("lvl AS " + self.Alias(i18n.TrIn("singularity-database", "Level"))) + ", " + ("obj AS " + self.Alias(i18n.TrIn("singularity-database", "Object"))) + ", " + ("privs AS " + self.Alias(i18n.TrIn("singularity-database", "Privileges"))) + " FROM (SELECT 1 AS o, 'Database' AS lvl, datname::text AS obj, concat_ws(', ', CASE WHEN has_database_privilege($1::name, datname, 'CONNECT') THEN 'CONNECT' END, CASE WHEN has_database_privilege($1::name, datname, 'CREATE') THEN 'CREATE' END, CASE WHEN has_database_privilege($1::name, datname, 'TEMPORARY') THEN 'TEMPORARY' END) AS privs FROM pg_database WHERE datallowconn AND NOT datistemplate UNION ALL SELECT 2, 'Schema', nspname::text, concat_ws(', ', CASE WHEN has_schema_privilege($1::name, nspname, 'USAGE') THEN 'USAGE' END, CASE WHEN has_schema_privilege($1::name, nspname, 'CREATE') THEN 'CREATE' END) FROM pg_namespace WHERE nspname NOT LIKE 'pg\\_%' AND nspname <> 'information_schema' UNION ALL SELECT 3, 'Table', table_schema || '.' || table_name, string_agg(privilege_type, ', ' ORDER BY privilege_type) FROM information_schema.role_table_grants WHERE grantee = $1::text GROUP BY table_schema, table_name) p WHERE privs <> '' ORDER BY o, obj"
         const items = cells.Handles<DbValue>()
         items.Add(NewDbValueText(user))
@@ -2390,12 +2462,20 @@ struct PgEngine implements cells.Handle<PgEngine> {
     }
 
     fn ListActivity(self, cancellable streams.Cancellable) Result<QueryResult, values.Fault> {
+        streams.Settled<QueryResult>(cancellable, self.listActivityWork(cancellable))
+    }
+
+    fn listActivityWork(self, cancellable streams.Cancellable) Result<QueryResult, values.Fault> {
         const sql = "SELECT pid AS " + self.Alias(i18n.TrIn("singularity-database", "PID")) + ", usename AS " + self.Alias(i18n.TrIn("singularity-database", "User")) + ", datname AS " + self.Alias(i18n.TrIn("singularity-database", "Database")) + ", COALESCE(client_addr::text, 'local') AS " + self.Alias(i18n.TrIn("singularity-database", "Client")) + ", application_name AS " + self.Alias(i18n.TrIn("singularity-database", "Application")) + ", state AS " + self.Alias(i18n.TrIn("singularity-database", "State")) + ", query_start::text AS " + self.Alias(i18n.TrIn("singularity-database", "Started")) + ", COALESCE(wait_event_type || ': ' || wait_event, '') AS " + self.Alias(i18n.TrIn("singularity-database", "Waiting For")) + ", query AS " + self.Alias(i18n.TrIn("singularity-database", "Query")) + " FROM pg_stat_activity WHERE backend_type = 'client backend' ORDER BY query_start NULLS LAST"
         const got = self.Execute(sql, cells.NullList<DbValue>(), cancellable, -1) else fault { return .Err(fault) }
         return .Ok(got.Clone())
     }
 
     fn KillActivity(self, id String, wholeConnection bool, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        streams.Settled<bool>(cancellable, self.killActivityWork(id, wholeConnection, cancellable))
+    }
+
+    fn killActivityWork(self, id String, wholeConnection bool, cancellable streams.Cancellable) Result<bool, values.Fault> {
         var pid i64 = 0
         if !values.TryLong(id, &pid) {
             return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill1(i18n.TrIn("singularity-database", "\"%s\" is not a process number."), id)))

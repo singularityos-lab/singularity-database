@@ -744,6 +744,10 @@ struct PendingChanges implements cells.Handle<PendingChanges> {
     }
 
     fn VerifyUnchanged(self, e Engine, rows cells.List<Row>, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        streams.Settled<bool>(cancellable, self.verifyUnchangedWork(e, rows, cancellable))
+    }
+
+    fn verifyUnchangedWork(self, e Engine, rows cells.List<Row>, cancellable streams.Cancellable) Result<bool, values.Fault> {
         var sel = cells.Texts()
         for c in self.Columns().Items() {
             sel.Add(e.QuoteIdent(c))
@@ -776,6 +780,10 @@ struct PendingChanges implements cells.Handle<PendingChanges> {
     }
 
     fn Apply(self, e Engine, rows cells.List<Row>, cancellable streams.Cancellable) Result<i32, values.Fault> {
+        streams.Settled<i32>(cancellable, self.applyWork(e, rows, cancellable))
+    }
+
+    fn applyWork(self, e Engine, rows cells.List<Row>, cancellable streams.Cancellable) Result<i32, values.Fault> {
         const got = self.Statements(e, rows) else fault { return .Err(fault) }
         const list = got.Clone()
         if list.Size() == 0 return .Ok(0)
@@ -1157,6 +1165,10 @@ fn NewRemoteTransfer() RemoteTransfer {
 }
 
 fn RemoteTransferExportQuery(e Engine, sql String, dest platform.File, formatValue ExportFormat, target String, cancellable streams.Cancellable, progress Progress) Result<i64, values.Fault> {
+    streams.Settled<i64>(cancellable, remoteTransferExportQueryWork(e, sql, dest, formatValue, target, cancellable, progress))
+}
+
+fn remoteTransferExportQueryWork(e Engine, sql String, dest platform.File, formatValue ExportFormat, target String, cancellable streams.Cancellable, progress Progress) Result<i64, values.Fault> {
     const got = e.OpenCursor(sql, cells.NullList<DbValue>(), cancellable) else fault { return .Err(fault) }
     const cursor = got.Clone()
     const got2 = streams.ReplaceFile(cells.OrEmpty(dest.GetPath())) else fault { return .Err(fault) }
@@ -1211,6 +1223,10 @@ fn RemoteTransferExportQuery(e Engine, sql String, dest platform.File, formatVal
 }
 
 fn RemoteTransferExportTable(e Engine, schema String, table String, dest platform.File, formatValue ExportFormat, cancellable streams.Cancellable, progress Progress) Result<i64, values.Fault> {
+    streams.Settled<i64>(cancellable, remoteTransferExportTableWork(e, schema, table, dest, formatValue, cancellable, progress))
+}
+
+fn remoteTransferExportTableWork(e Engine, schema String, table String, dest platform.File, formatValue ExportFormat, cancellable streams.Cancellable, progress Progress) Result<i64, values.Fault> {
     const target = e.Qualified(schema, table)
     if formatValue == ExportFormat.Sql {
         const got = e.DescribeTable(schema, table, cancellable) else fault { return .Err(fault) }
@@ -1235,6 +1251,10 @@ fn RemoteTransferExportTable(e Engine, schema String, table String, dest platfor
 }
 
 fn RemoteTransferDumpSchema(e Engine, schema String, dest platform.File, withData bool, cancellable streams.Cancellable, progress Progress) Result<i64, values.Fault> {
+    streams.Settled<i64>(cancellable, remoteTransferDumpSchemaWork(e, schema, dest, withData, cancellable, progress))
+}
+
+fn remoteTransferDumpSchemaWork(e Engine, schema String, dest platform.File, withData bool, cancellable streams.Cancellable, progress Progress) Result<i64, values.Fault> {
     const got = e.ListObjects(schema, cancellable) else fault { return .Err(fault) }
     const objects = got.Clone()
     const got2 = streams.ReplaceFile(cells.OrEmpty(dest.GetPath())) else fault { return .Err(fault) }
@@ -1352,6 +1372,10 @@ fn RemoteTransferDependencyOrder(tables cells.List<TableInfo>) cells.List<TableI
 }
 
 fn RemoteTransferImportRows(e Engine, schema String, table String, data DataTable, targetColumns cells.List<String>, cancellable streams.Cancellable, progress Progress) Result<i64, values.Fault> {
+    streams.Settled<i64>(cancellable, remoteTransferImportRowsWork(e, schema, table, data, targetColumns, cancellable, progress))
+}
+
+fn remoteTransferImportRowsWork(e Engine, schema String, table String, data DataTable, targetColumns cells.List<String>, cancellable streams.Cancellable, progress Progress) Result<i64, values.Fault> {
     var names = cells.Texts()
     var src = cells.Ints()
     var i = 0
@@ -1455,6 +1479,10 @@ fn RemoteTransferImportRows(e Engine, schema String, table String, data DataTabl
 }
 
 fn RemoteTransferRunScript(e Engine, sql String, cancellable streams.Cancellable) Result<i64, values.Fault> {
+    streams.Settled<i64>(cancellable, remoteTransferRunScriptWork(e, sql, cancellable))
+}
+
+fn remoteTransferRunScriptWork(e Engine, sql String, cancellable streams.Cancellable) Result<i64, values.Fault> {
     var n i64 = 0
     const list = SqlScriptSplit(sql, e.Kind())
     var wrap = e.Kind() == EngineKind.Sqlite && list.Size() > 1
@@ -2239,6 +2267,10 @@ struct SshTunnel implements cells.Handle<SshTunnel> {
     }
 
     fn Start(self, c ConnectionConfig, password Option<String>, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        streams.Settled<bool>(cancellable, self.startWork(c, password, cancellable))
+    }
+
+    fn startWork(self, c ConnectionConfig, password Option<String>, cancellable streams.Cancellable) Result<bool, values.Fault> {
         if c.SshHost() == "" {
             return .Err(values.NewFault("Singularity.Apps.Database.RemoteError.CONNECT", i18n.TrIn("singularity-database", "Enter the SSH server.")))
         }
@@ -2446,6 +2478,10 @@ struct ClientSession implements cells.Handle<ClientSession> {
     fn SetSshExtraOptions(self, value cells.List<String>) void { self.cell.Edit(fn(&data clientSessionData) void capture(value) { data.sshExtraOptions = value.Clone() }) }
 
     fn Connect(self, password Option<String>, sshPassword Option<String>, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        streams.Settled<bool>(cancellable, self.connectWork(password, sshPassword, cancellable))
+    }
+
+    fn connectWork(self, password Option<String>, sshPassword Option<String>, cancellable streams.Cancellable) Result<bool, values.Fault> {
         const effective = self.Config().Copy()
         if self.Config().SshEnabled() && self.Config().Kind() != EngineKind.Sqlite {
             const t = NewSshTunnel()
@@ -2548,6 +2584,10 @@ fn NewClientSession(config ConnectionConfig) ClientSession {
 }
 
 fn ClientSessionTest(config ConnectionConfig, password Option<String>, sshPassword Option<String>, cancellable streams.Cancellable) Result<String, values.Fault> {
+    streams.Settled<String>(cancellable, clientSessionTestWork(config, password, sshPassword, cancellable))
+}
+
+fn clientSessionTestWork(config ConnectionConfig, password Option<String>, sshPassword Option<String>, cancellable streams.Cancellable) Result<String, values.Fault> {
     const s = NewClientSession(config)
     const timer = values.MonotonicMicros()
     const done = s.Connect(password, sshPassword, cancellable) else fault { return .Err(fault) }

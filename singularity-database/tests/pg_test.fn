@@ -665,7 +665,7 @@ fn PgRunE2e() Result<bool, values.Fault> {
             lastHash = rr.Get(1).TextValue()
         }
     }
-    PgOk(total == 100000 && sum == i64.From(values.MulI32(100000, 100001) / 2), "cursor streamed 100000 rows")
+    PgOk(total == 100000 && sum == i64.From(100000) * 100001 / 2, "cursor streamed 100000 rows")
     PgOk(batches == 15 && cells.IsText(lastHash, platform.ComputeForText(platform.ChecksumType.Md5, "100000")), "cursor batches and last row")
     const done9 = cursor.CloseAsync() else fault { return .Err(fault) }
     discard done9

@@ -1612,16 +1612,28 @@ struct Engine implements cells.Handle<Engine> {
     }
 
     fn BeginTransaction(self, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        streams.Settled<bool>(cancellable, self.beginTransactionWork(cancellable))
+    }
+
+    fn beginTransactionWork(self, cancellable streams.Cancellable) Result<bool, values.Fault> {
         const got = self.Execute("BEGIN", cells.NullList<DbValue>(), cancellable, -1) else fault { return .Err(fault) }
         .Ok(true)
     }
 
     fn Commit(self, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        streams.Settled<bool>(cancellable, self.commitWork(cancellable))
+    }
+
+    fn commitWork(self, cancellable streams.Cancellable) Result<bool, values.Fault> {
         const got = self.Execute("COMMIT", cells.NullList<DbValue>(), cancellable, -1) else fault { return .Err(fault) }
         .Ok(true)
     }
 
     fn Rollback(self, cancellable streams.Cancellable) Result<bool, values.Fault> {
+        streams.Settled<bool>(cancellable, self.rollbackWork(cancellable))
+    }
+
+    fn rollbackWork(self, cancellable streams.Cancellable) Result<bool, values.Fault> {
         const got = self.Execute("ROLLBACK", cells.NullList<DbValue>(), cancellable, -1) else fault { return .Err(fault) }
         .Ok(true)
     }

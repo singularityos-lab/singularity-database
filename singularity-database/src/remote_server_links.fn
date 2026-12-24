@@ -48,6 +48,10 @@ var serverLinksSystemSchemasKept cells.List<String> = cells.TextsOf(["pg_catalog
 fn ServerLinksSystemSchemas() cells.List<String> { serverLinksSystemSchemasKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
 
 fn ServerLinksSchemas(e Engine, cancellable streams.Cancellable) Result<cells.List<String>, values.Fault> {
+    streams.Settled<cells.List<String>>(cancellable, serverLinksSchemasWork(e, cancellable))
+}
+
+fn serverLinksSchemasWork(e Engine, cancellable streams.Cancellable) Result<cells.List<String>, values.Fault> {
     const result = cells.Texts()
     if e.Kind() == EngineKind.Sqlite {
         result.Add("main")
@@ -67,6 +71,10 @@ fn ServerLinksSchemas(e Engine, cancellable streams.Cancellable) Result<cells.Li
 }
 
 fn ServerLinksTables(e Engine, schema String, cancellable streams.Cancellable) Result<cells.List<String>, values.Fault> {
+    streams.Settled<cells.List<String>>(cancellable, serverLinksTablesWork(e, schema, cancellable))
+}
+
+fn serverLinksTablesWork(e Engine, schema String, cancellable streams.Cancellable) Result<cells.List<String>, values.Fault> {
     const result = cells.Texts()
     const got = e.ListObjects(schema, cancellable) else fault { return .Err(fault) }
     for o in got.Items() {
@@ -78,6 +86,10 @@ fn ServerLinksTables(e Engine, schema String, cancellable streams.Cancellable) R
 }
 
 fn ServerLinksFetch(e Engine, schema String, table String, cancellable streams.Cancellable) Result<ServerSnapshot, values.Fault> {
+    streams.Settled<ServerSnapshot>(cancellable, serverLinksFetchWork(e, schema, table, cancellable))
+}
+
+fn serverLinksFetchWork(e Engine, schema String, table String, cancellable streams.Cancellable) Result<ServerSnapshot, values.Fault> {
     const got = e.DescribeTable(schema, table, cancellable) else fault { return .Err(fault) }
     const info = got.Clone()
     const snap = NewServerSnapshot()
