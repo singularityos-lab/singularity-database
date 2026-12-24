@@ -290,3 +290,7 @@ endif
 
 install_data('data/capabilities/dev.sinty.Collab.Database1.ini',
   install_dir: get_option('datadir') / 'singularity' / 'capabilities')
+
+install_subdir('guide/C',
+  install_dir: get_option('datadir') / 'singularity' / 'help'
+)
