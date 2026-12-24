@@ -592,7 +592,10 @@ struct BandedEngine implements cells.Handle<BandedEngine> {
                     failure = .Some(fault)
                     break
                 }
-                if cancel return cells.Handles<LayoutPage>()
+                if cancel {
+                    self.SetScope(NoReportScope())
+                    return cells.Handles<LayoutPage>()
+                }
                 break
             }
         }
@@ -602,6 +605,7 @@ struct BandedEngine implements cells.Handle<BandedEngine> {
             self.SetTotalPages(firstPass)
             self.LayoutAll()
         }
+        self.SetScope(NoReportScope())
         return self.Pages()
     }
 
@@ -1204,6 +1208,7 @@ struct BandedEngine implements cells.Handle<BandedEngine> {
         if !rf.IsNull() && rf.Visible() {
             self.EmitSectionEmbedded(parent, rf, self.Rows().Size() - 1 if self.Rows().Size() > 0 else -1, 0, self.Rows().Size())
         }
+        self.SetScope(NoReportScope())
     }
 
     fn EmitSectionEmbedded(self, parent BandedEngine, sec ReportSection, row i32, a i32, b i32) void {

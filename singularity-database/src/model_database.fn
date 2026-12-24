@@ -2568,8 +2568,11 @@ struct Database implements cells.Handle<Database> {
     fn EnsureWatcher(self) void {
         if !self.Watcher().IsNull() return
         self.SetWatcher(NewChangeWatcher(self))
-        const owner = self.Clone()
-        discard self.Watcher().OnChanged(fn() void capture($owner) { discard owner.OnWatchChanged() })
+        const watched = self.Weak()
+        discard self.Watcher().OnChanged(fn() void capture($watched) {
+            const owner = watched.Get()
+            if !owner.IsNull() { discard owner.OnWatchChanged() }
+        })
     }
 
     fn StartChangeWatch(self, seconds u32) void {
