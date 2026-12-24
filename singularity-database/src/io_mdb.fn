@@ -1419,7 +1419,7 @@ fn MdbQueryBuilderHasFlag(r MdbQueryRow, mask i32) bool {
 fn MdbQueryBuilderNeedsQuote(s String) bool {
     for i in range(0, cells.Length(s), 1) {
         const c = cells.ByteAt(s, i)
-        if !(cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(c))) || c == 95) || i32.From(values.SmallOfU8(c)) >= 0x80 return true
+        if !(cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(c))) || c == 95) || c >= 0x80 return true
     }
     return false
 }

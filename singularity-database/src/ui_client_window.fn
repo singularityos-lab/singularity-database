@@ -1002,7 +1002,7 @@ struct ClientWindow implements cells.Handle<ClientWindow> {
         dlg.Content.Append(bar)
         dlg.Window.SetDefaultWidget(ok)
         dlg.OpenDialog()
-        discard pw.Row.GrabFocus()
+        discard pw.Entry.GrabFocus()
     }
 
     fn OnConnected(self) void {

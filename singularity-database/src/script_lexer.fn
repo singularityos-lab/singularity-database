@@ -284,9 +284,9 @@ fn ScriptLexerTokenize(source String) Result<cells.List<SToken>, values.Fault> {
             i = j
             continue
         }
-        if cells.IsLetter(values.UintOfI8(values.SmallOfU8(c))) || c == 95 || i32.From(values.SmallOfU8(c)) >= 0x80 {
+        if cells.IsLetter(values.UintOfI8(values.SmallOfU8(c))) || c == 95 || c >= 0x80 {
             var j = i
-            while j < n && (cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(source, j)))) || cells.ByteAt(source, j) == 95 || i32.From(values.SmallOfU8(cells.ByteAt(source, j))) >= 0x80) {
+            while j < n && (cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(source, j)))) || cells.ByteAt(source, j) == 95 || cells.ByteAt(source, j) >= 0x80) {
                 j += 1
             }
             const word = cells.Substring(source, i, j - i)

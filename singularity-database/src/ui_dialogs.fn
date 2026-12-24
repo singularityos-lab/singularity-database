@@ -313,7 +313,7 @@ fn DialogsNewTable(win DatabaseWindow) void {
         return true
     }), false)
     dlg.OpenDialog()
-    discard name.Row.GrabFocus()
+    discard name.Entry.GrabFocus()
 }
 
 fn DialogsAddField(win DatabaseWindow, table String, before Option<String>) void {
@@ -433,7 +433,7 @@ fn DialogsAddField(win DatabaseWindow, table String, before Option<String>) void
         return true
     }), false)
     dlg.OpenDialog()
-    discard name.Row.GrabFocus()
+    discard name.Entry.GrabFocus()
 }
 
 fn DialogsRenameField(win DatabaseWindow, table String, field String) void {
@@ -498,7 +498,7 @@ fn DialogsRenameField(win DatabaseWindow, table String, field String) void {
         return true
     }), false)
     dlg.OpenDialog()
-    discard name.Row.GrabFocus()
+    discard name.Entry.GrabFocus()
 }
 
 fn DialogsDeleteField(win DatabaseWindow, table String, field String) void {
@@ -631,7 +631,7 @@ fn DialogsRenameObject(win DatabaseWindow, kind String, name String) void {
         return true
     }), false)
     dlg.OpenDialog()
-    discard entry.Row.GrabFocus()
+    discard entry.Entry.GrabFocus()
 }
 
 fn DialogsKindLabel(kind String) String {

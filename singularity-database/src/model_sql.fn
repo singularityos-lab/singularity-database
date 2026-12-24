@@ -223,11 +223,11 @@ fn SqlUnquoteString(s String) String {
 }
 
 fn SqlIdentStart(c u8) bool {
-    return cells.IsLetter(values.UintOfI8(values.SmallOfU8(c))) || c == 95 || i32.From(values.SmallOfU8(c)) >= 0x80
+    return cells.IsLetter(values.UintOfI8(values.SmallOfU8(c))) || c == 95 || c >= 0x80
 }
 
 fn SqlIdentChar(c u8) bool {
-    return cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(c))) || c == 95 || c == 36 || i32.From(values.SmallOfU8(c)) >= 0x80
+    return cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(c))) || c == 95 || c == 36 || c >= 0x80
 }
 
 fn SqlTokenize(sql String, keepSpace bool) cells.List<Token> {

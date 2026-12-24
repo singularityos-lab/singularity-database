@@ -518,7 +518,7 @@ fn ClientDialogsNewTable(win ClientWindow) void {
         })
     }), false)
     dlg.OpenDialog()
-    discard name.Row.GrabFocus()
+    discard name.Entry.GrabFocus()
 }
 
 fn ClientDialogsCreateTable(win ClientWindow, sql String, name String) void {

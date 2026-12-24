@@ -313,9 +313,9 @@ fn AccessSqlTokenize(sql String) cells.List<AToken> {
             i = j
             continue
         }
-        if cells.IsLetter(values.UintOfI8(values.SmallOfU8(c))) || c == 95 || i32.From(values.SmallOfU8(c)) >= 0x80 {
+        if cells.IsLetter(values.UintOfI8(values.SmallOfU8(c))) || c == 95 || c >= 0x80 {
             var j = i
-            while j < n && (cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(sql, j)))) || cells.ByteAt(sql, j) == 95 || i32.From(values.SmallOfU8(cells.ByteAt(sql, j))) >= 0x80) {
+            while j < n && (cells.IsAlphanumeric(values.UintOfI8(values.SmallOfU8(cells.ByteAt(sql, j)))) || cells.ByteAt(sql, j) == 95 || cells.ByteAt(sql, j) >= 0x80) {
                 j += 1
             }
             const w = cells.Substring(sql, i, j - i)
