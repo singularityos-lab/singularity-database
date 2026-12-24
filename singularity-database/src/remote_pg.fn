@@ -914,11 +914,10 @@ struct PgEngine implements cells.Handle<PgEngine> {
 
     fn Release(self) void {
         self.SetBusy(false)
+        if self.Waiters().Size() == 0 return
         const w = self.Waiters().RemoveAt(0)
-        if !w.IsNull() {
-            const resume = w.Callback().Clone()
-            discard sit.AddIdle(200, fn() bool capture($resume) { resume.Call() })
-        }
+        const resume = w.Callback().Clone()
+        discard sit.AddIdle(200, fn() bool capture($resume) { resume.Call() })
     }
 
     fn Send(self, data values.Octets) Result<bool, values.Fault> {

@@ -1246,6 +1246,7 @@ fn PgMain() i32 {
             }
             None: {}
         }
+        fibers.Yield()
         loop2.Quit()
     })
     loop.Run()

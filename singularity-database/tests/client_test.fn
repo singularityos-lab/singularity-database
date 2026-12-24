@@ -2018,6 +2018,7 @@ fn ClientMain(args cells.List<String>) i32 {
             }
             None: {}
         }
+        fibers.Yield()
         loop2.Quit()
     })
     loop.Run()
