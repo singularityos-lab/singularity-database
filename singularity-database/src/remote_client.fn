@@ -6,6 +6,7 @@ import sinty.i18n
 import sinty.jsondoc
 import sinty.numeric
 import sinty.platform
+import sinty.scan
 import sinty.streams
 import sinty.values
 import sit.gio
@@ -402,7 +403,7 @@ fn SqlScriptIsDestructive(sql String) bool {
 }
 
 struct editStatementData {
-    sql String
+    sql scan.Text
     params cells.List<DbValue>
 }
 
@@ -417,37 +418,37 @@ struct EditStatement implements cells.Handle<EditStatement> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Sql(self) String { cells.Read(self.cell, fn(data editStatementData) String { strings.Copy(data.sql) }) }
+    fn Sql(self) scan.Text { cells.Read(self.cell, fn(data editStatementData) scan.Text { data.sql.Clone() }) }
 
-    fn SetSql(self, value String) void { self.cell.Edit(fn(&data editStatementData) void capture(value) { data.sql = strings.Copy(value) }) }
+    fn SetSql(self, value String) void { self.cell.Edit(fn(&data editStatementData) void capture(value) { data.sql = scan.NewText(strings.Copy(value)) }) }
 
     fn Params(self) cells.List<DbValue> { cells.Read(self.cell, fn(data editStatementData) cells.List<DbValue> { data.params.Clone() }) }
 
     fn SetParams(self, value cells.List<DbValue>) void { self.cell.Edit(fn(&data editStatementData) void capture(value) { data.params = value.Clone() }) }
 
     fn Preview(self, e Engine) String {
-        if self.Params().Size() == 0 return self.Sql()
+        if self.Params().Size() == 0 return self.Sql().Substring(0, -1)
         const sb = cells.NewWriter()
         var p = 0
         var i = 0
-        while i < cells.Length(self.Sql()) {
-            if e.Kind() == EngineKind.Postgresql && cells.ByteAt(self.Sql(), i) == 36 && i + 1 < cells.Length(self.Sql()) && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(self.Sql(), i + 1)))) {
+        while i < self.Sql().Len() {
+            if e.Kind() == EngineKind.Postgresql && self.Sql().ByteAt(i) == 36 && i + 1 < self.Sql().Len() && cells.IsDigit(values.UintOfI8(values.SmallOfU8(self.Sql().ByteAt(i + 1)))) {
                 var j = i + 1
-                while j < cells.Length(self.Sql()) && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(self.Sql(), j)))) {
+                while j < self.Sql().Len() && cells.IsDigit(values.UintOfI8(values.SmallOfU8(self.Sql().ByteAt(j)))) {
                     j += 1
                 }
-                const idx = numeric.ParseInt(cells.Substring(self.Sql(), i + 1, j - i - 1)) - 1
+                const idx = numeric.ParseInt(self.Sql().Substring(i + 1, j - i - 1)) - 1
                 sb.Append(e.Literal(self.Params().At(idx)) if idx >= 0 && idx < self.Params().Size() else "NULL")
                 i = j
                 continue
             }
-            if e.Kind() != EngineKind.Postgresql && cells.ByteAt(self.Sql(), i) == 63 {
+            if e.Kind() != EngineKind.Postgresql && self.Sql().ByteAt(i) == 63 {
                 sb.Append(e.Literal(self.Params().At(p)) if p < self.Params().Size() else "NULL")
                 p += 1
                 i += 1
                 continue
             }
-            sb.Append(values.ByteText(cells.ByteAt(self.Sql(), i)))
+            sb.Append(values.ByteText(self.Sql().ByteAt(i)))
             i += 1
         }
         return sb.Text()
@@ -459,7 +460,7 @@ fn NoEditStatement() EditStatement { EditStatement { cell = cells.NullCell<editS
 fn editStatementFields() editStatementData {
 
     editStatementData {
-        sql = ""
+        sql = scan.NewText("")
         params = cells.NullList<DbValue>()
     }
 }
@@ -797,16 +798,16 @@ struct PendingChanges implements cells.Handle<PendingChanges> {
             }
             discard done2
             for st in list.Items() {
-                const got2 = e.Execute(st.Sql(), st.Params(), cancellable, -1) else fault {
+                const got2 = e.Execute(st.Sql().Substring(0, -1), st.Params(), cancellable, -1) else fault {
                     failure = .Some(fault)
                     break
                 }
                 const r = got2.Clone()
-                if r.Affected() == 0 && !strings.StartsWith(st.Sql(), "INSERT") {
+                if r.Affected() == 0 && !strings.StartsWith(st.Sql().Substring(0, 6), "INSERT") {
                     failure = .Some(values.NewFault("Singularity.Apps.Database.RemoteError.CONFLICT", i18n.TrIn("singularity-database", "A row changed or disappeared on the server before it could be saved. Reload the data and try again.")))
                     break
                 }
-                if r.Affected() > 1 && !strings.StartsWith(st.Sql(), "INSERT") {
+                if r.Affected() > 1 && !strings.StartsWith(st.Sql().Substring(0, 6), "INSERT") {
                     failure = .Some(values.NewFault("Singularity.Apps.Database.RemoteError.SERVER", i18n.Fill1(i18n.TrIn("singularity-database", "The change would affect %lld rows instead of one, so it was not saved."), format.I64(r.Affected()))))
                     break
                 }
