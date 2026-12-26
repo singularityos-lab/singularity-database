@@ -9,10 +9,11 @@ import sinty.numeric
 import sinty.values
 import sit
 import std.format
+import std.shared
 import std.text as strings
 
 struct savedData {
-    run fn(String) void
+    run shared.Shared<fn(String) void>
 }
 
 struct Saved implements cells.Handle<Saved> {
@@ -26,14 +27,15 @@ struct Saved implements cells.Handle<Saved> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, code String) void { self.cell.With(fn(data savedData) void capture(code) { runSaved(data.run, code) }) }
+    fn Call(self, code String) void {
+        const held = cells.Read(self.cell, fn(data savedData) shared.Shared<fn(String) void> { data.run.Clone() })
+        held.With(fn(run fn(String) void) void capture(code) { run(code) })
+    }
 }
 
 fn NoSaved() Saved { Saved { cell = cells.NullCell<savedData>() } }
 
-fn NewSaved($run fn(String) void) Saved { Saved { cell = cells.NewCell<savedData>(savedData { run = run }) } }
-
-fn runSaved(call fn(String) void, code String) void { call(code) }
+fn NewSaved($run fn(String) void) Saved { Saved { cell = cells.NewCell<savedData>(savedData { run = shared.New<fn(String) void>($run) }) } }
 
 struct codeDialogData {
     made bool
@@ -146,7 +148,7 @@ fn CodeDialogShow(win DatabaseWindow, title String, code String, jumpTo Option<S
 }
 
 struct condFormatDialogDoneData {
-    run fn(cells.List<CondRule>) void
+    run shared.Shared<fn(cells.List<CondRule>) void>
 }
 
 struct CondFormatDialogDone implements cells.Handle<CondFormatDialogDone> {
@@ -160,14 +162,15 @@ struct CondFormatDialogDone implements cells.Handle<CondFormatDialogDone> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, rules cells.List<CondRule>) void { self.cell.With(fn(data condFormatDialogDoneData) void capture(rules) { runCondFormatDialogDone(data.run, rules) }) }
+    fn Call(self, rules cells.List<CondRule>) void {
+        const held = cells.Read(self.cell, fn(data condFormatDialogDoneData) shared.Shared<fn(cells.List<CondRule>) void> { data.run.Clone() })
+        held.With(fn(run fn(cells.List<CondRule>) void) void capture(rules) { run(rules) })
+    }
 }
 
 fn NoCondFormatDialogDone() CondFormatDialogDone { CondFormatDialogDone { cell = cells.NullCell<condFormatDialogDoneData>() } }
 
-fn NewCondFormatDialogDone($run fn(cells.List<CondRule>) void) CondFormatDialogDone { CondFormatDialogDone { cell = cells.NewCell<condFormatDialogDoneData>(condFormatDialogDoneData { run = run }) } }
-
-fn runCondFormatDialogDone(call fn(cells.List<CondRule>) void, rules cells.List<CondRule>) void { call(rules) }
+fn NewCondFormatDialogDone($run fn(cells.List<CondRule>) void) CondFormatDialogDone { CondFormatDialogDone { cell = cells.NewCell<condFormatDialogDoneData>(condFormatDialogDoneData { run = shared.New<fn(cells.List<CondRule>) void>($run) }) } }
 
 struct condFormatDialogData {
     made bool

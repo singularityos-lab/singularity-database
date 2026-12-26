@@ -8,6 +8,7 @@ import sinty.platform
 import sinty.sqlite
 import sinty.values
 import std.format
+import std.shared
 import std.text as strings
 
 struct undoEntryData {
@@ -163,7 +164,7 @@ fn NewSnapshot() Snapshot {
 }
 
 struct designOpData {
-    run fn() Result<bool, values.Fault>
+    run shared.Shared<fn() Result<bool, values.Fault>>
 }
 
 struct DesignOp implements cells.Handle<DesignOp> {
@@ -177,14 +178,18 @@ struct DesignOp implements cells.Handle<DesignOp> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) Result<bool, values.Fault> { cells.Read(self.cell, fn(data designOpData) Result<bool, values.Fault> { runDesignOp(data.run) }) }
+    fn Call(self) Result<bool, values.Fault> {
+        const held = cells.Read(self.cell, fn(data designOpData) shared.Shared<fn() Result<bool, values.Fault>> { data.run.Clone() })
+        var given Option<Result<bool, values.Fault>> = .None
+        held.With(fn(run fn() Result<bool, values.Fault>) void capture(&given) { given = .Some(run()) })
+        const answer = given else { panic("a call without an answer") }
+        answer
+    }
 }
 
 fn NoDesignOp() DesignOp { DesignOp { cell = cells.NullCell<designOpData>() } }
 
-fn NewDesignOp($run fn() Result<bool, values.Fault>) DesignOp { DesignOp { cell = cells.NewCell<designOpData>(designOpData { run = run }) } }
-
-fn runDesignOp(call fn() Result<bool, values.Fault>) Result<bool, values.Fault> { call() }
+fn NewDesignOp($run fn() Result<bool, values.Fault>) DesignOp { DesignOp { cell = cells.NewCell<designOpData>(designOpData { run = shared.New<fn() Result<bool, values.Fault>>($run) }) } }
 
 struct weakDatabase {
     cell cells.Weak<databaseData>

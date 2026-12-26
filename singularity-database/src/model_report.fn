@@ -9,6 +9,7 @@ import sinty.platform
 import sinty.values
 import sit
 import std.format
+import std.shared
 import std.text as strings
 
 enum ReportLayoutKind {
@@ -308,7 +309,7 @@ fn ItemKindOf(value i32) ItemKind {
 }
 
 struct measureFuncData {
-    run fn(String, TextRole, f64, f64) f64
+    run shared.Shared<fn(String, TextRole, f64, f64) f64>
 }
 
 struct MeasureFunc implements cells.Handle<MeasureFunc> {
@@ -322,17 +323,21 @@ struct MeasureFunc implements cells.Handle<MeasureFunc> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, text String, role TextRole, width f64, scale f64) f64 { cells.Read(self.cell, fn(data measureFuncData) f64 capture(text, role, width, scale) { runMeasureFunc(data.run, text, role, width, scale) }) }
+    fn Call(self, text String, role TextRole, width f64, scale f64) f64 {
+        const held = cells.Read(self.cell, fn(data measureFuncData) shared.Shared<fn(String, TextRole, f64, f64) f64> { data.run.Clone() })
+        var given Option<f64> = .None
+        held.With(fn(run fn(String, TextRole, f64, f64) f64) void capture(text, role, width, scale, &given) { given = .Some(run(text, role, width, scale)) })
+        const answer = given else { panic("a call without an answer") }
+        answer
+    }
 }
 
 fn NoMeasureFunc() MeasureFunc { MeasureFunc { cell = cells.NullCell<measureFuncData>() } }
 
-fn NewMeasureFunc($run fn(String, TextRole, f64, f64) f64) MeasureFunc { MeasureFunc { cell = cells.NewCell<measureFuncData>(measureFuncData { run = run }) } }
-
-fn runMeasureFunc(call fn(String, TextRole, f64, f64) f64, text String, role TextRole, width f64, scale f64) f64 { call(text, role, width, scale) }
+fn NewMeasureFunc($run fn(String, TextRole, f64, f64) f64) MeasureFunc { MeasureFunc { cell = cells.NewCell<measureFuncData>(measureFuncData { run = shared.New<fn(String, TextRole, f64, f64) f64>($run) }) } }
 
 struct paramSupplierData {
-    run fn(String) DbValue
+    run shared.Shared<fn(String) DbValue>
 }
 
 struct ParamSupplier implements cells.Handle<ParamSupplier> {
@@ -346,14 +351,18 @@ struct ParamSupplier implements cells.Handle<ParamSupplier> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, name String) DbValue { cells.Read(self.cell, fn(data paramSupplierData) DbValue capture(name) { runParamSupplier(data.run, name) }) }
+    fn Call(self, name String) DbValue {
+        const held = cells.Read(self.cell, fn(data paramSupplierData) shared.Shared<fn(String) DbValue> { data.run.Clone() })
+        var given Option<DbValue> = .None
+        held.With(fn(run fn(String) DbValue) void capture(name, &given) { given = .Some(run(name)) })
+        const answer = given else { panic("a call without an answer") }
+        answer
+    }
 }
 
 fn NoParamSupplier() ParamSupplier { ParamSupplier { cell = cells.NullCell<paramSupplierData>() } }
 
-fn NewParamSupplier($run fn(String) DbValue) ParamSupplier { ParamSupplier { cell = cells.NewCell<paramSupplierData>(paramSupplierData { run = run }) } }
-
-fn runParamSupplier(call fn(String) DbValue, name String) DbValue { call(name) }
+fn NewParamSupplier($run fn(String) DbValue) ParamSupplier { ParamSupplier { cell = cells.NewCell<paramSupplierData>(paramSupplierData { run = shared.New<fn(String) DbValue>($run) }) } }
 
 struct reportColumnData {
     field String

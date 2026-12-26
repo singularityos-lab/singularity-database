@@ -9,6 +9,7 @@ import sinty.platform
 import sinty.values
 import sit
 import std.format
+import std.shared
 import std.text as strings
 
 struct fieldControlData {
@@ -1876,7 +1877,7 @@ fn FormPagePropertyName(v SValue) String {
 }
 
 struct filterByFormApplyData {
-    run fn(String) void
+    run shared.Shared<fn(String) void>
 }
 
 struct FilterByFormApply implements cells.Handle<FilterByFormApply> {
@@ -1890,17 +1891,18 @@ struct FilterByFormApply implements cells.Handle<FilterByFormApply> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, where String) void { self.cell.With(fn(data filterByFormApplyData) void capture(where) { runFilterByFormApply(data.run, where) }) }
+    fn Call(self, where String) void {
+        const held = cells.Read(self.cell, fn(data filterByFormApplyData) shared.Shared<fn(String) void> { data.run.Clone() })
+        held.With(fn(run fn(String) void) void capture(where) { run(where) })
+    }
 }
 
 fn NoFilterByFormApply() FilterByFormApply { FilterByFormApply { cell = cells.NullCell<filterByFormApplyData>() } }
 
-fn NewFilterByFormApply($run fn(String) void) FilterByFormApply { FilterByFormApply { cell = cells.NewCell<filterByFormApplyData>(filterByFormApplyData { run = run }) } }
-
-fn runFilterByFormApply(call fn(String) void, where String) void { call(where) }
+fn NewFilterByFormApply($run fn(String) void) FilterByFormApply { FilterByFormApply { cell = cells.NewCell<filterByFormApplyData>(filterByFormApplyData { run = shared.New<fn(String) void>($run) }) } }
 
 struct filterByFormCallbackData {
-    run fn() void
+    run shared.Shared<fn() void>
 }
 
 struct FilterByFormCallback implements cells.Handle<FilterByFormCallback> {
@@ -1914,14 +1916,15 @@ struct FilterByFormCallback implements cells.Handle<FilterByFormCallback> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data filterByFormCallbackData) void { runFilterByFormCallback(data.run) }) }
+    fn Call(self) void {
+        const held = cells.Read(self.cell, fn(data filterByFormCallbackData) shared.Shared<fn() void> { data.run.Clone() })
+        held.With(fn(run fn() void) void { run() })
+    }
 }
 
 fn NoFilterByFormCallback() FilterByFormCallback { FilterByFormCallback { cell = cells.NullCell<filterByFormCallbackData>() } }
 
-fn NewFilterByFormCallback($run fn() void) FilterByFormCallback { FilterByFormCallback { cell = cells.NewCell<filterByFormCallbackData>(filterByFormCallbackData { run = run }) } }
-
-fn runFilterByFormCallback(call fn() void) void { call() }
+fn NewFilterByFormCallback($run fn() void) FilterByFormCallback { FilterByFormCallback { cell = cells.NewCell<filterByFormCallbackData>(filterByFormCallbackData { run = shared.New<fn() void>($run) }) } }
 
 struct filterByFormData {
     made bool

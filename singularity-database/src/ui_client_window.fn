@@ -13,6 +13,7 @@ import sinty.streams
 import sinty.values
 import sit
 import std.format
+import std.shared
 import std.text as strings
 
 struct clientTabData {
@@ -347,7 +348,7 @@ fn ClientTabSpacer(bar sit.Box) sit.WidgetRef {
 }
 
 struct clientWindowCallbackData {
-    run fn() void
+    run shared.Shared<fn() void>
 }
 
 struct ClientWindowCallback implements cells.Handle<ClientWindowCallback> {
@@ -361,14 +362,15 @@ struct ClientWindowCallback implements cells.Handle<ClientWindowCallback> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data clientWindowCallbackData) void { runClientWindowCallback(data.run) }) }
+    fn Call(self) void {
+        const held = cells.Read(self.cell, fn(data clientWindowCallbackData) shared.Shared<fn() void> { data.run.Clone() })
+        held.With(fn(run fn() void) void { run() })
+    }
 }
 
 fn NoClientWindowCallback() ClientWindowCallback { ClientWindowCallback { cell = cells.NullCell<clientWindowCallbackData>() } }
 
-fn NewClientWindowCallback($run fn() void) ClientWindowCallback { ClientWindowCallback { cell = cells.NewCell<clientWindowCallbackData>(clientWindowCallbackData { run = run }) } }
-
-fn runClientWindowCallback(call fn() void) void { call() }
+fn NewClientWindowCallback($run fn() void) ClientWindowCallback { ClientWindowCallback { cell = cells.NewCell<clientWindowCallbackData>(clientWindowCallbackData { run = shared.New<fn() void>($run) }) } }
 
 struct weakClientWindow {
     native Option<sinty.AppWindow>

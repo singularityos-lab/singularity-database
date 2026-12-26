@@ -12,10 +12,11 @@ import sinty.values
 import sit
 import sit.gio
 import std.format
+import std.shared
 import std.text as strings
 
 struct expressionBuilderDoneData {
-    run fn(String) void
+    run shared.Shared<fn(String) void>
 }
 
 struct ExpressionBuilderDone implements cells.Handle<ExpressionBuilderDone> {
@@ -29,14 +30,15 @@ struct ExpressionBuilderDone implements cells.Handle<ExpressionBuilderDone> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, expression String) void { self.cell.With(fn(data expressionBuilderDoneData) void capture(expression) { runExpressionBuilderDone(data.run, expression) }) }
+    fn Call(self, expression String) void {
+        const held = cells.Read(self.cell, fn(data expressionBuilderDoneData) shared.Shared<fn(String) void> { data.run.Clone() })
+        held.With(fn(run fn(String) void) void capture(expression) { run(expression) })
+    }
 }
 
 fn NoExpressionBuilderDone() ExpressionBuilderDone { ExpressionBuilderDone { cell = cells.NullCell<expressionBuilderDoneData>() } }
 
-fn NewExpressionBuilderDone($run fn(String) void) ExpressionBuilderDone { ExpressionBuilderDone { cell = cells.NewCell<expressionBuilderDoneData>(expressionBuilderDoneData { run = run }) } }
-
-fn runExpressionBuilderDone(call fn(String) void, expression String) void { call(expression) }
+fn NewExpressionBuilderDone($run fn(String) void) ExpressionBuilderDone { ExpressionBuilderDone { cell = cells.NewCell<expressionBuilderDoneData>(expressionBuilderDoneData { run = shared.New<fn(String) void>($run) }) } }
 
 struct expressionBuilderData {
     made bool
@@ -216,7 +218,7 @@ fn ExpressionBuilderShow(win DatabaseWindow, fieldsOf TableDef, current String, 
 }
 
 struct passwordGivenData {
-    run fn(String) void
+    run shared.Shared<fn(String) void>
 }
 
 struct PasswordGiven implements cells.Handle<PasswordGiven> {
@@ -230,14 +232,15 @@ struct PasswordGiven implements cells.Handle<PasswordGiven> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, password String) void { self.cell.With(fn(data passwordGivenData) void capture(password) { runPasswordGiven(data.run, password) }) }
+    fn Call(self, password String) void {
+        const held = cells.Read(self.cell, fn(data passwordGivenData) shared.Shared<fn(String) void> { data.run.Clone() })
+        held.With(fn(run fn(String) void) void capture(password) { run(password) })
+    }
 }
 
 fn NoPasswordGiven() PasswordGiven { PasswordGiven { cell = cells.NullCell<passwordGivenData>() } }
 
-fn NewPasswordGiven($run fn(String) void) PasswordGiven { PasswordGiven { cell = cells.NewCell<passwordGivenData>(passwordGivenData { run = run }) } }
-
-fn runPasswordGiven(call fn(String) void, password String) void { call(password) }
+fn NewPasswordGiven($run fn(String) void) PasswordGiven { PasswordGiven { cell = cells.NewCell<passwordGivenData>(passwordGivenData { run = shared.New<fn(String) void>($run) }) } }
 
 struct toolDialogsData {
     made bool

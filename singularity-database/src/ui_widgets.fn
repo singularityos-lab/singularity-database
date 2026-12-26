@@ -4,10 +4,11 @@ import sinty
 import sinty.cells
 import sinty.values
 import sit
+import std.shared
 import std.text as strings
 
 struct textChangedData {
-    run fn(String) void
+    run shared.Shared<fn(String) void>
 }
 
 struct TextChanged implements cells.Handle<TextChanged> {
@@ -21,17 +22,18 @@ struct TextChanged implements cells.Handle<TextChanged> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, text String) void { self.cell.With(fn(data textChangedData) void capture(text) { runTextChanged(data.run, text) }) }
+    fn Call(self, text String) void {
+        const held = cells.Read(self.cell, fn(data textChangedData) shared.Shared<fn(String) void> { data.run.Clone() })
+        held.With(fn(run fn(String) void) void capture(text) { run(text) })
+    }
 }
 
 fn NoTextChanged() TextChanged { TextChanged { cell = cells.NullCell<textChangedData>() } }
 
-fn NewTextChanged($run fn(String) void) TextChanged { TextChanged { cell = cells.NewCell<textChangedData>(textChangedData { run = run }) } }
-
-fn runTextChanged(call fn(String) void, text String) void { call(text) }
+fn NewTextChanged($run fn(String) void) TextChanged { TextChanged { cell = cells.NewCell<textChangedData>(textChangedData { run = shared.New<fn(String) void>($run) }) } }
 
 struct boolChangedData {
-    run fn(bool) void
+    run shared.Shared<fn(bool) void>
 }
 
 struct BoolChanged implements cells.Handle<BoolChanged> {
@@ -45,17 +47,18 @@ struct BoolChanged implements cells.Handle<BoolChanged> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, valueValue bool) void { self.cell.With(fn(data boolChangedData) void capture(valueValue) { runBoolChanged(data.run, valueValue) }) }
+    fn Call(self, valueValue bool) void {
+        const held = cells.Read(self.cell, fn(data boolChangedData) shared.Shared<fn(bool) void> { data.run.Clone() })
+        held.With(fn(run fn(bool) void) void capture(valueValue) { run(valueValue) })
+    }
 }
 
 fn NoBoolChanged() BoolChanged { BoolChanged { cell = cells.NullCell<boolChangedData>() } }
 
-fn NewBoolChanged($run fn(bool) void) BoolChanged { BoolChanged { cell = cells.NewCell<boolChangedData>(boolChangedData { run = run }) } }
-
-fn runBoolChanged(call fn(bool) void, valueValue bool) void { call(valueValue) }
+fn NewBoolChanged($run fn(bool) void) BoolChanged { BoolChanged { cell = cells.NewCell<boolChangedData>(boolChangedData { run = shared.New<fn(bool) void>($run) }) } }
 
 struct numberChangedData {
-    run fn(f64) void
+    run shared.Shared<fn(f64) void>
 }
 
 struct NumberChanged implements cells.Handle<NumberChanged> {
@@ -69,17 +72,18 @@ struct NumberChanged implements cells.Handle<NumberChanged> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, valueValue f64) void { self.cell.With(fn(data numberChangedData) void capture(valueValue) { runNumberChanged(data.run, valueValue) }) }
+    fn Call(self, valueValue f64) void {
+        const held = cells.Read(self.cell, fn(data numberChangedData) shared.Shared<fn(f64) void> { data.run.Clone() })
+        held.With(fn(run fn(f64) void) void capture(valueValue) { run(valueValue) })
+    }
 }
 
 fn NoNumberChanged() NumberChanged { NumberChanged { cell = cells.NullCell<numberChangedData>() } }
 
-fn NewNumberChanged($run fn(f64) void) NumberChanged { NumberChanged { cell = cells.NewCell<numberChangedData>(numberChangedData { run = run }) } }
-
-fn runNumberChanged(call fn(f64) void, valueValue f64) void { call(valueValue) }
+fn NewNumberChanged($run fn(f64) void) NumberChanged { NumberChanged { cell = cells.NewCell<numberChangedData>(numberChangedData { run = shared.New<fn(f64) void>($run) }) } }
 
 struct choiceChangedData {
-    run fn(i32, String) void
+    run shared.Shared<fn(i32, String) void>
 }
 
 struct ChoiceChanged implements cells.Handle<ChoiceChanged> {
@@ -93,17 +97,18 @@ struct ChoiceChanged implements cells.Handle<ChoiceChanged> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, index i32, valueValue String) void { self.cell.With(fn(data choiceChangedData) void capture(index, valueValue) { runChoiceChanged(data.run, index, valueValue) }) }
+    fn Call(self, index i32, valueValue String) void {
+        const held = cells.Read(self.cell, fn(data choiceChangedData) shared.Shared<fn(i32, String) void> { data.run.Clone() })
+        held.With(fn(run fn(i32, String) void) void capture(index, valueValue) { run(index, valueValue) })
+    }
 }
 
 fn NoChoiceChanged() ChoiceChanged { ChoiceChanged { cell = cells.NullCell<choiceChangedData>() } }
 
-fn NewChoiceChanged($run fn(i32, String) void) ChoiceChanged { ChoiceChanged { cell = cells.NewCell<choiceChangedData>(choiceChangedData { run = run }) } }
-
-fn runChoiceChanged(call fn(i32, String) void, index i32, valueValue String) void { call(index, valueValue) }
+fn NewChoiceChanged($run fn(i32, String) void) ChoiceChanged { ChoiceChanged { cell = cells.NewCell<choiceChangedData>(choiceChangedData { run = shared.New<fn(i32, String) void>($run) }) } }
 
 struct clickedData {
-    run fn() void
+    run shared.Shared<fn() void>
 }
 
 struct Clicked implements cells.Handle<Clicked> {
@@ -117,14 +122,15 @@ struct Clicked implements cells.Handle<Clicked> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data clickedData) void { runClicked(data.run) }) }
+    fn Call(self) void {
+        const held = cells.Read(self.cell, fn(data clickedData) shared.Shared<fn() void> { data.run.Clone() })
+        held.With(fn(run fn() void) void { run() })
+    }
 }
 
 fn NoClicked() Clicked { Clicked { cell = cells.NullCell<clickedData>() } }
 
-fn NewClicked($run fn() void) Clicked { Clicked { cell = cells.NewCell<clickedData>(clickedData { run = run }) } }
-
-fn runClicked(call fn() void) void { call() }
+fn NewClicked($run fn() void) Clicked { Clicked { cell = cells.NewCell<clickedData>(clickedData { run = shared.New<fn() void>($run) }) } }
 
 struct propertySheetData {
     grid Option<sit.Grid>

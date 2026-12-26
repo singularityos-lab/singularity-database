@@ -9,6 +9,7 @@ import sinty.platform
 import sinty.values
 import sit
 import std.format
+import std.shared
 import std.text as strings
 
 struct datasheetViewCellMenu {
@@ -28,7 +29,7 @@ struct datasheetViewAttachmentRequested {
 }
 
 struct recordLockerData {
-    run fn(String, i64) bool
+    run shared.Shared<fn(String, i64) bool>
 }
 
 struct RecordLocker implements cells.Handle<RecordLocker> {
@@ -42,17 +43,21 @@ struct RecordLocker implements cells.Handle<RecordLocker> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, table String, rowid i64) bool { cells.Read(self.cell, fn(data recordLockerData) bool capture(table, rowid) { runRecordLocker(data.run, table, rowid) }) }
+    fn Call(self, table String, rowid i64) bool {
+        const held = cells.Read(self.cell, fn(data recordLockerData) shared.Shared<fn(String, i64) bool> { data.run.Clone() })
+        var given Option<bool> = .None
+        held.With(fn(run fn(String, i64) bool) void capture(table, rowid, &given) { given = .Some(run(table, rowid)) })
+        const answer = given else { panic("a call without an answer") }
+        answer
+    }
 }
 
 fn NoRecordLocker() RecordLocker { RecordLocker { cell = cells.NullCell<recordLockerData>() } }
 
-fn NewRecordLocker($run fn(String, i64) bool) RecordLocker { RecordLocker { cell = cells.NewCell<recordLockerData>(recordLockerData { run = run }) } }
-
-fn runRecordLocker(call fn(String, i64) bool, table String, rowid i64) bool { call(table, rowid) }
+fn NewRecordLocker($run fn(String, i64) bool) RecordLocker { RecordLocker { cell = cells.NewCell<recordLockerData>(recordLockerData { run = shared.New<fn(String, i64) bool>($run) }) } }
 
 struct recordUnlockerData {
-    run fn(String, i64) void
+    run shared.Shared<fn(String, i64) void>
 }
 
 struct RecordUnlocker implements cells.Handle<RecordUnlocker> {
@@ -66,14 +71,15 @@ struct RecordUnlocker implements cells.Handle<RecordUnlocker> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, table String, rowid i64) void { self.cell.With(fn(data recordUnlockerData) void capture(table, rowid) { runRecordUnlocker(data.run, table, rowid) }) }
+    fn Call(self, table String, rowid i64) void {
+        const held = cells.Read(self.cell, fn(data recordUnlockerData) shared.Shared<fn(String, i64) void> { data.run.Clone() })
+        held.With(fn(run fn(String, i64) void) void capture(table, rowid) { run(table, rowid) })
+    }
 }
 
 fn NoRecordUnlocker() RecordUnlocker { RecordUnlocker { cell = cells.NullCell<recordUnlockerData>() } }
 
-fn NewRecordUnlocker($run fn(String, i64) void) RecordUnlocker { RecordUnlocker { cell = cells.NewCell<recordUnlockerData>(recordUnlockerData { run = run }) } }
-
-fn runRecordUnlocker(call fn(String, i64) void, table String, rowid i64) void { call(table, rowid) }
+fn NewRecordUnlocker($run fn(String, i64) void) RecordUnlocker { RecordUnlocker { cell = cells.NewCell<recordUnlockerData>(recordUnlockerData { run = shared.New<fn(String, i64) void>($run) }) } }
 
 enum Drag {
     None

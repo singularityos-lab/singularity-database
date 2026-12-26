@@ -11,10 +11,11 @@ import sinty.values
 import sit
 import sit.gio
 import std.format
+import std.shared
 import std.text as strings
 
 struct applyData {
-    run fn() bool
+    run shared.Shared<fn() bool>
 }
 
 struct Apply implements cells.Handle<Apply> {
@@ -28,17 +29,21 @@ struct Apply implements cells.Handle<Apply> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) bool { cells.Read(self.cell, fn(data applyData) bool { runApply(data.run) }) }
+    fn Call(self) bool {
+        const held = cells.Read(self.cell, fn(data applyData) shared.Shared<fn() bool> { data.run.Clone() })
+        var given Option<bool> = .None
+        held.With(fn(run fn() bool) void capture(&given) { given = .Some(run()) })
+        const answer = given else { panic("a call without an answer") }
+        answer
+    }
 }
 
 fn NoApply() Apply { Apply { cell = cells.NullCell<applyData>() } }
 
-fn NewApply($run fn() bool) Apply { Apply { cell = cells.NewCell<applyData>(applyData { run = run }) } }
-
-fn runApply(call fn() bool) bool { call() }
+fn NewApply($run fn() bool) Apply { Apply { cell = cells.NewCell<applyData>(applyData { run = shared.New<fn() bool>($run) }) } }
 
 struct sourceChosenData {
-    run fn(String, FormLayout) void
+    run shared.Shared<fn(String, FormLayout) void>
 }
 
 struct SourceChosen implements cells.Handle<SourceChosen> {
@@ -52,17 +57,18 @@ struct SourceChosen implements cells.Handle<SourceChosen> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, source String, layout FormLayout) void { self.cell.With(fn(data sourceChosenData) void capture(source, layout) { runSourceChosen(data.run, source, layout) }) }
+    fn Call(self, source String, layout FormLayout) void {
+        const held = cells.Read(self.cell, fn(data sourceChosenData) shared.Shared<fn(String, FormLayout) void> { data.run.Clone() })
+        held.With(fn(run fn(String, FormLayout) void) void capture(source, layout) { run(source, layout) })
+    }
 }
 
 fn NoSourceChosen() SourceChosen { SourceChosen { cell = cells.NullCell<sourceChosenData>() } }
 
-fn NewSourceChosen($run fn(String, FormLayout) void) SourceChosen { SourceChosen { cell = cells.NewCell<sourceChosenData>(sourceChosenData { run = run }) } }
-
-fn runSourceChosen(call fn(String, FormLayout) void, source String, layout FormLayout) void { call(source, layout) }
+fn NewSourceChosen($run fn(String, FormLayout) void) SourceChosen { SourceChosen { cell = cells.NewCell<sourceChosenData>(sourceChosenData { run = shared.New<fn(String, FormLayout) void>($run) }) } }
 
 struct indexChosenData {
-    run fn(IndexDef) void
+    run shared.Shared<fn(IndexDef) void>
 }
 
 struct IndexChosen implements cells.Handle<IndexChosen> {
@@ -76,17 +82,18 @@ struct IndexChosen implements cells.Handle<IndexChosen> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, index IndexDef) void { self.cell.With(fn(data indexChosenData) void capture(index) { runIndexChosen(data.run, index) }) }
+    fn Call(self, index IndexDef) void {
+        const held = cells.Read(self.cell, fn(data indexChosenData) shared.Shared<fn(IndexDef) void> { data.run.Clone() })
+        held.With(fn(run fn(IndexDef) void) void capture(index) { run(index) })
+    }
 }
 
 fn NoIndexChosen() IndexChosen { IndexChosen { cell = cells.NullCell<indexChosenData>() } }
 
-fn NewIndexChosen($run fn(IndexDef) void) IndexChosen { IndexChosen { cell = cells.NewCell<indexChosenData>(indexChosenData { run = run }) } }
-
-fn runIndexChosen(call fn(IndexDef) void, index IndexDef) void { call(index) }
+fn NewIndexChosen($run fn(IndexDef) void) IndexChosen { IndexChosen { cell = cells.NewCell<indexChosenData>(indexChosenData { run = shared.New<fn(IndexDef) void>($run) }) } }
 
 struct nameChosenData {
-    run fn(String) bool
+    run shared.Shared<fn(String) bool>
 }
 
 struct NameChosen implements cells.Handle<NameChosen> {
@@ -100,14 +107,18 @@ struct NameChosen implements cells.Handle<NameChosen> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, name String) bool { cells.Read(self.cell, fn(data nameChosenData) bool capture(name) { runNameChosen(data.run, name) }) }
+    fn Call(self, name String) bool {
+        const held = cells.Read(self.cell, fn(data nameChosenData) shared.Shared<fn(String) bool> { data.run.Clone() })
+        var given Option<bool> = .None
+        held.With(fn(run fn(String) bool) void capture(name, &given) { given = .Some(run(name)) })
+        const answer = given else { panic("a call without an answer") }
+        answer
+    }
 }
 
 fn NoNameChosen() NameChosen { NameChosen { cell = cells.NullCell<nameChosenData>() } }
 
-fn NewNameChosen($run fn(String) bool) NameChosen { NameChosen { cell = cells.NewCell<nameChosenData>(nameChosenData { run = run }) } }
-
-fn runNameChosen(call fn(String) bool, name String) bool { call(name) }
+fn NewNameChosen($run fn(String) bool) NameChosen { NameChosen { cell = cells.NewCell<nameChosenData>(nameChosenData { run = shared.New<fn(String) bool>($run) }) } }
 
 struct dialogsData {
     made bool

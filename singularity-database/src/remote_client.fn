@@ -11,6 +11,7 @@ import sinty.streams
 import sinty.values
 import sit.gio
 import std.format
+import std.shared
 import std.text as strings
 
 enum ExportFormat {
@@ -1107,7 +1108,7 @@ fn ResultWriterNamesOf(cols cells.List<ColumnMeta>) cells.List<String> {
 }
 
 struct progressData {
-    run fn(i64) void
+    run shared.Shared<fn(i64) void>
 }
 
 struct Progress implements cells.Handle<Progress> {
@@ -1121,14 +1122,15 @@ struct Progress implements cells.Handle<Progress> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, rows i64) void { self.cell.With(fn(data progressData) void capture(rows) { runProgress(data.run, rows) }) }
+    fn Call(self, rows i64) void {
+        const held = cells.Read(self.cell, fn(data progressData) shared.Shared<fn(i64) void> { data.run.Clone() })
+        held.With(fn(run fn(i64) void) void capture(rows) { run(rows) })
+    }
 }
 
 fn NoProgress() Progress { Progress { cell = cells.NullCell<progressData>() } }
 
-fn NewProgress($run fn(i64) void) Progress { Progress { cell = cells.NewCell<progressData>(progressData { run = run }) } }
-
-fn runProgress(call fn(i64) void, rows i64) void { call(rows) }
+fn NewProgress($run fn(i64) void) Progress { Progress { cell = cells.NewCell<progressData>(progressData { run = shared.New<fn(i64) void>($run) }) } }
 
 struct remoteTransferData {
     made bool

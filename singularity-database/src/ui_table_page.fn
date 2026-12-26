@@ -9,10 +9,11 @@ import sinty.numeric
 import sinty.values
 import sit
 import std.format
+import std.shared
 import std.text as strings
 
 struct tablePageClickData {
-    run fn() void
+    run shared.Shared<fn() void>
 }
 
 struct TablePageClick implements cells.Handle<TablePageClick> {
@@ -26,14 +27,15 @@ struct TablePageClick implements cells.Handle<TablePageClick> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data tablePageClickData) void { runTablePageClick(data.run) }) }
+    fn Call(self) void {
+        const held = cells.Read(self.cell, fn(data tablePageClickData) shared.Shared<fn() void> { data.run.Clone() })
+        held.With(fn(run fn() void) void { run() })
+    }
 }
 
 fn NoTablePageClick() TablePageClick { TablePageClick { cell = cells.NullCell<tablePageClickData>() } }
 
-fn NewTablePageClick($run fn() void) TablePageClick { TablePageClick { cell = cells.NewCell<tablePageClickData>(tablePageClickData { run = run }) } }
-
-fn runTablePageClick(call fn() void) void { call() }
+fn NewTablePageClick($run fn() void) TablePageClick { TablePageClick { cell = cells.NewCell<tablePageClickData>(tablePageClickData { run = shared.New<fn() void>($run) }) } }
 
 struct weakTablePage {
     base weakObjectPage
@@ -1570,7 +1572,7 @@ fn TablePageChildrenOf(w sit.WidgetRef) cells.List<sit.WidgetRef> {
 }
 
 struct filterPopoverCallbackData {
-    run fn() void
+    run shared.Shared<fn() void>
 }
 
 struct FilterPopoverCallback implements cells.Handle<FilterPopoverCallback> {
@@ -1584,14 +1586,15 @@ struct FilterPopoverCallback implements cells.Handle<FilterPopoverCallback> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data filterPopoverCallbackData) void { runFilterPopoverCallback(data.run) }) }
+    fn Call(self) void {
+        const held = cells.Read(self.cell, fn(data filterPopoverCallbackData) shared.Shared<fn() void> { data.run.Clone() })
+        held.With(fn(run fn() void) void { run() })
+    }
 }
 
 fn NoFilterPopoverCallback() FilterPopoverCallback { FilterPopoverCallback { cell = cells.NullCell<filterPopoverCallbackData>() } }
 
-fn NewFilterPopoverCallback($run fn() void) FilterPopoverCallback { FilterPopoverCallback { cell = cells.NewCell<filterPopoverCallbackData>(filterPopoverCallbackData { run = run }) } }
-
-fn runFilterPopoverCallback(call fn() void) void { call() }
+fn NewFilterPopoverCallback($run fn() void) FilterPopoverCallback { FilterPopoverCallback { cell = cells.NewCell<filterPopoverCallbackData>(filterPopoverCallbackData { run = shared.New<fn() void>($run) }) } }
 
 struct filterPopoverData {
     page TablePage

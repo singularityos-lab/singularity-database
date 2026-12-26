@@ -9,10 +9,11 @@ import sinty.numeric
 import sinty.values
 import sit
 import std.format
+import std.shared
 import std.text as strings
 
 struct transferDialogsCallbackData {
-    run fn() void
+    run shared.Shared<fn() void>
 }
 
 struct TransferDialogsCallback implements cells.Handle<TransferDialogsCallback> {
@@ -26,14 +27,15 @@ struct TransferDialogsCallback implements cells.Handle<TransferDialogsCallback> 
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data transferDialogsCallbackData) void { runTransferDialogsCallback(data.run) }) }
+    fn Call(self) void {
+        const held = cells.Read(self.cell, fn(data transferDialogsCallbackData) shared.Shared<fn() void> { data.run.Clone() })
+        held.With(fn(run fn() void) void { run() })
+    }
 }
 
 fn NoTransferDialogsCallback() TransferDialogsCallback { TransferDialogsCallback { cell = cells.NullCell<transferDialogsCallbackData>() } }
 
-fn NewTransferDialogsCallback($run fn() void) TransferDialogsCallback { TransferDialogsCallback { cell = cells.NewCell<transferDialogsCallbackData>(transferDialogsCallbackData { run = run }) } }
-
-fn runTransferDialogsCallback(call fn() void) void { call() }
+fn NewTransferDialogsCallback($run fn() void) TransferDialogsCallback { TransferDialogsCallback { cell = cells.NewCell<transferDialogsCallbackData>(transferDialogsCallbackData { run = shared.New<fn() void>($run) }) } }
 
 struct transferDialogsData {
     made bool

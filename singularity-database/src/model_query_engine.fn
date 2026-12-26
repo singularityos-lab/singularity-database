@@ -7,10 +7,11 @@ import sinty.numeric
 import sinty.platform
 import sinty.values
 import std.format
+import std.shared
 import std.text as strings
 
 struct paramResolverData {
-    run fn(String) DbValue
+    run shared.Shared<fn(String) DbValue>
 }
 
 struct ParamResolver implements cells.Handle<ParamResolver> {
@@ -24,14 +25,18 @@ struct ParamResolver implements cells.Handle<ParamResolver> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, name String) DbValue { cells.Read(self.cell, fn(data paramResolverData) DbValue capture(name) { runParamResolver(data.run, name) }) }
+    fn Call(self, name String) DbValue {
+        const held = cells.Read(self.cell, fn(data paramResolverData) shared.Shared<fn(String) DbValue> { data.run.Clone() })
+        var given Option<DbValue> = .None
+        held.With(fn(run fn(String) DbValue) void capture(name, &given) { given = .Some(run(name)) })
+        const answer = given else { panic("a call without an answer") }
+        answer
+    }
 }
 
 fn NoParamResolver() ParamResolver { ParamResolver { cell = cells.NullCell<paramResolverData>() } }
 
-fn NewParamResolver($run fn(String) DbValue) ParamResolver { ParamResolver { cell = cells.NewCell<paramResolverData>(paramResolverData { run = run }) } }
-
-fn runParamResolver(call fn(String) DbValue, name String) DbValue { call(name) }
+fn NewParamResolver($run fn(String) DbValue) ParamResolver { ParamResolver { cell = cells.NewCell<paramResolverData>(paramResolverData { run = shared.New<fn(String) DbValue>($run) }) } }
 
 struct queryParamData {
     name String

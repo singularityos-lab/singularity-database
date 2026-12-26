@@ -6,6 +6,7 @@ import sinty.numeric
 import sinty.platform
 import sinty.values
 import std.format
+import std.shared
 import std.text as strings
 
 enum SSignal {
@@ -41,7 +42,7 @@ fn SSignalOf(value i32) SSignal {
 }
 
 struct macroHookData {
-    run fn(String) Result<bool, values.Fault>
+    run shared.Shared<fn(String) Result<bool, values.Fault>>
 }
 
 struct MacroHook implements cells.Handle<MacroHook> {
@@ -55,14 +56,18 @@ struct MacroHook implements cells.Handle<MacroHook> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, name String) Result<bool, values.Fault> { cells.Read(self.cell, fn(data macroHookData) Result<bool, values.Fault> capture(name) { runMacroHook(data.run, name) }) }
+    fn Call(self, name String) Result<bool, values.Fault> {
+        const held = cells.Read(self.cell, fn(data macroHookData) shared.Shared<fn(String) Result<bool, values.Fault>> { data.run.Clone() })
+        var given Option<Result<bool, values.Fault>> = .None
+        held.With(fn(run fn(String) Result<bool, values.Fault>) void capture(name, &given) { given = .Some(run(name)) })
+        const answer = given else { panic("a call without an answer") }
+        answer
+    }
 }
 
 fn NoMacroHook() MacroHook { MacroHook { cell = cells.NullCell<macroHookData>() } }
 
-fn NewMacroHook($run fn(String) Result<bool, values.Fault>) MacroHook { MacroHook { cell = cells.NewCell<macroHookData>(macroHookData { run = run }) } }
-
-fn runMacroHook(call fn(String) Result<bool, values.Fault>, name String) Result<bool, values.Fault> { call(name) }
+fn NewMacroHook($run fn(String) Result<bool, values.Fault>) MacroHook { MacroHook { cell = cells.NewCell<macroHookData>(macroHookData { run = shared.New<fn(String) Result<bool, values.Fault>>($run) }) } }
 
 struct sVarData {
     value SValue

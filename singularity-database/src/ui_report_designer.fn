@@ -9,10 +9,11 @@ import sinty.numeric
 import sinty.values
 import sit
 import std.format
+import std.shared
 import std.text as strings
 
 struct textSetData {
-    run fn(String) void
+    run shared.Shared<fn(String) void>
 }
 
 struct TextSet implements cells.Handle<TextSet> {
@@ -26,14 +27,15 @@ struct TextSet implements cells.Handle<TextSet> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, t String) void { self.cell.With(fn(data textSetData) void capture(t) { runTextSet(data.run, t) }) }
+    fn Call(self, t String) void {
+        const held = cells.Read(self.cell, fn(data textSetData) shared.Shared<fn(String) void> { data.run.Clone() })
+        held.With(fn(run fn(String) void) void capture(t) { run(t) })
+    }
 }
 
 fn NoTextSet() TextSet { TextSet { cell = cells.NullCell<textSetData>() } }
 
-fn NewTextSet($run fn(String) void) TextSet { TextSet { cell = cells.NewCell<textSetData>(textSetData { run = run }) } }
-
-fn runTextSet(call fn(String) void, t String) void { call(t) }
+fn NewTextSet($run fn(String) void) TextSet { TextSet { cell = cells.NewCell<textSetData>(textSetData { run = shared.New<fn(String) void>($run) }) } }
 
 struct reportDesignerData {
     page weakReportPage

@@ -9,6 +9,7 @@ import sinty.numeric
 import sinty.values
 import sit
 import sit.gio
+import std.shared
 import std.text as strings
 
 struct dbHostData {
@@ -552,7 +553,7 @@ fn QueryWhereExtract(sql String) String {
 }
 
 struct doneData {
-    run fn(cells.List<QueryParam>) void
+    run shared.Shared<fn(cells.List<QueryParam>) void>
 }
 
 struct Done implements cells.Handle<Done> {
@@ -566,14 +567,15 @@ struct Done implements cells.Handle<Done> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, valuesValue cells.List<QueryParam>) void { self.cell.With(fn(data doneData) void capture(valuesValue) { runDone(data.run, valuesValue) }) }
+    fn Call(self, valuesValue cells.List<QueryParam>) void {
+        const held = cells.Read(self.cell, fn(data doneData) shared.Shared<fn(cells.List<QueryParam>) void> { data.run.Clone() })
+        held.With(fn(run fn(cells.List<QueryParam>) void) void capture(valuesValue) { run(valuesValue) })
+    }
 }
 
 fn NoDone() Done { Done { cell = cells.NullCell<doneData>() } }
 
-fn NewDone($run fn(cells.List<QueryParam>) void) Done { Done { cell = cells.NewCell<doneData>(doneData { run = run }) } }
-
-fn runDone(call fn(cells.List<QueryParam>) void, valuesValue cells.List<QueryParam>) void { call(valuesValue) }
+fn NewDone($run fn(cells.List<QueryParam>) void) Done { Done { cell = cells.NewCell<doneData>(doneData { run = shared.New<fn(cells.List<QueryParam>) void>($run) }) } }
 
 struct paramPromptData {
     made bool

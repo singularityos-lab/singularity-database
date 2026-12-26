@@ -13,11 +13,12 @@ import sinty.values
 import sit
 import sit.gio as gio
 import std.format
+import std.shared
 import std.text as strings
 import texts
 
 struct wireEndData {
-    cut fn() void
+    cut shared.Shared<fn() void>
 }
 
 /// How to end a connection, or something to run again.
@@ -28,10 +29,13 @@ struct wireEnd {
 
     fn Same(self, other wireEnd) bool { self.cell.Same(other.cell) }
 
-    fn Run(self) void { cells.Read(self.cell, fn(data wireEndData) void { runWireEnd(data.cut) }) }
+    fn Run(self) void {
+        const held = cells.Read(self.cell, fn(data wireEndData) shared.Shared<fn() void> { data.cut.Clone() })
+        held.With(fn(run fn() void) void { run() })
+    }
 }
 
-fn newWireEnd($cut fn() void) wireEnd { wireEnd { cell = cells.NewCell<wireEndData>(wireEndData { cut = cut }) } }
+fn newWireEnd($cut fn() void) wireEnd { wireEnd { cell = cells.NewCell<wireEndData>(wireEndData { cut = shared.New<fn() void>($cut) }) } }
 
 /// The connections of a view that a later one with the same name replaces.
 struct Wires {
@@ -64,8 +68,6 @@ struct Wires {
 }
 
 fn newWires() Wires { Wires { items = cells.TextMap<wireEnd>(fn(value wireEnd) wireEnd { value.Clone() }) } }
-
-fn runWireEnd(cut fn() void) void { cut() }
 
 /// A widget that a scrolled window scrolls through its own adjustments.
 fn scrollingWidget() sit.WidgetRef {

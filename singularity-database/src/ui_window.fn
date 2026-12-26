@@ -16,6 +16,7 @@ import sinty.values
 import sit
 import sit.gio
 import std.format
+import std.shared
 import std.text as strings
 
 struct weakObjectPage {
@@ -571,7 +572,7 @@ fn objectPageFields() objectPageData {
 }
 
 struct databaseWindowCallbackData {
-    run fn() void
+    run shared.Shared<fn() void>
 }
 
 struct DatabaseWindowCallback implements cells.Handle<DatabaseWindowCallback> {
@@ -585,17 +586,18 @@ struct DatabaseWindowCallback implements cells.Handle<DatabaseWindowCallback> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data databaseWindowCallbackData) void { runDatabaseWindowCallback(data.run) }) }
+    fn Call(self) void {
+        const held = cells.Read(self.cell, fn(data databaseWindowCallbackData) shared.Shared<fn() void> { data.run.Clone() })
+        held.With(fn(run fn() void) void { run() })
+    }
 }
 
 fn NoDatabaseWindowCallback() DatabaseWindowCallback { DatabaseWindowCallback { cell = cells.NullCell<databaseWindowCallbackData>() } }
 
-fn NewDatabaseWindowCallback($run fn() void) DatabaseWindowCallback { DatabaseWindowCallback { cell = cells.NewCell<databaseWindowCallbackData>(databaseWindowCallbackData { run = run }) } }
-
-fn runDatabaseWindowCallback(call fn() void) void { call() }
+fn NewDatabaseWindowCallback($run fn() void) DatabaseWindowCallback { DatabaseWindowCallback { cell = cells.NewCell<databaseWindowCallbackData>(databaseWindowCallbackData { run = shared.New<fn() void>($run) }) } }
 
 struct passErrorData {
-    run fn(String) void
+    run shared.Shared<fn(String) void>
 }
 
 struct PassError implements cells.Handle<PassError> {
@@ -609,17 +611,18 @@ struct PassError implements cells.Handle<PassError> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, message String) void { self.cell.With(fn(data passErrorData) void capture(message) { runPassError(data.run, message) }) }
+    fn Call(self, message String) void {
+        const held = cells.Read(self.cell, fn(data passErrorData) shared.Shared<fn(String) void> { data.run.Clone() })
+        held.With(fn(run fn(String) void) void capture(message) { run(message) })
+    }
 }
 
 fn NoPassError() PassError { PassError { cell = cells.NullCell<passErrorData>() } }
 
-fn NewPassError($run fn(String) void) PassError { PassError { cell = cells.NewCell<passErrorData>(passErrorData { run = run }) } }
-
-fn runPassError(call fn(String) void, message String) void { call(message) }
+fn NewPassError($run fn(String) void) PassError { PassError { cell = cells.NewCell<passErrorData>(passErrorData { run = shared.New<fn(String) void>($run) }) } }
 
 struct actData {
-    run fn() void
+    run shared.Shared<fn() void>
 }
 
 struct Act implements cells.Handle<Act> {
@@ -633,14 +636,15 @@ struct Act implements cells.Handle<Act> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data actData) void { runAct(data.run) }) }
+    fn Call(self) void {
+        const held = cells.Read(self.cell, fn(data actData) shared.Shared<fn() void> { data.run.Clone() })
+        held.With(fn(run fn() void) void { run() })
+    }
 }
 
 fn NoAct() Act { Act { cell = cells.NullCell<actData>() } }
 
-fn NewAct($run fn() void) Act { Act { cell = cells.NewCell<actData>(actData { run = run }) } }
-
-fn runAct(call fn() void) void { call() }
+fn NewAct($run fn() void) Act { Act { cell = cells.NewCell<actData>(actData { run = shared.New<fn() void>($run) }) } }
 
 struct weakDatabaseWindow {
     native Option<sinty.AppWindow>

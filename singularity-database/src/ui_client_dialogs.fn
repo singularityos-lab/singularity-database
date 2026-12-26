@@ -10,10 +10,11 @@ import sinty.streams
 import sinty.values
 import sit
 import std.format
+import std.shared
 import std.text as strings
 
 struct actionData {
-    run fn() void
+    run shared.Shared<fn() void>
 }
 
 struct Action implements cells.Handle<Action> {
@@ -27,14 +28,15 @@ struct Action implements cells.Handle<Action> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data actionData) void { runAction(data.run) }) }
+    fn Call(self) void {
+        const held = cells.Read(self.cell, fn(data actionData) shared.Shared<fn() void> { data.run.Clone() })
+        held.With(fn(run fn() void) void { run() })
+    }
 }
 
 fn NoAction() Action { Action { cell = cells.NullCell<actionData>() } }
 
-fn NewAction($run fn() void) Action { Action { cell = cells.NewCell<actionData>(actionData { run = run }) } }
-
-fn runAction(call fn() void) void { call() }
+fn NewAction($run fn() void) Action { Action { cell = cells.NewCell<actionData>(actionData { run = shared.New<fn() void>($run) }) } }
 
 struct clientDialogsData {
     made bool

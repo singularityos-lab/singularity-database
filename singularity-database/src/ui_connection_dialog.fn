@@ -9,10 +9,11 @@ import sinty.streams
 import sinty.values
 import sit
 import std.format
+import std.shared
 import std.text as strings
 
 struct connectData {
-    run fn(ConnectionConfig, Option<String>, Option<String>) void
+    run shared.Shared<fn(ConnectionConfig, Option<String>, Option<String>) void>
 }
 
 struct Connect implements cells.Handle<Connect> {
@@ -26,17 +27,18 @@ struct Connect implements cells.Handle<Connect> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, config ConnectionConfig, password Option<String>, sshPassword Option<String>) void { self.cell.With(fn(data connectData) void capture(config, password, sshPassword) { runConnect(data.run, config, password, sshPassword) }) }
+    fn Call(self, config ConnectionConfig, password Option<String>, sshPassword Option<String>) void {
+        const held = cells.Read(self.cell, fn(data connectData) shared.Shared<fn(ConnectionConfig, Option<String>, Option<String>) void> { data.run.Clone() })
+        held.With(fn(run fn(ConnectionConfig, Option<String>, Option<String>) void) void capture(config, password, sshPassword) { run(config, password, sshPassword) })
+    }
 }
 
 fn NoConnect() Connect { Connect { cell = cells.NullCell<connectData>() } }
 
-fn NewConnect($run fn(ConnectionConfig, Option<String>, Option<String>) void) Connect { Connect { cell = cells.NewCell<connectData>(connectData { run = run }) } }
-
-fn runConnect(call fn(ConnectionConfig, Option<String>, Option<String>) void, config ConnectionConfig, password Option<String>, sshPassword Option<String>) void { call(config, password, sshPassword) }
+fn NewConnect($run fn(ConnectionConfig, Option<String>, Option<String>) void) Connect { Connect { cell = cells.NewCell<connectData>(connectData { run = shared.New<fn(ConnectionConfig, Option<String>, Option<String>) void>($run) }) } }
 
 struct pathChosenData {
-    run fn(String) void
+    run shared.Shared<fn(String) void>
 }
 
 struct PathChosen implements cells.Handle<PathChosen> {
@@ -50,14 +52,15 @@ struct PathChosen implements cells.Handle<PathChosen> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, path String) void { self.cell.With(fn(data pathChosenData) void capture(path) { runPathChosen(data.run, path) }) }
+    fn Call(self, path String) void {
+        const held = cells.Read(self.cell, fn(data pathChosenData) shared.Shared<fn(String) void> { data.run.Clone() })
+        held.With(fn(run fn(String) void) void capture(path) { run(path) })
+    }
 }
 
 fn NoPathChosen() PathChosen { PathChosen { cell = cells.NullCell<pathChosenData>() } }
 
-fn NewPathChosen($run fn(String) void) PathChosen { PathChosen { cell = cells.NewCell<pathChosenData>(pathChosenData { run = run }) } }
-
-fn runPathChosen(call fn(String) void, path String) void { call(path) }
+fn NewPathChosen($run fn(String) void) PathChosen { PathChosen { cell = cells.NewCell<pathChosenData>(pathChosenData { run = shared.New<fn(String) void>($run) }) } }
 
 struct connectionDialogData {
     dlg Option<sinty.AppDialog>

@@ -8,6 +8,7 @@ import sinty.platform
 import sinty.values
 import sit
 import std.format
+import std.shared
 import std.text as strings
 
 struct stylingData {
@@ -1545,7 +1546,7 @@ fn NewFormObject(viewValue FormView) FormObject {
 }
 
 struct clickData {
-    run fn() void
+    run shared.Shared<fn() void>
 }
 
 struct Click implements cells.Handle<Click> {
@@ -1559,14 +1560,15 @@ struct Click implements cells.Handle<Click> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data clickData) void { runClick(data.run) }) }
+    fn Call(self) void {
+        const held = cells.Read(self.cell, fn(data clickData) shared.Shared<fn() void> { data.run.Clone() })
+        held.With(fn(run fn() void) void { run() })
+    }
 }
 
 fn NoClick() Click { Click { cell = cells.NullCell<clickData>() } }
 
-fn NewClick($run fn() void) Click { Click { cell = cells.NewCell<clickData>(clickData { run = run }) } }
-
-fn runClick(call fn() void) void { call() }
+fn NewClick($run fn() void) Click { Click { cell = cells.NewCell<clickData>(clickData { run = shared.New<fn() void>($run) }) } }
 
 struct weakFormView {
     native Option<sit.Box>
