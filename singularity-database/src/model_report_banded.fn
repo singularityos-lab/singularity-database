@@ -253,7 +253,7 @@ fn NewSpanAggregates(def TableDef, rows cells.List<Row>, start i32, end i32) Spa
 }
 
 struct reportScopeData {
-    engine BandedEngine
+    engine weakBandedEngine
     row Row
     values cells.Map<String, SValue>
 }
@@ -270,9 +270,9 @@ struct ReportScope implements cells.Handle<ReportScope> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Engine(self) BandedEngine { cells.Read(self.cell, fn(data reportScopeData) BandedEngine { data.engine.Clone() }) }
+    fn Engine(self) BandedEngine { cells.Read(self.cell, fn(data reportScopeData) BandedEngine { data.engine.Get() }) }
 
-    fn SetEngine(self, value BandedEngine) void { self.cell.Edit(fn(&data reportScopeData) void capture(value) { data.engine = value.Clone() }) }
+    fn SetEngine(self, value BandedEngine) void { self.cell.Edit(fn(&data reportScopeData) void capture(value) { data.engine = value.Weak() }) }
 
     fn Row(self) Row { cells.Read(self.cell, fn(data reportScopeData) Row { data.row.Clone() }) }
 
@@ -317,7 +317,7 @@ fn NoReportScope() ReportScope { ReportScope { base = NoScriptObject() cell = ce
 fn reportScopeFields() reportScopeData {
 
     reportScopeData {
-        engine = NoBandedEngine()
+        engine = NoBandedEngine().Weak()
         row = NoRow()
         values = cells.TextMap<SValue>(fn(value SValue) SValue { value.Clone() })
     }
@@ -442,6 +442,8 @@ struct bandedEngineData {
 
 struct BandedEngine implements cells.Handle<BandedEngine> {
     cell cells.Cell<bandedEngineData>
+
+    fn Weak(self) weakBandedEngine { weakBandedEngine { cell = self.cell.Weak() } }
 
     fn Clone(self) BandedEngine { BandedEngine { cell = self.cell.Clone() } }
 
@@ -1224,6 +1226,14 @@ struct BandedEngine implements cells.Handle<BandedEngine> {
         parent.SetY(self.Y())
         parent.SetPageHasContent(true)
     }
+}
+
+struct weakBandedEngine {
+    cell cells.Weak<bandedEngineData>
+
+    fn Clone(self) weakBandedEngine { weakBandedEngine { cell = self.cell.Clone() } }
+
+    fn Get(self) BandedEngine { BandedEngine { cell = self.cell.Get() } }
 }
 
 fn NoBandedEngine() BandedEngine { BandedEngine { cell = cells.NullCell<bandedEngineData>() } }
