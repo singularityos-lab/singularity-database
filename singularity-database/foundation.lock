@@ -10,7 +10,7 @@ package gvdb 0.1.0 sha256:3ead2e71848fea0c353acf650ba47bbcc084c1e0f31e223a825b34
 package keyfile 0.1.1 sha256:0b96b1a85cf32b77f7076a8244d7800e1460a959eae8cb3b46841119d2527cb4 registry foundation
 package linux 0.2.20 sha256:887a0da74bf6ea129168806b16dbd9c2d13f0626cb306fba11c3186c1b7be5ba registry foundation
 package reals 0.1.5 sha256:d3367b4b3f477dd2f021b2acf5dca46ae6a6b8dfa79ae07d300cbed926de5551 registry foundation
-package sinty 0.2.7 sha256:9c056f952c7cbf745cfef545749c12c37e6a99d6232f5a43ad6d5187a9e1a369 registry foundation
+package sinty 0.2.8 sha256:36e0e3818d0222752b2ba05736f1bc1d2d9908b12d95ef19fae0677fc0b4585f registry foundation
 package sinty.appcore 0.1.1 sha256:51ef60eea4f888a4617c65906f62ea7800d35f8626a5fcf532dde41d9658531f registry foundation
 package sinty.cells 0.1.0 sha256:f4a6fe95099508ad411842af5cd98e5c57b36fe2a867324acbea0d72c6791cf4 registry foundation
 package sinty.collab 0.1.1 sha256:a1f02044e9a4da4bf74c3feec1b7e26f42d8585a1c1fea0c9650a15b6f88b0c4 registry foundation
@@ -41,7 +41,7 @@ package sinty.values 0.1.1 sha256:0b5e76e03566e29170d8fcbeb8270e27d514fb2681c509
 package sinty.websocket 0.1.0 sha256:045064d094200425fb6069e75bae8165b9b3846f63b3d1b2113cb75c9248addb registry foundation
 package sinty.xml 0.1.1 sha256:918764a25099854ecc715cb2e8ebd9a906cc44e2e35df338ada0b5f90a256761 registry foundation
 package sinty.xmldoc 0.1.0 sha256:b63594816cd12846595d3dc8c5e187ae26b6f8c20e7d3d4f8d3fd5e97032fd55 registry foundation
-package sit 1.0.7 sha256:5ba5b741313012c359837fbfab412bc39e4d2be179cf425fb9e1be75bdb7e2ba registry foundation
+package sit 1.0.8 sha256:24c4c7d090594769353a7d373948ae2e2cf3e4f88c9f7876fc6843858011eb13 registry foundation
 package sit.gio 1.0.3 sha256:fb57f37d595bb26337eb7584ea4d1448214e9d8954bb5ad16ffdaf6f7e9fe62d registry foundation
 package sit.glib 0.1.18 sha256:e29d3cd0dbca3ffbefb05885ba12e85ca0a880a9d28b9ea2beff51fd36a422a2 registry foundation
 package sit.gobject 0.1.10 sha256:c3f414005c9208f8a83c2671124ca4637b25c8c68d4a5a5d1f971ed3d592407a registry foundation
