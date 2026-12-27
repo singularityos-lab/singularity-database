@@ -183,6 +183,7 @@ enum weakScriptObjectSort {
     ValueScope(cells.Weak<valueScopeData>)
     FormAggregateScope(cells.Weak<formAggregateScopeData>)
     ReportObject(cells.Weak<reportObjectData>)
+    NamedValues(cells.Weak<namedValuesData>)
 }
 
 methods weakScriptObjectSort {
@@ -210,6 +211,7 @@ methods weakScriptObjectSort {
             ValueScope(held): .ValueScope(held.Clone())
             FormAggregateScope(held): .FormAggregateScope(held.Clone())
             ReportObject(held): .ReportObject(held.Clone())
+            NamedValues(held): .NamedValues(held.Clone())
         }
     }
 
@@ -237,6 +239,7 @@ methods weakScriptObjectSort {
             ValueScope(held): .ValueScope(held.Get())
             FormAggregateScope(held): .FormAggregateScope(held.Get())
             ReportObject(held): .ReportObject(held.Get())
+            NamedValues(held): .NamedValues(held.Get())
         }
     }
 }
@@ -265,6 +268,7 @@ fn weakenScriptObjectSort(sort scriptObjectSort) weakScriptObjectSort {
         ValueScope(held): .ValueScope(held.Weak())
         FormAggregateScope(held): .FormAggregateScope(held.Weak())
         ReportObject(held): .ReportObject(held.Weak())
+        NamedValues(held): .NamedValues(held.Weak())
     }
 }
 
@@ -295,6 +299,7 @@ enum scriptObjectSort {
     ValueScope(cells.Cell<valueScopeData>)
     FormAggregateScope(cells.Cell<formAggregateScopeData>)
     ReportObject(cells.Cell<reportObjectData>)
+    NamedValues(cells.Cell<namedValuesData>)
 }
 
 methods scriptObjectSort {
@@ -322,6 +327,14 @@ methods scriptObjectSort {
             ValueScope(held): .ValueScope(held.Clone())
             FormAggregateScope(held): .FormAggregateScope(held.Clone())
             ReportObject(held): .ReportObject(held.Clone())
+            NamedValues(held): .NamedValues(held.Clone())
+        }
+    }
+
+    fn namedValues(self) Option<cells.Map<String, SValue>> {
+        match self {
+            NamedValues(held): .Some(cells.Read(held, fn(data namedValuesData) cells.Map<String, SValue> { data.values.Clone() }))
+            _: .None
         }
     }
 
@@ -660,6 +673,10 @@ struct ScriptObject implements cells.Handle<ScriptObject> {
     }
 
     fn HasMember(self, name String) bool {
+        match self.sort.namedValues() {
+            Some(known): { return known.Has(values.Down(name)) }
+            None: {}
+        }
         if self.IsFormAggregateScope() return self.AsFormAggregateScope().HasMember(name)
         if self.IsValueScope() return self.AsValueScope().HasMember(name)
         if self.IsFormObject() return self.AsFormObject().HasMember(name)
@@ -677,6 +694,12 @@ struct ScriptObject implements cells.Handle<ScriptObject> {
     }
 
     fn GetMember(self, name String, args cells.List<SValue>) Result<SValue, values.Fault> {
+        match self.sort.namedValues() {
+            Some(known): {
+                if known.Has(values.Down(name)) return .Ok(values.ValueOr<SValue>(known.Get(values.Down(name)), NoSValue()))
+            }
+            None: {}
+        }
         if self.IsReportObject() return self.AsReportObject().GetMember(name, args)
         if self.IsFormAggregateScope() return self.AsFormAggregateScope().GetMember(name, args)
         if self.IsValueScope() return self.AsValueScope().GetMember(name, args)
@@ -705,6 +728,13 @@ struct ScriptObject implements cells.Handle<ScriptObject> {
     }
 
     fn SetMember(self, name String, args cells.List<SValue>, valueValue SValue) Result<bool, values.Fault> {
+        match self.sort.namedValues() {
+            Some(known): {
+                known.Set(values.Down(name), valueValue.Clone())
+                return .Ok(true)
+            }
+            None: {}
+        }
         if self.IsReportObject() return self.AsReportObject().SetMember(name, args, valueValue)
         if self.IsFormObject() return self.AsFormObject().SetMember(name, args, valueValue)
         if self.IsControlObject() return self.AsControlObject().SetMember(name, args, valueValue)
@@ -773,6 +803,12 @@ struct ScriptObject implements cells.Handle<ScriptObject> {
     }
 
     fn Bang(self, name String) Result<SValue, values.Fault> {
+        match self.sort.namedValues() {
+            Some(known): {
+                if known.Has(values.Down(name)) return .Ok(values.ValueOr<SValue>(known.Get(values.Down(name)), NoSValue()))
+            }
+            None: {}
+        }
         if self.IsFormObject() return self.AsFormObject().Bang(name)
         if self.IsOpenObjects() return self.AsOpenObjects().Bang(name)
         if self.IsTempVarsObject() return self.AsTempVarsObject().Bang(name)
@@ -901,6 +937,16 @@ struct ScriptObject implements cells.Handle<ScriptObject> {
     fn AsReportObject(self) ReportObject { self.sort.asReportObject(self) }
 
     fn IsReportObject(self) bool { self.sort.isReportObject() }
+}
+
+struct namedValuesData {
+    values cells.Map<String, SValue>
+}
+
+/// Makes an object whose members are the named values, which scripts can also set.
+fn NewNamedValues(members cells.Map<String, SValue>) ScriptObject {
+    const held = cells.NewCell(namedValuesData { values = members.Clone() })
+    ScriptObject { cell = cells.NewCell(scriptObjectFields()) sort = .NamedValues($held) }
 }
 
 fn NoScriptObject() ScriptObject { ScriptObject { cell = cells.NullCell<scriptObjectData>() sort = .Plain } }

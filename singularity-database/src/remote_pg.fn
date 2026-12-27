@@ -1049,11 +1049,21 @@ struct PgEngine implements cells.Handle<PgEngine> {
         }
         match failure {
             Some(e): {
+                self.dropConnection()
                 return .Err(self.LoginError(e))
             }
             None: {}
         }
         .Ok(true)
+    }
+
+    /// Closes the connection, if there is one, and forgets its streams.
+    fn dropConnection(self) void {
+        if !self.Io().IsNull() { discard self.Io().Close(streams.NoCancellable()) }
+        self.SetIo(streams.NoIOStream())
+        self.SetRaw(streams.NoIOStream())
+        self.SetInput(streams.NoInputStream())
+        self.base.SetConnected(false)
     }
 
     fn OpenInner(self, password Option<String>, cancellable streams.Cancellable) Result<bool, values.Fault> {
@@ -1106,16 +1116,7 @@ struct PgEngine implements cells.Handle<PgEngine> {
         }
         match failure {
             Some(e): {
-                var failure2 Option<values.Fault> = .None
-                while true {
-                    const got2 = self.Io().Close(streams.NoCancellable()) else fault {
-                        failure2 = .Some(fault)
-                        break
-                    }
-                    break
-                }
-                self.SetIo(streams.NoIOStream())
-                self.base.SetConnected(false)
+                self.dropConnection()
                 return .Err(e.Clone())
             }
             None: {}
@@ -1297,16 +1298,7 @@ struct PgEngine implements cells.Handle<PgEngine> {
             discard done
             break
         }
-        var failure2 Option<values.Fault> = .None
-        while true {
-            const got = self.Io().Close(streams.NoCancellable()) else fault {
-                failure2 = .Some(fault)
-                break
-            }
-            break
-        }
-        self.SetIo(streams.NoIOStream())
-        self.base.SetConnected(false)
+        self.dropConnection()
         self.SetActiveCursor(NoPgCursor())
     }
 

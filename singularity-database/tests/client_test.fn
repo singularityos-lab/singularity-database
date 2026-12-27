@@ -1113,11 +1113,11 @@ fn ClientTestPending(g ClientTarget) Result<bool, values.Fault> {
     const got10 = pc.Statements(e, rows) else fault { return .Err(fault) }
     const stmts = got10.Clone()
     ClientOk(stmts.Size() == 4, l + "statement count")
-    ClientOk(strings.StartsWith(stmts.At(0).Sql(), "DELETE FROM") && strings.StartsWith(stmts.At(3).Sql(), "INSERT INTO"), l + "statement order")
+    ClientOk(strings.StartsWith(stmts.At(0).Sql().Substring(0, -1), "DELETE FROM") && strings.StartsWith(stmts.At(3).Sql().Substring(0, -1), "INSERT INTO"), l + "statement order")
     const ph1 = e.Placeholder(1)
     const ph2 = e.Placeholder(2)
-    ClientEq(stmts.At(1).Sql(), "UPDATE " + g.T("cl_people") + " SET " + e.QuoteIdent("name") + " = " + ph1 + " WHERE " + e.QuoteIdent("id") + " = " + ph2, l + "update sql by pk")
-    ClientOk(!strings.Contains(stmts.At(3).Sql(), e.QuoteIdent("qty")), l + "insert omits null columns")
+    ClientEq(stmts.At(1).Sql().Substring(0, -1), "UPDATE " + g.T("cl_people") + " SET " + e.QuoteIdent("name") + " = " + ph1 + " WHERE " + e.QuoteIdent("id") + " = " + ph2, l + "update sql by pk")
+    ClientOk(!strings.Contains(stmts.At(3).Sql().Substring(0, -1), e.QuoteIdent("qty")), l + "insert omits null columns")
     const pv = stmts.At(1).Preview(e)
     ClientOk(strings.Contains(pv, "'Zed'") && strings.EndsWith(pv, " = 1"), l + "preview literal " + pv)
     ClientOk(strings.Contains(stmts.At(2).Preview(e), "NULL"), l + "preview null")
@@ -1137,7 +1137,7 @@ fn ClientTestPending(g ClientTarget) Result<bool, values.Fault> {
     pp.SetValue(2, 1, prow.At(2).Get(1), NewDbValueInt(5))
     const got14 = pp.Statements(e, prow) else fault { return .Err(fault) }
     const ps = got14.Clone()
-    ClientOk(strings.Contains(ps.At(0).Sql(), " AND ") && ps.At(0).Params().Size() == 3, l + "composite where")
+    ClientOk(strings.Contains(ps.At(0).Sql().Substring(0, -1), " AND ") && ps.At(0).Params().Size() == 3, l + "composite where")
     const got15 = pp.Apply(e, prow, streams.NoCancellable()) else fault { return .Err(fault) }
     const got16 = ClientLoad(g, "SELECT a, b, v FROM " + g.T("cl_pairs") + " ORDER BY a, b") else fault { return .Err(fault) }
     prow = got16.Clone()

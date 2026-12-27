@@ -1996,8 +1996,21 @@ struct scriptHostData {
     made bool
 }
 
+/// What a host without a window answers to the scripts.
+struct ScriptHostActions {
+    MessageBox cells.Routine<fn(String, i32, String) i32>
+    InputBox cells.Routine<fn(String, String, String) Option<String>>
+    RunCommand cells.Routine<fn(String, cells.List<SValue>) void>
+    DebugPrint cells.Routine<fn(String) void>
+
+    fn Clone(self) ScriptHostActions {
+        ScriptHostActions { MessageBox = self.MessageBox.Clone() InputBox = self.InputBox.Clone() RunCommand = self.RunCommand.Clone() DebugPrint = self.DebugPrint.Clone() }
+    }
+}
+
 enum scriptHostSort {
     Plain
+    Actions(ScriptHostActions)
     DbHost(cells.Cell<dbHostData>)
 }
 
@@ -2005,7 +2018,15 @@ methods scriptHostSort {
     fn Clone(self) scriptHostSort {
         match self {
             Plain: .Plain
+            Actions(held): .Actions(held.Clone())
             DbHost(held): .DbHost(held.Clone())
+        }
+    }
+
+    fn actions(self) Option<ScriptHostActions> {
+        match self {
+            Actions(held): .Some(held.Clone())
+            _: .None
         }
     }
 
@@ -2038,27 +2059,35 @@ struct ScriptHost implements cells.Handle<ScriptHost> {
 
     fn MessageBox(self, prompt String, buttons i32, title String) i32 {
         if self.IsDbHost() return self.AsDbHost().MessageBox(prompt, buttons, title)
-        panic("abstract")
+        const given = self.sort.actions() else { panic("abstract") }
+        cells.Invoke<fn(String, i32, String) i32, i32>(given.MessageBox, fn(answer fn(String, i32, String) i32) i32 capture(prompt, buttons, title) { answer(prompt, buttons, title) })
     }
 
     fn InputBox(self, prompt String, title String, defaultValue String) Option<String> {
         if self.IsDbHost() return self.AsDbHost().InputBox(prompt, title, defaultValue)
-        panic("abstract")
+        const given = self.sort.actions() else { panic("abstract") }
+        cells.Invoke<fn(String, String, String) Option<String>, Option<String>>(given.InputBox, fn(answer fn(String, String, String) Option<String>) Option<String> capture(prompt, title, defaultValue) { answer(prompt, title, defaultValue) })
     }
 
     fn RunCommand(self, command String, args cells.List<SValue>, names cells.List<String>) Result<bool, values.Fault> {
         if self.IsDbHost() return self.AsDbHost().RunCommand(command, args, names)
-        panic("abstract")
+        const given = self.sort.actions() else { panic("abstract") }
+        cells.Invoke<fn(String, cells.List<SValue>) void, void>(given.RunCommand, fn(answer fn(String, cells.List<SValue>) void) void capture(command, args) { answer(command, args) })
+        .Ok(true)
     }
 
     fn FindObject(self, kind String, name String) ScriptObject {
         if self.IsDbHost() return self.AsDbHost().FindObject(kind, name)
-        panic("abstract")
+        const given = self.sort.actions() else { panic("abstract") }
+        discard given
+        NoScriptObject()
     }
 
     fn OpenObjects(self, kind String) cells.List<String> {
         if self.IsDbHost() return self.AsDbHost().OpenObjects(kind)
-        panic("abstract")
+        const given = self.sort.actions() else { panic("abstract") }
+        discard given
+        cells.Texts()
     }
 
     fn DebugPrint(self, text String) void {
@@ -2066,13 +2095,17 @@ struct ScriptHost implements cells.Handle<ScriptHost> {
             self.AsDbHost().DebugPrint(text)
             return
         }
-        panic("abstract")
+        const given = self.sort.actions() else { panic("abstract") }
+        cells.Invoke<fn(String) void, void>(given.DebugPrint, fn(answer fn(String) void) void capture(text) { answer(text) })
     }
 
     fn AsDbHost(self) DbHost { self.sort.asDbHost(self) }
 
     fn IsDbHost(self) bool { self.sort.isDbHost() }
 }
+
+/// Makes a host from what it does, for scripts that run without the window of the database.
+fn NewScriptHost($actions ScriptHostActions) ScriptHost { ScriptHost { cell = cells.NewCell(scriptHostFields()) sort = .Actions($actions) } }
 
 fn NoScriptHost() ScriptHost { ScriptHost { cell = cells.NullCell<scriptHostData>() sort = .Plain } }
 

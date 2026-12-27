@@ -1257,4 +1257,10 @@ fn PgMain() i32 {
 
 test "pg" {
     expect(PgMain() == 0)
+    // The connections that were refused close on their own turn of the loop.
+    var turns = 0
+    while turns < 60 {
+        fibers.Sleep(5)
+        turns += 1
+    }
 }

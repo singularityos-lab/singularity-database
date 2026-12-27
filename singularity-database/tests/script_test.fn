@@ -6,146 +6,40 @@ import sinty.values
 import std.format
 import std.text as strings
 
-struct scriptTestHostData {
-    log cells.List<String>
-    answer i32
-}
-
-struct ScriptTestHost implements cells.Handle<ScriptTestHost> {
+/// A host that writes down what the scripts ask and answers Yes to every question.
+struct ScriptTestHost {
     base ScriptHost
-    cell cells.Cell<scriptTestHostData>
+    log cells.List<String>
 
-    fn Clone(self) ScriptTestHost { ScriptTestHost { base = self.base.Clone() cell = self.cell.Clone() } }
-
-    fn Same(self, other ScriptTestHost) bool { self.cell.Same(other.cell) }
-
-    fn IsNull(self) bool { self.cell.IsNull() }
-
-    fn Id(self) u64 { self.cell.Id() }
-
-    fn Log(self) cells.List<String> { cells.Read(self.cell, fn(data scriptTestHostData) cells.List<String> { data.log.Clone() }) }
-
-    fn SetLog(self, value cells.List<String>) void { self.cell.Edit(fn(&data scriptTestHostData) void capture(value) { data.log = value.Clone() }) }
-
-    fn Answer(self) i32 { cells.Read(self.cell, fn(data scriptTestHostData) i32 { data.answer }) }
-
-    fn SetAnswer(self, value i32) void { self.cell.Edit(fn(&data scriptTestHostData) void capture(value) { data.answer = value }) }
-
-    fn MessageBox(self, prompt String, buttons i32, title String) i32 {
-        self.Log().Add("msg:" + prompt)
-        return self.Answer()
-    }
-
-    fn InputBox(self, prompt String, title String, defaultValue String) Option<String> {
-        self.Log().Add("input:" + prompt)
-        return .Some("42")
-    }
-
-    fn RunCommand(self, command String, args cells.List<SValue>, names cells.List<String>) Result<bool, values.Fault> {
-        const sb = cells.NewWriterWith("cmd:" + command)
-        for a in args.Items() {
-            sb.Append("|")
-            sb.Append(a.ToText())
-        }
-        self.Log().Add(sb.Text())
-        .Ok(true)
-    }
-
-    fn FindObject(self, kind String, name String) ScriptObject {
-        return NoScriptObject()
-    }
-
-    fn OpenObjects(self, kind String) cells.List<String> {
-        return cells.Texts()
-    }
-
-    fn DebugPrint(self, text String) void {
-        self.Log().Add("debug:" + text)
-    }
-}
-
-fn NoScriptTestHost() ScriptTestHost { ScriptTestHost { base = NoScriptHost() cell = cells.NullCell<scriptTestHostData>() } }
-
-fn scriptTestHostFields() scriptTestHostData {
-
-    scriptTestHostData {
-        log = cells.Texts()
-        answer = 6
-    }
-}
-
-fn freshScriptTestHost() ScriptTestHost {
-    const cell0 = cells.NewCell(scriptTestHostFields())
-    ScriptTestHost { base = ScriptHost { cell = cells.NewCell(scriptHostFields()) sort = .ScriptTestHost(cell0.Clone()) } cell = cell0 }
+    fn Log(self) cells.List<String> { self.log.Clone() }
 }
 
 fn NewScriptTestHost() ScriptTestHost {
-    const made = freshScriptTestHost()
-    made
-}
-
-struct scriptFormProxyData {
-    values cells.Map<String, SValue>
-}
-
-struct ScriptFormProxy implements cells.Handle<ScriptFormProxy> {
-    base ScriptObject
-    cell cells.Cell<scriptFormProxyData>
-
-    fn Clone(self) ScriptFormProxy { ScriptFormProxy { base = self.base.Clone() cell = self.cell.Clone() } }
-
-    fn Same(self, other ScriptFormProxy) bool { self.cell.Same(other.cell) }
-
-    fn IsNull(self) bool { self.cell.IsNull() }
-
-    fn Id(self) u64 { self.cell.Id() }
-
-    fn Values(self) cells.Map<String, SValue> { cells.Read(self.cell, fn(data scriptFormProxyData) cells.Map<String, SValue> { data.values.Clone() }) }
-
-    fn SetValues(self, value cells.Map<String, SValue>) void { self.cell.Edit(fn(&data scriptFormProxyData) void capture(value) { data.values = value.Clone() }) }
-
-    fn TypeName(self) String {
-        return "Form_Orders"
-    }
-
-    fn HasMember(self, name String) bool {
-        return self.Values().Has(values.Down(name))
-    }
-
-    fn GetMember(self, name String, args cells.List<SValue>) Result<SValue, values.Fault> {
-        if self.Values().Has(values.Down(name)) return .Ok(values.ValueOr<SValue>(self.Values().Get(values.Down(name)), NoSValue()))
-        const got = self.base.ownGetMember(name, args) else fault { return .Err(fault) }
-        return .Ok(got.Clone())
-    }
-
-    fn SetMember(self, name String, args cells.List<SValue>, valueValue SValue) Result<bool, values.Fault> {
-        self.Values().Set(values.Down(name), valueValue.Clone())
-        .Ok(true)
-    }
-
-    fn Bang(self, name String) Result<SValue, values.Fault> {
-        const got = self.GetMember(name, cells.Handles<SValue>()) else fault { return .Err(fault) }
-        return .Ok(got.Clone())
-    }
-}
-
-fn NoScriptFormProxy() ScriptFormProxy { ScriptFormProxy { base = NoScriptObject() cell = cells.NullCell<scriptFormProxyData>() } }
-
-fn scriptFormProxyFields() scriptFormProxyData {
-
-    scriptFormProxyData {
-        values = cells.TextMap<SValue>(fn(value SValue) SValue { value.Clone() })
-    }
-}
-
-fn freshScriptFormProxy() ScriptFormProxy {
-    const cell0 = cells.NewCell(scriptFormProxyFields())
-    ScriptFormProxy { base = ScriptObject { cell = cells.NewCell(scriptObjectFields()) sort = .ScriptFormProxy(cell0.Clone()) } cell = cell0 }
-}
-
-fn NewScriptFormProxy() ScriptFormProxy {
-    const made = freshScriptFormProxy()
-    made
+    const log = cells.Texts()
+    const messages = log.Clone()
+    const inputs = log.Clone()
+    const commands = log.Clone()
+    const prints = log.Clone()
+    const base = NewScriptHost(ScriptHostActions {
+        MessageBox = cells.NewRoutine<fn(String, i32, String) i32>(fn(prompt String, _buttons i32, _title String) i32 capture($messages) {
+            messages.Add("msg:" + prompt)
+            6
+        })
+        InputBox = cells.NewRoutine<fn(String, String, String) Option<String>>(fn(prompt String, _title String, _defaultValue String) Option<String> capture($inputs) {
+            inputs.Add("input:" + prompt)
+            .Some("42")
+        })
+        RunCommand = cells.NewRoutine<fn(String, cells.List<SValue>) void>(fn(command String, args cells.List<SValue>) void capture($commands) {
+            const line = cells.NewWriterWith("cmd:" + command)
+            for a in args.Items() {
+                line.Append("|")
+                line.Append(a.ToText())
+            }
+            commands.Add(line.Text())
+        })
+        DebugPrint = cells.NewRoutine<fn(String) void>(fn(text String) void capture($prints) { prints.Add("debug:" + text) })
+    })
+    ScriptTestHost { base = $base log = $log }
 }
 
 @threadlocal
@@ -830,21 +724,22 @@ fn ScriptTestMacros() Result<bool, values.Fault> {
     discard done4
     ScriptEq(rt.TempVars().GetVar("After").ToText(), "True", "on error next and macro error")
     const got4 = rt.LoadModule("\nPrivate Sub Form_BeforeUpdate(Cancel As Integer)\n    If Me.Total < 0 Then\n        MsgBox \"Negative\"\n        Cancel = True\n    End If\nEnd Sub\n\nPrivate Sub cmdDouble_Click()\n    Me.Total = Me.Total * 2\nEnd Sub\n", "Form_Orders") else fault { return .Err(fault) }
-    const form = NewScriptFormProxy()
-    form.Values().Set("total", NewSValueInt(-1))
+    const members = cells.TextMap<SValue>(fn(value SValue) SValue { value.Clone() })
+    const form = NewNamedValues(members)
+    members.Set("total", NewSValueInt(-1))
     var cancel = false
-    const got5 = EventHandlerFire(rt, form.base, "Form_Orders", "Form", "BeforeUpdate", "[Event Procedure]", cells.Handles<SValue>(), &cancel) else fault { return .Err(fault) }
+    const got5 = EventHandlerFire(rt, form, "Form_Orders", "Form", "BeforeUpdate", "[Event Procedure]", cells.Handles<SValue>(), &cancel) else fault { return .Err(fault) }
     ScriptOk(got5 && cancel, "event procedure cancels")
-    form.Values().Set("total", NewSValueInt(21))
-    const got6 = EventHandlerFire(rt, form.base, "Form_Orders", "cmdDouble", "Click", "[Event Procedure]", cells.Handles<SValue>(), &cancel) else fault { return .Err(fault) }
-    ScriptEq(values.ValueOr<SValue>(form.Values().Get("total"), NoSValue()).ToText(), "42", "click handler changes control through Me")
+    members.Set("total", NewSValueInt(21))
+    const got6 = EventHandlerFire(rt, form, "Form_Orders", "cmdDouble", "Click", "[Event Procedure]", cells.Handles<SValue>(), &cancel) else fault { return .Err(fault) }
+    ScriptEq(values.ValueOr<SValue>(members.Get("total"), NoSValue()).ToText(), "42", "click handler changes control through Me")
     const embedded = NewMacroDef()
     embedded.Items().Add(ScriptAct("SetValue", cells.TextsOf(["Item", "[Total]", "Expression", "=[Total] + 1"])))
     embedded.Items().Add(ScriptAct("CancelEvent", cells.Texts()))
-    const got7 = EventHandlerFire(rt, form.base, "Form_Orders", "Total", "AfterUpdate", embedded.ToJson(), cells.Handles<SValue>(), &cancel) else fault { return .Err(fault) }
-    ScriptOk(values.ValueOr<SValue>(form.Values().Get("total"), NoSValue()).ToText() == "43" && cancel, "embedded macro with set value and cancel event")
+    const got7 = EventHandlerFire(rt, form, "Form_Orders", "Total", "AfterUpdate", embedded.ToJson(), cells.Handles<SValue>(), &cancel) else fault { return .Err(fault) }
+    ScriptOk(values.ValueOr<SValue>(members.Get("total"), NoSValue()).ToText() == "43" && cancel, "embedded macro with set value and cancel event")
     const got8 = rt.LoadModule("Public Function Stamp() As String\n    Stamp = \"ok\"\n    TempVars!Stamped = True\nEnd Function\n", "Helpers") else fault { return .Err(fault) }
-    const got9 = EventHandlerFire(rt, form.base, "Form_Orders", "Form", "Load", "=Stamp()", cells.Handles<SValue>(), &cancel) else fault { return .Err(fault) }
+    const got9 = EventHandlerFire(rt, form, "Form_Orders", "Form", "Load", "=Stamp()", cells.Handles<SValue>(), &cancel) else fault { return .Err(fault) }
     ScriptEq(rt.TempVars().GetVar("Stamped").ToText(), "True", "function event handler")
     .Ok(true)
 }
