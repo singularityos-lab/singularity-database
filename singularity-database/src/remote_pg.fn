@@ -1190,7 +1190,7 @@ struct PgEngine implements cells.Handle<PgEngine> {
         w.PutCstr("database")
         w.PutCstr(db)
         w.PutCstr("application_name")
-        w.PutCstr("Singularity Database")
+        w.PutCstr("Sinty Database")
         w.PutCstr("client_encoding")
         w.PutCstr("UTF8")
         w.PutCstr("DateStyle")

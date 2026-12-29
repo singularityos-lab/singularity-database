@@ -2961,7 +2961,7 @@ fn ReportRendererExportPdf(pages cells.List<LayoutPage>, path String, title Stri
     if title != "" {
         surface.Surface().SetMetadata(sit.PdfMetadata.Title, title)
     }
-    surface.Surface().SetMetadata(sit.PdfMetadata.Creator, "Singularity Database")
+    surface.Surface().SetMetadata(sit.PdfMetadata.Creator, "Sinty Database")
     const cr = surface.Canvas()
     for p in pages.Items() {
         surface.Surface().SetSize(p.Width(), p.Height())
