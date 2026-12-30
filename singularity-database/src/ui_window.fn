@@ -1527,7 +1527,7 @@ struct DatabaseWindow implements cells.Handle<DatabaseWindow> {
     fn ShowWelcome(self) void {
         self.ContentStack().SetVisibleChildName("welcome")
         self.Welcome().Refresh()
-        self.base().SetTitle(i18n.TrIn("singularity-database", "Database"))
+        self.base().SetTitle("Database")
         self.SetCurrent(NoObjectPage())
         self.base().SetSidebarVisible(false)
         self.SyncBubbles()
@@ -2027,7 +2027,7 @@ struct DatabaseWindow implements cells.Handle<DatabaseWindow> {
 
     fn UpdateTitle(self) void {
         if self.Db().IsNull() {
-            self.base().SetTitle(i18n.TrIn("singularity-database", "Database"))
+            self.base().SetTitle("Database")
             return
         }
         const name = self.Db().DisplayName()
@@ -3834,7 +3834,7 @@ fn databaseWindowFields() databaseWindowData {
 }
 
 fn freshDatabaseWindow(app DatabaseApp) DatabaseWindow {
-    const base = app.Host().NewWindow(i18n.TrIn("singularity-database", "Database"), 1280, 820)
+    const base = app.Host().NewWindow("Database", 1280, 820)
     const made = DatabaseWindow { native = .Some(base) cell = cells.NewCell(databaseWindowFields()) }
     keepDatabaseWindow(made)
     made
@@ -3844,7 +3844,7 @@ fn NewDatabaseWindow(app DatabaseApp) DatabaseWindow {
     const made = freshDatabaseWindow(app)
     made.SetApp(app.Clone())
     made.base().Window.SetDefaultSize(1280, 820)
-    made.base().SetTitle(i18n.TrIn("singularity-database", "Database"))
+    made.base().SetTitle("Database")
     made.SetContentStack(sit.NewStack())
     made.ContentStack().SetTransitionType(sit.StackTransitionType.Crossfade)
     made.SetWelcome(NewWelcomeView(made))

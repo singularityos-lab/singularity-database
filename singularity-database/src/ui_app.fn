@@ -609,7 +609,7 @@ fn main(args [String]) i32 {
         Some(status): { return status }
         None: {}
     }
-    sinty.RunApp<databaseState>(databaseAppId(), "singularity-database", i18n.TrIn("singularity-database", "Database"), true, args, fn(host sinty.AppHost) databaseState {
+    sinty.RunApp<databaseState>(databaseAppId(), "singularity-database", "Database", true, args, fn(host sinty.AppHost) databaseState {
         const app = NewDatabaseApp(host)
         if sinty.AppSettings(databaseAppId()).IsSome() { app.SetSettings(appcore.NewSettings(databaseAppId())) }
         databaseState { app = app collab = .None }

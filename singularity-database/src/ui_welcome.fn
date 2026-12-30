@@ -384,7 +384,7 @@ fn NewWelcomeView(win DatabaseWindow) WelcomeView {
     const wp = sinty.NewWelcomePage("", "", "")
     wp.Root.SetVexpand(true)
     wp.SetIconName("dev.sinty.database")
-    wp.SetTitle(i18n.TrIn("singularity-database", "Database"))
+    wp.SetTitle("Database")
     wp.SetSubtitle(i18n.TrIn("singularity-database", "Organize records in tables, ask questions, enter data with forms and print reports"))
     const win2 = win.Clone()
     wp.AddAction("x-office-database", i18n.TrIn("singularity-database", "New Database"), i18n.TrIn("singularity-database", "Start from an empty database"), fn() void capture($win2) {

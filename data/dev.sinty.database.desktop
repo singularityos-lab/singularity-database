@@ -1,8 +1,13 @@
 [Desktop Entry]
 Name=Database
 GenericName=Database
+GenericName[es]=Base de datos
 Comment=Build databases with tables, queries, forms and reports
+Comment[es]=Crea bases de datos con tablas, consultas, formularios e informes
+Comment[it]=Crea database con tabelle, query, maschere e report
 Keywords=database;table;query;form;report;sql;sqlite;access;records;
+Keywords[es]=base de datos;tabla;consulta;formulario;informe;sql;sqlite;access;registros;
+Keywords[it]=database;tabella;query;maschera;report;sql;sqlite;access;record;
 Exec=singularity-database %f
 Icon=dev.sinty.database
 Terminal=false
@@ -18,4 +23,6 @@ X-Singularity-Dock-Recent=true
 
 [Desktop Action new-database]
 Name=New Database
+Name[es]=Base de datos nueva
+Name[it]=Nuovo database
 Exec=singularity-database --new

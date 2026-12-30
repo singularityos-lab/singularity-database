@@ -1,0 +1,6560 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: singularity-database\n"
+"Language: it\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#, c-format
+msgid "%.0f ms"
+msgstr "%.0f ms"
+
+#, c-format
+msgid "%d account"
+msgid_plural "%d accounts"
+msgstr[0] "%d account"
+msgstr[1] "%d account"
+
+#, c-format
+msgid "%d action"
+msgid_plural "%d actions"
+msgstr[0] "%d azione"
+msgstr[1] "%d azioni"
+
+#, c-format
+msgid "%d action has no equivalent and will report an error when it runs."
+msgid_plural "%d actions have no equivalent and will report an error when they run."
+msgstr[0] "%d azione non ha equivalente e darà un errore quando viene eseguita."
+msgstr[1] "%d azioni non hanno equivalente e daranno un errore quando vengono eseguite."
+
+#, c-format
+msgid "%d byte"
+msgid_plural "%d bytes"
+msgstr[0] "%d byte"
+msgstr[1] "%d byte"
+
+#, c-format
+msgid "%d change"
+msgid_plural "%d changes"
+msgstr[0] "%d modifica"
+msgstr[1] "%d modifiche"
+
+#, c-format
+msgid "%d change applied"
+msgid_plural "%d changes applied"
+msgstr[0] "%d modifica applicata"
+msgstr[1] "%d modifiche applicate"
+
+#, c-format
+msgid "%d column"
+msgid_plural "%d columns"
+msgstr[0] "%d colonna"
+msgstr[1] "%d colonne"
+
+#, c-format
+msgid "%d field"
+msgid_plural "%d fields"
+msgstr[0] "%d campo"
+msgstr[1] "%d campi"
+
+#, c-format
+msgid "%d file: %s"
+msgid_plural "%d files: %s"
+msgstr[0] "%d file: %s"
+msgstr[1] "%d file: %s"
+
+#, c-format
+msgid "%d form"
+msgid_plural "%d forms"
+msgstr[0] "%d maschera"
+msgstr[1] "%d maschere"
+
+#, c-format
+msgid "%d macro"
+msgid_plural "%d macros"
+msgstr[0] "%d macro"
+msgstr[1] "%d macro"
+
+#, c-format
+msgid "%d module"
+msgid_plural "%d modules"
+msgstr[0] "%d modulo"
+msgstr[1] "%d moduli"
+
+#, c-format
+msgid "%d more"
+msgstr "Altri %d"
+
+#, c-format
+msgid "%d new table"
+msgid_plural "%d new tables"
+msgstr[0] "%d nuova tabella"
+msgstr[1] "%d nuove tabelle"
+
+#, c-format
+msgid "%d of %d statements ran before the error. The server said: %s"
+msgstr "%d istruzioni su %d eseguite prima dell'errore. Il server ha risposto: %s"
+
+#, c-format
+msgid "%d page"
+msgid_plural "%d pages"
+msgstr[0] "%d pagina"
+msgstr[1] "%d pagine"
+
+#, c-format
+msgid "%d query"
+msgid_plural "%d queries"
+msgstr[0] "%d query"
+msgstr[1] "%d query"
+
+#, c-format
+msgid "%d query was converted."
+msgid_plural "%d queries were converted."
+msgstr[0] "%d query convertita."
+msgstr[1] "%d query convertite."
+
+#, c-format
+msgid "%d record"
+msgid_plural "%d records"
+msgstr[0] "%d record"
+msgstr[1] "%d record"
+
+#, c-format
+msgid "%d record breaks a relationship."
+msgid_plural "%d records break relationships."
+msgstr[0] "%d record viola una relazione."
+msgstr[1] "%d record violano relazioni."
+
+#, c-format
+msgid "%d record changed"
+msgid_plural "%d records changed"
+msgstr[0] "%d record modificato"
+msgstr[1] "%d record modificati"
+
+#, c-format
+msgid "%d record changed."
+msgid_plural "%d records changed."
+msgstr[0] "%d record modificato."
+msgstr[1] "%d record modificati."
+
+#, c-format
+msgid "%d record deleted"
+msgid_plural "%d records deleted"
+msgstr[0] "%d record eliminato"
+msgstr[1] "%d record eliminati"
+
+#, c-format
+msgid "%d record does not match the relationship rules, so the change was not applied."
+msgid_plural "%d records do not match the relationship rules, so the change was not applied."
+msgstr[0] "%d record non rispetta le regole della relazione, quindi la modifica non è stata applicata."
+msgstr[1] "%d record non rispettano le regole della relazione, quindi la modifica non è stata applicata."
+
+#, c-format
+msgid "%d record selected"
+msgid_plural "%d records selected"
+msgstr[0] "%d record selezionato"
+msgstr[1] "%d record selezionati"
+
+#, c-format
+msgid "%d record to import"
+msgid_plural "%d records to import"
+msgstr[0] "%d record da importare"
+msgstr[1] "%d record da importare"
+
+#, c-format
+msgid "%d record was skipped: %s"
+msgid_plural "%d records were skipped: %s"
+msgstr[0] "%d record saltato: %s"
+msgstr[1] "%d record saltati: %s"
+
+#, c-format
+msgid "%d report"
+msgid_plural "%d reports"
+msgstr[0] "%d report"
+msgstr[1] "%d report"
+
+#, c-format
+msgid "%d row"
+msgid_plural "%d rows"
+msgstr[0] "%d riga"
+msgstr[1] "%d righe"
+
+#, c-format
+msgid "%d row in %s. Choose where each column goes."
+msgid_plural "%d rows in %s. Choose where each column goes."
+msgstr[0] "%d riga in %s. Scegli dove va ogni colonna."
+msgstr[1] "%d righe in %s. Scegli dove va ogni colonna."
+
+#, c-format
+msgid "%d row returned"
+msgid_plural "%d rows returned"
+msgstr[0] "%d riga restituita"
+msgstr[1] "%d righe restituite"
+
+#, c-format
+msgid "%d rule"
+msgid_plural "%d rules"
+msgstr[0] "%d regola"
+msgstr[1] "%d regole"
+
+#, c-format
+msgid "%d session"
+msgid_plural "%d sessions"
+msgstr[0] "%d sessione"
+msgstr[1] "%d sessioni"
+
+#, c-format
+msgid "%d statement ran in %.0f ms"
+msgid_plural "%d statements ran in %.0f ms"
+msgstr[0] "%d istruzione eseguita in %.0f ms"
+msgstr[1] "%d istruzioni eseguite in %.0f ms"
+
+#, c-format
+msgid "%d statement runs in one transaction."
+msgid_plural "%d statements run in one transaction."
+msgstr[0] "%d istruzione viene eseguita in un'unica transazione."
+msgstr[1] "%d istruzioni vengono eseguite in un'unica transazione."
+
+#, c-format
+msgid "%d table"
+msgid_plural "%d tables"
+msgstr[0] "%d tabella"
+msgstr[1] "%d tabelle"
+
+#, c-format
+msgid "%d table linked"
+msgid_plural "%d tables linked"
+msgstr[0] "%d tabella collegata"
+msgstr[1] "%d tabelle collegate"
+
+#, c-format
+msgid "%d table was recovered."
+msgid_plural "%d tables were recovered."
+msgstr[0] "%d tabella recuperata."
+msgstr[1] "%d tabelle recuperate."
+
+#, c-format
+msgid "%d value could not be converted and was left empty."
+msgid_plural "%d values could not be converted and were left empty."
+msgstr[0] "%d valore non è stato convertito ed è rimasto vuoto."
+msgstr[1] "%d valori non sono stati convertiti e sono rimasti vuoti."
+
+#, c-format
+msgid "%d value could not be pasted."
+msgid_plural "%d values could not be pasted."
+msgstr[0] "%d valore non è stato incollato."
+msgstr[1] "%d valori non sono stati incollati."
+
+#, c-format
+msgid "%d value replaced"
+msgid_plural "%d values replaced"
+msgstr[0] "%d valore sostituito"
+msgstr[1] "%d valori sostituiti"
+
+#, c-format
+msgid "%d version history field was not imported."
+msgid_plural "%d version history fields were not imported."
+msgstr[0] "%d campo con la cronologia delle versioni non è stato importato."
+msgstr[1] "%d campi con la cronologia delle versioni non sono stati importati."
+
+#, c-format
+msgid "%lld damaged record was left out because it broke the table rules."
+msgid_plural "%lld damaged records were left out because they broke the table rules."
+msgstr[0] "%lld record danneggiato è stato escluso perché violava le regole della tabella."
+msgstr[1] "%lld record danneggiati sono stati esclusi perché violavano le regole della tabella."
+
+#, c-format
+msgid "%lld record"
+msgid_plural "%lld records"
+msgstr[0] "%lld record"
+msgstr[1] "%lld record"
+
+#, c-format
+msgid "%lld record could not be read and was lost."
+msgid_plural "%lld records could not be read and were lost."
+msgstr[0] "%lld record era illeggibile ed è andato perso."
+msgstr[1] "%lld record erano illeggibili e sono andati persi."
+
+#, c-format
+msgid "%lld record no longer matches its relationship."
+msgid_plural "%lld records no longer match their relationships."
+msgstr[0] "%lld record non rispetta più la sua relazione."
+msgstr[1] "%lld record non rispettano più le loro relazioni."
+
+#, c-format
+msgid "%lld row affected"
+msgid_plural "%lld rows affected"
+msgstr[0] "%lld riga interessata"
+msgstr[1] "%lld righe interessate"
+
+#, c-format
+msgid "%lld row affected."
+msgid_plural "%lld rows affected."
+msgstr[0] "%lld riga interessata."
+msgstr[1] "%lld righe interessate."
+
+#, c-format
+msgid "%lld statement ran"
+msgid_plural "%lld statements ran"
+msgstr[0] "%lld istruzione eseguita"
+msgstr[1] "%lld istruzioni eseguite"
+
+#, c-format
+msgid "%s (by %s)"
+msgstr "%s (per %s)"
+
+#, c-format
+msgid "%s Copy"
+msgstr "%s copia"
+
+#, c-format
+msgid "%s closed the connection while signing in. The server may be restarting, refusing this client in pg_hba.conf, or it is not a PostgreSQL server."
+msgstr "%s ha chiuso la connessione durante l'accesso. Il server potrebbe essere in riavvio, rifiutare questo client in pg_hba.conf oppure non essere un server PostgreSQL."
+
+#, c-format
+msgid "%s finished."
+msgstr "%s terminata."
+
+#, c-format
+msgid "%s for %s"
+msgstr "%s per %s"
+
+#, c-format
+msgid "%s from %s, read only"
+msgstr "%s da %s, sola lettura"
+
+#, c-format
+msgid "%s has changes that were not applied to the database."
+msgstr "%s ha modifiche non applicate al database."
+
+#, c-format
+msgid "%s has no primary key, so rows cannot be changed safely."
+msgstr "%s non ha una chiave primaria, quindi le righe non si possono cambiare in sicurezza."
+
+#, c-format
+msgid "%s is not a SQLite database: %s"
+msgstr "%s non è un database SQLite: %s"
+
+#, c-format
+msgid "%s joined"
+msgstr "%s partecipa"
+
+#, c-format
+msgid "%s left"
+msgstr "%s è uscito"
+
+#, c-format
+msgid "%s needs at least %d arguments."
+msgstr "%s richiede almeno %d argomenti."
+
+#, c-format
+msgid "%s of %s rows"
+msgstr "%s di %s righe"
+
+#, c-format
+msgid "%s row"
+msgid_plural "%s rows"
+msgstr[0] "%s riga"
+msgstr[1] "%s righe"
+
+#, c-format
+msgid "%s updated"
+msgstr "%s aggiornata"
+
+#, c-format
+msgid "%s, %s, %s and %s"
+msgstr "%s, %s, %s e %s"
+
+#, c-format
+msgid "%s: %lld record could not be read."
+msgid_plural "%s: %lld records could not be read."
+msgstr[0] "%s: %lld record illeggibile."
+msgstr[1] "%s: %lld record illeggibili."
+
+msgid "(Empty)"
+msgstr "(Vuoto)"
+
+msgid "(binary)"
+msgstr "(binario)"
+
+msgid ", first rows only"
+msgstr ", solo le prime righe"
+
+msgid ", more available"
+msgstr ", altre disponibili"
+
+msgid ", more on scroll"
+msgstr ", altre scorrendo"
+
+msgid "-- The server did not return a definition."
+msgstr "-- Il server non ha restituito una definizione."
+
+msgid "> for capitals, @@@-@@"
+msgstr "> per le maiuscole, @@@-@@"
+
+msgid ">0, Between 1 And 10, Like \"A*\""
+msgstr ">0, Between 1 And 10, Like \"A*\""
+
+msgid "A SQL condition that is added as WHERE to the query"
+msgstr "Una condizione SQL aggiunta alla query come WHERE"
+
+msgid "A choice list or a yes/no field works best for a board."
+msgstr "Per una bacheca vanno meglio un elenco di scelte o un campo sì/no."
+
+msgid "A field name is needed."
+msgstr "Serve il nome di un campo."
+
+msgid "A friendly screen to enter and browse records"
+msgstr "Una schermata comoda per inserire e scorrere i record"
+
+msgid "A linked table keeps the name it has in its database."
+msgstr "Una tabella collegata mantiene il nome che ha nel suo database."
+
+msgid "A macro named AutoExec runs every time the database opens."
+msgstr "Una macro chiamata AutoExec viene eseguita a ogni apertura del database."
+
+msgid "A member starting with \".\" needs a With block."
+msgstr "Un membro che inizia con “.” richiede un blocco With."
+
+msgid "A numbered primary key for each record"
+msgstr "Una chiave primaria numerata per ogni record"
+
+msgid "A password is needed to connect."
+msgstr "Per connettersi serve una password."
+
+msgid "A query run on a server is a pass-through query: the SQL goes to the server unchanged."
+msgstr "Una query eseguita su un server è una query pass-through: l'SQL arriva al server senza modifiche."
+
+#, c-format
+msgid "A relationship uses the missing field \"%s\"."
+msgstr "Una relazione usa il campo mancante “%s”."
+
+msgid "A row changed or disappeared on the server before it could be saved. Reload the data and try again."
+msgstr "Una riga è cambiata o sparita sul server prima del salvataggio. Ricarica i dati e riprova."
+
+msgid "A table can have only one AutoNumber field."
+msgstr "Una tabella può avere un solo campo a numerazione automatica."
+
+msgid "A table definition is damaged."
+msgstr "La definizione di una tabella è danneggiata."
+
+msgid "A table needs at least one field."
+msgstr "Una tabella deve avere almeno un campo."
+
+msgid "A table with this name already exists"
+msgstr "Esiste già una tabella con questo nome"
+
+msgid "A to Z"
+msgstr "Dalla A alla Z"
+
+msgid "A4 Paper 500 sheets"
+msgstr "Carta A4 500 fogli"
+
+msgid "Abort"
+msgstr "Interrompi"
+
+msgid "Access"
+msgstr "Accesso"
+
+msgid "Access Database"
+msgstr "Database Access"
+
+msgid "Access Database Converted"
+msgstr "Database Access convertito"
+
+msgid "Access Databases"
+msgstr "Database Access"
+
+msgid "Access Objects Saved as Text"
+msgstr "Oggetti Access salvati come testo"
+
+msgid "Accounts and roles on this server"
+msgstr "Account e ruoli di questo server"
+
+msgid "Accounts, roles and what they can access"
+msgstr "Account, ruoli e ciò a cui possono accedere"
+
+msgid "Actions"
+msgstr "Azioni"
+
+msgid "Actions that run when records change"
+msgstr "Azioni eseguite quando i record cambiano"
+
+msgid "Active"
+msgstr "Attivo"
+
+msgid "Activity"
+msgstr "Attività"
+
+msgid "Add"
+msgstr "Aggiungi"
+
+#, c-format
+msgid "Add %s"
+msgstr "Aggiungi %s"
+
+msgid "Add All Fields"
+msgstr "Aggiungi tutti i campi"
+
+msgid "Add Calculated Text Box"
+msgstr "Aggiungi casella di testo calcolata"
+
+msgid "Add Column"
+msgstr "Aggiungi colonna"
+
+msgid "Add Else"
+msgstr "Aggiungi Altrimenti"
+
+msgid "Add Else If"
+msgstr "Aggiungi Altrimenti se"
+
+msgid "Add Else If or Else"
+msgstr "Aggiungi Altrimenti se o Altrimenti"
+
+msgid "Add Existing Fields"
+msgstr "Aggiungi campi esistenti"
+
+msgid "Add Field"
+msgstr "Aggiungi campo"
+
+msgid "Add Files"
+msgstr "Aggiungi file"
+
+msgid "Add Files…"
+msgstr "Aggiungi file…"
+
+msgid "Add Filter"
+msgstr "Aggiungi filtro"
+
+msgid "Add Index"
+msgstr "Aggiungi indice"
+
+msgid "Add New Action"
+msgstr "Aggiungi nuova azione"
+
+msgid "Add Or"
+msgstr "Aggiungi Oppure"
+
+msgid "Add Record"
+msgstr "Aggiungi record"
+
+msgid "Add Row"
+msgstr "Aggiungi riga"
+
+msgid "Add Sort Level"
+msgstr "Aggiungi livello di ordinamento"
+
+msgid "Add Table"
+msgstr "Aggiungi tabella"
+
+msgid "Add Tables"
+msgstr "Aggiungi tabelle"
+
+msgid "Add a Group"
+msgstr "Aggiungi un gruppo"
+
+msgid "Add a date field to place records on the calendar."
+msgstr "Aggiungi un campo data per mettere i record nel calendario."
+
+msgid "Add a date field to the table to place records on the calendar."
+msgstr "Aggiungi un campo data alla tabella per mettere i record nel calendario."
+
+msgid "Add a record to see it as a card."
+msgstr "Aggiungi un record per vederlo come scheda."
+
+msgid "Add a subform that shows related records."
+msgstr "Aggiungi una sottomaschera che mostra i record collegati."
+
+msgid "Add a table first."
+msgstr "Prima aggiungi una tabella."
+
+msgid "Add a table to the query."
+msgstr "Aggiungi una tabella alla query."
+
+msgid "Add actions that run when records change."
+msgstr "Aggiungi azioni da eseguire quando i record cambiano."
+
+msgid "Add actions to automate the database. They run from top to bottom."
+msgstr "Aggiungi azioni per automatizzare il database. Vengono eseguite dall'alto in basso."
+
+msgid "Add an ID Field"
+msgstr "Aggiungi un campo ID"
+
+msgid "Add at least one table to the query."
+msgstr "Aggiungi almeno una tabella alla query."
+
+msgid "Add one or more files to store them in this record."
+msgstr "Aggiungi uno o più file da conservare in questo record."
+
+msgid "Add, Edit, Read Only"
+msgstr "Add, Edit, Read Only"
+
+msgid "Address"
+msgstr "Indirizzo"
+
+msgid "Adds an INSERT for every row"
+msgstr "Aggiunge un INSERT per ogni riga"
+
+msgid "Advanced Filter"
+msgstr "Filtro avanzato"
+
+msgid "Advanced Filter Options"
+msgstr "Opzioni filtro avanzato"
+
+msgid "After Delete"
+msgstr "Dopo l'eliminazione"
+
+msgid "After Delete Confirm"
+msgstr "Dopo conferma eliminazione"
+
+msgid "After Insert"
+msgstr "Dopo l'inserimento"
+
+msgid "After Update"
+msgstr "Dopo l'aggiornamento"
+
+msgid "Alias"
+msgstr "Alias"
+
+msgid "Alignment"
+msgstr "Allineamento"
+
+msgid "All Files"
+msgstr "Tutti i file"
+
+msgid "All Text Fields"
+msgstr "Tutti i campi di testo"
+
+msgid "All records from both tables"
+msgstr "Tutti i record di entrambe le tabelle"
+
+msgid "All records from the left table"
+msgstr "Tutti i record della tabella a sinistra"
+
+msgid "All records from the right table"
+msgstr "Tutti i record della tabella a destra"
+
+#, c-format
+msgid "All rows from \"%s\" and matching rows from \"%s\""
+msgstr "Tutte le righe di “%s” e quelle corrispondenti di “%s”"
+
+msgid "All rows from both tables"
+msgstr "Tutte le righe di entrambe le tabelle"
+
+msgid "Allow Additions"
+msgstr "Consenti aggiunte"
+
+msgid "Allow Deletions"
+msgstr "Consenti eliminazioni"
+
+msgid "Allow Edits"
+msgstr "Consenti modifiche"
+
+msgid "Allow Multiple Values"
+msgstr "Consenti più valori"
+
+msgid "Also deletes related records in other tables."
+msgstr "Elimina anche i record collegati in altre tabelle."
+
+msgid "An attachment is damaged."
+msgstr "Un allegato è danneggiato."
+
+msgid "An attachment uses an unknown storage format."
+msgstr "Un allegato usa un formato di archiviazione sconosciuto."
+
+msgid "An expression is missing."
+msgstr "Manca un'espressione."
+
+#, c-format
+msgid "An object named \"%s\" already exists."
+msgstr "Esiste già un oggetto chiamato “%s”."
+
+msgid "Analyze Performance"
+msgstr "Analizza prestazioni"
+
+msgid "Analyze Performance…"
+msgstr "Analizza prestazioni…"
+
+msgid "And"
+msgstr "E"
+
+#, c-format
+msgid "Another record already has this value in \"%s\"."
+msgstr "Un altro record ha già questo valore in “%s”."
+
+msgid "Append"
+msgstr "Accodamento"
+
+msgid "Append Records"
+msgstr "Accoda record"
+
+msgid "Append To"
+msgstr "Accoda a"
+
+msgid "Append to a Table"
+msgstr "Accoda a una tabella"
+
+msgid "Application"
+msgstr "Applicazione"
+
+msgid "Application Title"
+msgstr "Titolo dell'applicazione"
+
+msgid "Application-defined or object-defined error"
+msgstr "Errore definito dall'applicazione o dall'oggetto"
+
+msgid "Apply"
+msgstr "Applica"
+
+msgid "Apply Changes"
+msgstr "Applica modifiche"
+
+msgid "Apply Filter"
+msgstr "Applica filtro"
+
+msgid "Apply or discard your changes before sorting."
+msgstr "Applica o scarta le modifiche prima di ordinare."
+
+msgid "Apply or discard your pending changes before switching databases."
+msgstr "Applica o scarta le modifiche in sospeso prima di cambiare database."
+
+msgid "Apply or discard your pending changes first."
+msgstr "Prima applica o scarta le modifiche in sospeso."
+
+msgid "April"
+msgstr "aprile"
+
+msgid "Area"
+msgstr "Area"
+
+#, c-format
+msgid "Argument \"%s\" of %s is not optional."
+msgstr "L'argomento “%s” di %s non è facoltativo."
+
+msgid "Arrange"
+msgstr "Disponi"
+
+msgid "Arrange Controls"
+msgstr "Disponi controlli"
+
+msgid "Arrange Tables"
+msgstr "Disponi tabelle"
+
+msgid "Arrangement"
+msgstr "Disposizione"
+
+msgid "Ascending"
+msgstr "Crescente"
+
+msgid "Assigned To"
+msgstr "Assegnata a"
+
+msgid "At Least"
+msgstr "Almeno"
+
+msgid "At Most"
+msgstr "Al massimo"
+
+#, c-format
+msgid "At character %s"
+msgstr "Al carattere %s"
+
+msgid "Attachment"
+msgstr "Allegato"
+
+msgid "Attachments are added from a file."
+msgstr "Gli allegati si aggiungono da un file."
+
+msgid "August"
+msgstr "agosto"
+
+msgid "Austria"
+msgstr "Austria"
+
+msgid "Authentication did not finish."
+msgstr "L'autenticazione non è stata completata."
+
+#, c-format
+msgid "Authentication failed: %s"
+msgstr "Autenticazione non riuscita: %s"
+
+msgid "AutoNumber"
+msgstr "Numerazione automatica"
+
+msgid "Automatic"
+msgstr "Automatico"
+
+msgid "Available Fields"
+msgstr "Campi disponibili"
+
+msgid "Average"
+msgstr "Media"
+
+msgid "Axis"
+msgstr "Asse"
+
+msgid "Bar"
+msgstr "Barre"
+
+msgid "Beep"
+msgstr "Segnale acustico"
+
+msgid "Before Change"
+msgstr "Prima della modifica"
+
+msgid "Before Delete"
+msgstr "Prima dell'eliminazione"
+
+msgid "Before Insert"
+msgstr "Prima dell'inserimento"
+
+msgid "Before Update"
+msgstr "Prima dell'aggiornamento"
+
+msgid "Between"
+msgstr "Tra"
+
+msgid "Beverages"
+msgstr "Bevande"
+
+msgid "Birthday"
+msgstr "Compleanno"
+
+msgid "Biscuits, chips and bars"
+msgstr "Biscotti, patatine e barrette"
+
+msgid "Block the Deletion"
+msgstr "Blocca l'eliminazione"
+
+msgid "Blocked"
+msgstr "Bloccato"
+
+msgid "Board"
+msgstr "Bacheca"
+
+msgid "Bold"
+msgstr "Grassetto"
+
+msgid "Border"
+msgstr "Bordo"
+
+msgid "Bound Column"
+msgstr "Colonna associata"
+
+msgid "Brand workshop"
+msgstr "Laboratorio sul marchio"
+
+msgid "Browse To"
+msgstr "Sfoglia a"
+
+msgid "Browse and query without changing data"
+msgstr "Esplora e interroga senza modificare i dati"
+
+msgid "Budget approval"
+msgstr "Approvazione del budget"
+
+msgid "Build databases with tables, queries, forms and reports"
+msgstr "Crea database con tabelle, query, maschere e report"
+
+msgid "Build pages"
+msgstr "Creare le pagine"
+
+msgid "Butter Biscuits"
+msgstr "Biscotti al burro"
+
+msgid "Button"
+msgstr "Pulsante"
+
+msgid "By Category"
+msgstr "Per categoria"
+
+msgid "By Status"
+msgstr "Per stato"
+
+msgid "By day"
+msgstr "Per giorno"
+
+msgid "By entire value"
+msgstr "Per valore intero"
+
+#, c-format
+msgid "By first %d character"
+msgid_plural "By first %d characters"
+msgstr[0] "Per il primo %d carattere"
+msgstr[1] "Per i primi %d caratteri"
+
+msgid "By hour"
+msgstr "Per ora"
+
+#, c-format
+msgid "By intervals of %d"
+msgstr "A intervalli di %d"
+
+msgid "By month"
+msgstr "Per mese"
+
+msgid "By quarter"
+msgstr "Per trimestre"
+
+msgid "By week"
+msgstr "Per settimana"
+
+msgid "By year"
+msgstr "Per anno"
+
+msgid "COPY from the client is not supported."
+msgstr "COPY dal client non è supportato."
+
+msgid "CSV, Excel, JSON, SQL and Access files"
+msgstr "File CSV, Excel, JSON, SQL e Access"
+
+msgid "Calculated"
+msgstr "Calcolato"
+
+msgid "Calculated Text Box"
+msgstr "Casella di testo calcolata"
+
+#, c-format
+msgid "Calculated: %s"
+msgstr "Calcolato: %s"
+
+msgid "Calendar"
+msgstr "Calendario"
+
+msgid "Can Grow"
+msgstr "Può crescere"
+
+msgid "Can't Add Field"
+msgstr "Impossibile aggiungere il campo"
+
+msgid "Can't Add Index"
+msgstr "Impossibile aggiungere l'indice"
+
+msgid "Can't Add Record"
+msgstr "Impossibile aggiungere il record"
+
+msgid "Can't Attach"
+msgstr "Impossibile allegare"
+
+msgid "Can't Build the Report"
+msgstr "Impossibile creare il report"
+
+#, c-format
+msgid "Can't Change %s"
+msgstr "Impossibile cambiare %s"
+
+msgid "Can't Change the Password"
+msgstr "Impossibile cambiare la password"
+
+msgid "Can't Check"
+msgstr "Impossibile controllare"
+
+msgid "Can't Compact"
+msgstr "Impossibile compattare"
+
+msgid "Can't Compact and Repair"
+msgstr "Impossibile compattare e riparare"
+
+msgid "Can't Connect"
+msgstr "Impossibile connettersi"
+
+msgid "Can't Convert the Report"
+msgstr "Impossibile convertire il report"
+
+msgid "Can't Create Database"
+msgstr "Impossibile creare il database"
+
+msgid "Can't Create Form"
+msgstr "Impossibile creare la maschera"
+
+msgid "Can't Create Report"
+msgstr "Impossibile creare il report"
+
+msgid "Can't Create Table"
+msgstr "Impossibile creare la tabella"
+
+msgid "Can't Create the Subform"
+msgstr "Impossibile creare la sottomaschera"
+
+msgid "Can't Delete"
+msgstr "Impossibile eliminare"
+
+msgid "Can't Delete Field"
+msgstr "Impossibile eliminare il campo"
+
+msgid "Can't Delete the Link"
+msgstr "Impossibile eliminare il collegamento"
+
+msgid "Can't Delete the Relationship"
+msgstr "Impossibile eliminare la relazione"
+
+msgid "Can't Document"
+msgstr "Impossibile creare la documentazione"
+
+msgid "Can't Duplicate"
+msgstr "Impossibile duplicare"
+
+msgid "Can't Export"
+msgstr "Impossibile esportare"
+
+msgid "Can't Import"
+msgstr "Impossibile importare"
+
+msgid "Can't Link"
+msgstr "Impossibile collegare"
+
+msgid "Can't Load Record"
+msgstr "Impossibile caricare il record"
+
+msgid "Can't Move Card"
+msgstr "Impossibile spostare la scheda"
+
+msgid "Can't Open"
+msgstr "Impossibile aprire"
+
+msgid "Can't Open Access Database"
+msgstr "Impossibile aprire il database Access"
+
+msgid "Can't Open Design"
+msgstr "Impossibile aprire la struttura"
+
+msgid "Can't Optimize"
+msgstr "Impossibile ottimizzare"
+
+msgid "Can't Prepare Changes"
+msgstr "Impossibile preparare le modifiche"
+
+msgid "Can't Read File"
+msgstr "Impossibile leggere il file"
+
+msgid "Can't Redo"
+msgstr "Impossibile ripetere"
+
+msgid "Can't Relate the Tables"
+msgstr "Impossibile collegare le tabelle"
+
+msgid "Can't Relink"
+msgstr "Impossibile ricollegare"
+
+msgid "Can't Remove"
+msgstr "Impossibile rimuovere"
+
+msgid "Can't Rename"
+msgstr "Impossibile rinominare"
+
+msgid "Can't Replace"
+msgstr "Impossibile sostituire"
+
+msgid "Can't Run the Query"
+msgstr "Impossibile eseguire la query"
+
+msgid "Can't Run the Script"
+msgstr "Impossibile eseguire lo script"
+
+msgid "Can't Save"
+msgstr "Impossibile salvare"
+
+msgid "Can't Save the Data Macros"
+msgstr "Impossibile salvare le macro di dati"
+
+msgid "Can't Save the Design"
+msgstr "Impossibile salvare la struttura"
+
+msgid "Can't Save the Form"
+msgstr "Impossibile salvare la maschera"
+
+msgid "Can't Save the Macro"
+msgstr "Impossibile salvare la macro"
+
+msgid "Can't Save the Module"
+msgstr "Impossibile salvare il modulo"
+
+msgid "Can't Save the Options"
+msgstr "Impossibile salvare le opzioni"
+
+msgid "Can't Save the Query"
+msgstr "Impossibile salvare la query"
+
+msgid "Can't Save the Record"
+msgstr "Impossibile salvare il record"
+
+msgid "Can't Save the Relationship"
+msgstr "Impossibile salvare la relazione"
+
+msgid "Can't Save the Report"
+msgstr "Impossibile salvare il report"
+
+msgid "Can't Save to the Server"
+msgstr "Impossibile salvare sul server"
+
+msgid "Can't Set the Property"
+msgstr "Impossibile impostare la proprietà"
+
+msgid "Can't Share"
+msgstr "Impossibile condividere"
+
+msgid "Can't Show Related Records"
+msgstr "Impossibile mostrare i record collegati"
+
+msgid "Can't Split"
+msgstr "Impossibile dividere"
+
+msgid "Can't Stop Session"
+msgstr "Impossibile fermare la sessione"
+
+msgid "Can't Switch Database"
+msgstr "Impossibile cambiare database"
+
+msgid "Can't Undo"
+msgstr "Impossibile annullare"
+
+msgid "Can't Use the Picture"
+msgstr "Impossibile usare l'immagine"
+
+#, c-format
+msgid "Can't connect to %s: %s"
+msgstr "Impossibile connettersi a %s: %s"
+
+#, c-format
+msgid "Can't evaluate %s: %s"
+msgstr "Impossibile calcolare %s: %s"
+
+#, c-format
+msgid "Can't list databases: %s"
+msgstr "Impossibile elencare i database: %s"
+
+#, c-format
+msgid "Can't open %s: %s"
+msgstr "Impossibile aprire %s: %s"
+
+#, c-format
+msgid "Can't open \"%s\": %s"
+msgstr "Impossibile aprire \"%s\": %s"
+
+#, c-format
+msgid "Can't reach the server: %s"
+msgstr "Impossibile raggiungere il server: %s"
+
+#, c-format
+msgid "Can't read the schema: %s"
+msgstr "Impossibile leggere lo schema: %s"
+
+msgid "Cancel"
+msgstr "Annulla"
+
+msgid "Cancel Event"
+msgstr "Annulla evento"
+
+msgid "Cancel Query"
+msgstr "Annulla query"
+
+#, c-format
+msgid "Cancel the Query of Session %s?"
+msgstr "Annullare la query della sessione %s?"
+
+#, c-format
+msgid "Cancelled: %s"
+msgstr "Annullato: %s"
+
+msgid "Caption"
+msgstr "Etichetta"
+
+#, c-format
+msgid "Caption %s"
+msgstr "Etichetta %s"
+
+msgid "Card Title"
+msgstr "Titolo della scheda"
+
+msgid "Cards"
+msgstr "Schede"
+
+msgid "Cascade Update Related Fields"
+msgstr "Aggiorna a catena i campi collegati"
+
+msgid "Catalog"
+msgstr "Catalogo"
+
+msgid "Catalog photography"
+msgstr "Fotografie per il catalogo"
+
+msgid "Categories"
+msgstr "Categorie"
+
+msgid "Category"
+msgstr "Categoria"
+
+msgid "Center"
+msgstr "Centro"
+
+msgid "Certificate Authority"
+msgstr "Autorità di certificazione"
+
+msgid "Change Data Macros"
+msgstr "Modifica macro di dati"
+
+msgid "Change Database Password"
+msgstr "Cambia password del database"
+
+msgid "Change Linked Tables"
+msgstr "Modifica tabelle collegate"
+
+msgid "Change Query"
+msgstr "Modifica query"
+
+msgid "Change Relationship"
+msgstr "Modifica relazione"
+
+msgid "Change Relationships"
+msgstr "Modifica relazioni"
+
+msgid "Change Startup Options"
+msgstr "Modifica opzioni di avvio"
+
+msgid "Change Table Design"
+msgstr "Modifica struttura tabella"
+
+msgid "Changed on the Server"
+msgstr "Cambiato sul server"
+
+msgid "Changes Were Not Applied"
+msgstr "Le modifiche non sono state applicate"
+
+msgid "Changes are saved as you make them."
+msgstr "Le modifiche si salvano mentre le fai."
+
+msgid "Changing a key updates the related records"
+msgstr "Cambiando una chiave si aggiornano i record collegati"
+
+msgid "Characters or Interval Size"
+msgstr "Caratteri o ampiezza intervallo"
+
+msgid "Chart"
+msgstr "Grafico"
+
+msgid "Chart Type"
+msgstr "Tipo di grafico"
+
+#, c-format
+msgid "Chart: %s"
+msgstr "Grafico: %s"
+
+msgid "Check Box"
+msgstr "Casella di controllo"
+
+msgid "Check Integrity"
+msgstr "Controlla integrità"
+
+msgid "Check List"
+msgstr "Elenco di controllo"
+
+msgid "Choice List"
+msgstr "Elenco di scelte"
+
+msgid "Choices"
+msgstr "Scelte"
+
+msgid "Choose"
+msgstr "Scegli"
+
+msgid "Choose AutoNumber in the design view, where the primary key is set."
+msgstr "Scegli Numerazione automatica nella vista struttura, dove si imposta la chiave primaria."
+
+msgid "Choose Date"
+msgstr "Scegli data"
+
+msgid "Choose Picture"
+msgstr "Scegli immagine"
+
+msgid "Choose a Builder"
+msgstr "Scegli un generatore"
+
+msgid "Choose a Field to Stack By"
+msgstr "Scegli il campo per le colonne"
+
+msgid "Choose a database file."
+msgstr "Scegli un file di database."
+
+msgid "Choose a name for the new table."
+msgstr "Scegli un nome per la nuova tabella."
+
+msgid "Choose at least one column to import."
+msgstr "Scegli almeno una colonna da importare."
+
+msgid "Choose at least one field as a Row Heading."
+msgstr "Scegli almeno un campo come intestazione di riga."
+
+msgid "Choose at least one field to append to."
+msgstr "Scegli almeno un campo a cui accodare."
+
+msgid "Choose at least one field."
+msgstr "Scegli almeno un campo."
+
+msgid "Choose channels"
+msgstr "Scegliere i canali"
+
+msgid "Choose one field as the Column Heading."
+msgstr "Scegli un campo come intestazione di colonna."
+
+msgid "Choose one field as the Value."
+msgstr "Scegli un campo come valore."
+
+msgid "Choose the New Location"
+msgstr "Scegli la nuova posizione"
+
+msgid "Choose the objects to describe in the report."
+msgstr "Scegli gli oggetti da descrivere nel report."
+
+msgid "Choose the table to append to."
+msgstr "Scegli la tabella a cui accodare."
+
+msgid "Choose the tables and queries to combine. Double-click a field to add it as a column."
+msgstr "Scegli le tabelle e le query da combinare. Fai doppio clic su un campo per aggiungerlo come colonna."
+
+msgid "City"
+msgstr "Città"
+
+msgid "Clear"
+msgstr "Cancella"
+
+msgid "Clear Filters and Sorting"
+msgstr "Rimuovi filtri e ordinamento"
+
+msgid "Clear History"
+msgstr "Cancella cronologia"
+
+msgid "Clear Macro Error"
+msgstr "Cancella errore macro"
+
+msgid "Clear Search and Filters"
+msgstr "Cancella ricerca e filtri"
+
+msgid "Clear the Related Field"
+msgstr "Svuota il campo collegato"
+
+msgid "Click a group header to collapse or expand it."
+msgstr "Fai clic sull'intestazione di un gruppo per comprimerlo o espanderlo."
+
+msgid "Client"
+msgstr "Client"
+
+msgid "Close"
+msgstr "Chiudi"
+
+msgid "Close Database"
+msgstr "Chiudi database"
+
+msgid "Close Database (Ctrl+W)"
+msgstr "Chiudi database (Ctrl+W)"
+
+msgid "Close Tab (Ctrl+W)"
+msgstr "Chiudi scheda (Ctrl+W)"
+
+msgid "Close Window"
+msgstr "Chiudi finestra"
+
+msgid "Code"
+msgstr "Codice"
+
+msgid "Code Builder"
+msgstr "Generatore di codice"
+
+#, c-format
+msgid "Code of %s"
+msgstr "Codice di %s"
+
+#, c-format
+msgid "Code of form %s: %s"
+msgstr "Codice della maschera %s: %s"
+
+msgid "Coffee, tea and soft drinks"
+msgstr "Caffè, tè e bibite"
+
+msgid "Collect requirements"
+msgstr "Raccogliere i requisiti"
+
+msgid "Collection needs an index."
+msgstr "Collection richiede un indice."
+
+msgid "Collection.Add needs an item."
+msgstr "Collection.Add richiede un elemento."
+
+msgid "Column"
+msgstr "Colonna"
+
+#, c-format
+msgid "Column %d"
+msgstr "Colonna %d"
+
+msgid "Column Actions"
+msgstr "Azioni della colonna"
+
+msgid "Column Count"
+msgstr "Numero di colonne"
+
+msgid "Column Heading"
+msgstr "Intestazione di colonna"
+
+msgid "Column Options"
+msgstr "Opzioni colonna"
+
+msgid "Columns"
+msgstr "Colonne"
+
+msgid "Combine and filter tables visually or in SQL"
+msgstr "Combina e filtra le tabelle visivamente o in SQL"
+
+msgid "Combo Box"
+msgstr "Casella combinata"
+
+msgid "Comma"
+msgstr "Virgola"
+
+msgid "Comma Separated Values (.csv)"
+msgstr "Valori separati da virgole (.csv)"
+
+msgid "Comma or Tab Separated Values"
+msgstr "Valori separati da virgole o tabulazioni"
+
+msgid "Comma-Separated Values"
+msgstr "Valori separati da virgola"
+
+msgid "Comment"
+msgstr "Commento"
+
+msgid "Common Types"
+msgstr "Tipi comuni"
+
+msgid "Compact and Repair"
+msgstr "Compatta e ripara"
+
+msgid "Compact and Repair Database"
+msgstr "Compatta e ripara database"
+
+msgid "Compact on Close"
+msgstr "Compatta alla chiusura"
+
+msgid "Companies"
+msgstr "Aziende"
+
+msgid "Companies and People"
+msgstr "Aziende e persone"
+
+msgid "Company"
+msgstr "Azienda"
+
+msgid "Comparison"
+msgstr "Confronto"
+
+msgid "Completed"
+msgstr "Completato"
+
+msgid "Condition"
+msgstr "Condizione"
+
+msgid "Condition, e.g. [Total] > 100"
+msgstr "Condizione, es. [Total] > 100"
+
+msgid "Conditional Formatting"
+msgstr "Formattazione condizionale"
+
+#, c-format
+msgid "Conditional Formatting: %s"
+msgstr "Formattazione condizionale: %s"
+
+msgid "Conditional Formatting…"
+msgstr "Formattazione condizionale…"
+
+msgid "Confirm Password"
+msgstr "Conferma password"
+
+msgid "Connect"
+msgstr "Connetti"
+
+msgid "Connect Through SSH"
+msgstr "Connetti tramite SSH"
+
+msgid "Connect tables and keep related data consistent"
+msgstr "Collega le tabelle e mantieni coerenti i dati"
+
+msgid "Connect to Server"
+msgstr "Connetti al server"
+
+msgid "Connect to Server…"
+msgstr "Connetti al server…"
+
+msgid "Connected"
+msgstr "Connesso"
+
+#, c-format
+msgid "Connected: %s"
+msgstr "Connesso: %s"
+
+msgid "Connecting"
+msgstr "Connessione"
+
+#, c-format
+msgid "Connecting to %s"
+msgstr "Connessione a %s"
+
+msgid "Connecting to the server"
+msgstr "Connessione al server"
+
+msgid "Connecting was cancelled."
+msgstr "Connessione annullata."
+
+msgid "Connection"
+msgstr "Connessione"
+
+msgid "Connection Limit"
+msgstr "Limite di connessioni"
+
+msgid "Connection not saved on this computer"
+msgstr "Connessione non salvata su questo computer"
+
+msgid "Connections"
+msgstr "Connessioni"
+
+msgid "Contact"
+msgstr "Contatto"
+
+msgid "Contact Details"
+msgstr "Dettagli contatto"
+
+msgid "Contacts"
+msgstr "Contatti"
+
+msgid "Contacts by Company"
+msgstr "Contatti per azienda"
+
+msgid "Contains"
+msgstr "Contiene"
+
+msgid "Content review"
+msgstr "Revisione dei contenuti"
+
+msgid "Continuous Forms"
+msgstr "Maschere continue"
+
+msgid "Control Source"
+msgstr "Origine controllo"
+
+msgid "Control Type"
+msgstr "Tipo di controllo"
+
+msgid "Controls"
+msgstr "Controlli"
+
+msgid "Conversion"
+msgstr "Conversione"
+
+#, c-format
+msgid "Converted %s: %s"
+msgstr "%s convertito: %s"
+
+msgid "Copy"
+msgstr "Copia"
+
+msgid "Copy Name"
+msgstr "Copia nome"
+
+msgid "Copy SQL"
+msgstr "Copia SQL"
+
+msgid "Copy as INSERT"
+msgstr "Copia come INSERT"
+
+msgid "Copy the Records"
+msgstr "Copia i record"
+
+msgid "Copy with Column Names"
+msgstr "Copia con i nomi delle colonne"
+
+#, c-format
+msgid "Could Not Import \"%s\""
+msgstr "Impossibile importare “%s”"
+
+msgid "Couldn't open the database."
+msgstr "Impossibile aprire il database."
+
+msgid "Couldn't open the new copy of the database."
+msgstr "Impossibile aprire la nuova copia del database."
+
+msgid "Couldn't read the Access catalog."
+msgstr "Impossibile leggere il catalogo di Access."
+
+msgid "Couldn't read the XML file."
+msgstr "Impossibile leggere il file XML."
+
+msgid "Couldn't read the macro XML."
+msgstr "Impossibile leggere l'XML della macro."
+
+msgid "Couldn't write the PDF."
+msgstr "Impossibile scrivere il PDF."
+
+msgid "Count"
+msgstr "Conteggio"
+
+msgid "Count Distinct"
+msgstr "Conteggio valori distinti"
+
+msgid "Country"
+msgstr "Paese"
+
+msgid "Cover Image"
+msgstr "Immagine di copertina"
+
+msgid "Create"
+msgstr "Crea"
+
+msgid "Create Databases"
+msgstr "Crea database"
+
+msgid "Create Form"
+msgstr "Crea maschera"
+
+msgid "Create If Missing"
+msgstr "Crea se manca"
+
+msgid "Create Record"
+msgstr "Crea record"
+
+msgid "Create Report"
+msgstr "Crea report"
+
+msgid "Create Roles"
+msgstr "Crea ruoli"
+
+msgid "Create Table"
+msgstr "Crea tabella"
+
+#, c-format
+msgid "Create a %s database"
+msgstr "Crea un database %s"
+
+msgid "Create a database from CSV, Excel, JSON or SQL"
+msgstr "Crea un database da CSV, Excel, JSON o SQL"
+
+msgid "Create a new database"
+msgstr "Crea un nuovo database"
+
+msgid "Create a table first."
+msgstr "Prima crea una tabella."
+
+msgid "Create at least two tables to relate them."
+msgstr "Crea almeno due tabelle per collegarle."
+
+#, c-format
+msgid "Created \"%s\" in %s"
+msgstr "“%s” creato in %s"
+
+msgid "Criteria"
+msgstr "Criteri"
+
+msgid "Crosstab"
+msgstr "Campi incrociati"
+
+msgid "Ctrl+Enter runs the statement at the cursor, Ctrl+Shift+Enter runs everything."
+msgstr "Ctrl+Invio esegue l'istruzione sul cursore, Ctrl+Maiusc+Invio esegue tutto."
+
+msgid "Currency"
+msgstr "Valuta"
+
+msgid "Currency, Percent, #,##0.00"
+msgstr "Currency, Percent, #,##0.00"
+
+msgid "Current Database Options"
+msgstr "Opzioni del database corrente"
+
+msgid "Current Database Options…"
+msgstr "Opzioni del database corrente…"
+
+msgid "Customer"
+msgstr "Cliente"
+
+msgid "Customers"
+msgstr "Clienti"
+
+msgid "Customers, invoices and invoice lines with totals"
+msgstr "Clienti, fatture e righe di fattura con i totali"
+
+msgid "Customize"
+msgstr "Personalizza"
+
+msgid "Cut"
+msgstr "Taglia"
+
+msgid "DD/MM/YYYY"
+msgstr "GG/MM/AAAA"
+
+msgid "Data"
+msgstr "Dati"
+
+msgid "Data Entry"
+msgstr "Immissione dati"
+
+msgid "Data Files"
+msgstr "File di dati"
+
+msgid "Data Import and Export"
+msgstr "Importazione ed esportazione dati"
+
+msgid "Data Macros"
+msgstr "Macro di dati"
+
+#, c-format
+msgid "Data Macros for \"%s\""
+msgstr "Macro di dati per “%s”"
+
+msgid "Data Macros…"
+msgstr "Macro di dati…"
+
+msgid "Data Source"
+msgstr "Origine dati"
+
+msgid "Data Type"
+msgstr "Tipo di dati"
+
+msgid "Data macros run inside the database whenever records change, from any form, query or program."
+msgstr "Le macro di dati si eseguono dentro il database a ogni modifica dei record, da qualsiasi maschera, query o programma."
+
+msgid "Data macros saved"
+msgstr "Macro di dati salvate"
+
+msgid "Database"
+msgstr "Database"
+
+msgid "Database Documenter"
+msgstr "Documentazione del database"
+
+msgid "Database Documenter…"
+msgstr "Documentazione del database…"
+
+msgid "Database File"
+msgstr "File del database"
+
+#, c-format
+msgid "Database SSH: %s"
+msgstr "SSH del database: %s"
+
+msgid "Database Tools"
+msgstr "Strumenti database"
+
+msgid "Database Type"
+msgstr "Tipo di database"
+
+#, c-format
+msgid "Database compacted: %s to %s"
+msgstr "Database compattato: da %s a %s"
+
+msgid "Database encrypted"
+msgstr "Database cifrato"
+
+msgid "Database, SQLite and Access files"
+msgstr "File Database, SQLite e Access"
+
+msgid "Database, Spreadsheet or Text File"
+msgstr "Database, foglio di calcolo o file di testo"
+
+#, c-format
+msgid "Database: %s"
+msgstr "Database: %s"
+
+msgid "Databases"
+msgstr "Database"
+
+msgid "Databases and Data Files"
+msgstr "Database e file di dati"
+
+msgid "Databases, Spreadsheets and Text"
+msgstr "Database, fogli di calcolo e testo"
+
+msgid "Datasheet"
+msgstr "Foglio dati"
+
+msgid "Datasheet View"
+msgstr "Vista foglio dati"
+
+msgid "Datasheet on Bottom"
+msgstr "Foglio dati in basso"
+
+msgid "Datasheet on Top"
+msgstr "Foglio dati in alto"
+
+msgid "Date"
+msgstr "Data"
+
+msgid "Date Field"
+msgstr "Campo data"
+
+msgid "Date Picker"
+msgstr "Selettore data"
+
+msgid "Date and Time"
+msgstr "Data e ora"
+
+msgid "Date() for today"
+msgstr "Date() per oggi"
+
+msgid "Day"
+msgstr "Giorno"
+
+msgid "Debug.Assert failed."
+msgstr "Debug.Assert non riuscito."
+
+msgid "December"
+msgstr "dicembre"
+
+msgid "Decimal Number"
+msgstr "Numero decimale"
+
+msgid "Decimal Places"
+msgstr "Decimali"
+
+msgid "Declare the values the query asks for when it runs"
+msgstr "Dichiara i valori che la query chiede quando viene eseguita"
+
+msgid "Default"
+msgstr "Predefinito"
+
+#, c-format
+msgid "Default %s"
+msgstr "Predefinito %s"
+
+msgid "Default Value"
+msgstr "Valore predefinito"
+
+msgid "Default View"
+msgstr "Vista predefinita"
+
+msgid "Default keys and agent"
+msgstr "Chiavi predefinite e agente"
+
+msgid "Definition"
+msgstr "Definizione"
+
+msgid "Delete"
+msgstr "Elimina"
+
+#, c-format
+msgid "Delete %d Record?"
+msgid_plural "Delete %d Records?"
+msgstr[0] "Eliminare %d record?"
+msgstr[1] "Eliminare %d record?"
+
+#, c-format
+msgid "Delete %s \"%s\"?"
+msgstr "Eliminare %s “%s”?"
+
+msgid "Delete Field"
+msgstr "Elimina campo"
+
+#, c-format
+msgid "Delete Field \"%s\"?"
+msgstr "Eliminare il campo “%s”?"
+
+msgid "Delete Fields and Their Data?"
+msgstr "Eliminare i campi e i loro dati?"
+
+msgid "Delete Field…"
+msgstr "Elimina campo…"
+
+msgid "Delete Join"
+msgstr "Elimina join"
+
+msgid "Delete Link"
+msgstr "Elimina collegamento"
+
+msgid "Delete Object…"
+msgstr "Elimina oggetto…"
+
+msgid "Delete Query"
+msgstr "Elimina query"
+
+msgid "Delete Record"
+msgid_plural "Delete %d Records"
+msgstr[0] "Elimina record"
+msgstr[1] "Elimina %d record"
+
+msgid "Delete Record (Ctrl+-)"
+msgstr "Elimina record (Ctrl+-)"
+
+msgid "Delete Related Records"
+msgstr "Elimina i record collegati"
+
+msgid "Delete Relationship"
+msgstr "Elimina relazione"
+
+msgid "Delete Rows"
+msgstr "Elimina righe"
+
+msgid "Delete Selected Rows (Shift+Delete)"
+msgstr "Elimina righe selezionate (Maiusc+Canc)"
+
+msgid "Delete Snippet"
+msgstr "Elimina frammento"
+
+msgid "Delete Table"
+msgstr "Elimina tabella"
+
+msgid "Delete This Record?"
+msgstr "Eliminare questo record?"
+
+msgid "Delete View"
+msgstr "Elimina vista"
+
+msgid "Delete the Relationship?"
+msgstr "Eliminare la relazione?"
+
+#, c-format
+msgid "Deletes the data in %s. Ctrl+Z undoes it."
+msgstr "Elimina i dati in %s. Ctrl+Z annulla."
+
+msgid "Delete…"
+msgstr "Elimina…"
+
+msgid "Descending"
+msgstr "Decrescente"
+
+msgid "Description"
+msgstr "Descrizione"
+
+msgid "Design"
+msgstr "Struttura"
+
+msgid "Design View"
+msgstr "Vista struttura"
+
+msgid "Design fields, types and keys"
+msgstr "Definisci campi, tipi e chiavi"
+
+msgid "Design saved"
+msgstr "Struttura salvata"
+
+msgid "Destination"
+msgstr "Destinazione"
+
+msgid "Detail"
+msgstr "Dettaglio"
+
+msgid "Details"
+msgstr "Dettagli"
+
+msgid "Dialect"
+msgstr "Dialetto"
+
+msgid "Dictionary needs a key."
+msgstr "Dictionary richiede una chiave."
+
+msgid "Dictionary.Add needs a key and an item."
+msgstr "Dictionary.Add richiede una chiave e un elemento."
+
+msgid "Disabled"
+msgstr "Disattivato"
+
+msgid "Discard"
+msgstr "Scarta"
+
+msgid "Discard Changes?"
+msgstr "Scartare le modifiche?"
+
+msgid "Discard and Reload"
+msgstr "Scarta e ricarica"
+
+msgid "Discard the changes to this record"
+msgstr "Scarta le modifiche a questo record"
+
+msgid "Disconnect"
+msgstr "Disconnetti"
+
+msgid "Discontinued"
+msgstr "Fuori produzione"
+
+msgid "Display Form"
+msgstr "Maschera iniziale"
+
+msgid "Division by zero"
+msgstr "Divisione per zero"
+
+msgid "Do Not Append"
+msgstr "Non accodare"
+
+msgid "Do Not Start a New Page"
+msgstr "Non iniziare una nuova pagina"
+
+msgid "Document"
+msgstr "Documento"
+
+msgid "Documenter…"
+msgstr "Documentazione…"
+
+msgid "Does Not Contain"
+msgstr "Non contiene"
+
+msgid "Doing"
+msgstr "In corso"
+
+msgid "Domain Aggregate"
+msgstr "Aggregazione sul dominio"
+
+msgid "Domain functions need a database."
+msgstr "Le funzioni di dominio richiedono un database."
+
+msgid "Done"
+msgstr "Fatto"
+
+msgid "Double-click to add a record on this day"
+msgstr "Fai doppio clic per aggiungere un record in questo giorno"
+
+msgid "Draft"
+msgstr "Bozza"
+
+msgid "Drag a field onto the matching field of another table to relate them. Double-click a line to change it."
+msgstr "Trascina un campo sul campo corrispondente di un'altra tabella per collegarle. Fai doppio clic su una linea per modificarla."
+
+msgid "Drag to resize"
+msgstr "Trascina per ridimensionare"
+
+msgid "Drop"
+msgstr "Elimina"
+
+#, c-format
+msgid "Drop %s?"
+msgstr "Eliminare %s?"
+
+msgid "Drop Column"
+msgstr "Elimina colonna"
+
+msgid "Drop Index"
+msgstr "Elimina indice"
+
+msgid "Drop…"
+msgstr "Elimina…"
+
+msgid "Due"
+msgstr "Scadenza"
+
+msgid "Due Calendar"
+msgstr "Calendario scadenze"
+
+msgid "Due Date"
+msgstr "Scadenza"
+
+msgid "Due Dates"
+msgstr "Scadenze"
+
+msgid "Duplicate"
+msgstr "Duplica"
+
+msgid "Duplicate Table"
+msgstr "Duplica tabella"
+
+msgid "Duplicate…"
+msgstr "Duplica…"
+
+msgid "Each record of the related table points to one record of the primary table."
+msgstr "Ogni record della tabella collegata punta a un record della tabella primaria."
+
+msgid "Edit"
+msgstr "Modifica"
+
+msgid "Edit Cell"
+msgstr "Modifica cella"
+
+msgid "Edit Connection"
+msgstr "Modifica connessione"
+
+msgid "Edit Connection…"
+msgstr "Modifica connessione…"
+
+msgid "Edit Record"
+msgstr "Modifica record"
+
+msgid "Edit Relationship"
+msgstr "Modifica relazione"
+
+msgid "Edit Relationship…"
+msgstr "Modifica relazione…"
+
+msgid "Edit Value"
+msgstr "Modifica valore"
+
+msgid "Editable later in the design view."
+msgstr "Si può cambiare dopo nella vista struttura."
+
+msgid "Edited in the SQL view; the design is out of date."
+msgstr "Modificata nella vista SQL; la struttura non è aggiornata."
+
+msgid "Edited, not saved yet"
+msgstr "Modificato, non ancora salvato"
+
+msgid "Edit…"
+msgstr "Modifica…"
+
+msgid "Education"
+msgstr "Istruzione"
+
+msgid "Else"
+msgstr "Altrimenti"
+
+msgid "Else If"
+msgstr "Altrimenti se"
+
+#, c-format
+msgid "Else If %s Then"
+msgstr "Altrimenti se %s allora"
+
+msgid "Email"
+msgstr "Email"
+
+msgid "Email Database Object"
+msgstr "Invia oggetto per email"
+
+msgid "Embedded"
+msgstr "Incorporata"
+
+#, c-format
+msgid "Embedded Macro: %s"
+msgstr "Macro incorporata: %s"
+
+msgid "Empty"
+msgstr "Vuoto"
+
+#, c-format
+msgid "Empty %s?"
+msgstr "Svuotare %s?"
+
+msgid "Empty Table…"
+msgstr "Svuota tabella…"
+
+msgid "Enabled"
+msgstr "Attivato"
+
+msgid "Encrypt"
+msgstr "Cifra"
+
+msgid "Encrypt with Password"
+msgstr "Cifra con password"
+
+msgid "Encrypt with Password…"
+msgstr "Cifra con password…"
+
+msgid "Encrypted databases cannot be shared this way"
+msgstr "I database cifrati non si possono condividere così"
+
+msgid "Encryption"
+msgstr "Cifratura"
+
+msgid "Encryption is not available."
+msgstr "La cifratura non è disponibile."
+
+msgid "Encrypts the whole file. The password cannot be recovered."
+msgstr "Cifra l'intero file. La password non si può recuperare."
+
+msgid "End Group"
+msgstr "Fine gruppo"
+
+msgid "End Session"
+msgstr "Termina sessione"
+
+#, c-format
+msgid "End Session %s?"
+msgstr "Terminare la sessione %s?"
+
+msgid "End Submacro"
+msgstr "Fine sottomacro"
+
+msgid "Ends With"
+msgstr "Finisce con"
+
+msgid "Enforce Referential Integrity"
+msgstr "Applica integrità referenziale"
+
+msgid "Enforced"
+msgstr "Applicata"
+
+msgid "Engine"
+msgstr "Motore"
+
+msgid "Enter Parameter Value"
+msgstr "Inserisci il valore del parametro"
+
+msgid "Enter Parameter Values"
+msgstr "Inserisci i valori dei parametri"
+
+msgid "Enter a new value in Update To for at least one field."
+msgstr "Inserisci un nuovo valore in Aggiorna a per almeno un campo."
+
+msgid "Enter the SSH server."
+msgstr "Inserisci il server SSH."
+
+#, c-format
+msgid "Enter the password for %s."
+msgstr "Inserisci la password per %s."
+
+msgid "Enter the server host."
+msgstr "Inserisci l'host del server."
+
+msgid "Enter the user name."
+msgstr "Inserisci il nome utente."
+
+msgid "Entire Value"
+msgstr "Valore intero"
+
+msgid "Equal To"
+msgstr "Uguale a"
+
+msgid "Error"
+msgstr "Errore"
+
+#, c-format
+msgid "Error in %s %s"
+msgstr "Errore in %s %s"
+
+#, c-format
+msgid "Error: %s"
+msgstr "Errore: %s"
+
+msgid "Espresso Beans 1 kg"
+msgstr "Caffè espresso in grani 1 kg"
+
+msgid "Estimate Hours"
+msgstr "Ore stimate"
+
+msgid "Event"
+msgstr "Evento"
+
+msgid "Events"
+msgstr "Eventi"
+
+msgid "Every column needs a name and a type."
+msgstr "Ogni colonna deve avere un nome e un tipo."
+
+msgid "Every field is already on the form."
+msgstr "Tutti i campi sono già nella maschera."
+
+msgid "Every field needs a name."
+msgstr "Ogni campo deve avere un nome."
+
+msgid "Excel Workbook"
+msgstr "Cartella di lavoro Excel"
+
+msgid "Excel Workbook (.xlsx)"
+msgstr "Cartella di lavoro Excel (.xlsx)"
+
+msgid "Excel Workbook…"
+msgstr "Cartella di lavoro Excel…"
+
+msgid "Execute needs a statement."
+msgstr "Execute richiede un'istruzione."
+
+msgid "Existing records have no value for a required field. Add it as optional first."
+msgstr "I record esistenti non hanno un valore per un campo obbligatorio. Aggiungilo prima come facoltativo."
+
+#, c-format
+msgid "Expected \"%s\" but found \"%s\"."
+msgstr "Previsto “%s” ma trovato “%s”."
+
+msgid "Expected \"=\" after Set."
+msgstr "Previsto “=” dopo Set."
+
+#, c-format
+msgid "Expected a name but found \"%s\"."
+msgstr "Previsto un nome ma trovato “%s”."
+
+msgid "Explain"
+msgstr "Spiega"
+
+msgid "Explain Plan"
+msgstr "Piano di esecuzione"
+
+msgid "Explain and Measure"
+msgstr "Piano con misura"
+
+msgid "Export"
+msgstr "Esporta"
+
+#, c-format
+msgid "Export %s"
+msgstr "Esporta %s"
+
+msgid "Export Data"
+msgstr "Esporta dati"
+
+msgid "Export Database"
+msgstr "Esporta database"
+
+msgid "Export Database as Excel Workbook…"
+msgstr "Esporta database come cartella Excel…"
+
+msgid "Export Database as JSON…"
+msgstr "Esporta database come JSON…"
+
+msgid "Export Database as SQL"
+msgstr "Esporta database come SQL"
+
+msgid "Export Database as SQL…"
+msgstr "Esporta database come SQL…"
+
+msgid "Export Data…"
+msgstr "Esporta dati…"
+
+msgid "Export Object"
+msgstr "Esporta oggetto"
+
+msgid "Export Object…"
+msgstr "Esporta oggetto…"
+
+msgid "Export Report"
+msgstr "Esporta report"
+
+msgid "Export Report…"
+msgstr "Esporta report…"
+
+msgid "Export Result"
+msgstr "Esporta risultato"
+
+msgid "Export Schema as SQL"
+msgstr "Esporta schema come SQL"
+
+msgid "Export Schema as SQL…"
+msgstr "Esporta schema come SQL…"
+
+msgid "Export With Formatting"
+msgstr "Esporta con formattazione"
+
+msgid "Export as PDF…"
+msgstr "Esporta come PDF…"
+
+msgid "Export the Report as PDF"
+msgstr "Esporta il report come PDF"
+
+msgid "Export the Whole Database"
+msgstr "Esporta tutto il database"
+
+msgid "Export values as they are shown, such as currency symbols and lookup names"
+msgstr "Esporta i valori come appaiono, con i simboli di valuta e i nomi delle ricerche"
+
+#, c-format
+msgid "Exported %lld row to %s"
+msgid_plural "Exported %lld rows to %s"
+msgstr[0] "%lld riga esportata in %s"
+msgstr[1] "%lld righe esportate in %s"
+
+#, c-format
+msgid "Exported \"%s\""
+msgstr "Esportata \"%s\""
+
+#, c-format
+msgid "Exporting %s"
+msgstr "Esportazione di %s"
+
+#, c-format
+msgid "Exporting %s: %lld row"
+msgid_plural "Exporting %s: %lld rows"
+msgstr[0] "Esportazione di %s: %lld riga"
+msgstr[1] "Esportazione di %s: %lld righe"
+
+msgid "Exporting the result"
+msgstr "Esportazione del risultato"
+
+msgid "Exporting the schema"
+msgstr "Esportazione dello schema"
+
+#, c-format
+msgid "Exporting: %lld row"
+msgid_plural "Exporting: %lld rows"
+msgstr[0] "Esportazione: %lld riga"
+msgstr[1] "Esportazione: %lld righe"
+
+msgid "Export…"
+msgstr "Esporta…"
+
+msgid "Expression"
+msgstr "Espressione"
+
+msgid "Expression Builder"
+msgstr "Generatore di espressioni"
+
+msgid "Expression, e.g. =[Price] * 2"
+msgstr "Espressione, es. =[Price] * 2"
+
+msgid "Expression, e.g. [Qty] * [Price]"
+msgstr "Espressione, es. [Qty] * [Price]"
+
+msgid "Expression…"
+msgstr "Espressione…"
+
+msgid "External Data"
+msgstr "Dati esterni"
+
+msgid "False"
+msgstr "Falso"
+
+msgid "Family"
+msgstr "Famiglia"
+
+msgid "Favorite"
+msgstr "Preferito"
+
+msgid "Favorite Contacts"
+msgstr "Contatti preferiti"
+
+msgid "February"
+msgstr "febbraio"
+
+msgid "Field"
+msgstr "Campo"
+
+#, c-format
+msgid "Field %d"
+msgstr "Campo %d"
+
+msgid "Field Actions"
+msgstr "Azioni del campo"
+
+msgid "Field Name"
+msgstr "Nome del campo"
+
+msgid "Field Properties"
+msgstr "Proprietà del campo"
+
+msgid "Field Value"
+msgstr "Valore del campo"
+
+msgid "Fields"
+msgstr "Campi"
+
+msgid "Fields needs a name or a number."
+msgstr "Fields richiede un nome o un numero."
+
+msgid "Fields of the record source that are not on the form."
+msgstr "Campi dell'origine record che non sono nella maschera."
+
+msgid "Fields on Cards"
+msgstr "Campi sulle schede"
+
+msgid "File"
+msgstr "File"
+
+msgid "Files"
+msgstr "File"
+
+msgid "Fill Color"
+msgstr "Colore riempimento"
+
+msgid "Filter"
+msgstr "Filtro"
+
+msgid "Filter Excluding Selection"
+msgstr "Filtra escludendo la selezione"
+
+msgid "Filter Field"
+msgstr "Campo del filtro"
+
+msgid "Filter Objects"
+msgstr "Filtra oggetti"
+
+msgid "Filter by Form"
+msgstr "Filtra con maschera"
+
+msgid "Filter by Form…"
+msgstr "Filtra con maschera…"
+
+msgid "Filter by Selection"
+msgstr "Filtra in base a selezione"
+
+msgid "Filter by This Value"
+msgstr "Filtra per questo valore"
+
+msgid "Filter on Load"
+msgstr "Filtra al caricamento"
+
+msgid "Filter rows with a condition, for example price > 10"
+msgstr "Filtra le righe con una condizione, per esempio price > 10"
+
+msgid "Filtered"
+msgstr "Filtrato"
+
+#, c-format
+msgid "Filtered, %s of %s"
+msgstr "Filtrati, %s di %s"
+
+msgid "Filters"
+msgstr "Filtri"
+
+msgid "Filter…"
+msgstr "Filtra…"
+
+msgid "Finance"
+msgstr "Finanza"
+
+msgid "Find"
+msgstr "Trova"
+
+msgid "Find Record"
+msgstr "Trova record"
+
+msgid "Find and Replace"
+msgstr "Trova e sostituisci"
+
+msgid "Find movers"
+msgstr "Trovare i traslocatori"
+
+msgid "Find…"
+msgstr "Trova…"
+
+msgid "First"
+msgstr "Primo"
+
+msgid "First Characters"
+msgstr "Primi caratteri"
+
+msgid "First Name"
+msgstr "Nome"
+
+msgid "First Record"
+msgstr "Primo record"
+
+msgid "First Record (Alt+Home)"
+msgstr "Primo record (Alt+Home)"
+
+msgid "First Row Has Field Names"
+msgstr "La prima riga contiene i nomi dei campi"
+
+msgid "Fit Width to Contents"
+msgstr "Adatta la larghezza al contenuto"
+
+msgid "Fixed Width Text (.txt)"
+msgstr "Testo a larghezza fissa (.txt)"
+
+msgid "Font Size"
+msgstr "Dimensione del font"
+
+msgid "Footer Height"
+msgstr "Altezza piè di pagina"
+
+msgid "For Each Record"
+msgstr "Per ogni record"
+
+msgid "Foreign"
+msgstr "Esterna"
+
+msgid "Foreign Keys and Checks"
+msgstr "Chiavi esterne e controlli"
+
+msgid "Form"
+msgstr "Maschera"
+
+msgid "Form Design"
+msgstr "Struttura maschera"
+
+msgid "Form Footer"
+msgstr "Piè di maschera"
+
+msgid "Form Header"
+msgstr "Intestazione maschera"
+
+msgid "Form names separated by semicolons"
+msgstr "Nomi di maschere separati da punto e virgola"
+
+msgid "Form saved"
+msgstr "Maschera salvata"
+
+msgid "Form, Design, Datasheet, Print Preview, Report"
+msgstr "Form, Design, Datasheet, Print Preview, Report"
+
+msgid "Format"
+msgstr "Formato"
+
+#, c-format
+msgid "Format %s"
+msgstr "Formato %s"
+
+msgid "Format SQL"
+msgstr "Formatta SQL"
+
+msgid "Formatted Values"
+msgstr "Valori formattati"
+
+msgid "Forms"
+msgstr "Maschere"
+
+msgid "Form…"
+msgstr "Maschera…"
+
+msgid "Friday"
+msgstr "Venerdì"
+
+msgid "Friend"
+msgstr "Amico"
+
+msgid "Fullscreen"
+msgstr "Schermo intero"
+
+msgid "Function"
+msgstr "Funzione"
+
+msgid "Functions"
+msgstr "Funzioni"
+
+msgid "Gallery"
+msgstr "Galleria"
+
+msgid "Gel Pens 12 pack"
+msgstr "Penne gel 12 pezzi"
+
+msgid "Go To Record…"
+msgstr "Vai al record…"
+
+msgid "Go to Control"
+msgstr "Vai al controllo"
+
+msgid "Go to Record"
+msgstr "Vai al record"
+
+msgid "Go to Record…"
+msgstr "Vai al record…"
+
+msgid "Grand Total"
+msgstr "Totale generale"
+
+#, c-format
+msgid "Grand Total (%d record)"
+msgid_plural "Grand Total (%d records)"
+msgstr[0] "Totale generale (%d record)"
+msgstr[1] "Totale generale (%d record)"
+
+msgid "Grant Option"
+msgstr "Può concederli"
+
+msgid "Greater Than"
+msgstr "Maggiore di"
+
+msgid "Green Tea 100 bags"
+msgstr "Tè verde 100 bustine"
+
+msgid "Grid"
+msgstr "Griglia"
+
+msgid "Group"
+msgstr "Gruppo"
+
+#, c-format
+msgid "Group %d"
+msgstr "Gruppo %d"
+
+msgid "Group By"
+msgstr "Raggruppa per"
+
+#, c-format
+msgid "Group Footer %s"
+msgstr "Piè di gruppo %s"
+
+#, c-format
+msgid "Group Header %s"
+msgstr "Intestazione gruppo %s"
+
+msgid "Group On"
+msgstr "Raggruppa in base a"
+
+msgid "Group Options"
+msgstr "Opzioni gruppo"
+
+msgid "Group Records"
+msgstr "Raggruppa record"
+
+msgid "Group and Sort…"
+msgstr "Raggruppa e ordina…"
+
+msgid "Group by This Field"
+msgstr "Raggruppa per questo campo"
+
+msgid "Group records and compute sums, averages and counts"
+msgstr "Raggruppa i record e calcola somme, medie e conteggi"
+
+msgid "Group, Sort and Total"
+msgstr "Raggruppamento, ordinamento e totali"
+
+#, c-format
+msgid "Group: %s"
+msgstr "Gruppo: %s"
+
+msgid "Grouped, totalled pages to print or share"
+msgstr "Pagine con gruppi e totali da stampare o condividere"
+
+msgid "Grouping"
+msgstr "Raggruppamento"
+
+msgid "Group…"
+msgstr "Raggruppa…"
+
+msgid "Hazelnut Bars"
+msgstr "Barrette alle nocciole"
+
+msgid "Header Height"
+msgstr "Altezza intestazione"
+
+#, c-format
+msgid "Heading of %s"
+msgstr "Intestazione di %s"
+
+msgid "Health"
+msgstr "Salute"
+
+msgid "Height"
+msgstr "Altezza"
+
+msgid "Hide Duplicates"
+msgstr "Nascondi duplicati"
+
+msgid "Hide Field"
+msgstr "Nascondi campo"
+
+msgid "Hide Fields…"
+msgstr "Nascondi campi…"
+
+msgid "Hide Group Header"
+msgstr "Nascondi intestazione di gruppo"
+
+msgid "Hide Label"
+msgstr "Nascondi etichetta"
+
+msgid "Hide Subtotals"
+msgstr "Nascondi subtotali"
+
+msgid "Hide the Navigation Pane"
+msgstr "Nascondi il riquadro di spostamento"
+
+msgid "Hide the Subdatasheet"
+msgstr "Nascondi il foglio dati secondario"
+
+msgid "High"
+msgstr "Alta"
+
+msgid "Highlight in Red"
+msgstr "Evidenzia in rosso"
+
+#, c-format
+msgid "Hint: %s"
+msgstr "Suggerimento: %s"
+
+msgid "History"
+msgstr "Cronologia"
+
+msgid "Home"
+msgstr "Home"
+
+msgid "Host"
+msgstr "Host"
+
+msgid "Hosting, one year"
+msgstr "Hosting, un anno"
+
+msgid "Hour"
+msgstr "Ora"
+
+msgid "Hyperlink"
+msgstr "Collegamento"
+
+msgid "ID Only"
+msgstr "Solo ID"
+
+msgid "ID, Name and Notes"
+msgstr "ID, nome e note"
+
+msgid "ID, Title, Status and Due Date"
+msgstr "ID, titolo, stato e scadenza"
+
+msgid "Ideas"
+msgstr "Idee"
+
+msgid "If"
+msgstr "Se"
+
+#, c-format
+msgid "If %s Then"
+msgstr "Se %s allora"
+
+#, c-format
+msgid "If %s: "
+msgstr "Se %s: "
+
+msgid "Ignore"
+msgstr "Ignora"
+
+msgid "Image"
+msgstr "Immagine"
+
+msgid "Immediate"
+msgstr "Esecuzione immediata"
+
+msgid "Import"
+msgstr "Importa"
+
+msgid "Import Access Database"
+msgstr "Importa database Access"
+
+msgid "Import Code"
+msgstr "Importa codice"
+
+msgid "Import Data"
+msgstr "Importa dati"
+
+msgid "Import Data…"
+msgstr "Importa dati…"
+
+msgid "Import Finished"
+msgstr "Importazione completata"
+
+msgid "Import Form"
+msgstr "Importa maschera"
+
+msgid "Import Into"
+msgstr "Importa in"
+
+msgid "Import Macro"
+msgstr "Importa macro"
+
+msgid "Import Module"
+msgstr "Importa modulo"
+
+msgid "Import Report"
+msgstr "Importa report"
+
+msgid "Import Table"
+msgstr "Importa tabella"
+
+#, c-format
+msgid "Import \"%s\""
+msgstr "Importa “%s”"
+
+#, c-format
+msgid "Import into %s"
+msgstr "Importa in %s"
+
+#, c-format
+msgid "Imported %lld row"
+msgid_plural "Imported %lld rows"
+msgstr[0] "%lld riga importata"
+msgstr[1] "%lld righe importate"
+
+#, c-format
+msgid "Imported %s from %s"
+msgstr "Importati %s da %s"
+
+#, c-format
+msgid "Imported \"%s\""
+msgstr "“%s” importato"
+
+#, c-format
+msgid "Importing into %s"
+msgstr "Importazione in %s"
+
+#, c-format
+msgid "Importing: %lld row"
+msgid_plural "Importing: %lld rows"
+msgstr[0] "Importazione: %lld riga"
+msgstr[1] "Importazione: %lld righe"
+
+msgid "Import…"
+msgstr "Importa…"
+
+msgid "In"
+msgstr "Entrata"
+
+msgid "In Progress"
+msgstr "In corso"
+
+msgid "In Stock"
+msgstr "Disponibili"
+
+msgid "Include"
+msgstr "Includi"
+
+msgid "Include Data"
+msgstr "Includi i dati"
+
+msgid "Incomplete Column"
+msgstr "Colonna incompleta"
+
+msgid "Index"
+msgstr "Indice"
+
+#, c-format
+msgid "Index \"%s\" in \"%s\": it links to \"%s\" and is used in joins."
+msgstr "Indicizza “%s” in “%s”: si collega a “%s” ed è usato nei join."
+
+msgid "Index name"
+msgstr "Nome dell'indice"
+
+msgid "Indexed"
+msgstr "Indicizzato"
+
+msgid "Indexes"
+msgstr "Indici"
+
+msgid "Indexes on several fields speed up searches that use them together."
+msgstr "Gli indici su più campi velocizzano le ricerche che li usano insieme."
+
+msgid "Industry"
+msgstr "Settore"
+
+msgid "Initial stock"
+msgstr "Scorta iniziale"
+
+msgid "Input Mask"
+msgstr "Maschera di input"
+
+#, c-format
+msgid "Input Mask %s"
+msgstr "Maschera di input %s"
+
+msgid "Insert"
+msgstr "Inserisci"
+
+msgid "Insert Field Below"
+msgstr "Inserisci campo sotto"
+
+msgid "Insert Field…"
+msgstr "Inserisci campo…"
+
+msgid "Inspection"
+msgstr "Controllo valori"
+
+msgid "Integrity"
+msgstr "Integrità"
+
+msgid "Integrity Check"
+msgstr "Controllo di integrità"
+
+msgid "Integrity enforced"
+msgstr "Integrità applicata"
+
+msgid "Interval"
+msgstr "Intervallo"
+
+msgid "Invalid Value"
+msgstr "Valore non valido"
+
+msgid "Invalid message from the server."
+msgstr "Messaggio non valido dal server."
+
+msgid "Invalid procedure call or argument"
+msgstr "Chiamata di procedura o argomento non valido"
+
+msgid "Invalid use of Null"
+msgstr "Uso non valido di Null"
+
+msgid "Inventory"
+msgstr "Magazzino"
+
+#, c-format
+msgid "Invitation sent to %s"
+msgstr "Invito inviato a %s"
+
+msgid "Invite More People…"
+msgstr "Invita altre persone…"
+
+msgid "Invoice"
+msgstr "Fattura"
+
+msgid "Invoice Lines"
+msgstr "Righe di fattura"
+
+msgid "Invoice Totals"
+msgstr "Totali fatture"
+
+msgid "Invoices"
+msgstr "Fatture"
+
+msgid "Invoices by Customer"
+msgstr "Fatture per cliente"
+
+msgid "Is"
+msgstr "È"
+
+msgid "Is Any Of"
+msgstr "È uno tra"
+
+msgid "Is Empty"
+msgstr "È vuoto"
+
+msgid "Is No"
+msgstr "È No"
+
+msgid "Is Not"
+msgstr "Non è"
+
+msgid "Is Not Empty"
+msgstr "Non è vuoto"
+
+msgid "Is Yes"
+msgstr "È Sì"
+
+msgid "It does not use other objects."
+msgstr "Non usa altri oggetti."
+
+msgid "It starts with an id key and a name column. Add columns in Structure."
+msgstr "Parte con una chiave id e una colonna name. Aggiungi le colonne in Struttura."
+
+msgid "Italic"
+msgstr "Corsivo"
+
+msgid "Italy"
+msgstr "Italia"
+
+msgid "Item"
+msgstr "Voce"
+
+msgid "Item not found in this collection."
+msgstr "Elemento non trovato in questa raccolta."
+
+msgid "JSON"
+msgstr "JSON"
+
+msgid "JSON (.json)"
+msgstr "JSON (.json)"
+
+msgid "JSON…"
+msgstr "JSON…"
+
+msgid "January"
+msgstr "gennaio"
+
+msgid "Join"
+msgstr "Join"
+
+msgid "Join Properties"
+msgstr "Proprietà join"
+
+msgid "Join Properties…"
+msgstr "Proprietà join…"
+
+#, c-format
+msgid "Join \"%s\" to \"%s\" to use it in the criteria."
+msgstr "Collega “%s” a “%s” per usarla nei criteri."
+
+msgid "July"
+msgstr "luglio"
+
+msgid "June"
+msgstr "giugno"
+
+msgid "Kanban"
+msgstr "Kanban"
+
+msgid "Keep Header with First Record"
+msgstr "Tieni l'intestazione con il primo record"
+
+msgid "Keep the SQL"
+msgstr "Mantieni l'SQL"
+
+msgid "Kept in the system keyring"
+msgstr "Conservata nel portachiavi di sistema"
+
+msgid "Key"
+msgstr "Chiave"
+
+msgid "Keyring not running. Password not saved."
+msgstr "Portachiavi non attivo. Password non salvata."
+
+msgid "Kind"
+msgstr "Tipo"
+
+msgid "Label"
+msgstr "Etichetta"
+
+msgid "Label shown instead of the field name"
+msgstr "Etichetta mostrata al posto del nome del campo"
+
+msgid "Labels"
+msgstr "Etichette"
+
+msgid "Labels Across"
+msgstr "Etichette per riga"
+
+msgid "Landscape"
+msgstr "Orizzontale"
+
+msgid "Last"
+msgstr "Ultimo"
+
+msgid "Last Name"
+msgstr "Cognome"
+
+msgid "Last Record"
+msgstr "Ultimo record"
+
+msgid "Last Record (Alt+End)"
+msgstr "Ultimo record (Alt+Fine)"
+
+msgid "Layout"
+msgstr "Disposizione"
+
+msgid "Leads the data team."
+msgstr "Guida il gruppo dati."
+
+msgid "Leave both empty to remove the password and store the file unencrypted."
+msgstr "Lascia vuoti entrambi i campi per togliere la password e salvare il file senza cifratura."
+
+msgid "Left"
+msgstr "Sinistra"
+
+msgid "Legend"
+msgstr "Legenda"
+
+msgid "Less Than"
+msgstr "Minore di"
+
+msgid "Level"
+msgstr "Livello"
+
+msgid "Line"
+msgstr "Linea"
+
+#, c-format
+msgid "Line %d: %s"
+msgstr "Riga %d: %s"
+
+#, c-format
+msgid "Line %d: a bracketed name is not closed."
+msgstr "Riga %d: un nome tra parentesi quadre non è chiuso."
+
+#, c-format
+msgid "Line %d: a text value is not closed."
+msgstr "Riga %d: un valore di testo non è chiuso."
+
+#, c-format
+msgid "Line %d: unexpected character \"%c\"."
+msgstr "Riga %d: carattere inatteso “%c”."
+
+msgid "Link"
+msgstr "Link"
+
+msgid "Link Child Fields"
+msgstr "Campi collegati secondari"
+
+msgid "Link Master Fields"
+msgstr "Campi collegati master"
+
+msgid "Link Server Tables"
+msgstr "Collega tabelle del server"
+
+msgid "Link Tables"
+msgstr "Collega tabelle"
+
+msgid "Link Tables…"
+msgstr "Collega tabelle…"
+
+msgid "Link tables from another database, a spreadsheet or a text file."
+msgstr "Collega tabelle da un altro database, un foglio di calcolo o un file di testo."
+
+msgid "Linked Table Manager"
+msgstr "Gestione tabelle collegate"
+
+msgid "Linked Table Manager…"
+msgstr "Gestione tabelle collegate…"
+
+msgid "Linked To"
+msgstr "Collegato a"
+
+#, c-format
+msgid "Linked by %s"
+msgstr "Collegata tramite %s"
+
+msgid "Linked server tables are read when the database opens and every change is written back to the server."
+msgstr "Le tabelle collegate del server si leggono all'apertura del database e ogni modifica viene riscritta sul server."
+
+msgid "Linked sheets and text files are read again each time the database opens."
+msgstr "I fogli e i file di testo collegati si rileggono a ogni apertura del database."
+
+msgid "Linked tables stay in their file; changes are saved there."
+msgstr "Le tabelle collegate restano nel loro file; le modifiche vengono salvate lì."
+
+msgid "List Box"
+msgstr "Casella di riepilogo"
+
+msgid "Loading local files is not supported."
+msgstr "Il caricamento di file locali non è supportato."
+
+msgid "Loading more rows"
+msgstr "Caricamento di altre righe"
+
+msgid "Local Socket Folder or File"
+msgstr "Cartella o file del socket locale"
+
+msgid "Lock a record while someone edits it"
+msgstr "Blocca un record mentre qualcuno lo modifica"
+
+msgid "Locked"
+msgstr "Bloccato"
+
+msgid "Login"
+msgstr "Accesso"
+
+msgid "Long Text"
+msgstr "Testo lungo"
+
+msgid "Look For"
+msgstr "Cerca"
+
+msgid "Look In"
+msgstr "Cerca in"
+
+msgid "Look Up Record"
+msgstr "Cerca record"
+
+msgid "Lookup"
+msgstr "Ricerca"
+
+#, c-format
+msgid "Lookup %s.%s"
+msgstr "Ricerca %s.%s"
+
+msgid "Lookup List"
+msgstr "Elenco di ricerca"
+
+msgid "Low"
+msgstr "Bassa"
+
+msgid "MM/DD/YYYY"
+msgstr "MM/GG/AAAA"
+
+msgid "Macro"
+msgstr "Macro"
+
+#, c-format
+msgid "Macro %s"
+msgstr "Macro %s"
+
+msgid "Macro Builder"
+msgstr "Generatore di macro"
+
+msgid "Macro Commands"
+msgstr "Comandi macro"
+
+msgid "Macro Name"
+msgstr "Nome della macro"
+
+msgid "Macro name, =Function() or [Event Procedure]"
+msgstr "Nome della macro, =Function() o [Event Procedure]"
+
+msgid "Macro saved"
+msgstr "Macro salvata"
+
+msgid "Macros"
+msgstr "Macro"
+
+msgid "Macros call each other too deeply."
+msgstr "Le macro si richiamano a vicenda troppe volte."
+
+msgid "Macros cannot run here."
+msgstr "Le macro non si possono eseguire qui."
+
+msgid "Make Primary Key"
+msgstr "Rendi chiave primaria"
+
+msgid "Make Table"
+msgstr "Creazione tabella"
+
+msgid "Make the selected field the primary key"
+msgstr "Rendi il campo selezionato la chiave primaria"
+
+msgid "Makes it calculated, e.g. [Qty]*[Price]"
+msgstr "Lo rende calcolato, es. [Qty]*[Price]"
+
+msgid "March"
+msgstr "marzo"
+
+msgid "Margins (mm)"
+msgstr "Margini (mm)"
+
+msgid "Match All"
+msgstr "Tutte le condizioni"
+
+msgid "Match Any"
+msgstr "Almeno una condizione"
+
+msgid "Match Case"
+msgstr "Maiuscole/minuscole"
+
+msgid "Match Whole Field"
+msgstr "Campo intero"
+
+msgid "Materialized View"
+msgstr "Vista materializzata"
+
+msgid "Materialized Views"
+msgstr "Viste materializzate"
+
+msgid "Math"
+msgstr "Matematica"
+
+msgid "Maximum"
+msgstr "Massimo"
+
+msgid "Maximum Length"
+msgstr "Lunghezza massima"
+
+msgid "May"
+msgstr "Mag"
+
+msgid "Measuring the plan runs the statement for real, including its changes."
+msgstr "Per misurare il piano l'istruzione viene eseguita davvero, modifiche comprese."
+
+msgid "Medium"
+msgstr "Media"
+
+msgid "Member Of"
+msgstr "Membro di"
+
+msgid "Message Box"
+msgstr "Finestra di messaggio"
+
+msgid "Message shown when the rule is not met"
+msgstr "Messaggio mostrato quando la regola non è rispettata"
+
+msgid "Messages"
+msgstr "Messaggi"
+
+msgid "Minimum"
+msgstr "Minimo"
+
+msgid "Minus one shows the stored precision."
+msgstr "Meno uno mostra la precisione salvata."
+
+msgid "Missing"
+msgstr "Mancante"
+
+msgid "Modal"
+msgstr "A scelta obbligatoria"
+
+msgid "Module"
+msgstr "Modulo"
+
+#, c-format
+msgid "Module %s"
+msgstr "Modulo %s"
+
+#, c-format
+msgid "Module %s: %s"
+msgstr "Modulo %s: %s"
+
+msgid "Modules"
+msgstr "Moduli"
+
+msgid "Monday"
+msgstr "Lunedì"
+
+msgid "Month"
+msgstr "Mese"
+
+msgid "More"
+msgstr "Altro"
+
+msgid "Move Down"
+msgstr "Sposta in basso"
+
+msgid "Move Left"
+msgstr "Sposta a sinistra"
+
+msgid "Move Right"
+msgstr "Sposta a destra"
+
+msgid "Move Up"
+msgstr "Sposta in alto"
+
+msgid "Multiple Values"
+msgstr "Più valori"
+
+msgid "Name"
+msgstr "Nome"
+
+msgid "Names separated by semicolons"
+msgstr "Nomi separati da punto e virgola"
+
+msgid "Navigation Buttons"
+msgstr "Pulsanti di spostamento"
+
+msgid "Navigation Form"
+msgstr "Maschera di spostamento"
+
+msgid "Navigation Pane"
+msgstr "Riquadro di spostamento"
+
+msgid "Navigation Tabs"
+msgstr "Schede di spostamento"
+
+msgid "Net"
+msgstr "Netto"
+
+msgid "Net, tax and total per invoice"
+msgstr "Netto, imposta e totale per fattura"
+
+msgid "New"
+msgstr "Nuovo"
+
+msgid "New Calendar View"
+msgstr "Nuova vista calendario"
+
+msgid "New Connection"
+msgstr "Nuova connessione"
+
+msgid "New Database"
+msgstr "Nuovo database"
+
+msgid "New Form"
+msgstr "Nuova maschera"
+
+msgid "New Gallery View"
+msgstr "Nuova vista galleria"
+
+msgid "New Grid View"
+msgstr "Nuova vista griglia"
+
+msgid "New Kanban View"
+msgstr "Nuova vista kanban"
+
+msgid "New Macro"
+msgstr "Nuova macro"
+
+msgid "New Module"
+msgstr "Nuovo modulo"
+
+msgid "New Page After"
+msgstr "Nuova pagina dopo"
+
+msgid "New Page Before"
+msgstr "Nuova pagina prima"
+
+msgid "New Page for Each Group"
+msgstr "Nuova pagina per ogni gruppo"
+
+msgid "New Password"
+msgstr "Nuova password"
+
+msgid "New Query"
+msgstr "Nuova query"
+
+msgid "New Record"
+msgstr "Nuovo record"
+
+msgid "New Record (Ctrl++)"
+msgstr "Nuovo record (Ctrl++)"
+
+#, c-format
+msgid "New Record in %s"
+msgstr "Nuovo record in %s"
+
+msgid "New Relationship"
+msgstr "Nuova relazione"
+
+msgid "New Report"
+msgstr "Nuovo report"
+
+msgid "New Rule"
+msgstr "Nuova regola"
+
+msgid "New SELECT"
+msgstr "Nuova SELECT"
+
+msgid "New SQL Editor"
+msgstr "Nuovo editor SQL"
+
+msgid "New SQL Editor (Ctrl+T)"
+msgstr "Nuovo editor SQL (Ctrl+T)"
+
+msgid "New SQL Query"
+msgstr "Nuova query SQL"
+
+msgid "New Table"
+msgstr "Nuova tabella"
+
+msgid "New Table Name"
+msgstr "Nome della nuova tabella"
+
+msgid "New from Template"
+msgstr "Nuovo da modello"
+
+msgid "New record"
+msgstr "Nuovo record"
+
+msgid "New value or =[Field] * 2"
+msgstr "Nuovo valore oppure =[Field] * 2"
+
+msgid "Next"
+msgstr "Successivo"
+
+msgid "Next Month"
+msgstr "Mese successivo"
+
+msgid "Next Record"
+msgstr "Record successivo"
+
+msgid "Next Record (Alt+Page Down)"
+msgstr "Record successivo (Alt+Pag giù)"
+
+msgid "Next, Macro Name, Fail"
+msgstr "Next, Macro Name, Fail"
+
+msgid "No"
+msgstr "No"
+
+msgid "No Date Field"
+msgstr "Nessun campo data"
+
+msgid "No File"
+msgstr "Nessun file"
+
+msgid "No Filter"
+msgstr "Nessun filtro"
+
+msgid "No Grouping"
+msgstr "Nessun raggruppamento"
+
+msgid "No Linked Tables"
+msgstr "Nessuna tabella collegata"
+
+msgid "No Matching Records"
+msgstr "Nessun record corrispondente"
+
+msgid "No Records"
+msgstr "Nessun record"
+
+msgid "No Tables Yet"
+msgstr "Ancora nessuna tabella"
+
+msgid "No code yet"
+msgstr "Ancora nessun codice"
+
+msgid "No data"
+msgstr "Nessun dato"
+
+msgid "No indexes."
+msgstr "Nessun indice."
+
+msgid "No objects match."
+msgstr "Nessun oggetto corrisponde."
+
+msgid "No other object uses it."
+msgstr "Nessun altro oggetto lo usa."
+
+msgid "No other table refers to this one."
+msgstr "Nessun'altra tabella fa riferimento a questa."
+
+msgid "No primary key, rows are read only"
+msgstr "Nessuna chiave primaria, righe in sola lettura"
+
+msgid "No problems found."
+msgstr "Nessun problema trovato."
+
+msgid "No problems were found. The database was compacted."
+msgstr "Nessun problema trovato. Il database è stato compattato."
+
+msgid "No recent databases."
+msgstr "Nessun database recente."
+
+msgid "No record matches the search or the filters of this view."
+msgstr "Nessun record corrisponde alla ricerca o ai filtri di questa vista."
+
+msgid "No records to show."
+msgstr "Nessun record da mostrare."
+
+#, c-format
+msgid "No reply from %s during sign-in. Check that the server runs and the port is PostgreSQL."
+msgstr "Nessuna risposta da %s durante l'accesso. Controlla che il server sia attivo e che la porta sia di PostgreSQL."
+
+msgid "No saved snippets."
+msgstr "Nessun frammento salvato."
+
+msgid "No statements yet."
+msgstr "Ancora nessuna istruzione."
+
+msgid "No two records can have the same combination"
+msgstr "Due record non possono avere la stessa combinazione"
+
+msgid "None"
+msgstr "Nessuno"
+
+msgid "None chosen"
+msgstr "Nessuno scelto"
+
+#, c-format
+msgid "None of the columns match the fields of \"%s\"."
+msgstr "Nessuna colonna corrisponde ai campi di “%s”."
+
+msgid "None, Critical, Warning?, Warning!, Information"
+msgstr "None, Critical, Warning?, Warning!, Information"
+
+msgid "None."
+msgstr "Nessuno."
+
+msgid "Normal, Hidden, Dialog"
+msgstr "Normal, Hidden, Dialog"
+
+msgid "Not Between"
+msgstr "Non tra"
+
+msgid "Not Equal To"
+msgstr "Diverso da"
+
+msgid "Not Null"
+msgstr "Non nullo"
+
+msgid "Not Shown"
+msgstr "Non mostrata"
+
+msgid "Not Sorted"
+msgstr "Non ordinata"
+
+msgid "Not Started"
+msgstr "Non iniziata"
+
+msgid "Not connected."
+msgstr "Non connesso."
+
+msgid "Not encrypted"
+msgstr "Non cifrata"
+
+msgid "Not enforced"
+msgstr "Non applicata"
+
+msgid "Note"
+msgstr "Nota"
+
+msgid "Notes"
+msgstr "Note"
+
+msgid "Nothing Was Imported"
+msgstr "Non è stato importato nulla"
+
+msgid "Nothing to Export"
+msgstr "Nulla da esportare"
+
+msgid "Nothing to Import"
+msgstr "Nulla da importare"
+
+msgid "Nothing to Improve"
+msgstr "Niente da migliorare"
+
+#, c-format
+msgid "Nothing was changed. The server said: %s"
+msgstr "Non è cambiato nulla. Il server ha risposto: %s"
+
+msgid "November"
+msgstr "novembre"
+
+msgid "Now"
+msgstr "Adesso"
+
+msgid "Number"
+msgstr "Numero"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "Object"
+msgstr "Oggetto"
+
+#, c-format
+msgid "Object Dependencies: %s"
+msgstr "Dipendenze oggetto: %s"
+
+msgid "Object Dependencies…"
+msgstr "Dipendenze oggetto…"
+
+msgid "Object required"
+msgstr "Oggetto necessario"
+
+msgid "Object variable not set"
+msgstr "Variabile oggetto non impostata"
+
+msgid "Objects That Depend on Me"
+msgstr "Oggetti che dipendono da questo"
+
+msgid "Objects That I Depend On"
+msgstr "Oggetti da cui dipende"
+
+msgid "October"
+msgstr "ottobre"
+
+msgid "Off"
+msgstr "Disattivato"
+
+msgid "Office Move"
+msgstr "Trasloco ufficio"
+
+msgid "Office restock"
+msgstr "Rifornimento ufficio"
+
+msgid "On"
+msgstr "Attivato"
+
+msgid "On Change"
+msgstr "Su modifica"
+
+msgid "On Click"
+msgstr "Al clic"
+
+msgid "On Close"
+msgstr "Su chiusura"
+
+msgid "On Current"
+msgstr "Su record corrente"
+
+msgid "On Delete"
+msgstr "Su eliminazione"
+
+msgid "On Dirty"
+msgstr "Alla prima modifica"
+
+msgid "On Double Click"
+msgstr "Su doppio clic"
+
+msgid "On Error"
+msgstr "In caso di errore"
+
+msgid "On Format"
+msgstr "Su formattazione"
+
+msgid "On Got Focus"
+msgstr "Su attivazione controllo"
+
+msgid "On Hold"
+msgstr "In attesa"
+
+msgid "On Load"
+msgstr "Su caricamento"
+
+msgid "On Lost Focus"
+msgstr "Su perdita attivazione"
+
+msgid "On No Data"
+msgstr "Su assenza di dati"
+
+msgid "On Open"
+msgstr "Su apertura"
+
+msgid "On Unload"
+msgstr "Su scaricamento"
+
+msgid "One Column"
+msgstr "Una colonna"
+
+msgid "Only If"
+msgstr "Solo se"
+
+msgid "Only SELECT queries can be saved as queries. Run action queries from the SQL view."
+msgstr "Solo le query SELECT si possono salvare come query. Esegui le query di comando dalla vista SQL."
+
+msgid "Only databases saved in a file can be repaired."
+msgstr "Si possono riparare solo i database salvati in un file."
+
+msgid "Only declarations and procedures can be written outside a Sub or Function."
+msgstr "Fuori da una Sub o Function si possono scrivere solo dichiarazioni e procedure."
+
+msgid "Only matching records"
+msgstr "Solo i record corrispondenti"
+
+msgid "Only rows where both tables match"
+msgstr "Solo le righe che corrispondono in entrambe le tabelle"
+
+msgid "Only the Current View"
+msgstr "Solo la vista corrente"
+
+msgid "Open"
+msgstr "Apri"
+
+msgid "Open Data"
+msgstr "Apri dati"
+
+msgid "Open Database"
+msgstr "Apri database"
+
+msgid "Open Form"
+msgstr "Apri maschera"
+
+msgid "Open Query"
+msgstr "Apri query"
+
+msgid "Open Record…"
+msgstr "Apri record…"
+
+msgid "Open Report"
+msgstr "Apri report"
+
+msgid "Open Table"
+msgstr "Apri tabella"
+
+msgid "Open Tasks"
+msgstr "Attività aperte"
+
+msgid "Open a report or a table to export."
+msgstr "Apri un report o una tabella da esportare."
+
+msgid "Open a report or a table to print."
+msgstr "Apri un report o una tabella da stampare."
+
+msgid "Open an object first."
+msgstr "Prima apri un oggetto."
+
+msgid "Open in SQL Editor"
+msgstr "Apri nell'editor SQL"
+
+msgid "Open the Related Table"
+msgstr "Apri la tabella collegata"
+
+msgid "OpenDocument Text"
+msgstr "Testo OpenDocument"
+
+msgid "OpenRecordset needs a source."
+msgstr "OpenRecordset richiede un'origine."
+
+msgid "Open…"
+msgstr "Apri…"
+
+msgid "Optimize"
+msgstr "Ottimizza"
+
+#, c-format
+msgid "Option %d"
+msgstr "Opzione %d"
+
+msgid "Option 1"
+msgstr "Opzione 1"
+
+msgid "Option 2"
+msgstr "Opzione 2"
+
+msgid "Option Group"
+msgstr "Gruppo di opzioni"
+
+msgid "Optional condition"
+msgstr "Condizione facoltativa"
+
+msgid "Options…"
+msgstr "Opzioni…"
+
+msgid "Or"
+msgstr "Oppure"
+
+#, c-format
+msgid "Or %d"
+msgstr "Oppure %d"
+
+msgid "Order By"
+msgstr "Ordina per"
+
+msgid "Organize records in tables, ask questions, enter data with forms and print reports"
+msgstr "Organizza i record in tabelle, fai domande, inserisci dati con le maschere e stampa report"
+
+msgid "Other"
+msgstr "Altro"
+
+msgid "Other tables refer to it and lose their relationship."
+msgstr "Altre tabelle vi fanno riferimento e perdono la relazione."
+
+msgid "Otherwise only the structure is copied"
+msgstr "Altrimenti si copia solo la struttura"
+
+msgid "Out"
+msgstr "Uscita"
+
+msgid "Out of stack space"
+msgstr "Spazio dello stack esaurito"
+
+msgid "Over All"
+msgstr "Su tutto"
+
+msgid "Over Group"
+msgstr "Sul gruppo"
+
+msgid "Overdue"
+msgstr "Scaduta"
+
+msgid "Overview"
+msgstr "Panoramica"
+
+msgid "Owner"
+msgstr "Proprietario"
+
+msgid "PDF Document"
+msgstr "Documento PDF"
+
+msgid "PDF Report (.pdf)"
+msgstr "Report PDF (.pdf)"
+
+msgid "PDF, Excel, HTML, Text"
+msgstr "PDF, Excel, HTML, Text"
+
+msgid "PID"
+msgstr "PID"
+
+msgid "Packaging design"
+msgstr "Progetto della confezione"
+
+msgid "Page"
+msgstr "Pagina"
+
+#, c-format
+msgid "Page %d of %d"
+msgstr "Pagina %d di %d"
+
+msgid "Page 1"
+msgstr "Pagina 1"
+
+msgid "Page 2"
+msgstr "Pagina 2"
+
+msgid "Page Break"
+msgstr "Interruzione di pagina"
+
+msgid "Page Footer"
+msgstr "Piè di pagina"
+
+msgid "Page Header"
+msgstr "Intestazione di pagina"
+
+msgid "Page Numbers"
+msgstr "Numeri di pagina"
+
+msgid "Pages"
+msgstr "Pagine"
+
+msgid "Paid"
+msgstr "Pagata"
+
+msgid "Paper"
+msgstr "Carta"
+
+msgid "Paper Size"
+msgstr "Formato carta"
+
+msgid "Paper, pens and office supplies"
+msgstr "Carta, penne e articoli per ufficio"
+
+#, c-format
+msgid "Parameter %d"
+msgstr "Parametro %d"
+
+msgid "Parameters"
+msgstr "Parametri"
+
+msgid "Parameters…"
+msgstr "Parametri…"
+
+msgid "Part of the list of tables could not be read; some objects may be missing."
+msgstr "Una parte dell'elenco delle tabelle non è leggibile; alcuni oggetti potrebbero mancare."
+
+msgid "Partitioned"
+msgstr "Partizionata"
+
+msgid "Password"
+msgstr "Password"
+
+msgid "Password Required"
+msgstr "Password richiesta"
+
+msgid "Password removed"
+msgstr "Password rimossa"
+
+msgid "Passwords Do Not Match"
+msgstr "Le password non coincidono"
+
+msgid "Paste"
+msgstr "Incolla"
+
+msgid "Pending Changes"
+msgstr "Modifiche in sospeso"
+
+msgid "People and companies with categories and birthdays"
+msgstr "Persone e aziende con categorie e compleanni"
+
+msgid "Percent"
+msgstr "Percentuale"
+
+msgid "Phone"
+msgstr "Telefono"
+
+msgid "Phone Number"
+msgstr "Numero di telefono"
+
+msgid "Photo"
+msgstr "Foto"
+
+msgid "Pick the fields in the order they are searched."
+msgstr "Scegli i campi nell'ordine in cui si cercano."
+
+msgid "Picture"
+msgstr "Immagine"
+
+msgid "Pie"
+msgstr "Torta"
+
+msgid "Place fields, labels, calculated boxes, images, charts and subreports freely in report sections."
+msgstr "Metti liberamente campi, etichette, caselle calcolate, immagini, grafici e sottoreport nelle sezioni del report."
+
+msgid "Plan"
+msgstr "Piano"
+
+msgid "Plan desks"
+msgstr "Disporre le scrivanie"
+
+msgid "Planned"
+msgstr "Previsto"
+
+msgid "Port"
+msgstr "Porta"
+
+#, c-format
+msgid "Port (%d)"
+msgstr "Porta (%d)"
+
+msgid "PostgreSQL, MySQL, MariaDB or a SQLite file"
+msgstr "PostgreSQL, MySQL, MariaDB o un file SQLite"
+
+msgid "Prefers email."
+msgstr "Preferisce le email."
+
+msgid "Preview"
+msgstr "Anteprima"
+
+msgid "Preview SQL"
+msgstr "Anteprima SQL"
+
+msgid "Preview and Field Types"
+msgstr "Anteprima e tipi di campo"
+
+msgid "Previous"
+msgstr "Precedente"
+
+msgid "Previous Month"
+msgstr "Mese precedente"
+
+msgid "Previous Record"
+msgstr "Record precedente"
+
+msgid "Previous Record (Alt+Page Up)"
+msgstr "Record precedente (Alt+Pag su)"
+
+msgid "Previous, Next, First, Last, Go To, New"
+msgstr "Previous, Next, First, Last, Go To, New"
+
+msgid "Primary Key"
+msgstr "Chiave primaria"
+
+msgid "Primary Key, click to toggle"
+msgstr "Chiave primaria, fai clic per cambiare"
+
+msgid "Primary Table"
+msgstr "Tabella primaria"
+
+msgid "Primary key"
+msgstr "Chiave primaria"
+
+msgid "Primary key, values are unique and required"
+msgstr "Chiave primaria: valori univoci e obbligatori"
+
+msgid "Print Object"
+msgstr "Stampa oggetto"
+
+msgid "Print Preview"
+msgstr "Anteprima di stampa"
+
+msgid "Print proofs"
+msgstr "Prove di stampa"
+
+msgid "Print…"
+msgstr "Stampa…"
+
+msgid "Priority"
+msgstr "Priorità"
+
+msgid "Private Key"
+msgstr "Chiave privata"
+
+msgid "Privileges"
+msgstr "Privilegi"
+
+#, c-format
+msgid "Privileges of %s"
+msgstr "Privilegi di %s"
+
+msgid "Procedure"
+msgstr "Procedura"
+
+msgid "Procedures"
+msgstr "Procedure"
+
+msgid "Product"
+msgstr "Prodotto"
+
+msgid "Product Card"
+msgstr "Scheda prodotto"
+
+msgid "Products"
+msgstr "Prodotti"
+
+msgid "Products to Reorder"
+msgstr "Prodotti da riordinare"
+
+msgid "Products, suppliers, stock levels and movements"
+msgstr "Prodotti, fornitori, scorte e movimenti"
+
+msgid "Program Flow"
+msgstr "Flusso del programma"
+
+msgid "Project"
+msgstr "Progetto"
+
+msgid "Project Overview"
+msgstr "Panoramica del progetto"
+
+msgid "Projects"
+msgstr "Progetti"
+
+msgid "Projects and tasks with status, priority and due dates"
+msgstr "Progetti e attività con stato, priorità e scadenze"
+
+msgid "Properties"
+msgstr "Proprietà"
+
+msgid "Put the cursor inside a Sub without arguments to run it."
+msgstr "Per eseguirla, metti il cursore dentro una Sub senza argomenti."
+
+msgid "Quantity"
+msgstr "Quantità"
+
+msgid "Quarter"
+msgstr "Un quarto"
+
+msgid "Queries"
+msgstr "Query"
+
+msgid "Query"
+msgstr "Query"
+
+#, c-format
+msgid "Query %s"
+msgstr "Query %s"
+
+msgid "Query Design"
+msgstr "Struttura query"
+
+msgid "Query Parameters"
+msgstr "Parametri della query"
+
+msgid "Query Results"
+msgstr "Risultati della query"
+
+msgid "Query Type"
+msgstr "Tipo di query"
+
+#, c-format
+msgid "Query of session %s cancelled"
+msgstr "Query della sessione %s annullata"
+
+msgid "Query saved"
+msgstr "Query salvata"
+
+msgid "Query…"
+msgstr "Query…"
+
+msgid "Quit"
+msgstr "Esci"
+
+msgid "Raise Error"
+msgstr "Genera errore"
+
+msgid "Reach a server that only listens inside a private network."
+msgstr "Raggiungi un server che risponde solo dentro una rete privata."
+
+msgid "Read Only"
+msgstr "Sola lettura"
+
+msgid "Read and write"
+msgstr "Lettura e scrittura"
+
+msgid "Read only"
+msgstr "Sola lettura"
+
+msgid "Read only connection"
+msgstr "Connessione in sola lettura"
+
+msgid "Recent"
+msgstr "Recenti"
+
+msgid "Recommendations"
+msgstr "Consigli"
+
+msgid "Reconnect"
+msgstr "Riconnetti"
+
+msgid "Record"
+msgstr "Record"
+
+#, c-format
+msgid "Record %s"
+msgstr "Record %s"
+
+msgid "Record Count"
+msgstr "Numero di record"
+
+msgid "Record Locked"
+msgstr "Record bloccato"
+
+msgid "Record Locking"
+msgstr "Blocco dei record"
+
+msgid "Record Order"
+msgstr "Ordine dei record"
+
+msgid "Record Source"
+msgstr "Origine record"
+
+msgid "Record Source Missing"
+msgstr "Origine record mancante"
+
+msgid "Record Source SQL"
+msgstr "SQL dell'origine record"
+
+msgid "Record deleted."
+msgstr "Record eliminato."
+
+#, c-format
+msgid "Record in %s, %s"
+msgstr "Record in %s, %s"
+
+msgid "Records"
+msgstr "Record"
+
+#, c-format
+msgid "Records %s to %s of %s"
+msgstr "Record da %s a %s di %s"
+
+msgid "Records and Data"
+msgstr "Record e dati"
+
+msgid "Records are grouped in this order, with headers and subtotals."
+msgstr "I record sono raggruppati in quest'ordine, con intestazioni e subtotali."
+
+msgid "Records: "
+msgstr "Record: "
+
+msgid "Rectangle"
+msgstr "Rettangolo"
+
+msgid "Redo"
+msgstr "Ripeti"
+
+#, c-format
+msgid "Redo %s"
+msgstr "Ripeti %s"
+
+#, c-format
+msgid "Referential integrity cannot be enforced with the linked table \"%s\". Create the relationship in its database."
+msgstr "L'integrità referenziale non si può applicare alla tabella collegata “%s”. Crea la relazione nel suo database."
+
+msgid "Refresh"
+msgstr "Aggiorna"
+
+msgid "Refresh All"
+msgstr "Aggiorna tutto"
+
+msgid "Refresh Interval in Seconds"
+msgstr "Intervallo di aggiornamento in secondi"
+
+msgid "Refresh Objects (F5)"
+msgstr "Aggiorna oggetti (F5)"
+
+msgid "Refresh Record"
+msgstr "Aggiorna record"
+
+msgid "Refresh every 3 seconds"
+msgstr "Aggiorna ogni 3 secondi"
+
+msgid "Related Table"
+msgstr "Tabella collegata"
+
+msgid "Related Tables"
+msgstr "Tabelle collegate"
+
+msgid "Related records must point to an existing record"
+msgstr "I record collegati devono puntare a un record esistente"
+
+msgid "Relationship Design"
+msgstr "Struttura relazioni"
+
+msgid "Relationships"
+msgstr "Relazioni"
+
+msgid "Relative Width"
+msgstr "Larghezza relativa"
+
+msgid "Relink…"
+msgstr "Ricollega…"
+
+msgid "Reload"
+msgstr "Ricarica"
+
+msgid "Reloading drops the changes that were not applied."
+msgstr "Ricaricando si perdono le modifiche non applicate."
+
+msgid "Remember Password"
+msgstr "Ricorda password"
+
+msgid "Remove"
+msgstr "Rimuovi"
+
+msgid "Remove All Temporary Variables"
+msgstr "Rimuovi tutte le variabili temporanee"
+
+msgid "Remove Choice"
+msgstr "Rimuovi scelta"
+
+msgid "Remove Column"
+msgstr "Rimuovi colonna"
+
+msgid "Remove Data Bars"
+msgstr "Rimuovi barre dei dati"
+
+msgid "Remove Filter"
+msgstr "Rimuovi filtro"
+
+msgid "Remove Group"
+msgstr "Rimuovi gruppo"
+
+msgid "Remove Grouping"
+msgstr "Rimuovi raggruppamento"
+
+msgid "Remove Primary Key"
+msgstr "Rimuovi chiave primaria"
+
+msgid "Remove Relationship"
+msgstr "Rimuovi relazione"
+
+msgid "Remove Rule"
+msgstr "Rimuovi regola"
+
+msgid "Remove Sort Level"
+msgstr "Rimuovi livello di ordinamento"
+
+msgid "Remove Table"
+msgstr "Rimuovi tabella"
+
+msgid "Remove Temporary Variable"
+msgstr "Rimuovi variabile temporanea"
+
+msgid "Remove the filter"
+msgstr "Rimuovi il filtro"
+
+msgid "Removes the field and its data from every record. Ctrl+Z undoes it."
+msgstr "Rimuove il campo e i suoi dati da ogni record. Ctrl+Z annulla."
+
+msgid "Rename"
+msgstr "Rinomina"
+
+msgid "Rename Field"
+msgstr "Rinomina campo"
+
+msgid "Rename Field…"
+msgstr "Rinomina campo…"
+
+msgid "Rename Table"
+msgstr "Rinomina tabella"
+
+msgid "Rename View"
+msgstr "Rinomina vista"
+
+msgid "Rename View…"
+msgstr "Rinomina vista…"
+
+msgid "Rename…"
+msgstr "Rinomina…"
+
+msgid "Reorder Level"
+msgstr "Scorta minima"
+
+msgid "Replace"
+msgstr "Sostituisci"
+
+msgid "Replace All"
+msgstr "Sostituisci tutto"
+
+msgid "Replace Records"
+msgstr "Sostituisci record"
+
+msgid "Replace With"
+msgstr "Sostituisci con"
+
+msgid "Replace the Records of a Table"
+msgstr "Sostituisci i record di una tabella"
+
+msgid "Replaces text in the records shown by the current view."
+msgstr "Sostituisce il testo nei record mostrati dalla vista corrente."
+
+msgid "Replace…"
+msgstr "Sostituisci…"
+
+msgid "Report"
+msgstr "Report"
+
+msgid "Report Design"
+msgstr "Struttura report"
+
+msgid "Report Footer"
+msgstr "Piè di report"
+
+msgid "Report Header"
+msgstr "Intestazione report"
+
+msgid "Report controls have no events. Use the section On Format event."
+msgstr "I controlli dei report non hanno eventi. Usa l'evento Su formattazione della sezione."
+
+msgid "Report saved"
+msgstr "Report salvato"
+
+msgid "Reports"
+msgstr "Report"
+
+msgid "Report…"
+msgstr "Report…"
+
+msgid "Requery"
+msgstr "Riesegui query"
+
+msgid "Required"
+msgstr "Obbligatorio"
+
+msgid "Required and Verified"
+msgstr "Obbligatoria e verificata"
+
+msgid "Required and Verified checks the server certificate and name against the certificate authority."
+msgstr "Obbligatoria e verificata controlla certificato e nome del server con l'autorità di certificazione."
+
+#, c-format
+msgid "Result %d"
+msgstr "Risultato %d"
+
+msgid "Results"
+msgstr "Risultati"
+
+msgid "Retail"
+msgstr "Commercio"
+
+msgid "Retouching, per image"
+msgstr "Ritocco, per immagine"
+
+msgid "Retry"
+msgstr "Riprova"
+
+msgid "Return only the first records, zero for all"
+msgstr "Restituisce solo i primi record, zero per tutti"
+
+msgid "Revert"
+msgstr "Ripristina"
+
+msgid "Review Changes"
+msgstr "Rivedi le modifiche"
+
+msgid "Rice Crackers"
+msgstr "Cracker di riso"
+
+msgid "Rich Text"
+msgstr "Testo formattato"
+
+msgid "Rich Text Box"
+msgstr "Casella di testo formattato"
+
+msgid "Right"
+msgstr "Destra"
+
+msgid "Role"
+msgstr "Ruolo"
+
+#, c-format
+msgid "Row %lld could not be imported: %s"
+msgstr "Impossibile importare la riga %lld: %s"
+
+msgid "Row Heading"
+msgstr "Intestazione di riga"
+
+msgid "Row Source"
+msgstr "Origine riga"
+
+#, c-format
+msgid "Rule %d"
+msgstr "Regola %d"
+
+msgid "Run"
+msgstr "Esegui"
+
+#, c-format
+msgid "Run %s?"
+msgstr "Eseguire %s?"
+
+msgid "Run Action Query"
+msgstr "Esegui query di comando"
+
+msgid "Run Code"
+msgstr "Esegui codice"
+
+msgid "Run Macro"
+msgstr "Esegui macro"
+
+msgid "Run Macro…"
+msgstr "Esegui macro…"
+
+msgid "Run On"
+msgstr "Esegui su"
+
+msgid "Run SQL"
+msgstr "Esegui SQL"
+
+msgid "Run SQL File"
+msgstr "Esegui file SQL"
+
+msgid "Run SQL File…"
+msgstr "Esegui file SQL…"
+
+msgid "Run Script"
+msgstr "Esegui script"
+
+msgid "Run Script (Ctrl+Shift+Enter)"
+msgstr "Esegui script (Ctrl+Maiusc+Invio)"
+
+msgid "Run This Action Query?"
+msgstr "Eseguire questa query di comando?"
+
+msgid "Run a Destructive Statement?"
+msgstr "Eseguire un'istruzione distruttiva?"
+
+msgid "Run a query first."
+msgstr "Prima esegui una query."
+
+msgid "Run a statement to see its result here."
+msgstr "Esegui un'istruzione per vedere qui il risultato."
+
+msgid "Run needs a procedure name."
+msgstr "Run richiede il nome di una procedura."
+
+msgid "Run the SQL Script?"
+msgstr "Eseguire lo script SQL?"
+
+msgid "Run the Statement?"
+msgstr "Eseguire l'istruzione?"
+
+msgid "Run the report again"
+msgstr "Esegui di nuovo il report"
+
+msgid "Run the statement at the cursor or the selection (Ctrl+Enter)"
+msgstr "Esegui l'istruzione sul cursore o la selezione (Ctrl+Invio)"
+
+#, c-format
+msgid "Run-time error: %s"
+msgstr "Errore di esecuzione: %s"
+
+msgid "RunCode needs a function."
+msgstr "RunCode richiede una funzione."
+
+msgid "RunMacro needs a macro name."
+msgstr "RunMacro richiede il nome di una macro."
+
+msgid "RunSQL needs a database."
+msgstr "RunSQL richiede un database."
+
+msgid "RunSQL needs a statement."
+msgstr "RunSQL richiede un'istruzione."
+
+#, c-format
+msgid "Running %s"
+msgstr "Esecuzione di %s"
+
+msgid "Running Sum"
+msgstr "Somma progressiva"
+
+msgid "Running sessions and queries, cancel or end them"
+msgstr "Sessioni e query in corso, da annullare o terminare"
+
+#, c-format
+msgid "Runs \"%s\" on this database. Scripts can create, change and delete tables, irreversibly."
+msgstr "Esegue “%s” su questo database. Gli script possono creare, cambiare ed eliminare tabelle, senza possibilità di annullare."
+
+#, c-format
+msgid "Runs:\n%s\n\nIrreversible."
+msgstr "Esegue:\n%s\n\nNon si può annullare."
+
+msgid "SKU"
+msgstr "Codice articolo"
+
+msgid "SQL"
+msgstr "SQL"
+
+#, c-format
+msgid "SQL %d"
+msgstr "SQL %d"
+
+msgid "SQL Aggregate"
+msgstr "Aggregazione SQL"
+
+msgid "SQL Dialect"
+msgstr "Dialetto SQL"
+
+msgid "SQL Editor"
+msgstr "Editor SQL"
+
+msgid "SQL Query"
+msgstr "Query SQL"
+
+msgid "SQL Script"
+msgstr "Script SQL"
+
+msgid "SQL Scripts"
+msgstr "Script SQL"
+
+msgid "SQL Script…"
+msgstr "Script SQL…"
+
+msgid "SQL Statements (.sql)"
+msgstr "Istruzioni SQL (.sql)"
+
+msgid "SQL View"
+msgstr "Vista SQL"
+
+msgid "SQL copied"
+msgstr "SQL copiato"
+
+msgid "SQLite Database"
+msgstr "Database SQLite"
+
+msgid "SQLite Databases"
+msgstr "Database SQLite"
+
+msgid "SQLite files contain a single database."
+msgstr "I file SQLite contengono un solo database."
+
+msgid "SQLite files have no user accounts."
+msgstr "I file SQLite non hanno account utente."
+
+msgid "SQLite keeps everything, including forms and reports. The others create tables and data for another server."
+msgstr "SQLite conserva tutto, comprese maschere e report. Gli altri creano tabelle e dati per un altro server."
+
+msgid "SQLite runs inside this app, there is no server activity."
+msgstr "SQLite funziona dentro questa app: non c'è attività del server."
+
+msgid "SSH Password"
+msgstr "Password SSH"
+
+msgid "SSH Port"
+msgstr "Porta SSH"
+
+msgid "SSH Server"
+msgstr "Server SSH"
+
+msgid "SSH Tunnel"
+msgstr "Tunnel SSH"
+
+msgid "SSH User"
+msgstr "Utente SSH"
+
+msgid "Safety"
+msgstr "Sicurezza"
+
+msgid "Saturday"
+msgstr "Sabato"
+
+msgid "Save"
+msgstr "Salva"
+
+msgid "Save As…"
+msgstr "Salva come…"
+
+msgid "Save Attachment"
+msgstr "Salva allegato"
+
+#, c-format
+msgid "Save Changes to \"%s\"?"
+msgstr "Salvare le modifiche a “%s”?"
+
+msgid "Save Form"
+msgstr "Salva maschera"
+
+msgid "Save Macro"
+msgstr "Salva macro"
+
+msgid "Save Module"
+msgstr "Salva modulo"
+
+msgid "Save Query"
+msgstr "Salva query"
+
+msgid "Save Record"
+msgstr "Salva record"
+
+msgid "Save Report"
+msgstr "Salva report"
+
+msgid "Save a Copy"
+msgstr "Salva una copia"
+
+msgid "Save a Copy…"
+msgstr "Salva una copia…"
+
+#, c-format
+msgid "Save or close %s before moving Database"
+msgstr "Salva o chiudi %s prima di spostare Database"
+
+msgid "Save the Back End"
+msgstr "Salva il back-end"
+
+msgid "Save the database before moving Database"
+msgstr "Salva il database prima di spostare Database"
+
+msgid "Save the database before splitting it."
+msgstr "Salva il database prima di dividerlo."
+
+msgid "Save the database to a file before setting a password."
+msgstr "Salva il database in un file prima di impostare una password."
+
+msgid "Save the record first, then add the attachment."
+msgstr "Salva prima il record, poi aggiungi l'allegato."
+
+msgid "Save the selection or the whole editor as"
+msgstr "Salva la selezione o tutto l'editor come"
+
+msgid "Saved View…"
+msgstr "Vista salvata…"
+
+#, c-format
+msgid "Saved \"%s\""
+msgstr "“%s” salvata"
+
+#, c-format
+msgid "Saved a copy as \"%s\""
+msgstr "Copia salvata come “%s”"
+
+#, c-format
+msgid "Saved with errors: %s"
+msgstr "Salvato con errori: %s"
+
+msgid "Schema"
+msgstr "Schema"
+
+#, c-format
+msgid "Schema and %lld row exported"
+msgid_plural "Schema and %lld rows exported"
+msgstr[0] "Schema e %lld riga esportati"
+msgstr[1] "Schema e %lld righe esportati"
+
+msgid "Schema exported"
+msgstr "Schema esportato"
+
+msgid "Schemas"
+msgstr "Schemi"
+
+#, c-format
+msgid "Script run: %s"
+msgstr "Script eseguito: %s"
+
+msgid "Scroll to the end or add ORDER BY to sort every row."
+msgstr "Scorri fino alla fine o aggiungi ORDER BY per ordinare tutte le righe."
+
+msgid "Search"
+msgstr "Cerca"
+
+msgid "Search History"
+msgstr "Cerca nella cronologia"
+
+msgid "Search Objects"
+msgstr "Cerca oggetti"
+
+msgid "Search Records"
+msgstr "Cerca record"
+
+msgid "Section"
+msgstr "Sezione"
+
+msgid "Sections"
+msgstr "Sezioni"
+
+msgid "Select"
+msgstr "Selezione"
+
+msgid "Select All"
+msgstr "Seleziona tutto"
+
+msgid "Select Object"
+msgstr "Seleziona oggetto"
+
+msgid "Select an account to see its privileges"
+msgstr "Seleziona un account per vederne i privilegi"
+
+msgid "Semicolon"
+msgstr "Punto e virgola"
+
+msgid "Sent"
+msgstr "Inviata"
+
+msgid "Separator"
+msgstr "Separatore"
+
+msgid "September"
+msgstr "settembre"
+
+msgid "Sequence"
+msgstr "Sequenza"
+
+msgid "Sequences"
+msgstr "Sequenze"
+
+msgid "Server"
+msgstr "Server"
+
+msgid "Server Activity"
+msgstr "Attività del server"
+
+#, c-format
+msgid "Server: %s"
+msgstr "Server: %s"
+
+msgid "Servers"
+msgstr "Server"
+
+#, c-format
+msgid "Session %s ended"
+msgstr "Sessione %s terminata"
+
+msgid "Set Field"
+msgstr "Imposta campo"
+
+msgid "Set Field changes the current record only in Before Change."
+msgstr "Imposta campo cambia il record corrente solo in Prima della modifica."
+
+msgid "Set Local Variable"
+msgstr "Imposta variabile locale"
+
+msgid "Set Property"
+msgstr "Imposta proprietà"
+
+msgid "Set Temporary Variable"
+msgstr "Imposta variabile temporanea"
+
+msgid "Set Value"
+msgstr "Imposta valore"
+
+msgid "Set Warnings"
+msgstr "Imposta avvisi"
+
+msgid "Set to NULL"
+msgstr "Imposta a NULL"
+
+msgid "Set to NULL (Delete)"
+msgstr "Imposta a NULL (Canc)"
+
+msgid "Settings"
+msgstr "Impostazioni"
+
+msgid "Share"
+msgstr "Condividi"
+
+msgid "Share as Excel Workbook…"
+msgstr "Condividi come cartella Excel…"
+
+msgid "Share as Workbook"
+msgstr "Condividi come cartella di lavoro"
+
+msgid "Shared Database"
+msgstr "Database condiviso"
+
+msgid "Share…"
+msgstr "Condividi…"
+
+msgid "Sharing"
+msgstr "Condivisione"
+
+msgid "Sheet"
+msgstr "Foglio"
+
+msgid "Short Date, Long Date, dd/mm/yyyy"
+msgstr "Short Date, Long Date, dd/mm/yyyy"
+
+msgid "Short Text"
+msgstr "Testo breve"
+
+msgid "Show"
+msgstr "Mostra"
+
+msgid "Show All"
+msgstr "Mostra tutto"
+
+msgid "Show All Records"
+msgstr "Mostra tutti i record"
+
+msgid "Show Data Bars"
+msgstr "Mostra barre dei dati"
+
+msgid "Show Group Header"
+msgstr "Mostra intestazione di gruppo"
+
+msgid "Show Subtotals"
+msgstr "Mostra subtotali"
+
+msgid "Show at least one field in the query."
+msgstr "Mostra almeno un campo nella query."
+
+msgid "Shown Field"
+msgstr "Campo mostrato"
+
+msgid "Shown as a hint when entering data"
+msgstr "Mostrato come suggerimento durante l'inserimento"
+
+msgid "Sign In With"
+msgstr "Accedi con"
+
+#, c-format
+msgid "Signing in to %s failed: %s"
+msgstr "Accesso a %s non riuscito: %s"
+
+msgid "Single Form"
+msgstr "Maschera singola"
+
+#, c-format
+msgid "Size %d"
+msgstr "Dimensione %d"
+
+msgid "Skip"
+msgstr "Salta"
+
+msgid "Snacks"
+msgstr "Snack"
+
+#, c-format
+msgid "Snippet %s saved"
+msgstr "Frammento %s salvato"
+
+msgid "Snippets"
+msgstr "Frammenti"
+
+msgid "Social media kit"
+msgstr "Kit per i social"
+
+msgid "Some Tables Were Not Linked"
+msgstr "Alcune tabelle non sono state collegate"
+
+#, c-format
+msgid "Some records of \"%s\" could not be read."
+msgstr "Impossibile leggere alcuni record di “%s”."
+
+#, c-format
+msgid "Someone changed the row with %s on the server after you loaded it: %s is now %s, you loaded %s. Nothing was saved. Reload the data and apply your changes again."
+msgstr "Qualcuno ha cambiato la riga con %s sul server dopo che l'hai caricata: %s ora è %s, tu avevi caricato %s. Non è stato salvato nulla. Ricarica i dati e applica di nuovo le modifiche."
+
+msgid "Sort"
+msgstr "Ordinamento"
+
+msgid "Sort A to Z"
+msgstr "Ordina dalla A alla Z"
+
+msgid "Sort Ascending"
+msgstr "Ordine crescente"
+
+msgid "Sort By"
+msgstr "Ordina per"
+
+msgid "Sort Descending"
+msgstr "Ordine decrescente"
+
+msgid "Sort Z to A"
+msgstr "Ordina dalla Z alla A"
+
+msgid "Sorting and Filter"
+msgstr "Ordinamento e filtro"
+
+msgid "Sorting applies inside each group."
+msgstr "L'ordinamento vale dentro ogni gruppo."
+
+msgid "Sort…"
+msgstr "Ordina…"
+
+msgid "Source"
+msgstr "Origine"
+
+msgid "Source Object"
+msgstr "Oggetto di origine"
+
+msgid "Sparkling Water 24 pack"
+msgstr "Acqua frizzante 24 bottiglie"
+
+msgid "Split Database…"
+msgstr "Dividi database…"
+
+msgid "Split Form"
+msgstr "Maschera divisa"
+
+msgid "Split Orientation"
+msgstr "Orientamento divisione"
+
+msgid "Split the Database?"
+msgstr "Dividere il database?"
+
+msgid "Split…"
+msgstr "Dividi…"
+
+msgid "Spring Campaign"
+msgstr "Campagna di primavera"
+
+msgid "Stack Cards By"
+msgstr "Colonne in base a"
+
+msgid "Stacked"
+msgstr "In pila"
+
+msgid "Standard Deviation"
+msgstr "Deviazione standard"
+
+msgid "Start"
+msgstr "Inizio"
+
+msgid "Start from an empty database"
+msgstr "Parti da un database vuoto"
+
+msgid "Start on a New Page"
+msgstr "Inizia su una nuova pagina"
+
+msgid "Start with the object list closed"
+msgstr "Parti con l'elenco degli oggetti chiuso"
+
+msgid "Started"
+msgstr "Avviato"
+
+msgid "Starting Fields"
+msgstr "Campi iniziali"
+
+msgid "Starts With"
+msgstr "Inizia con"
+
+msgid "State"
+msgstr "Stato"
+
+msgid "Statement"
+msgstr "Istruzione"
+
+msgid "Statement Run on the Server"
+msgstr "Istruzione eseguita sul server"
+
+msgid "Statements change the database directly and cannot be undone."
+msgstr "Le istruzioni cambiano direttamente il database e non si possono annullare."
+
+msgid "Stationery"
+msgstr "Cancelleria"
+
+msgid "Status"
+msgstr "Stato"
+
+msgid "Status Bar Text"
+msgstr "Testo barra di stato"
+
+msgid "Sticky Notes"
+msgstr "Foglietti adesivi"
+
+msgid "Stock Movements"
+msgstr "Movimenti di magazzino"
+
+msgid "Stock Value"
+msgstr "Valore delle scorte"
+
+msgid "Stock Value by Category"
+msgstr "Valore delle scorte per categoria"
+
+msgid "Stop (Esc)"
+msgstr "Ferma (Esc)"
+
+msgid "Stop All Macros"
+msgstr "Ferma tutte le macro"
+
+msgid "Stop Macro"
+msgstr "Ferma macro"
+
+msgid "Stop Working Together"
+msgstr "Smetti di lavorare insieme"
+
+msgid "Stored As"
+msgstr "Salvato come"
+
+msgid "Stored Field"
+msgstr "Campo salvato"
+
+msgid "Structure"
+msgstr "Struttura"
+
+msgid "Structure and data in one script"
+msgstr "Struttura e dati in un unico script"
+
+msgid "Subdatasheet…"
+msgstr "Foglio dati secondario…"
+
+msgid "Subform"
+msgstr "Sottomaschera"
+
+msgid "Submacro"
+msgstr "Sottomacro"
+
+#, c-format
+msgid "Submacro%d"
+msgstr "Sottomacro%d"
+
+#, c-format
+msgid "Submacro: %s"
+msgstr "Sottomacro: %s"
+
+msgid "Subreport"
+msgstr "Sottoreport"
+
+#, c-format
+msgid "Subreport: %s"
+msgstr "Sottoreport: %s"
+
+msgid "Subscript out of range"
+msgstr "Indice fuori intervallo"
+
+msgid "Subtitle"
+msgstr "Sottotitolo"
+
+msgid "Sum"
+msgstr "Somma"
+
+msgid "Summary"
+msgstr "Riassunto"
+
+msgid "Sunday"
+msgstr "Domenica"
+
+msgid "Superuser"
+msgstr "Superutente"
+
+msgid "Supplier"
+msgstr "Fornitore"
+
+msgid "Suppliers"
+msgstr "Fornitori"
+
+msgid "Supported Files"
+msgstr "File supportati"
+
+msgid "System certificates"
+msgstr "Certificati di sistema"
+
+msgid "TLS"
+msgstr "TLS"
+
+#, c-format
+msgid "TLS, %s"
+msgstr "TLS, %s"
+
+msgid "Tab"
+msgstr "Scheda"
+
+msgid "Tab Control"
+msgstr "Struttura a schede"
+
+msgid "Tab Index"
+msgstr "Indice di tabulazione"
+
+msgid "Tab Page"
+msgstr "Pagina scheda"
+
+msgid "Tab Separated Values (.tsv)"
+msgstr "Valori separati da tabulazioni (.tsv)"
+
+msgid "Table"
+msgstr "Tabella"
+
+msgid "Table Design"
+msgstr "Struttura tabella"
+
+msgid "Table View"
+msgstr "Vista tabella"
+
+#, c-format
+msgid "Table names cannot start with \"%s\"."
+msgstr "I nomi delle tabelle non possono iniziare con “%s”."
+
+msgid "Table or Query"
+msgstr "Tabella o query"
+
+msgid "Table to Append To"
+msgstr "Tabella a cui accodare"
+
+msgid "Table, Query, Form, Report, Macro"
+msgstr "Table, Query, Form, Report, Macro"
+
+msgid "Table, query, SELECT or a;b;c"
+msgstr "Tabella, query, SELECT oppure a;b;c"
+
+msgid "Tables"
+msgstr "Tabelle"
+
+msgid "Tables and Fields"
+msgstr "Tabelle e campi"
+
+msgid "Tables from another database file, Excel sheets or delimited text"
+msgstr "Tabelle da un altro file di database, fogli Excel o testo delimitato"
+
+#, c-format
+msgid "Tables moved to \"%s\""
+msgstr "Tabelle spostate in “%s”"
+
+msgid "Tables need a primary key to be edited from here."
+msgstr "Per modificarle da qui, le tabelle devono avere una chiave primaria."
+
+#, c-format
+msgid "Tables on %s"
+msgstr "Tabelle su %s"
+
+msgid "Tables, views, functions and triggers as one SQL script."
+msgstr "Tabelle, viste, funzioni e trigger in un unico script SQL."
+
+msgid "Table…"
+msgstr "Tabella…"
+
+msgid "Tabular"
+msgstr "Tabulare"
+
+msgid "Target Table"
+msgstr "Tabella di destinazione"
+
+msgid "Tasks"
+msgstr "Attività"
+
+msgid "Tasks by Project"
+msgstr "Attività per progetto"
+
+msgid "Tax"
+msgstr "Imposta"
+
+msgid "Tax Rate"
+msgstr "Aliquota IVA"
+
+msgid "Technology"
+msgstr "Tecnologia"
+
+msgid "TempVars cannot be replaced."
+msgstr "TempVars non si può sostituire."
+
+msgid "TempVars needs a name."
+msgstr "TempVars richiede un nome."
+
+msgid "TempVars.Add needs a name and a value."
+msgstr "TempVars.Add richiede un nome e un valore."
+
+msgid "Templates"
+msgstr "Modelli"
+
+msgid "Test"
+msgstr "Prova"
+
+msgid "Text"
+msgstr "Testo"
+
+msgid "Text Align"
+msgstr "Allineamento testo"
+
+msgid "Text Area"
+msgstr "Area di testo"
+
+msgid "Text Box"
+msgstr "Casella di testo"
+
+msgid "Text Color"
+msgstr "Colore del testo"
+
+msgid "Text Size (%)"
+msgstr "Dimensione del testo (%)"
+
+#, c-format
+msgid "The %s \"%s\" could not be recreated: %s"
+msgstr "Impossibile ricreare %s “%s”: %s"
+
+msgid "The Access database is truncated."
+msgstr "Il database Access è troncato."
+
+msgid "The AutoNumber field must be the only primary key."
+msgstr "Il campo a numerazione automatica deve essere l'unica chiave primaria."
+
+msgid "The JSON file does not contain records."
+msgstr "Il file JSON non contiene record."
+
+msgid "The Macro Stopped"
+msgstr "La macro si è fermata"
+
+msgid "The SSH port must be a number between 1 and 65535."
+msgstr "La porta SSH deve essere un numero tra 1 e 65535."
+
+#, c-format
+msgid "The SSH tunnel could not be opened: %s"
+msgstr "Impossibile aprire il tunnel SSH: %s"
+
+#, c-format
+msgid "The SSH tunnel did not open in time: %s"
+msgstr "Il tunnel SSH non si è aperto in tempo: %s"
+
+msgid "The Script Stopped"
+msgstr "Lo script si è fermato"
+
+#, c-format
+msgid "The action \"%s\" cannot be used in a data macro."
+msgstr "L'azione “%s” non si può usare in una macro di dati."
+
+#, c-format
+msgid "The action \"%s\" is not available here."
+msgstr "L'azione “%s” non è disponibile qui."
+
+msgid "The analyzer found no suggestions for this database."
+msgstr "L'analisi non ha suggerimenti per questo database."
+
+#, c-format
+msgid "The calculated field \"%s\" cannot be a primary key."
+msgstr "Il campo calcolato “%s” non può essere una chiave primaria."
+
+#, c-format
+msgid "The certificate authority file could not be read: %s"
+msgstr "Impossibile leggere il file dell'autorità di certificazione: %s"
+
+msgid "The change breaks a relationship: a related record is missing or other records still depend on this one."
+msgstr "La modifica viola una relazione: manca un record collegato o altri record dipendono ancora da questo."
+
+msgid "The change was refused by a data macro."
+msgstr "La modifica è stata rifiutata da una macro di dati."
+
+#, c-format
+msgid "The change would affect %lld rows instead of one, so it was not saved."
+msgstr "La modifica riguarderebbe %lld righe invece di una, quindi non è stata salvata."
+
+#, c-format
+msgid "The choice field \"%s\" needs at least one choice."
+msgstr "Il campo di scelta “%s” deve avere almeno una scelta."
+
+msgid "The client is disconnected and its open transaction is rolled back."
+msgstr "Il client viene disconnesso e la sua transazione aperta viene annullata."
+
+msgid "The code ran for too long and was stopped."
+msgstr "Il codice è durato troppo ed è stato fermato."
+
+#, c-format
+msgid "The code was attached to the form \"%s\"."
+msgstr "Il codice è stato collegato alla maschera “%s”."
+
+#, c-format
+msgid "The command \"%s\" is not available now."
+msgstr "Il comando “%s” non è disponibile ora."
+
+#, c-format
+msgid "The command \"%s\" is not available."
+msgstr "Il comando “%s” non è disponibile."
+
+#, c-format
+msgid "The connection could not be saved: %s"
+msgstr "Impossibile salvare la connessione: %s"
+
+msgid "The connection is closed."
+msgstr "La connessione è chiusa."
+
+#, c-format
+msgid "The control does not support \"%s\"."
+msgstr "Il controllo non supporta “%s”."
+
+msgid "The crosstab query needs a FROM clause."
+msgstr "La query a campi incrociati deve avere una clausola FROM."
+
+msgid "The damaged database could not be moved aside."
+msgstr "Impossibile mettere da parte il database danneggiato."
+
+#, c-format
+msgid "The damaged original was kept as \"%s\"."
+msgstr "L'originale danneggiato è stato conservato come “%s”."
+
+msgid "The database file could not be replaced."
+msgstr "Impossibile sostituire il file del database."
+
+msgid "The database has no tables yet."
+msgstr "Il database non ha ancora tabelle."
+
+msgid "The database is read-only, so it cannot be repaired."
+msgstr "Il database è in sola lettura, quindi non si può riparare."
+
+msgid "The database is read-only, so its password cannot be changed."
+msgstr "Il database è in sola lettura, quindi la password non si può cambiare."
+
+msgid "The database is too damaged to repair: its list of tables cannot be read."
+msgstr "Il database è troppo danneggiato per ripararlo: l'elenco delle tabelle non si può leggere."
+
+#, c-format
+msgid "The database server could not be reached through the SSH tunnel: %s"
+msgstr "Impossibile raggiungere il server del database attraverso il tunnel SSH: %s"
+
+msgid "The design has changes that are not saved yet."
+msgstr "La struttura ha modifiche non ancora salvate."
+
+#, c-format
+msgid "The encrypted connection failed: %s"
+msgstr "Connessione cifrata non riuscita: %s"
+
+msgid "The encryption information of this Access database is damaged."
+msgstr "Le informazioni di cifratura di questo database Access sono danneggiate."
+
+msgid "The exported Access object is empty."
+msgstr "L'oggetto esportato da Access è vuoto."
+
+msgid "The expression is valid."
+msgstr "L'espressione è valida."
+
+#, c-format
+msgid "The field \"%s\" is not in the recordset."
+msgstr "Il campo “%s” non è nel recordset."
+
+#, c-format
+msgid "The field is added to every record of \"%s\"."
+msgstr "Il campo viene aggiunto a ogni record di “%s”."
+
+#, c-format
+msgid "The file \"%s\" was not found."
+msgstr "Il file “%s” non è stato trovato."
+
+#, c-format
+msgid "The file also contains %s. Access stores their design in a private binary format; export them from Access with SaveAsText and import the text files to bring them over."
+msgstr "Il file contiene anche %s. Access ne salva la struttura in un formato binario privato: per trasferirli, esportali da Access con SaveAsText e importa i file di testo."
+
+msgid "The file does not contain any data."
+msgstr "Il file non contiene dati."
+
+msgid "The file does not exist."
+msgstr "Il file non esiste."
+
+msgid "The file does not exist. Turn on Create If Missing to start a new one."
+msgstr "Il file non esiste. Attiva Crea se manca per iniziarne uno nuovo."
+
+#, c-format
+msgid "The file has %d statement. It runs against %s."
+msgid_plural "The file has %d statements. They run against %s."
+msgstr[0] "Il file ha %d istruzione. Viene eseguita su %s."
+msgstr[1] "Il file ha %d istruzioni. Vengono eseguite su %s."
+
+msgid "The file has no records."
+msgstr "Il file non ha record."
+
+msgid "The file is larger than 64 MB."
+msgstr "Il file supera i 64 MB."
+
+msgid "The file is not an exported Access form, report, macro or module."
+msgstr "Il file non è una maschera, un report, una macro o un modulo esportato da Access."
+
+#, c-format
+msgid "The folder %s does not exist."
+msgstr "La cartella %s non esiste."
+
+#, c-format
+msgid "The form \"%s\" could not be read."
+msgstr "Impossibile leggere la maschera “%s”."
+
+#, c-format
+msgid "The form \"%s\" does not exist."
+msgstr "La maschera “%s” non esiste."
+
+#, c-format
+msgid "The form \"%s\" is not open."
+msgstr "La maschera “%s” non è aperta."
+
+#, c-format
+msgid "The form code has errors: %s"
+msgstr "Il codice della maschera ha errori: %s"
+
+#, c-format
+msgid "The form code has parts this database cannot run: %s"
+msgstr "Il codice della maschera ha parti che questo database non può eseguire: %s"
+
+msgid "The form has no parent."
+msgstr "La maschera non ha un elemento padre."
+
+#, c-format
+msgid "The function \"%s\" does not exist."
+msgstr "La funzione “%s” non esiste."
+
+#, c-format
+msgid "The index \"%s\" does not exist."
+msgstr "L'indice “%s” non esiste."
+
+#, c-format
+msgid "The index \"%s\" uses a field that does not exist."
+msgstr "L'indice “%s” usa un campo che non esiste."
+
+#, c-format
+msgid "The key \"%s\" is not in the collection."
+msgstr "La chiave “%s” non è nella raccolta."
+
+#, c-format
+msgid "The key column %s is not part of the loaded data."
+msgstr "La colonna chiave %s non è tra i dati caricati."
+
+msgid "The key is already used."
+msgstr "La chiave è già in uso."
+
+msgid "The key is not in the dictionary."
+msgstr "La chiave non è nel dizionario."
+
+#, c-format
+msgid "The label \"%s\" does not exist."
+msgstr "L'etichetta “%s” non esiste."
+
+#, c-format
+msgid "The lookup field \"%s\" needs a table and a field to look up."
+msgstr "Il campo di ricerca “%s” deve avere una tabella e un campo in cui cercare."
+
+#, c-format
+msgid "The macro \"%s\" does not exist."
+msgstr "La macro “%s” non esiste."
+
+#, c-format
+msgid "The module \"%s\" does not exist."
+msgstr "Il modulo “%s” non esiste."
+
+#, c-format
+msgid "The name \"%s\" is not known."
+msgstr "Il nome “%s” non è conosciuto."
+
+msgid "The new copy of the database did not pass the integrity check."
+msgstr "La nuova copia del database non ha superato il controllo di integrità."
+
+msgid "The number refers to an object that is not open."
+msgstr "Il numero si riferisce a un oggetto non aperto."
+
+#, c-format
+msgid "The object does not support \"%s\"."
+msgstr "L'oggetto non supporta “%s”."
+
+msgid "The object has no default value."
+msgstr "L'oggetto non ha un valore predefinito."
+
+#, c-format
+msgid "The object type \"%s\" is not available."
+msgstr "Il tipo di oggetto “%s” non è disponibile."
+
+msgid "The password cannot be empty."
+msgstr "La password non può essere vuota."
+
+#, c-format
+msgid "The password could not be saved in the keyring: %s"
+msgstr "Impossibile salvare la password nel portachiavi: %s"
+
+msgid "The password is too long for the server key."
+msgstr "La password è troppo lunga per la chiave del server."
+
+msgid "The picture is larger than 4 MB."
+msgstr "L'immagine supera i 4 MB."
+
+msgid "The port must be a number between 1 and 65535."
+msgstr "La porta deve essere un numero tra 1 e 65535."
+
+#, c-format
+msgid "The procedure \"%s\" does not exist."
+msgstr "La procedura “%s” non esiste."
+
+#, c-format
+msgid "The process %s could not be stopped."
+msgstr "Impossibile fermare il processo %s."
+
+#, c-format
+msgid "The query \"%s\" does not exist."
+msgstr "La query “%s” non esiste."
+
+#, c-format
+msgid "The query \"%s\" does not run: %s"
+msgstr "La query “%s” non funziona: %s"
+
+#, c-format
+msgid "The query \"%s\" reads every row of %s. An index on the joined or filtered fields can speed it up."
+msgstr "La query “%s” legge ogni riga di %s. Un indice sui campi collegati o filtrati può velocizzarla."
+
+msgid "The query asks for these values."
+msgstr "La query chiede questi valori."
+
+msgid "The query changes data. Ctrl+Z undoes it."
+msgstr "La query modifica i dati. Ctrl+Z annulla."
+
+msgid "The query needs a name."
+msgstr "La query deve avere un nome."
+
+msgid "The query was cancelled."
+msgstr "La query è stata annullata."
+
+#, c-format
+msgid "The record is not allowed by the table validation rule %s."
+msgstr "Il record non è ammesso dalla regola di convalida della tabella %s."
+
+#, c-format
+msgid "The record source \"%s\" is missing."
+msgstr "Manca l'origine record “%s”."
+
+msgid "The record source has no records."
+msgstr "L'origine record non ha record."
+
+#, c-format
+msgid "The records of \"%s\" could not be read."
+msgstr "Impossibile leggere i record di “%s”."
+
+msgid "The recordset is closed."
+msgstr "Il recordset è chiuso."
+
+msgid "The recordset is not updatable."
+msgstr "Il recordset non è aggiornabile."
+
+#, c-format
+msgid "The related field \"%s\" does not exist in \"%s\"."
+msgstr "Il campo collegato “%s” non esiste in “%s”."
+
+#, c-format
+msgid "The related field \"%s\" does not exist."
+msgstr "Il campo collegato “%s” non esiste."
+
+#, c-format
+msgid "The related table \"%s\" does not exist."
+msgstr "La tabella collegata “%s” non esiste."
+
+msgid "The repaired database could not be put in place."
+msgstr "Impossibile mettere al suo posto il database riparato."
+
+#, c-format
+msgid "The repaired database still reports problems: %s"
+msgstr "Il database riparato segnala ancora problemi: %s"
+
+#, c-format
+msgid "The report \"%s\" could not be read."
+msgstr "Impossibile leggere il report “%s”."
+
+#, c-format
+msgid "The report \"%s\" does not exist."
+msgstr "Il report “%s” non esiste."
+
+#, c-format
+msgid "The report \"%s\" is not open."
+msgstr "Il report “%s” non è aperto."
+
+msgid "The report has no pages."
+msgstr "Il report non ha pagine."
+
+#, c-format
+msgid "The row with %s was deleted on the server after you loaded it. Nothing was saved. Reload the data and apply your changes again."
+msgstr "La riga con %s è stata eliminata sul server dopo che l'hai caricata. Non è stato salvato nulla. Ricarica i dati e applica di nuovo le modifiche."
+
+msgid "The running statement stops with an error, the session stays connected."
+msgstr "L'istruzione in corso si ferma con un errore, la sessione resta connessa."
+
+#, c-format
+msgid "The script drops, empties or changes every row of a table:\n\n%s"
+msgstr "Lo script elimina, svuota o cambia tutte le righe di una tabella:\n\n%s"
+
+#, c-format
+msgid "The secure connection failed: %s"
+msgstr "Connessione sicura non riuscita: %s"
+
+#, c-format
+msgid "The secure connection to %s failed: %s"
+msgstr "Connessione sicura a %s non riuscita: %s"
+
+#, c-format
+msgid "The server asked for an authentication method that is not supported (%d)."
+msgstr "Il server ha chiesto un metodo di autenticazione non supportato (%d)."
+
+msgid "The server asked for an authentication method that is not supported."
+msgstr "Il server ha chiesto un metodo di autenticazione non supportato."
+
+msgid "The server asked for an unsupported authentication step."
+msgstr "Il server ha chiesto un passaggio di autenticazione non supportato."
+
+msgid "The server closed the connection."
+msgstr "Il server ha chiuso la connessione."
+
+#, c-format
+msgid "The server connection \"%s\" is not saved on this computer. Add it with Connect to Server."
+msgstr "La connessione al server “%s” non è salvata su questo computer. Aggiungila con Connetti al server."
+
+msgid "The server could not prove it knows the password."
+msgstr "Il server non ha potuto dimostrare di conoscere la password."
+
+msgid "The server does not support encrypted connections."
+msgstr "Il server non supporta connessioni cifrate."
+
+msgid "The server is too old."
+msgstr "Il server è troppo vecchio."
+
+msgid "The server public key is not valid."
+msgstr "La chiave pubblica del server non è valida."
+
+msgid "The server sent a truncated packet."
+msgstr "Il server ha inviato un pacchetto troncato."
+
+msgid "The server sent an empty authentication reply."
+msgstr "Il server ha inviato una risposta di autenticazione vuota."
+
+msgid "The server sent an empty reply."
+msgstr "Il server ha inviato una risposta vuota."
+
+msgid "The server sent an invalid SCRAM challenge."
+msgstr "Il server ha inviato una richiesta SCRAM non valida."
+
+msgid "The server sent an invalid error packet."
+msgstr "Il server ha inviato un pacchetto di errore non valido."
+
+msgid "The server sent an invalid length."
+msgstr "Il server ha inviato una lunghezza non valida."
+
+msgid "The server sent an unexpected authentication reply."
+msgstr "Il server ha inviato una risposta di autenticazione inattesa."
+
+msgid "The server sent an unexpected packet after the columns."
+msgstr "Il server ha inviato un pacchetto inatteso dopo le colonne."
+
+msgid "The server uses an unsupported protocol version."
+msgstr "Il server usa una versione del protocollo non supportata."
+
+msgid "The socket path is too long."
+msgstr "Il percorso del socket è troppo lungo."
+
+#, c-format
+msgid "The statement expects %d parameters but %d were given."
+msgstr "L'istruzione prevede %d parametri ma ne sono stati forniti %d."
+
+msgid "The statement is empty."
+msgstr "L'istruzione è vuota."
+
+#, c-format
+msgid "The table %s does not exist."
+msgstr "La tabella %s non esiste."
+
+#, c-format
+msgid "The table \"%s\" could not be recreated: %s"
+msgstr "Impossibile ricreare la tabella “%s”: %s"
+
+#, c-format
+msgid "The table \"%s\" does not exist."
+msgstr "La tabella “%s” non esiste."
+
+#, c-format
+msgid "The table \"%s\" has no columns."
+msgstr "La tabella “%s” non ha colonne."
+
+#, c-format
+msgid "The table \"%s\" is not in the linked file."
+msgstr "La tabella “%s” non è nel file collegato."
+
+#, c-format
+msgid "The table and its %lld record are deleted."
+msgid_plural "The table and its %lld records are deleted."
+msgstr[0] "La tabella e il suo %lld record vengono eliminati."
+msgstr[1] "La tabella e i suoi %lld record vengono eliminati."
+
+msgid "The table could not be linked."
+msgstr "Impossibile collegare la tabella."
+
+msgid "The table needs a name."
+msgstr "La tabella deve avere un nome."
+
+msgid "The table needs at least one field."
+msgstr "La tabella deve avere almeno un campo."
+
+#, c-format
+msgid "The table or query \"%s\" does not exist."
+msgstr "La tabella o query “%s” non esiste."
+
+msgid "The table or query that provides the records."
+msgstr "La tabella o la query che fornisce i record."
+
+msgid "The tables move to a new back end file and this file keeps queries, forms, reports, macros and modules, linked to those tables. Share the back end and give everyone a copy of this front end."
+msgstr "Le tabelle passano in un nuovo file back-end e questo file mantiene query, maschere, report, macro e moduli, collegati a quelle tabelle. Condividi il back-end e dai a ognuno una copia di questo front-end."
+
+#, c-format
+msgid "The text is longer than %d characters."
+msgstr "Il testo supera i %d caratteri."
+
+msgid "The value cannot be used in For Each."
+msgstr "Il valore non si può usare in For Each."
+
+#, c-format
+msgid "The value does not match the input mask %s."
+msgstr "Il valore non corrisponde alla maschera di input %s."
+
+#, c-format
+msgid "The value does not satisfy the validation rule %s."
+msgstr "Il valore non rispetta la regola di convalida %s."
+
+#, c-format
+msgid "The value entered for \"%s\" is not allowed by its validation rule %s."
+msgstr "Il valore inserito per “%s” non è ammesso dalla sua regola di convalida %s."
+
+msgid "The value is computed from other fields of the record"
+msgstr "Il valore si calcola dagli altri campi del record"
+
+msgid "The value is not allowed by the field rules."
+msgstr "Il valore non è ammesso dalle regole del campo."
+
+msgid "The values offered in the list, in order."
+msgstr "I valori offerti nell'elenco, in ordine."
+
+msgid "The workbook has no sheets."
+msgstr "La cartella di lavoro non ha fogli."
+
+msgid "Then"
+msgstr "Allora"
+
+msgid "There are no local tables to move."
+msgstr "Non ci sono tabelle locali da spostare."
+
+msgid "There are no macros yet."
+msgstr "Non ci sono ancora macro."
+
+#, c-format
+msgid "There are no tables on %s."
+msgstr "Non ci sono tabelle su %s."
+
+#, c-format
+msgid "There are two fields named \"%s\"."
+msgstr "Ci sono due campi chiamati “%s”."
+
+msgid "There is no active control."
+msgstr "Non c'è un controllo attivo."
+
+msgid "There is no active form."
+msgstr "Non c'è una maschera attiva."
+
+msgid "There is no active report."
+msgstr "Non c'è un report attivo."
+
+msgid "There is no current record."
+msgstr "Non c'è un record corrente."
+
+msgid "There is no statement to run."
+msgstr "Non c'è nessuna istruzione da eseguire."
+
+msgid "There is nothing to change."
+msgstr "Non c'è niente da cambiare."
+
+msgid "These options are stored in this database and apply to everyone who opens it."
+msgstr "Queste opzioni sono salvate nel database e valgono per chiunque lo apra."
+
+#, c-format
+msgid "These queries could not be converted: %s."
+msgstr "Queste query non sono state convertite: %s."
+
+#, c-format
+msgid "These statements change %s on the server."
+msgstr "Queste istruzioni cambiano %s sul server."
+
+msgid "This Access database is protected with a password."
+msgstr "Questo database Access è protetto da password."
+
+msgid "This Access database uses a cipher mode that is not supported."
+msgstr "Questo database Access usa una modalità di cifratura non supportata."
+
+msgid "This Access database uses an encryption key size that is not supported."
+msgstr "Questo database Access usa una chiave di cifratura di dimensione non supportata."
+
+msgid "This Access database uses an encryption method that is not supported."
+msgstr "Questo database Access usa un metodo di cifratura non supportato."
+
+#, c-format
+msgid "This Access database uses encryption version %d.%d, which is not supported."
+msgstr "Questo database Access usa la versione di cifratura %d.%d, non supportata."
+
+#, c-format
+msgid "This Access database uses the cipher %s, which is not supported."
+msgstr "Questo database Access usa il cifrario %s, non supportato."
+
+#, c-format
+msgid "This Access database uses the hash algorithm %s, which is not supported."
+msgstr "Questo database Access usa l'algoritmo di hash %s, non supportato."
+
+msgid "This Database"
+msgstr "Questo database"
+
+msgid "This control has no events."
+msgstr "Questo controllo non ha eventi."
+
+msgid "This data cannot be edited."
+msgstr "Questi dati non si possono modificare."
+
+msgid "This database is encrypted."
+msgstr "Questo database è cifrato."
+
+msgid "This database is not protected with a password."
+msgstr "Questo database non è protetto da password."
+
+msgid "This database is protected with a password."
+msgstr "Questo database è protetto da password."
+
+msgid "This expression cannot be assigned."
+msgstr "Questa espressione non si può assegnare."
+
+msgid "This file is not a database or it is encrypted."
+msgstr "Questo file non è un database oppure è cifrato."
+
+msgid "This file type is not supported."
+msgstr "Questo tipo di file non è supportato."
+
+msgid "This form has code"
+msgstr "Questa maschera ha codice"
+
+msgid "This is an action query. Use Run to apply it."
+msgstr "Questa è una query di comando. Usa Esegui per applicarla."
+
+msgid "This is not a database file."
+msgstr "Questo non è un file di database."
+
+msgid "This is not an Access database."
+msgstr "Questo non è un database Access."
+
+msgid "This is not an Excel workbook."
+msgstr "Questa non è una cartella di lavoro Excel."
+
+msgid "This is not an SQLite database."
+msgstr "Questo non è un database SQLite."
+
+msgid "This name is reserved."
+msgstr "Questo nome è riservato."
+
+msgid "This object has no definition."
+msgstr "Questo oggetto non ha una definizione."
+
+#, c-format
+msgid "This record is being edited by %s on %s."
+msgstr "Questo record è in modifica da parte di %s su %s."
+
+msgid "This schema is empty."
+msgstr "Questo schema è vuoto."
+
+msgid "Thursday"
+msgstr "Giovedì"
+
+msgid "Time"
+msgstr "Ora"
+
+msgid "Title"
+msgstr "Titolo"
+
+msgid "To Do"
+msgstr "Da fare"
+
+msgid "To enforce integrity, the primary table's field must be its key or have no duplicates."
+msgstr "Per applicare l'integrità, il campo della tabella primaria deve essere la sua chiave o non avere duplicati."
+
+#, c-format
+msgid "To enforce the relationship, \"%s\" in \"%s\" must be a primary key or unique."
+msgstr "Per applicare la relazione, “%s” in “%s” deve essere una chiave primaria o univoco."
+
+msgid "Today"
+msgstr "Oggi"
+
+msgid "Toggle Button"
+msgstr "Interruttore"
+
+msgid "Tools"
+msgstr "Strumenti"
+
+msgid "Top"
+msgstr "In alto"
+
+msgid "Total"
+msgstr "Totale"
+
+#, c-format
+msgid "Total for %s"
+msgstr "Totale per %s"
+
+#, c-format
+msgid "Total for %s (%d)"
+msgstr "Totale per %s (%d)"
+
+msgid "Total records: "
+msgstr "Record totali: "
+
+msgid "Totals"
+msgstr "Totali"
+
+msgid "Totals Row"
+msgstr "Riga dei totali"
+
+msgid "Totals and Footer"
+msgstr "Totali e piè di pagina"
+
+msgid "Tour booking system"
+msgstr "Sistema di prenotazione visite"
+
+msgid "Trigger"
+msgstr "Trigger"
+
+msgid "Triggers"
+msgstr "Trigger"
+
+msgid "True"
+msgstr "Vero"
+
+msgid "Try Again"
+msgstr "Riprova"
+
+msgid "Tuesday"
+msgstr "Martedì"
+
+msgid "Turn the report into a banded design you can edit freely"
+msgstr "Trasforma il report in una struttura a sezioni modificabile liberamente"
+
+msgid "Two Columns"
+msgstr "Due colonne"
+
+msgid "Type"
+msgstr "Tipo"
+
+msgid "Type ? followed by an expression, or a statement, and press Enter"
+msgstr "Scrivi ? seguito da un'espressione, oppure un'istruzione, e premi Invio"
+
+msgid "Type criteria under the fields, like >100, Like \"A*\", Between #1/1/2024# And #3/31/2024#. Each Or page is an alternative."
+msgstr "Scrivi i criteri sotto i campi, come >100, Like \"A*\", Between #1/1/2024# And #3/31/2024#. Ogni pagina Oppure è un'alternativa."
+
+msgid "Type mismatch"
+msgstr "Tipo non corrispondente"
+
+#, c-format
+msgid "Type mismatch: \"%s\" is not a date."
+msgstr "Tipo non corrispondente: “%s” non è una data."
+
+#, c-format
+msgid "Type mismatch: \"%s\" is not a number."
+msgstr "Tipo non corrispondente: “%s” non è un numero."
+
+msgid "Type the same password twice."
+msgstr "Scrivi due volte la stessa password."
+
+msgid "Unbound"
+msgstr "Non associato"
+
+msgid "Uncle."
+msgstr "Zio."
+
+msgid "Underline"
+msgstr "Sottolineato"
+
+msgid "Undo"
+msgstr "Annulla"
+
+#, c-format
+msgid "Undo %s"
+msgstr "Annulla %s"
+
+msgid "Undo Record"
+msgstr "Annulla record"
+
+#, c-format
+msgid "Unexpected \"%s\" after the expression."
+msgstr "“%s” inatteso dopo l'espressione."
+
+#, c-format
+msgid "Unexpected \"%s\"."
+msgstr "“%s” inatteso."
+
+msgid "Unexpected authentication message."
+msgstr "Messaggio di autenticazione inatteso."
+
+msgid "Unique"
+msgstr "Univoco"
+
+msgid "Unique Values"
+msgstr "Valori univoci"
+
+msgid "Unique: "
+msgstr "Univoco: "
+
+msgid "Unit Price"
+msgstr "Prezzo unitario"
+
+msgid "Units in stock at their unit price"
+msgstr "Unità disponibili al loro prezzo unitario"
+
+msgid "Unknown expression."
+msgstr "Espressione sconosciuta."
+
+#, c-format
+msgid "Unknown operator \"%s\"."
+msgstr "Operatore “%s” sconosciuto."
+
+msgid "Unknown template."
+msgstr "Modello sconosciuto."
+
+msgid "Untitled"
+msgstr "Senza titolo"
+
+msgid "Untitled Database"
+msgstr "Database senza titolo"
+
+msgid "Update"
+msgstr "Aggiornamento"
+
+msgid "Update To"
+msgstr "Aggiorna a"
+
+msgid "Update or CancelUpdate without AddNew or Edit."
+msgstr "Update o CancelUpdate senza AddNew o Edit."
+
+msgid "Use System Certificates"
+msgstr "Usa certificati di sistema"
+
+msgid "Use the Design"
+msgstr "Usa la struttura"
+
+msgid "Use the filters, sorting and visible fields of the open view"
+msgstr "Usa filtri, ordinamento e campi visibili della vista aperta"
+
+msgid "Use the names in brackets in the criteria, for example >= [Start Date]."
+msgstr "Usa i nomi tra parentesi quadre nei criteri, per esempio >= [Start Date]."
+
+msgid "User"
+msgstr "Utente"
+
+msgid "User Interface"
+msgstr "Interfaccia utente"
+
+msgid "Users"
+msgstr "Utenti"
+
+msgid "Users and Privileges"
+msgstr "Utenti e privilegi"
+
+msgid "Valid Until"
+msgstr "Valido fino al"
+
+#, c-format
+msgid "Validation %s"
+msgstr "Convalida %s"
+
+msgid "Validation Rule"
+msgstr "Regola di convalida"
+
+msgid "Validation Text"
+msgstr "Testo di convalida"
+
+msgid "Value"
+msgstr "Valore"
+
+msgid "Values"
+msgstr "Valori"
+
+msgid "Values come from a field of another table and are kept consistent."
+msgstr "I valori vengono da un campo di un'altra tabella e restano coerenti."
+
+msgid "Values separated by commas"
+msgstr "Valori separati da virgole"
+
+msgid "Variance"
+msgstr "Varianza"
+
+msgid "Vertical Bar"
+msgstr "Barra verticale"
+
+msgid "View"
+msgstr "Vista"
+
+msgid "View Code"
+msgstr "Visualizza codice"
+
+msgid "View Name"
+msgstr "Nome della vista"
+
+msgid "View Settings"
+msgstr "Impostazioni vista"
+
+msgid "View Settings…"
+msgstr "Impostazioni vista…"
+
+msgid "Views"
+msgstr "Viste"
+
+msgid "Views are read only"
+msgstr "Le viste sono in sola lettura"
+
+msgid "Visible"
+msgstr "Visibile"
+
+msgid "Visual design"
+msgstr "Progetto grafico"
+
+msgid "Waiting For"
+msgstr "In attesa di"
+
+msgid "Web Page"
+msgstr "Pagina web"
+
+msgid "Web Page (.html)"
+msgstr "Pagina web (.html)"
+
+msgid "Website"
+msgstr "Sito web"
+
+msgid "Website Redesign"
+msgstr "Nuovo sito web"
+
+msgid "Wednesday"
+msgstr "Mercoledì"
+
+msgid "Week"
+msgstr "Settimana"
+
+#, c-format
+msgid "Week of %s"
+msgstr "Settimana del %s"
+
+msgid "When Available"
+msgstr "Quando disponibile"
+
+msgid "When a Record Is Deleted"
+msgstr "Quando si elimina un record"
+
+msgid "Where"
+msgstr "Dove"
+
+msgid "Whole Number"
+msgstr "Numero intero"
+
+msgid "Width"
+msgstr "Larghezza"
+
+msgid "Width is relative to the other columns."
+msgstr "La larghezza è relativa alle altre colonne."
+
+msgid "Windows and Objects"
+msgstr "Finestre e oggetti"
+
+msgid "Wireframes"
+msgstr "Bozze delle pagine"
+
+msgid "With a Footer Section"
+msgstr "Con una sezione a piè di gruppo"
+
+msgid "With a Header Section"
+msgstr "Con una sezione di intestazione"
+
+msgid "Word Document"
+msgstr "Documento Word"
+
+msgid "Word Rich Text (.rtf)"
+msgstr "Rich Text per Word (.rtf)"
+
+msgid "Work"
+msgstr "Lavoro"
+
+msgid "Work Together"
+msgstr "Lavora insieme"
+
+msgid "Write copy"
+msgstr "Scrivere i testi"
+
+msgid "Write queries with completion, run them and compare results in tabs"
+msgstr "Scrivi query con il completamento, eseguile e confronta i risultati nelle schede"
+
+msgid "Wrong password."
+msgstr "Password errata."
+
+msgid "XML Data"
+msgstr "Dati XML"
+
+msgid "XML Data and Schema (.xml)"
+msgstr "Dati e schema XML (.xml)"
+
+msgid "Year"
+msgstr "Anno"
+
+msgid "Yes"
+msgstr "Sì"
+
+msgid "Yes/No"
+msgstr "Sì/No"
+
+#, c-format
+msgid "You are working with %s"
+msgstr "Stai lavorando con %s"
+
+msgid "You can undo this with Ctrl+Z."
+msgstr "Puoi annullare con Ctrl+Z."
+
+msgid "Z to A"
+msgstr "Dalla Z alla A"
+
+msgid "Zoom In"
+msgstr "Ingrandisci"
+
+msgid "Zoom In (Ctrl+Alt+=)"
+msgstr "Ingrandisci (Ctrl+Alt+=)"
+
+msgid "Zoom Out"
+msgstr "Riduci"
+
+msgid "Zoom Out (Ctrl+Alt+-)"
+msgstr "Riduci (Ctrl+Alt+-)"
+
+msgid "[Embedded Macro]"
+msgstr "[Macro incorporata]"
+
+msgid "[End Date] >= [Start Date]"
+msgstr "[End Date] >= [Start Date]"
+
+#, c-format
+msgid "\"%s.%s\" does not exist."
+msgstr "“%s.%s” non esiste."
+
+#, c-format
+msgid "\"%s\" and \"%s\" stay as they are, but the link between them is removed."
+msgstr "“%s” e “%s” restano come sono, ma il collegamento tra loro viene rimosso."
+
+#, c-format
+msgid "\"%s\" can be used only in data macros."
+msgstr "“%s” si può usare solo nelle macro di dati."
+
+#, c-format
+msgid "\"%s\" deleted"
+msgstr "“%s” eliminato"
+
+#, c-format
+msgid "\"%s\" does not exist."
+msgstr "“%s” non esiste."
+
+#, c-format
+msgid "\"%s\" has %d fields. Splitting it into related tables is usually easier to maintain."
+msgstr "“%s” ha %d campi. Dividerla in tabelle collegate di solito la rende più facile da gestire."
+
+#, c-format
+msgid "\"%s\" has no primary key. A key makes records easy to find and relate."
+msgstr "“%s” non ha una chiave primaria. Una chiave rende i record facili da trovare e collegare."
+
+#, c-format
+msgid "\"%s\" is a constant and cannot be changed."
+msgstr "“%s” è una costante e non si può cambiare."
+
+#, c-format
+msgid "\"%s\" is a linked table. Open its database to change the design."
+msgstr "“%s” è una tabella collegata. Apri il suo database per cambiarne la struttura."
+
+#, c-format
+msgid "\"%s\" is calculated and cannot be edited."
+msgstr "“%s” è calcolato e non si può modificare."
+
+#, c-format
+msgid "\"%s\" is calculated or comes from a summary and cannot be edited."
+msgstr "“%s” è calcolato o viene da un riepilogo e non si può modificare."
+
+#, c-format
+msgid "\"%s\" is not a connection id."
+msgstr "“%s” non è un ID di connessione."
+
+#, c-format
+msgid "\"%s\" is not a control or field of the form."
+msgstr "“%s” non è un controllo né un campo della maschera."
+
+#, c-format
+msgid "\"%s\" is not a date and time."
+msgstr "“%s” non è una data con ora."
+
+#, c-format
+msgid "\"%s\" is not a date."
+msgstr "“%s” non è una data."
+
+#, c-format
+msgid "\"%s\" is not a field of the form."
+msgstr "“%s” non è un campo della maschera."
+
+#, c-format
+msgid "\"%s\" is not a number."
+msgstr "“%s” non è un numero."
+
+#, c-format
+msgid "\"%s\" is not a percentage."
+msgstr "“%s” non è una percentuale."
+
+#, c-format
+msgid "\"%s\" is not a process number."
+msgstr "“%s” non è un numero di processo."
+
+#, c-format
+msgid "\"%s\" is not a time."
+msgstr "“%s” non è un'ora."
+
+#, c-format
+msgid "\"%s\" is not a valid interval."
+msgstr "“%s” non è un intervallo valido."
+
+#, c-format
+msgid "\"%s\" is not a whole number."
+msgstr "“%s” non è un numero intero."
+
+#, c-format
+msgid "\"%s\" is not an array or a function."
+msgstr "“%s” non è una matrice né una funzione."
+
+#, c-format
+msgid "\"%s\" is not an email address."
+msgstr "“%s” non è un indirizzo email."
+
+#, c-format
+msgid "\"%s\" is not one of the choices."
+msgstr "“%s” non è una delle scelte."
+
+#, c-format
+msgid "\"%s\" is numbered automatically."
+msgstr "“%s” si numera da solo."
+
+#, c-format
+msgid "\"%s\" is required."
+msgstr "“%s” è obbligatorio."
+
+#, c-format
+msgid "\"%s\" repeats only %lld different values: a lookup table or a choice list would keep them consistent."
+msgstr "“%s” ripete solo %lld valori diversi: una tabella di ricerca o un elenco di scelte li manterrebbe coerenti."
+
+#, c-format
+msgid "\"End %s\" does not match an open block."
+msgstr "“End %s” non corrisponde a un blocco aperto."
+
+msgid "\"Me\" can be used only in form and report code."
+msgstr "“Me” si può usare solo nel codice di maschere e report."
+
+#, c-format
+msgid "about %s row"
+msgid_plural "about %s rows"
+msgstr[0] "circa %s riga"
+msgstr[1] "circa %s righe"
+
+msgid "and"
+msgstr "e"
+
+msgid "another computer"
+msgstr "un altro computer"
+
+msgid "another user"
+msgstr "un altro utente"
+
+msgid "auto"
+msgstr "auto"
+
+msgid "binary data"
+msgstr "dati binari"
+
+#, c-format
+msgid "binary, %s"
+msgstr "binario, %s"
+
+msgid "cascade"
+msgstr "a catena"
+
+msgid "cascade deletes"
+msgstr "elimina a catena"
+
+msgid "cascade updates"
+msgstr "aggiorna a catena"
+
+msgid "changes not applied yet"
+msgstr "modifiche non ancora applicate"
+
+msgid "clear on delete"
+msgstr "svuota all'eliminazione"
+
+msgid "copy"
+msgstr "copia"
+
+#, c-format
+msgid "database %s"
+msgstr "database %s"
+
+msgid "default"
+msgstr "predefinito"
+
+msgid "done"
+msgstr "fatto"
+
+msgid "e.g. (999) 000-0000;0;_ or >LL-000"
+msgstr "es. (999) 000-0000;0;_ oppure >LL-000"
+
+msgid "e.g. > 100 or Like \"A*\""
+msgstr "es. > 100 oppure Like \"A*\""
+
+msgid "e.g. Currency, #,##0.00, Short Date"
+msgstr "es. Currency, #,##0.00, Short Date"
+
+msgid "e.g. Currency, 0.00, Short Date"
+msgstr "es. Currency, 0.00, Short Date"
+
+msgid "e.g. Sum([Amount]) or [Page] & \" of \" & [Pages]"
+msgstr "es. Sum([Amount]) oppure [Page] & \" di \" & [Pages]"
+
+msgid "e.g. [City] = 'Rome'"
+msgstr "es. [City] = 'Roma'"
+
+msgid "encrypted"
+msgstr "cifrata"
+
+msgid "end of line"
+msgstr "fine della riga"
+
+msgid "full"
+msgstr "completo"
+
+msgid "left"
+msgstr "a sinistra"
+
+msgid "linked"
+msgstr "collegata"
+
+msgid "not encrypted"
+msgstr "non cifrata"
+
+msgid "of"
+msgstr "di"
+
+#, c-format
+msgid "of %s"
+msgstr "di %s"
+
+#, c-format
+msgid "on %s"
+msgstr "il %s"
+
+#, c-format
+msgid "on delete %s"
+msgstr "all'eliminazione %s"
+
+#, c-format
+msgid "on update %s"
+msgstr "all'aggiornamento %s"
+
+msgid "primary key"
+msgstr "chiave primaria"
+
+msgid "read only"
+msgstr "sola lettura"
+
+msgid "read only connection"
+msgstr "connessione in sola lettura"
+
+msgid "result"
+msgstr "risultato"
+
+msgid "right"
+msgstr "a destra"
+
+msgid "ssh exited without a message"
+msgstr "ssh è terminato senza messaggi"
+
+msgid "through SSH"
+msgstr "tramite SSH"
+
+msgid "unique"
+msgstr "univoco"
+
+msgid "views are changed with SQL"
+msgstr "le viste si cambiano con SQL"
