@@ -2072,7 +2072,7 @@ struct ScriptHost implements cells.Handle<ScriptHost> {
     fn RunCommand(self, command String, args cells.List<SValue>, names cells.List<String>) Result<bool, values.Fault> {
         if self.IsDbHost() return self.AsDbHost().RunCommand(command, args, names)
         const given = self.sort.actions() else { panic("abstract") }
-        cells.Invoke<fn(String, cells.List<SValue>) void, void>(given.RunCommand, fn(answer fn(String, cells.List<SValue>) void) void capture(command, args) { answer(command, args) })
+        given.RunCommand.With(fn(answer fn(String, cells.List<SValue>) void) void capture(command, args) { answer(command, args) })
         .Ok(true)
     }
 
@@ -2096,7 +2096,7 @@ struct ScriptHost implements cells.Handle<ScriptHost> {
             return
         }
         const given = self.sort.actions() else { panic("abstract") }
-        cells.Invoke<fn(String) void, void>(given.DebugPrint, fn(answer fn(String) void) void capture(text) { answer(text) })
+        given.DebugPrint.With(fn(answer fn(String) void) void capture(text) { answer(text) })
     }
 
     fn AsDbHost(self) DbHost { self.sort.asDbHost(self) }
